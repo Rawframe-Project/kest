@@ -20,8 +20,15 @@
 # does when it runs.
 #
 # `KEST_LUAU`, `KEST_LUA`, `KEST_LUAJIT` and `KEST_DAS` say where the
-# comparators are, and `KEST_CPP` a C++ compiler for the floor; a row whose
-# engine is not there is left out rather than guessed.
+# comparators are, `KEST_WASM3` and `KEST_WASI_CXX` wasm3 and the compiler that
+# makes the module it runs out of the C++ workload, and `KEST_CPP` a C++
+# compiler for the floor; a row whose engine is not there is left out rather
+# than guessed. `bench/rivals.sh` builds Luau, Lua 5.4 and wasm3 at the
+# releases it pins and says all of them.
+#
+# A machine with no `perf` -- a WSL distribution, a container not allowed the
+# counters -- is measured by `bench/cpu.py` instead: the same processor time,
+# read from the kernel when the child exits, and `-` for instructions.
 set -eu
 
 # What the build made: the preset's build directory, out/dev unless
@@ -83,6 +90,14 @@ once() {
     while IFS= read -r word; do
         set -- "$@" "$word"
     done <"$built/row$which.argv"
+    if [ -z "$perf" ]; then
+        if ! took=$(python3 bench/cpu.py "$@"); then
+            echo failed >>"$built/row$which.took"
+            return
+        fi
+        printf '%s -\n' "$took" >>"$built/row$which.took"
+        return
+    fi
     if ! counted=$(perf stat -x, -e task-clock,instructions:u "$@" \
                        2>&1 >/dev/null </dev/null); then
         echo failed >>"$built/row$which.took"
@@ -96,6 +111,8 @@ once() {
     printf '%s %s\n' "$took" "$count" >>"$built/row$which.took"
 }
 
+perf=$(command -v perf || true)
+
 for one in kernel control graph words rules; do
     row "$one" "Kest" "$kest" run "bench/$one.kest"
     if "$kest" emit --c "bench/$one.kest" >"$built/$one.c" 2>/dev/null &&
@@ -108,6 +125,15 @@ for one in kernel control graph words rules; do
     if [ -n "${KEST_CPP:-}" ] && [ -f "bench/$one.cpp" ] &&
             "$KEST_CPP" -O2 -o "$built/$one-cpp" "bench/$one.cpp" 2>/dev/null; then
         row "$one" "C++" "$built/$one-cpp"
+    fi
+    # The C++ workload compiled to WebAssembly ahead of time, as a game
+    # shipping wasm scripts builds them, and run by wasm3, an interpreter of
+    # it. What is measured is wasm3 loading the module and running it.
+    if [ -n "${KEST_WASM3:-}" ] && [ -n "${KEST_WASI_CXX:-}" ] &&
+            [ -f "bench/$one.cpp" ] &&
+            "$KEST_WASI_CXX" -O2 -fno-exceptions -o "$built/$one.wasm" \
+                "bench/$one.cpp" 2>/dev/null; then
+        row "$one" "wasm3" "$KEST_WASM3" "$built/$one.wasm"
     fi
     if [ -n "${KEST_LUAU:-}" ] && [ -f "bench/$one.lua" ]; then
         row "$one" "Luau" "$KEST_LUAU" -O2 "bench/$one.lua"

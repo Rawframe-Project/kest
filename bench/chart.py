@@ -13,8 +13,10 @@ from xml.sax.saxutils import escape
 
 ORDER = ["kernel", "control", "graph", "words", "rules"]
 ENGINES = ["Kest", "Kest, compiled", "Luau", "Luau, native", "Lua 5.4",
-           "LuaJIT, interpreted", "LuaJIT", "daslang", "daslang, AOT"]
-INTERPRETERS = ["Kest", "Luau", "Lua 5.4", "LuaJIT, interpreted", "daslang"]
+           "LuaJIT, interpreted", "LuaJIT", "wasm3", "daslang",
+           "daslang, AOT"]
+INTERPRETERS = ["Kest", "Luau", "Lua 5.4", "LuaJIT, interpreted", "wasm3",
+                "daslang"]
 EMBEDDED = ["Kest", "Kest, compiled", "Luau", "Luau, native", "Lua 5.4",
             "LuaJIT, interpreted", "LuaJIT", "QuickJS"]
 COLOURS = {
@@ -25,6 +27,7 @@ COLOURS = {
     "Lua 5.4": "#b197fc",
     "LuaJIT, interpreted": "#f783ac",
     "LuaJIT": "#a61e4d",
+    "wasm3": "#15aabf",
     "QuickJS": "#fab005",
     "C": "#adb5bd",
     "C++": "#868e96",

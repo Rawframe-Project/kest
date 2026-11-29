@@ -12,7 +12,8 @@ Nothing under `bench/` is part of the gate: a duration is not a pass or a fail. 
 
 | Script | Measures | Writes |
 | --- | --- | --- |
-| `bench/compare.sh` | the five workloads (`control`, `graph`, `kernel`, `rules`, `words`) in every mode of Kest and of each comparator found, by processor time and instructions | `results.tsv`, drawn as `chart-interpreters.svg` and `chart-engines.svg` |
+| `bench/rivals.sh` | nothing: it fetches Luau, Lua 5.4, wasm3 and the WebAssembly toolchain at the releases it pins, checks each against its checksum, builds them under `out/rivals` and writes `out/rivals/env.sh` with the variables below | `out/rivals` |
+| `bench/compare.sh` | the five workloads (`control`, `graph`, `kernel`, `rules`, `words`) in every mode of Kest and of each comparator found, by processor time and instructions; wasm3 runs the C++ workload compiled to WebAssembly ahead of time | `results.tsv`, drawn as `chart-interpreters.svg` and `chart-engines.svg` |
 | `bench/run.sh` | four workloads in Kest and the two languages beside it, best of five; the quick comparison while working | standard output |
 | `bench/hosts.sh` | each engine's own C API over the same frame of twenty thousand bodies: a crossing each way, bodies in a 60 fps frame, reload of the Tetris clone, footprint, frame tails under garbage, budget cost, threads | `hosts.tsv`, drawn as `chart-crossing.svg`, `chart-frame.svg`, `chart-footprint.svg`, `chart-tails.svg`, `chart-sandbox.svg`, `chart-threads.svg` |
 | `bench/compile.sh` | source to the first line of `main` for the long program `bench/compile/write.py` writes in every language, and one generic used 3,200 ways | `compile.tsv`, drawn as `chart-compile.svg` |
@@ -25,11 +26,18 @@ Nothing under `bench/` is part of the gate: a duration is not a pass or a fail. 
 
 ## Comparators
 
-Comparators are found, not built: a row whose engine is not given is left out.
+Comparators are found, not built, by the scripts that measure: a row whose engine is not given is left out. `bench/rivals.sh` builds the ones a game would embed instead, Luau, Lua 5.4 and wasm3, at one release each, so a comparison is taken against the same engines every time:
+
+```sh
+sh bench/rivals.sh && . out/rivals/env.sh && sh bench/compare.sh
+```
+
+It is run on demand and never by CI: it downloads about 200 MB, builds three engines, and nothing it makes is a pass or a fail. A release of a rival moves by changing its version and checksum together in `bench/rivals.sh`.
 
 | Variable | Is |
 | --- | --- |
 | `KEST_LUAU`, `KEST_LUA`, `KEST_LUAJIT`, `KEST_DAS` | the command line of Luau, Lua 5.4, LuaJIT and daslang |
+| `KEST_WASM3`, `KEST_WASI_CXX` | wasm3, and the WASI clang++ that compiles a workload's C++ to the module it runs |
 | `KEST_CPP` | a C++ compiler, for the native floor in `compare.sh` |
 | `KEST_LUA_SRC`, `KEST_LUAJIT_SRC`, `KEST_LUAU_SRC`, `KEST_QJS_SRC` | built source trees, for the hosts `hosts.sh` links against each engine's library |
 | `KEST_QJS`, `KEST_CXX`, `KEST_RUSTC` | QuickJS's `qjs`, a C++ compiler and `rustc`, for `compile.sh` |
@@ -42,6 +50,7 @@ Comparators are found, not built: a row whose engine is not given is left out.
 - `bench/measure`, in every build, is the host with a monotonic clock that keeps every sample and reports the middle, the tails, the worst and the spread. Read it when a number moved; `run.sh` cannot say where a millisecond went.
 - `bench/frame`, in every build, is the boundary host: one crossing a frame, one a body, and the same arithmetic in C, all answering one checksum, run once by the machine and once by the generated C.
 - `cmake --build --preset dev --target time` prints the frame step, the crossing, a reference read and the inward crossing (`tools/frame.kest`, `tools/crossing.kest`, `tools/reference.kest`, `tools/inward.c`), each with the spread beside it.
+- `bench/cpu.py` is what `compare.sh` and `compile.sh` measure with on a machine with no `perf`, such as a WSL distribution: the child's processor time as the kernel accounts it when it exits, and `-` for instructions.
 - `KEST_DEEP=1` under `kest-debug` counts every instruction; an instruction count is the same on any machine and is the number to compare across commits.
 
 ## Taking them
