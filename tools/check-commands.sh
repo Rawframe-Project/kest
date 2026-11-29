@@ -7156,6 +7156,63 @@ if [ "$offered" != "yes" ]; then
     complain "lsp: completion offers what the file cannot write: $offered"
 fi
 
+# A buffer closed is told it has nothing wrong with it. A client keeps the last
+# list it was sent for a file, so a buffer with a mistake in it that was closed
+# without being saved left the mistake on the screen against a saved copy
+# without it.
+mkdir -p "$scratch"/closing
+cat > "$scratch"/closing/closing.kest <<'KEST'
+fn main() -> i32 {
+    return 0
+}
+KEST
+closing=$(python3 - "$kest" "$scratch"/closing/closing.kest <<'PY'
+import json, os, subprocess, sys
+
+kest, path = sys.argv[1], os.path.abspath(sys.argv[2])
+text = open(path).read()
+uri = "file://" + path
+messages = [
+    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+    {"jsonrpc": "2.0", "method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": uri, "languageId": "kest",
+                                 "version": 1, "text": text}}},
+    {"jsonrpc": "2.0", "method": "textDocument/didChange",
+     "params": {"textDocument": {"uri": uri, "version": 2},
+                "contentChanges": [{"text": text.replace("0", "nothing")}]}},
+    {"jsonrpc": "2.0", "method": "textDocument/didClose",
+     "params": {"textDocument": {"uri": uri}}},
+]
+body = b""
+for one in messages:
+    written = json.dumps(one).encode()
+    body += b"Content-Length: %d\r\n\r\n" % len(written) + written
+out = subprocess.run([kest, "lsp"], input=body, capture_output=True).stdout
+published = []
+at = 0
+while True:
+    head = out.find(b"Content-Length: ", at)
+    blank = out.find(b"\r\n\r\n", head)
+    if head < 0 or blank < 0:
+        break
+    many = int(out[head + 16:blank])
+    said = json.loads(out[blank + 4:blank + 4 + many])
+    at = blank + 4 + many
+    if said.get("method") == "textDocument/publishDiagnostics":
+        published.append(said["params"]["diagnostics"])
+if len(published) != 3 or not published[1]:
+    print("it was told %d lists, not a clean one, a wrong one and a clean "
+          "one" % len(published))
+elif published[2]:
+    print("a closed buffer kept %d mistakes" % len(published[2]))
+else:
+    print("yes")
+PY
+)
+if [ "$closing" != "yes" ]; then
+    complain "lsp: a closed buffer was not told it is clean: $closing"
+fi
+
 # And the module a declaration is under, written whole however long its name:
 # a copy into 256 bytes wrote `null` for a module named in more, which is a
 # declaration listed as under no module.

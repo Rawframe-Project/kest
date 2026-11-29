@@ -1569,11 +1569,28 @@ static void changed(Server *server, const KestJson *params) {
 // A file the client has closed is one this no longer has the text of, and the
 // disk has it again. The build goes with it when it was of that file, because
 // what it was built from has gone.
+//
+// And it is told it has nothing wrong with it, because a client keeps the last
+// list it was sent for a file until it is sent another: a buffer with a
+// mistake in it that was closed without being saved left that mistake on the
+// screen against a file whose saved copy does not have it. Another open file
+// that imports this one tells it what its saved copy has, as it tells every
+// file it reads and nobody has open.
 static void closed(Server *server) {
     Open *file = here(server);
     if (file == &server->nothing_open) {
         return;
     }
+    KestSaid out = {0};
+    kest_wire_say(&out,
+                  "{\"jsonrpc\":\"2.0\",\"method\":"
+                  "\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
+    kest_wire_text(&out, file->uri);
+    kest_wire_say(&out, ",\"diagnostics\":[]}}");
+    if (!out.broke && out.bytes != NULL) {
+        send(server, out.bytes, out.used);
+    }
+    kest_wire_let_go(&out);
     if (server->built != NULL && file->path != NULL &&
         strcmp(server->built, file->path) == 0) {
         kest_build_free(server->build);
