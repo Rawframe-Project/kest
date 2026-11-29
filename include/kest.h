@@ -1743,6 +1743,12 @@ bool kest_host_opened(const KestHost *host, const char *name);
 // `errors` in it that can be read to say it to. A larger one whose bytes past
 // what this library knows are not all nought is asking for something this
 // library cannot do, and is refused with `K0669` written to `errors`.
+//
+// So a field 1.x adds has to grow `sizeof`: one that fitted in what the
+// compiler left over at the end would make options of the same size that ask
+// for something, and a library that does not know it would read them as its
+// own and drop the setting without a word. None of these structs ends in
+// padding, on 32-bit or 64-bit, which the assertions after each hold.
 typedef struct {
     size_t size;
     // Where `std` lives -- a directory, with a separator after it or without,
@@ -1778,6 +1784,9 @@ typedef struct {
     // given; the count one that got through took is in `kest_build_work`.
     uint64_t work;
 } KestBuildOptions;
+_Static_assert(sizeof(KestBuildOptions) ==
+                   offsetof(KestBuildOptions, work) + sizeof(uint64_t),
+               "KestBuildOptions ends where its last field does");
 
 // Options with their size filled in, made where they are handed over: a host
 // names the settings it sets and the rest are nought, as in
@@ -1994,8 +2003,15 @@ typedef struct {
     // instructions it was proved from instead. Refused by name in the build's
     // report, like a door that is not bound. What this machine is to promise,
     // and how far each promise is kept, is SECURITY.md.
-    bool untrusted;
+    //
+    // Nought or one, and a whole word rather than a `bool` so the options end
+    // where it does: a `bool` here left seven bytes a setting added after it
+    // would have fitted in.
+    uint64_t untrusted;
 } KestStartOptions;
+_Static_assert(sizeof(KestStartOptions) ==
+                   offsetof(KestStartOptions, untrusted) + sizeof(uint64_t),
+               "KestStartOptions ends where its last field does");
 
 // The same for a machine: `kest_start(build, host,
 // KEST_START_OPTIONS(.limits = &limits, .untrusted = true))`.
