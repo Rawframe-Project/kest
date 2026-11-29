@@ -2,6 +2,13 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## 0.8.1 (2026-11-29)
+
+### Fixed
+
+- `kest lsp` completion offers each function and constant the way the open file writes it: the file's own names bare, and an imported module's behind the name it was imported as (`math.min`). It offered every name under its module's whole name, so `m.twice` for a file's own function and `std.math.min` for an imported one (warned about with `K0511`), and also offered names the file cannot reach: `std.math.Math.sqrt`, a door only `std.math` may call, and the names of modules the file does not import. A name shared by several functions is offered once, where it was offered once for each. ([#276](https://github.com/Rawframe-Project/kest/pull/276))
+- `kest lsp` sends an empty list of diagnostics for a buffer the editor closes. It sent nothing, so a mistake typed into a buffer that was closed without saving stayed in the editor against a file whose saved copy does not have it. ([#278](https://github.com/Rawframe-Project/kest/pull/278))
+
 ## 0.8.0 (2026-11-27)
 
 ### Changed
