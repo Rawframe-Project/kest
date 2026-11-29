@@ -9032,6 +9032,30 @@ esac
 if [ "$quiet_said" != 0 ]; then
     complain "run: what compiling took was said with KEST_SPENT unset"
 fi
+# And the two that say what was decided for each body: the IR pass, with what
+# it found to rewrite, under `KEST_IRSAY`, and the C backend under `KEST_CSAY`.
+# Nothing ran either, and what the IR pass counts is a walk of its own that
+# runs only when it is asked for. The pass says a body only when it found
+# something in it, and `squared` reads `n` twice.
+cat > "$scratch"/marking/summed.kest <<'KEST'
+fn squared(n: i32) -> i32 {
+    return n * n
+}
+
+fn main() -> i32 {
+    return squared(3) - 9
+}
+KEST
+irsay_said=$(KEST_IRSAY=1 "$kest" run "$scratch"/marking/summed.kest 2>&1 \
+             >/dev/null </dev/null | grep -c '^ir .* ops [0-9]* copies [0-9]*/[0-9]* .* reloads [0-9]*/[0-9]* ' || true)
+csay_said=$(KEST_CSAY=1 "$kest" emit --c "$scratch"/marking/summed.kest 2>&1 \
+            >/dev/null </dev/null | grep -c '^c .*: [0-9]* slots, [0-9]* deep, ' || true)
+unasked_said=$("$kest" emit --c "$scratch"/marking/summed.kest 2>&1 >/dev/null \
+               </dev/null | grep -c '^ir \|^c ' || true)
+if [ "$irsay_said" = 0 ] || [ "$csay_said" = 0 ] || [ "$unasked_said" != 0 ]; then
+    complain "run: KEST_IRSAY said $irsay_said bodies, KEST_CSAY said \
+$csay_said, and $unasked_said were said with neither set"
+fi
 
 # And the machine the command line makes for the names it drives, which is
 # sized from those names and not from the file they are in. One entry with no
