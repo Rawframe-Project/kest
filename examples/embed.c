@@ -5030,7 +5030,7 @@ int main(int argc, char **argv) {
             fprintf(stderr,
                     "what the program answered was written `%s` and this host "
                     "read %g out of it\n",
-                    room < 0 ? "" : digits, read_back);
+                    written ? digits : "", read_back);
             return 1;
         }
         printf("and read `%s` back as the number it was\n", digits);
