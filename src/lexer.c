@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if KEST_CHECKED
+#include <assert.h>
+#endif
 
 typedef struct {
     const char *text;
@@ -1103,6 +1106,19 @@ static void check_text(const KestSource *source, KestDiags *diags) {
     uint32_t at = 0;
     while (at < source->length) {
         unsigned char byte = (unsigned char)source->text[at];
+        // A printable byte, a tab or a line break: nearly every byte of a
+        // program is one, and no row of `UNSEEN` names any of them, so they
+        // go past the table rather than through it. The build that checks
+        // itself holds the table to that, so a row added for one of these
+        // stops it at the first file rather than being stepped over.
+        if ((byte >= 0x20 && byte < 0x7f) || byte == '\n' || byte == '\t' ||
+            byte == '\r') {
+#if KEST_CHECKED
+            assert(unseen_what(byte) == NULL);
+#endif
+            at++;
+            continue;
+        }
         if (byte < 0x80) {
             const char *control = unseen_what(byte);
             if (control != NULL) {
