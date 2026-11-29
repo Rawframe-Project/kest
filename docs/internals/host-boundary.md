@@ -6,12 +6,14 @@ How the C API in [`include/kest.h`](../../include/kest.h) is designed, and the r
 
 **One header, nothing beneath it.** A host includes `kest.h` and nothing else, and `libkest.a` needs only libc. `tools/check-header.sh` compiles a file that includes only the header and calls every function it declares, and links it against the library alone. The header is the common subset of C11 a host compiler accepts.
 
-**Every refusal says why, in the report.** A door that cannot do what it was asked answers its "no" value (false, NULL, -1, 0) and writes a diagnostic into the machine's report, or the build's for a door asked of a build, with the same code and shape a program's errors have. Two answers are deliberately silent:
+**Every refusal says why, in the report.** A door that cannot do what it was asked answers its "no" value (false, NULL, 0) and writes a diagnostic into the machine's report, or the build's for a door asked of a build, with the same code and shape a program's errors have. Two answers are deliberately silent:
 
-- a name a program does not define is -1 from `kest_entry`, because asking whether a program defines something is a question, not a mistake;
-- the end of a walk (`kest_build_extern`, `kest_entry_name`, `kest_entry_of` past the last) is NULL or -1 and says nothing, because reading a list to the end is how it is read.
+- a name a program does not define is false from `kest_entry`, because asking whether a program defines something is a question, not a mistake;
+- the end of a walk (`kest_build_extern`, `kest_entry_name`, `kest_entry_of` past the last) is NULL or false and says nothing, because reading a list to the end is how it is read.
 
 And `kest_host_bind` refusing a name already bound has no report to write into, since a host list is not a machine.
+
+**No answer shares a type with a real one.** A door whose answer may not exist (an entry, an offset, a length) answers `bool` and writes the answer through a parameter, never a -1 in the same type a caller could pass on without looking. On false it still writes the parameter: -1 to an entry, which `kest_call` refuses, and nought to an offset or a length, so a host that did not look reads a value rather than what its variable held before.
 
 **An answer that means nothing is not an answer a real function can give silently.** Where a value a real function could answer (zero arguments, an empty piece of text) is also what an invalid index answers, the report says which it was. A question about the program (how many functions, what a name is) is said once per machine, since the program does not change; a refusal about a call is said every time.
 

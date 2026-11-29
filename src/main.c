@@ -1277,11 +1277,13 @@ static bool drive_events(KestRuntime *runtime, KestBuild *build, int32_t count,
     // Found once. What a name means is a search, and a per-event crossing is
     // the shape that would pay for it a thousand times a frame. A name that
     // is declared and has nothing to call is `kest_entry`'s to explain.
-    int32_t bulk_at = drive_bulk ? kest_entry(runtime, bulk) : -1;
-    int32_t single_at = drive_single ? kest_entry(runtime, single) : -1;
+    int32_t bulk_at = -1;
+    int32_t single_at = -1;
+    bool bulk_found = drive_bulk && kest_entry(runtime, bulk, &bulk_at);
+    bool single_found = drive_single && kest_entry(runtime, single, &single_at);
 
     bool gives = bulk_gives;
-    if (bulk_at >= 0) {
+    if (bulk_found) {
         KestValue frame[1];
         KestValue lent = kest_borrow(runtime, events, (uint32_t)count, "i32",
                                      sizeof(int32_t));
@@ -1297,7 +1299,7 @@ static bool drive_events(KestRuntime *runtime, KestBuild *build, int32_t count,
     }
 
     gives = single_gives;
-    if (single_at >= 0) {
+    if (single_found) {
         int64_t total = 0;
         size_t peak = 0;
         for (int32_t i = 0; i < count; i++) {
@@ -1760,20 +1762,20 @@ static const char *result_text(KestRuntime *runtime, int32_t entry,
     if (!kest_type_has_text(type, without)) {
         return NULL;
     }
-    int64_t needed = kest_gave_text(runtime, entry, frame, buffer, room);
-    if (needed < 0) {
+    size_t needed = 0;
+    if (!kest_gave_text(runtime, entry, frame, buffer, room, &needed)) {
         return NULL;
     }
-    if ((size_t)needed + 1 <= room) {
+    if (needed + 1 <= room) {
         return buffer;
     }
     // Longer than the buffer this command carries, so it is asked again into
     // one that fits, which is what the number is for.
-    char *out = kest_arena_alloc(arena, (size_t)needed + 1, 1);
-    if (out == NULL) {
+    char *out = kest_arena_alloc(arena, needed + 1, 1);
+    if (out == NULL ||
+        !kest_gave_text(runtime, entry, frame, out, needed + 1, &needed)) {
         return NULL;
     }
-    kest_gave_text(runtime, entry, frame, out, (size_t)needed + 1);
     return out;
 }
 
@@ -3359,7 +3361,9 @@ static int run(const char *command, const char *executable, char **paths,
                     }
                     KestValue *frame =
                         KEST_ARENA_ARRAY(build->arena, KestValue, width + 1);
-                    int32_t entry = kest_entry(runtime, chosen->type->symbol);
+                    int32_t entry = -1;
+                    bool found =
+                        kest_entry(runtime, chosen->type->symbol, &entry);
                     // Through the door a host outside this library uses. What
                     // was typed is words, and the machine reads a word as the
                     // type the declaration says and copies what has to be
@@ -3378,21 +3382,20 @@ static int run(const char *command, const char *executable, char **paths,
                     if (frame == NULL) {
                         kest_diags_starve(&build->diags);
                         failed_to_choose = true;
-                    } else if (entry >= 0 &&
-                               !kest_takes_text(runtime, entry, frame,
-                                                width + 1,
-                                                (const char *const *)&paths[2],
-                                                chosen->type->param_count)) {
+                    } else if (found && !kest_takes_text(
+                                            runtime, entry, frame, width + 1,
+                                            (const char *const *)&paths[2],
+                                            chosen->type->param_count)) {
                         kest_report(runtime, stderr, KEST_FORM_TEXT);
                         failed_to_choose = true;
                     }
                     if (failed_to_choose) {
                         // Said already, and the shape below is what to do
                         // about a name rather than about a word.
-                    } else if (entry < 0) {
+                    } else if (!found) {
                         // A function that takes types has no body until a call
                         // asks for one, so there is nothing here to call. The
-                        // machine would say there is nothing at -1, which is
+                        // machine would say there is nothing there, which is
                         // true of the table and says nothing about the file.
                         KestSpan nowhere = {0, 0};
                         kest_diags_in(&build->diags, NULL);
@@ -3616,8 +3619,8 @@ static int run(const char *command, const char *executable, char **paths,
                                        "there was no room to count what this "
                                        "run does");
                     }
-                    int32_t at = kest_entry(runtime, entry);
-                    if (at < 0) {
+                    int32_t at = -1;
+                    if (!kest_entry(runtime, entry, &at)) {
                         // A file with nothing in it has no `main` for a
                         // different reason than a file full of functions, and
                         // the person who just made one wants to be told which

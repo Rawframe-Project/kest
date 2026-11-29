@@ -69,7 +69,8 @@ A host must never keep a pointer into what a handle holds: an array that grows m
 ```c
 uint32_t mark = kest_scratch_mark(runtime);
 kest_call(runtime, query, frame, room);
-kest_gave_text(runtime, query, frame, mine, sizeof(mine));
+size_t length = 0;
+kest_gave_text(runtime, query, frame, mine, sizeof(mine), &length);
 kest_scratch_rewind(runtime, mark);
 ```
 

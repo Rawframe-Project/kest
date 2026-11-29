@@ -47,7 +47,7 @@
 // numbers, or what any of them mean. It does not go up for a new function or
 // a new enum case added at the end, which a host built against the older
 // number does not know about and cannot be hurt by.
-#define KEST_ABI_VERSION 4
+#define KEST_ABI_VERSION 5
 
 // What deterministic code is held to, named and numbered. `deterministic` is a
 // promise about a profile rather than about arithmetic in the abstract: which
@@ -441,7 +441,7 @@ typedef enum {
     // other machine asked for more than it was given.
     KEST_REACH_VALUE,
     // The program defines no function of that name, which is the same news
-    // `kest_entry` gives with -1: a host asking about one it cannot call.
+    // `kest_entry` gives with false: a host asking about one it cannot call.
     KEST_REACH_NO_NAME,
     // There was no room to work it out. The answer is not that there is no
     // answer -- a host that frees something and asks again may be told one.
@@ -896,11 +896,16 @@ KestKept kest_kept_where(const KestRuntime *runtime, KestValue kept);
 bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
                uint32_t slots);
 
-// Where a function lives in this program, or -1 when there is none of that
-// name. Finding a name is a search over everything the program defines, so it
-// is done once and a frame calls by what it found. This is also how a host
-// asks whether the program defines something, which is why a name nothing
-// knows is -1 and nothing else: asking is allowed.
+// Where a function lives in this program, written to `entry`. Finding a name
+// is a search over everything the program defines, so it is done once and a
+// frame calls by what it found. This is also how a host asks whether the
+// program defines something, which is why a name nothing knows answers false
+// and says nothing: asking is allowed.
+//
+// False writes -1 to `entry`, which `kest_call` refuses, so a host that did
+// not look at the answer calls nothing rather than whatever was in its
+// variable. The doors below that answer through a parameter do the same: an
+// entry is -1 and an offset or a length nought when they answer false.
 //
 // Two names are here and still cannot be handed over, and those say why into
 // `kest_report`: a name that is several functions, because two may share one
@@ -916,12 +921,12 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
 // The name is the one the file writes. A file that says `module game.world`
 // registers its `spawn` as `world.spawn`, and this finds it either way.
 //
-// A name nothing knows is -1 and nothing else, and so is no name at all, a
-// NULL, for this and for `kest_entry_of`. That is the one answer at this
-// boundary that means no and says why nowhere, and it is the one where a host
-// asked a question rather than made a mistake: whether a program defines
-// something is what this is for. `kest_host_bind` is the other, and for a
-// different reason -- a host has no report to write into.
+// A name nothing knows is false and nothing else, and so is no name at all, a
+// NULL, for this and for `kest_entry_of`, and no `entry` to write to. That is
+// the one answer at this boundary that means no and says why nowhere, and it
+// is the one where a host asked a question rather than made a mistake: whether
+// a program defines something is what this is for. `kest_host_bind` is the
+// other, and for a different reason -- a host has no report to write into.
 //
 // What comes back is where a function lives *in this program*, so it belongs
 // to the build this machine was started from and to no other. A host that
@@ -933,10 +938,11 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
 // shape: `kest_frame_takes` and `kest_frame_layout` say what the function that
 // came back wants, and `examples/engine.c` asks both of every door it calls
 // across each of its reloads.
-int32_t kest_entry(KestRuntime *runtime, const char *name);
+bool kest_entry(KestRuntime *runtime, const char *name, int32_t *entry);
 
-// The one at `at` of the functions of that name, or -1 past the last. A name
-// that is one function is that function at nought and nothing after it.
+// The one at `at` of the functions of that name, written to `entry`, or false
+// past the last. A name that is one function is that function at nought and
+// nothing after it.
 //
 // This is what to walk when `kest_entry` says a name is several functions: a
 // host asks each of them what it takes, with `kest_frame_layout`, and calls
@@ -946,9 +952,10 @@ int32_t kest_entry(KestRuntime *runtime, const char *name);
 // as the ones it was written with. The refusal `kest_entry` gives spells them
 // out, for a host that would rather keep the name than walk again.
 //
-// -1 is past the last and nothing else: however many a name is, the walk
+// False is past the last and nothing else: however many a name is, the walk
 // reaches all of them.
-int32_t kest_entry_of(KestRuntime *runtime, const char *name, uint32_t at);
+bool kest_entry_of(KestRuntime *runtime, const char *name, uint32_t at,
+                   int32_t *entry);
 
 // The name the function at `entry` is compiled under, or NULL for an index
 // that is no function -- which is what ends a walk from zero of everything a
@@ -983,7 +990,7 @@ const char *kest_entry_wrote(KestRuntime *runtime, int32_t entry);
 // The four questions below all answer an index that is no function the way
 // they answer a real one that takes nothing, gives nothing, or has nothing
 // past its last argument: with nought or with NULL. `K0634` is what says
-// which, so a host that got -1 from `kest_entry` and asked anyway is told,
+// which, so a host that was told no by `kest_entry` and asked anyway is told,
 // rather than told about a function that takes and gives nothing.
 //
 // How many arguments this takes, and where the one at `which` starts in the
@@ -1111,28 +1118,28 @@ bool kest_takes_text(KestRuntime *runtime, int32_t entry, KestValue *frame,
 // `true`, `Door.Shut`, `State.Moving | State.Armed`. Text on its own is what it
 // holds and not the source that spells it.
 //
-// The number of bytes it needs, not counting the end, whatever `room` was --
-// the same answer `snprintf` gives, so a host that got a number too big for
-// its buffer asks again with one that fits. `out` holds as much as it can with
-// an end on it.
+// The number of bytes it needs, not counting the end, whatever `room` was, is
+// written to `length` -- the number `snprintf` answers, so a host that got a
+// number too big for its buffer asks again with one that fits. `out` holds as
+// much as it can with an end on it.
 //
 // This says what is in the frame rather than putting something there: a host
 // calls with `kest_call` and then asks. A frame nothing has been called with
-// is `K0632` and minus one, rather than a read of whatever the frame was made
+// is `K0632` and false, rather than a read of whatever the frame was made
 // out of. So is one whose text was written over after the call: an address
 // that is not this machine's, or a length running past the text there, is
 // refused before a byte of it is read, as `kest_call` refuses them.
 //
-// Nought less than nothing -- minus one -- for a function that gives nothing,
-// and for one that gives something the language has no text of its own for: a
-// struct, a run, a store, a reference. A host that wants those written walks
-// them with `kest_frame_gives` and writes what it finds, because what a
-// program means by them is the host's to decide. Which of the two it was is
-// `K0646` into `kest_report`, naming the type where there is one: the number
+// False for a function that gives nothing, and for one that gives something
+// the language has no text of its own for: a struct, a run, a store, a
+// reference. A host that wants those written walks them with
+// `kest_frame_gives` and writes what it finds, because what a program means by
+// them is the host's to decide. Which of the two it was is
+// `K0646` into `kest_report`, naming the type where there is one: the answer
 // says no and cannot say why, and an index that is no function is a third
-// thing that also answers minus one.
-int64_t kest_gave_text(KestRuntime *runtime, int32_t entry,
-                       const KestValue *frame, char *out, size_t room);
+// thing that also answers false. So is no `length` to write to.
+bool kest_gave_text(KestRuntime *runtime, int32_t entry, const KestValue *frame,
+                    char *out, size_t room, size_t *length);
 
 // How wide a frame has to be to call this: enough for what it takes and for
 // what it gives back, whichever is more.
@@ -1459,10 +1466,12 @@ KestRefusal kest_heap_refused_by(const KestRuntime *runtime);
 // a stack and a depth.
 void kest_allowed(const KestRuntime *runtime, KestLimits *limits);
 
-// Where a debugger stopped this machine, as an offset into the code of the
-// body it stopped in, or -1 for a machine that is not stopped. A machine stops
-// when it runs the one instruction nothing compiles to, which is what a
-// debugger writes over the first byte of an instruction it wants to stop at.
+// Where a debugger stopped this machine, written to `at` as an offset into the
+// code of the body it stopped in, or false for a machine that is not stopped.
+// `at` may be NULL for a host that only asks whether it stopped.
+// A machine stops when it runs the one instruction nothing compiles to, which
+// is what a debugger writes over the first byte of an instruction it wants to
+// stop at.
 //
 // A stopped machine is not finished and is not broken: its frames, its stack
 // and its heap are where they were, what a `scratch { }` opened is still open,
@@ -1479,10 +1488,11 @@ void kest_allowed(const KestRuntime *runtime, KestLimits *limits);
 // `kest_heap_reset`, `kest_scratch_mark`, `kest_scratch_rewind` and
 // `kest_heap_allow` -- refuse here the way they refuse inside a call. Freeing
 // the machine is the one way out that is not `kest_resume`.
-int64_t kest_stopped(const KestRuntime *runtime);
+bool kest_stopped(const KestRuntime *runtime, uint32_t *at);
 
-// Which body it stopped in, by the number `kest_entry` answers with, or -1.
-int32_t kest_stopped_in(const KestRuntime *runtime);
+// Which body it stopped in, by the number `kest_entry` writes, or false for a
+// machine that is not stopped.
+bool kest_stopped_in(const KestRuntime *runtime, int32_t *entry);
 
 // Carries on from where it stopped. The instruction the breakpoint was written
 // over is run first, so a debugger puts the byte back before calling this.
@@ -1512,7 +1522,9 @@ bool kest_resume(KestRuntime *runtime, KestValue *frame, uint32_t room);
 // left calls. `kest debug` compiles every call as a call.
 uint8_t *kest_code_of(KestRuntime *runtime, int32_t entry, uint32_t *count);
 
-// Where in the source the instruction at this offset came from, or -1. One per
+// Where in the source the instruction at this offset came from, written to
+// `offset` as a byte offset into the body's file, or false for an index that
+// is no function. One per
 // instruction, which is what makes a breakpoint at a line a breakpoint at an
 // instruction and what makes a stack trace say where.
 //
@@ -1521,7 +1533,8 @@ uint8_t *kest_code_of(KestRuntime *runtime, int32_t entry, uint32_t *count);
 // byte where a wider instruction was, and the walk past it is a walk through
 // the middle of instructions. Put back the bytes written over first and write
 // them again after, which is what `kest debug` does.
-int64_t kest_came_from(const KestRuntime *runtime, int32_t entry, uint32_t at);
+bool kest_came_from(const KestRuntime *runtime, int32_t entry, uint32_t at,
+                    uint32_t *offset);
 
 // Which file a body was written in: the path as the build read it, which is
 // the one every message about that body names. It lives as long as the build
@@ -1542,19 +1555,20 @@ bool kest_locate(const KestRuntime *runtime, int32_t entry, uint32_t offset,
 // back when the machine stops at the second. `at` has to be where an
 // instruction starts, which `kest_stopped`, `kest_frame_ip` and this answer.
 //
-// -1 for an index that is no function, for an `at` past the end, and for a
+// False for an index that is no function, for an `at` past the end, and for a
 // breakpoint at `at`: the byte a host wrote is one wide and the instruction
 // under it is not, and only the host knows what it wrote over. A host walking
 // a body for every line does it with the breakpoints out, as above.
-int64_t kest_next_at(const KestRuntime *runtime, int32_t entry, uint32_t at);
+bool kest_next_at(const KestRuntime *runtime, int32_t entry, uint32_t at,
+                  uint32_t *next);
 
 // How many frames deep the machine is, and what each is: `kest_frame_in` is
-// which body, by the number `kest_entry` answers with, and `kest_frame_ip` is
-// how far into its code it is. Nought frames for a machine that is not
-// running and not stopped.
+// which body, by the number `kest_entry` writes, and `kest_frame_ip` is how
+// far into its code it is. Nought frames for a machine that is not running and
+// not stopped, and false for a `deep` past the last.
 uint32_t kest_frames_deep(const KestRuntime *runtime);
-int32_t kest_frame_in(const KestRuntime *runtime, uint32_t deep);
-int64_t kest_frame_ip(const KestRuntime *runtime, uint32_t deep);
+bool kest_frame_in(const KestRuntime *runtime, uint32_t deep, int32_t *entry);
+bool kest_frame_ip(const KestRuntime *runtime, uint32_t deep, uint32_t *at);
 
 // One slot of one frame, for reading a local out of a stopped machine. False
 // past the last frame and past the slots that frame has.

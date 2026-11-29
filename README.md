@@ -88,9 +88,11 @@ A host builds a program, starts a machine and calls into it:
 
 KestBuild *build = kest_build("rules.kest", NULL, stderr, KEST_FORM_TEXT, 0);
 KestRuntime *vm = build ? kest_start(build, NULL, NULL) : NULL;
-int32_t damage = kest_entry(vm, "damage");
+int32_t damage;
 KestValue frame[4] = {{.integer = 80}, {.integer = 25}, {.integer = 5}};
-kest_call(vm, damage, frame, 4); // frame[0] holds the answer
+if (kest_entry(vm, "damage", &damage) && kest_call(vm, damage, frame, 4)) {
+    // frame[0] holds the answer
+}
 ```
 
 [Getting started](docs/user/getting-started.md) and [Embedding](docs/user/embedding.md) go through both.

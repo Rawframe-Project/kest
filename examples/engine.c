@@ -148,8 +148,7 @@ static const char *const door_names[DOORS] = {
 static bool doors_of(KestRuntime *runtime, const uint32_t was[DOORS],
                      int32_t found[DOORS], uint32_t wide[DOORS]) {
     for (size_t i = 0; i < DOORS; i++) {
-        found[i] = kest_entry(runtime, door_names[i]);
-        if (found[i] < 0) {
+        if (!kest_entry(runtime, door_names[i], &found[i])) {
             fprintf(stderr, "the program has no `%s` to call\n", door_names[i]);
             return false;
         }
@@ -524,10 +523,11 @@ static bool reload(Engine *engine, const char *path, const Saved *saved) {
         kest_build_free(candidate);
         return false;
     }
-    int32_t restore = kest_entry(fresh, "restore");
-    int32_t round = kest_entry(fresh, "round");
+    int32_t restore = -1;
+    int32_t round = -1;
     KestValue world[2] = {{0}, {0}};
-    if (restore < 0 || round < 0 ||
+    if (!kest_entry(fresh, "restore", &restore) ||
+        !kest_entry(fresh, "round", &round) ||
         !restore_into(fresh, restore, round, saved, world)) {
         // The candidate is discarded whole and the old machine has not been
         // touched: this host is exactly where it was before it tried.
@@ -582,10 +582,11 @@ static bool worlds_stay_apart(Engine *engine, const Saved *saved) {
         kest_build_report(engine->build, stderr, KEST_FORM_TEXT);
         return false;
     }
-    int32_t restore = kest_entry(other, "restore");
-    int32_t round = kest_entry(other, "round");
+    int32_t restore = -1;
+    int32_t round = -1;
     KestValue world[2] = {{0}, {0}};
-    bool made = restore >= 0 && round >= 0 &&
+    bool made = kest_entry(other, "restore", &restore) &&
+                kest_entry(other, "round", &round) &&
                 restore_into(other, restore, round, saved, world);
 
     // And the handle from the first machine, asked of the second. What comes
@@ -672,9 +673,10 @@ int main(int argc, char **argv) {
 
     // And a door that reads what the program hands it: text is bytes and a
     // length on this side of the boundary, whatever it is on the other.
-    int32_t named = kest_entry(engine.runtime, "named");
+    int32_t named = -1;
     KestValue saying[8] = {{0}};
-    if (named < 0 || !kest_call(engine.runtime, named, saying, 8) ||
+    if (!kest_entry(engine.runtime, "named", &named) ||
+        !kest_call(engine.runtime, named, saying, 8) ||
         saying[0].integer != 10) {
         kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
         fprintf(stderr, "a door handed text answered %lld\n",
@@ -690,11 +692,11 @@ int main(int argc, char **argv) {
     {
         size_t before = kest_heap_used(engine.runtime);
         uint32_t mark = kest_scratch_mark(engine.runtime);
-        int32_t describe = kest_entry(engine.runtime, "describe");
+        int32_t describe = -1;
         KestValue asking[8] = {{0}};
         asking[0] = engine.world[0];
         asking[1] = engine.world[1];
-        if (mark == 0 || describe < 0 ||
+        if (mark == 0 || !kest_entry(engine.runtime, "describe", &describe) ||
             !kest_call(engine.runtime, describe, asking, 8)) {
             kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
             fprintf(stderr, "a query would not run\n");
@@ -704,8 +706,9 @@ int main(int argc, char **argv) {
         // what a query answered: a handle of the machine's is gone when the
         // heap goes back, and bytes in a buffer of this host's own are not.
         char about[256];
-        if (kest_gave_text(engine.runtime, describe, asking, about,
-                           sizeof(about)) < 0 ||
+        size_t length = 0;
+        if (!kest_gave_text(engine.runtime, describe, asking, about,
+                            sizeof(about), &length) ||
             strncmp(about, "0 at ", 5) != 0) {
             kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
             fprintf(stderr, "a query answered `%s`\n", about);
@@ -740,10 +743,11 @@ int main(int argc, char **argv) {
 
     // And a door this host refuses at, which the program does not carry on
     // from.
-    int32_t refused = kest_entry(engine.runtime, "refused");
+    int32_t refused = -1;
     KestValue no[8] = {{0}};
     no[0].integer = 7;
-    if (refused < 0 || kest_call(engine.runtime, refused, no, 8)) {
+    if (!kest_entry(engine.runtime, "refused", &refused) ||
+        kest_call(engine.runtime, refused, no, 8)) {
         fprintf(stderr, "a host that refused was read as an answer\n");
         return 1;
     }

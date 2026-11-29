@@ -52,12 +52,13 @@ static void say_where(Debugger *held, int32_t entry, uint32_t at,
     }
     const KestSource *source = source_of(held, entry);
     as_it_was(held);
-    int64_t from = kest_came_from(held->runtime, entry, at);
+    uint32_t from = 0;
+    bool came = kest_came_from(held->runtime, entry, at, &from);
     as_it_is(held);
     uint32_t line = 0;
     uint32_t column = 0;
-    if (from >= 0 && source != NULL) {
-        kest_source_locate(source, (uint32_t)from, &line, &column);
+    if (came && source != NULL) {
+        kest_source_locate(source, from, &line, &column);
     }
     fprintf(held->out, "%s%s:%u:%u in %s\n", before,
             source == NULL ? "?" : source->path, line, column,
@@ -162,8 +163,10 @@ static void write_every_line(Debugger *held, int32_t entry) {
     bool first = true;
     as_it_was(held);
     for (uint32_t at = 0; at < many;) {
-        int64_t from = kest_came_from(held->runtime, entry, at);
-        uint32_t line = from < 0 ? 0 : line_of(held, entry, (uint32_t)from);
+        uint32_t from = 0;
+        uint32_t line = kest_came_from(held->runtime, entry, at, &from)
+                            ? line_of(held, entry, from)
+                            : 0;
         if (first || line != last) {
             write_one(held, entry, at, false);
             last = line;
@@ -179,10 +182,11 @@ static void write_every_line(Debugger *held, int32_t entry) {
 // one. A stop is not a refusal, so the two are told apart rather than both
 // reported.
 static KestDebugState carried_on(Debugger *held, bool went) {
-    if (kest_stopped(held->runtime) >= 0) {
-        int32_t in = kest_stopped_in(held->runtime);
-        int64_t at = kest_stopped(held->runtime);
-        say_where(held, in, (uint32_t)at, "stopped at ");
+    uint32_t at = 0;
+    if (kest_stopped(held->runtime, &at)) {
+        int32_t in = -1;
+        kest_stopped_in(held->runtime, &in);
+        say_where(held, in, at, "stopped at ");
         return KEST_DEBUG_STOPPED;
     }
     held->running = false;
@@ -207,14 +211,14 @@ static KestDebugState carried_on(Debugger *held, bool went) {
 // standing on one stops on it again and nothing moves. Answers whether one a
 // person asked for came out, so it can go back.
 static bool clear_where_it_stands(Debugger *held, Written *keeping) {
-    int64_t at = kest_stopped(held->runtime);
-    int32_t in = kest_stopped_in(held->runtime);
-    if (at < 0 || in < 0) {
+    uint32_t at = 0;
+    int32_t in = -1;
+    if (!kest_stopped(held->runtime, &at) ||
+        !kest_stopped_in(held->runtime, &in)) {
         return false;
     }
     for (uint32_t i = 0; i < held->count; i++) {
-        if (held->written[i].entry != in ||
-            held->written[i].at != (uint32_t)at) {
+        if (held->written[i].entry != in || held->written[i].at != at) {
             continue;
         }
         bool asked_for = held->written[i].asked_for;
@@ -230,9 +234,10 @@ static bool clear_where_it_stands(Debugger *held, Written *keeping) {
 // to the line it came from, and the patch that would have caught it is the one
 // that had to come out for the machine to move at all.
 static void write_the_next_one(Debugger *held) {
-    int64_t at = kest_stopped(held->runtime);
-    int32_t in = kest_stopped_in(held->runtime);
-    if (at < 0 || in < 0) {
+    uint32_t at = 0;
+    int32_t in = -1;
+    if (!kest_stopped(held->runtime, &at) ||
+        !kest_stopped_in(held->runtime, &in)) {
         return;
     }
     uint32_t many = 0;
@@ -240,8 +245,8 @@ static void write_the_next_one(Debugger *held) {
     if (code == NULL) {
         return;
     }
-    uint32_t wide = kest_op_wide(really_at(held, in, (uint32_t)at, code));
-    uint32_t after = (uint32_t)at + (wide == 0 ? 1 : wide);
+    uint32_t wide = kest_op_wide(really_at(held, in, at, code));
+    uint32_t after = at + (wide == 0 ? 1 : wide);
     if (after < many) {
         write_one(held, in, after, false);
     }
@@ -251,15 +256,15 @@ static void write_the_next_one(Debugger *held) {
 // moved. Nought and -1 for a machine that is not stopped.
 static void standing(Debugger *held, int32_t *in, uint32_t *line,
                      uint32_t *deep) {
-    *in = kest_stopped_in(held->runtime);
-    int64_t at = kest_stopped(held->runtime);
+    uint32_t at = 0;
+    bool stopped =
+        kest_stopped_in(held->runtime, in) && kest_stopped(held->runtime, &at);
     *deep = kest_frames_deep(held->runtime);
     as_it_was(held);
-    int64_t from = *in < 0 ? -1
-                           : kest_came_from(held->runtime, *in,
-                                            (uint32_t)(at < 0 ? 0 : at));
+    uint32_t from = 0;
+    bool came = stopped && kest_came_from(held->runtime, *in, at, &from);
     as_it_is(held);
-    *line = from < 0 ? 0 : line_of(held, *in, (uint32_t)from);
+    *line = came ? line_of(held, *in, from) : 0;
 }
 
 // One instruction of movement: everything that could be next is patched, the
@@ -275,7 +280,10 @@ static bool one_move(Debugger *held, bool into, Written *keeping,
         }
     } else {
         for (uint32_t i = 0; i < deep; i++) {
-            write_every_line(held, kest_frame_in(held->runtime, i));
+            int32_t in = -1;
+            if (kest_frame_in(held->runtime, i, &in)) {
+                write_every_line(held, in);
+            }
         }
     }
     write_the_next_one(held);
@@ -286,7 +294,7 @@ static bool one_move(Debugger *held, bool into, Written *keeping,
     }
     *went = kest_resume(held->runtime, held->answer, 8);
     take_the_steps_out(held);
-    return kest_stopped(held->runtime) >= 0;
+    return kest_stopped(held->runtime, NULL);
 }
 
 // To the next line. Into stops wherever the machine goes; over carries on
@@ -344,7 +352,7 @@ static KestDebugState let_it_go(Debugger *held) {
     Written keeping = {0, 0, 0, false};
     bool putting_back = false;
     bool went = false;
-    if (kest_stopped(held->runtime) >= 0) {
+    if (kest_stopped(held->runtime, NULL)) {
         if (!one_move(held, false, &keeping, &putting_back, &went)) {
             if (putting_back) {
                 write_one(held, keeping.entry, keeping.at, true);
@@ -380,11 +388,15 @@ static void say_frames(Debugger *held) {
         return;
     }
     for (uint32_t i = deep; i > 0; i--) {
-        int32_t in = kest_frame_in(held->runtime, i - 1);
-        int64_t at = kest_frame_ip(held->runtime, i - 1);
+        int32_t in = -1;
+        uint32_t at = 0;
+        if (!kest_frame_in(held->runtime, i - 1, &in) ||
+            !kest_frame_ip(held->runtime, i - 1, &at)) {
+            continue;
+        }
         char before[32];
         snprintf(before, sizeof(before), "  %s", i == deep ? "-> " : "   ");
-        say_where(held, in, at < 0 ? 0 : (uint32_t)at, before);
+        say_where(held, in, at, before);
     }
 }
 
@@ -523,9 +535,11 @@ static bool break_at(Debugger *held, const char *in, uint32_t wanted) {
         bool first = true;
         as_it_was(held);
         for (uint32_t at = 0; at < many;) {
-            int64_t from = kest_came_from(held->runtime, (int32_t)entry, at);
+            uint32_t from = 0;
             uint32_t line =
-                from < 0 ? 0 : line_of(held, (int32_t)entry, (uint32_t)from);
+                kest_came_from(held->runtime, (int32_t)entry, at, &from)
+                    ? line_of(held, (int32_t)entry, from)
+                    : 0;
             if ((first || line != last) && line == wanted) {
                 if (write_one(held, (int32_t)entry, at, true)) {
                     say_where(held, (int32_t)entry, at, "  breakpoint at ");
@@ -600,16 +614,19 @@ bool kest_debugger_frame(KestDebugger *held, uint32_t deep, const char **body,
     if (deep >= kest_frames_deep(held->runtime)) {
         return false;
     }
-    int32_t in = kest_frame_in(held->runtime, deep);
-    int64_t at = kest_frame_ip(held->runtime, deep);
+    int32_t in = -1;
+    uint32_t at = 0;
+    bool known = kest_frame_in(held->runtime, deep, &in) &&
+                 kest_frame_ip(held->runtime, deep, &at);
     const KestSource *source = source_of(held, in);
     as_it_was(held);
-    int64_t from = kest_came_from(held->runtime, in, at < 0 ? 0 : (uint32_t)at);
+    uint32_t from = 0;
+    bool came = known && kest_came_from(held->runtime, in, at, &from);
     as_it_is(held);
     *line = 0;
     *column = 0;
-    if (from >= 0 && source != NULL) {
-        kest_source_locate(source, (uint32_t)from, line, column);
+    if (came && source != NULL) {
+        kest_source_locate(source, from, line, column);
     }
     *path = source == NULL ? NULL : source->path;
     *body = in >= 0 && (uint32_t)in < held->build->module.count
@@ -752,8 +769,8 @@ int kest_debug_serve(KestBuild *build, KestRuntime *runtime, const char *entry,
     Debugger held;
     kest_debugger_open(&held, build, runtime, out);
 
-    int32_t start = kest_entry(runtime, entry);
-    if (start < 0) {
+    int32_t start = -1;
+    if (!kest_entry(runtime, entry, &start)) {
         fprintf(out, "this program has no `%s` to run\n", entry);
         return 1;
     }

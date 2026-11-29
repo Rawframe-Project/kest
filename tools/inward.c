@@ -144,9 +144,12 @@ int main(void) {
         return 2;
     }
 
-    int32_t one = kest_entry(runtime, "inside");
-    int32_t all = kest_entry(runtime, "many");
-    int32_t hop = kest_entry(runtime, "hopping");
+    int32_t one = -1;
+    kest_entry(runtime, "inside", &one);
+    int32_t all = -1;
+    kest_entry(runtime, "many", &all);
+    int32_t hop = -1;
+    kest_entry(runtime, "hopping", &hop);
     if (one < 0 || all < 0 || hop < 0) {
         fprintf(stderr, "the program this measures has no `inside`, `many` or "
                         "`hopping`\n");

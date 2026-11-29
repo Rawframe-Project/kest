@@ -1191,7 +1191,9 @@ int main(int argc, char **argv) {
         return 2;
     }
     KestValue frame[2] = {{0}};
-    if (kest_call(runtime, kest_entry(runtime, "main"), frame, 2)) {
+    int32_t main_at = -1;
+    kest_entry(runtime, "main", &main_at);
+    if (kest_call(runtime, main_at, frame, 2)) {
         printf("ran, answering %lld\n", (long long)frame[0].integer);
         return 0;
     }
@@ -1295,7 +1297,9 @@ int main(int argc, char **argv) {
         return 2;
     }
     KestValue frame[2] = {{0}};
-    if (kest_call(runtime, kest_entry(runtime, "main"), frame, 2)) {
+    int32_t main_at = -1;
+    kest_entry(runtime, "main", &main_at);
+    if (kest_call(runtime, main_at, frame, 2)) {
         return 3;
     }
     /* Which of the two refused it, said before the report so that a reader of
@@ -2649,12 +2653,15 @@ int main(int argc, char **argv) {
         KestRuntime *runtime =
             build == NULL ? NULL : kest_start(build, host, NULL);
         KestValue frame[2] = {{0}, {0}};
-        if (runtime == NULL ||
-            !kest_call(runtime, kest_entry(runtime, "word"), frame, 2)) {
+        int32_t word = -1;
+        int32_t heard = -1;
+        kest_entry(runtime, "word", &word);
+        kest_entry(runtime, "heard", &heard);
+        if (runtime == NULL || !kest_call(runtime, word, frame, 2)) {
             printf("not started\n");
             return 0;
         }
-        bool took = kest_call(runtime, kest_entry(runtime, "heard"), frame, 2);
+        bool took = kest_call(runtime, heard, frame, 2);
         printf("%s\n", took ? "taken" : "refused");
         if (!took) {
             kest_report(runtime, stdout, KEST_FORM_TEXT);

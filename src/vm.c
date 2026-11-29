@@ -7897,27 +7897,47 @@ KestRefusal kest_heap_refused_by(const KestRuntime *runtime) {
                                                         : KEST_REFUSED_MACHINE;
 }
 
-int64_t kest_stopped(const KestRuntime *runtime) {
-    if (runtime == NULL || runtime->stopped_at == NULL ||
-        runtime->frame_count == 0) {
-        return -1;
-    }
-    const Frame *frame = &runtime->frames[runtime->frame_count - 1];
-    return (int64_t)(runtime->stopped_at - frame->chunk->code);
-}
-
-int32_t kest_stopped_in(const KestRuntime *runtime) {
-    if (runtime == NULL || runtime->stopped_at == NULL ||
-        runtime->frame_count == 0) {
-        return -1;
-    }
-    const KestChunk *chunk = runtime->frames[runtime->frame_count - 1].chunk;
+// Which function a standing frame is running, by its index in the module: the
+// one walk `kest_stopped_in` and `kest_frame_in` both need.
+static bool entry_running(const KestRuntime *runtime, uint32_t deep,
+                          int32_t *entry) {
+    const KestChunk *chunk = runtime->frames[deep].chunk;
     for (uint32_t i = 0; i < runtime->module->count; i++) {
         if (runtime->module->functions[i] == chunk) {
-            return (int32_t)i;
+            *entry = (int32_t)i;
+            return true;
         }
     }
-    return -1;
+    return false;
+}
+
+bool kest_stopped(const KestRuntime *runtime, uint32_t *at) {
+    // No `at` is a host asking only whether, which is most of what this is
+    // asked: `kest_call` answered false and the host wants to know why.
+    if (at != NULL) {
+        *at = 0;
+    }
+    if (runtime == NULL || runtime->stopped_at == NULL ||
+        runtime->frame_count == 0) {
+        return false;
+    }
+    if (at != NULL) {
+        const Frame *frame = &runtime->frames[runtime->frame_count - 1];
+        *at = (uint32_t)(runtime->stopped_at - frame->chunk->code);
+    }
+    return true;
+}
+
+bool kest_stopped_in(const KestRuntime *runtime, int32_t *entry) {
+    if (entry == NULL) {
+        return false;
+    }
+    *entry = -1;
+    if (runtime == NULL || runtime->stopped_at == NULL ||
+        runtime->frame_count == 0) {
+        return false;
+    }
+    return entry_running(runtime, runtime->frame_count - 1, entry);
 }
 
 bool kest_resume(KestRuntime *runtime, KestValue *frame, uint32_t room) {
@@ -7953,15 +7973,21 @@ uint8_t *kest_code_of(KestRuntime *runtime, int32_t entry, uint32_t *count) {
     return chunk->code;
 }
 
-int64_t kest_came_from(const KestRuntime *runtime, int32_t entry, uint32_t at) {
+bool kest_came_from(const KestRuntime *runtime, int32_t entry, uint32_t at,
+                    uint32_t *offset) {
+    if (offset == NULL) {
+        return false;
+    }
+    *offset = 0;
     if (runtime == NULL || entry < 0 ||
         (uint32_t)entry >= runtime->module->count) {
-        return -1;
+        return false;
     }
     // Through the one walk that knows where an instruction starts, because
     // there is one origin an instruction and not one a byte,
     // so finding the one that covers an offset is a walk of the code.
-    return (int64_t)kest_chunk_origin(runtime->module->functions[entry], at);
+    *offset = kest_chunk_origin(runtime->module->functions[entry], at);
+    return true;
 }
 
 const char *kest_entry_source(const KestRuntime *runtime, int32_t entry) {
@@ -7989,10 +8015,15 @@ bool kest_locate(const KestRuntime *runtime, int32_t entry, uint32_t offset,
     return true;
 }
 
-int64_t kest_next_at(const KestRuntime *runtime, int32_t entry, uint32_t at) {
+bool kest_next_at(const KestRuntime *runtime, int32_t entry, uint32_t at,
+                  uint32_t *next) {
+    if (next == NULL) {
+        return false;
+    }
+    *next = 0;
     if (runtime == NULL || entry < 0 ||
         (uint32_t)entry >= runtime->module->count) {
-        return -1;
+        return false;
     }
     const KestChunk *chunk = runtime->module->functions[entry];
     // A breakpoint is one byte wide and the instruction under it is not, so
@@ -8001,9 +8032,10 @@ int64_t kest_next_at(const KestRuntime *runtime, int32_t entry, uint32_t at) {
     // it here has a breakpoint here, and the host that wrote it has the byte
     // it wrote over.
     if (at >= chunk->code_count || chunk->code[at] == (uint8_t)KEST_OP_STOP) {
-        return -1;
+        return false;
     }
-    return (int64_t)at + kest_op_wide(chunk->code[at]);
+    *next = at + kest_op_wide(chunk->code[at]);
+    return true;
 }
 
 bool kest_frame_at_address(const KestRuntime *runtime, uint32_t deep,
@@ -8023,25 +8055,28 @@ uint32_t kest_frames_deep(const KestRuntime *runtime) {
     return runtime == NULL ? 0 : runtime->frame_count;
 }
 
-int32_t kest_frame_in(const KestRuntime *runtime, uint32_t deep) {
+bool kest_frame_in(const KestRuntime *runtime, uint32_t deep, int32_t *entry) {
+    if (entry == NULL) {
+        return false;
+    }
+    *entry = -1;
     if (runtime == NULL || deep >= runtime->frame_count) {
-        return -1;
+        return false;
     }
-    const KestChunk *chunk = runtime->frames[deep].chunk;
-    for (uint32_t i = 0; i < runtime->module->count; i++) {
-        if (runtime->module->functions[i] == chunk) {
-            return (int32_t)i;
-        }
-    }
-    return -1;
+    return entry_running(runtime, deep, entry);
 }
 
-int64_t kest_frame_ip(const KestRuntime *runtime, uint32_t deep) {
+bool kest_frame_ip(const KestRuntime *runtime, uint32_t deep, uint32_t *at) {
+    if (at == NULL) {
+        return false;
+    }
+    *at = 0;
     if (runtime == NULL || deep >= runtime->frame_count) {
-        return -1;
+        return false;
     }
     const Frame *frame = &runtime->frames[deep];
-    return (int64_t)(frame->ip - frame->chunk->code);
+    *at = (uint32_t)(frame->ip - frame->chunk->code);
+    return true;
 }
 
 bool kest_frame_slot(const KestRuntime *runtime, uint32_t deep, uint16_t slot,
@@ -8075,12 +8110,13 @@ static KestProved frame_proved(const KestRuntime *runtime, uint32_t deep,
     if (runtime == NULL || deep >= runtime->frame_count) {
         return KEST_PROVED_UNKNOWN;
     }
-    int32_t in = kest_frame_in(runtime, deep);
-    int64_t at = kest_frame_ip(runtime, deep);
-    if (in < 0 || at < 0) {
+    int32_t in = -1;
+    uint32_t at = 0;
+    if (!kest_frame_in(runtime, deep, &in) ||
+        !kest_frame_ip(runtime, deep, &at)) {
         return KEST_PROVED_UNKNOWN;
     }
-    return kest_module_proved(runtime->module, (uint32_t)in, (uint32_t)at, slot,
+    return kest_module_proved(runtime->module, (uint32_t)in, at, slot,
                               runtime->own);
 }
 
@@ -8592,38 +8628,48 @@ static int32_t nth_named(const KestModule *module, const char *name,
     return -1;
 }
 
-int32_t kest_entry_of(KestRuntime *runtime, const char *name, uint32_t at) {
+bool kest_entry_of(KestRuntime *runtime, const char *name, uint32_t at,
+                   int32_t *entry) {
+    if (entry == NULL) {
+        return false;
+    }
+    *entry = -1;
     // No name is no function, the answer a name the program does not have
     // gets: read as one, it was a name read through nothing.
     if (runtime == NULL || name == NULL) {
-        return -1;
+        return false;
     }
     int32_t found = nth_named(runtime->module, name, at);
-    if (found >= 0) {
-        return found;
+    if (found < 0) {
+        char stack[256];
+        bool starved = false;
+        char *qualified = kest_module_qualify(runtime->module, name, stack,
+                                              sizeof stack, &starved);
+        if (qualified == NULL) {
+            return false;
+        }
+        found = nth_named(runtime->module, qualified, at);
+        kest_module_unqualify(qualified, stack);
     }
-    char stack[256];
-    bool starved = false;
-    char *qualified = kest_module_qualify(runtime->module, name, stack,
-                                          sizeof stack, &starved);
-    if (qualified == NULL) {
-        return -1;
-    }
-    found = nth_named(runtime->module, qualified, at);
-    kest_module_unqualify(qualified, stack);
-    return found;
+    *entry = found;
+    return found >= 0;
 }
 
-int32_t kest_entry(KestRuntime *runtime, const char *name) {
+bool kest_entry(KestRuntime *runtime, const char *name, int32_t *entry) {
+    if (entry == NULL) {
+        return false;
+    }
+    *entry = -1;
     if (runtime == NULL || name == NULL) {
-        return -1;
+        return false;
     }
     // A host writes what the file writes, and the file registered its names
     // under itself; which of the two spellings it is is `kest_module_entry`'s
     // to know, and every part of this project asks it the same way.
     int32_t found = kest_module_entry(runtime->module, name);
     if (found >= 0) {
-        return found;
+        *entry = found;
+        return true;
     }
     char stack[256];
     bool starved = false;
@@ -8633,13 +8679,13 @@ int32_t kest_entry(KestRuntime *runtime, const char *name) {
         // No memory to look for it under the module, which is not a name the
         // program does not have.
         kest_diags_starve(runtime->diags);
-        return -1;
+        return false;
     }
     if (!explain_entry(runtime, name) && qualified != NULL) {
         explain_entry(runtime, qualified);
     }
     kest_module_unqualify(qualified, stack);
-    return -1;
+    return false;
 }
 
 // Declared here because the walk that says there is nothing at an index is the
@@ -8867,17 +8913,21 @@ static TextHeld texts_held(Vm *rt, const KestType *type, const KestValue *slots,
     return TEXT_WHOLE;
 }
 
-int64_t kest_gave_text(KestRuntime *runtime, int32_t entry,
-                       const KestValue *frame, char *out, size_t room) {
+bool kest_gave_text(KestRuntime *runtime, int32_t entry, const KestValue *frame,
+                    char *out, size_t room, size_t *length) {
+    if (length == NULL) {
+        return false;
+    }
+    *length = 0;
     const KestChunk *chunk = frame_of(runtime, entry, NULL, 0);
     if (chunk == NULL) {
-        return -1;
+        return false;
     }
     KestSpan nothing = {0, 0};
     const char *called = chunk->wrote;
-    // Minus one used to be all three of these, said in silence: a host got a
-    // number that means no and a report that said nothing, and could not tell
-    // an index that is no function from a function with nothing to say.
+    // A plain no used to be all three of these, said in silence: a host got
+    // an answer that means no and a report that said nothing, and could not
+    // tell an index that is no function from a function with nothing to say.
     if (!chunk->returns_value) {
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0646", nothing,
                        "`%s` gives nothing back, so there is nothing to write",
@@ -8885,7 +8935,7 @@ int64_t kest_gave_text(KestRuntime *runtime, int32_t entry,
         kest_diags_suggest(runtime->diags,
                            "`kest_frame_gives` is NULL for a function that "
                            "gives nothing back, which is what to ask first");
-        return -1;
+        return false;
     }
     const KestType *type = runtime->module->layout_types[chunk->gives];
     // `kest_type_has_text` says which type it was that has none, and this is
@@ -8901,7 +8951,7 @@ int64_t kest_gave_text(KestRuntime *runtime, int32_t entry,
                            "walk it with `kest_frame_gives` and write what is "
                            "there: what a store or a reference means is what "
                            "is behind it, which is the host's to decide");
-        return -1;
+        return false;
     }
 
     // Nothing in the slot is a frame that has not been called with, which is
@@ -8921,7 +8971,7 @@ int64_t kest_gave_text(KestRuntime *runtime, int32_t entry,
         kest_diags_suggest(runtime->diags,
                            "call it with `kest_call` first; this says what is "
                            "there rather than putting something there");
-        return -1;
+        return false;
     }
 
     // And the text in it, which is an address and a length the host may have
@@ -8941,7 +8991,7 @@ int64_t kest_gave_text(KestRuntime *runtime, int32_t entry,
         kest_diags_suggest(runtime->diags,
                            "this says what a call left in the frame; ask "
                            "before writing anything else into it");
-        return -1;
+        return false;
     }
     case TEXT_NO_ROOM: {
         KestSpan nowhere = {0, 0};
@@ -8950,7 +9000,7 @@ int64_t kest_gave_text(KestRuntime *runtime, int32_t entry,
                        "slot %u of the frame holds text from the program's "
                        "own, and there is no room to find which",
                        slot);
-        return -1;
+        return false;
     }
     case TEXT_TOO_LONG: {
         KestSpan nowhere = {0, 0};
@@ -8963,7 +9013,7 @@ int64_t kest_gave_text(KestRuntime *runtime, int32_t entry,
         kest_diags_suggest(runtime->diags,
                            "this says what a call left in the frame; ask "
                            "before writing anything else into it");
-        return -1;
+        return false;
     }
     }
 
@@ -8982,7 +9032,8 @@ int64_t kest_gave_text(KestRuntime *runtime, int32_t entry,
         }
         out[fits] = '\0';
     }
-    return (int64_t)needed;
+    *length = needed;
+    return true;
 }
 
 const KestLayout *kest_frame_layout(KestRuntime *runtime, int32_t entry,

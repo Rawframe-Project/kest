@@ -440,7 +440,8 @@ static void weigh_from_inside(KestValue *frame, KestRuntime *runtime,
     if (weighing_how != 0) {
         // Ten calls deep and then arithmetic that cannot be done, which is the
         // deepest refusal this program has.
-        int32_t deepest = kest_entry(runtime, "tickWorld");
+        int32_t deepest = -1;
+        kest_entry(runtime, "tickWorld", &deepest);
         uint8_t *code = NULL;
         uint8_t was = 0;
         uint32_t many = 0;
@@ -458,7 +459,7 @@ static void weigh_from_inside(KestValue *frame, KestRuntime *runtime,
         }
         KestValue sharing[2] = {{0}};
         weighing_went = kest_call(runtime, deepest, sharing, 2) ? 1 : 0;
-        weighing_stopped = kest_stopped(runtime) >= 0 ? 1 : 0;
+        weighing_stopped = kest_stopped(runtime, NULL) ? 1 : 0;
         if (weighing_how == 2 && code != NULL) {
             code[0] = was;
         }
@@ -2246,9 +2247,12 @@ static bool text_as_long_as_it_says(void) {
         return false;
     }
     KestRuntime *rt = kest_start(build, host, NULL);
-    int32_t hears = rt == NULL ? -1 : kest_entry(rt, "heard");
-    int32_t tells = rt == NULL ? -1 : kest_entry(rt, "told");
-    int32_t says = rt == NULL ? -1 : kest_entry(rt, "word");
+    int32_t hears = -1;
+    kest_entry(rt, "heard", &hears);
+    int32_t tells = -1;
+    kest_entry(rt, "told", &tells);
+    int32_t says = -1;
+    kest_entry(rt, "word", &says);
     KestValue frame[2] = {{0}, {0}};
     // Cut short is a piece of what is there, which is what a program cutting
     // text makes, and it is read as long as it says.
@@ -2328,13 +2332,15 @@ static bool text_as_long_as_it_says(void) {
     // wherever the address slot pointed. What the call left is written out;
     // the program's own text said to be longer, heap text said to be longer,
     // and an address of the host's own are refused before a byte is read.
-    int32_t echoes = kest_entry(rt, "again");
+    int32_t echoes = -1;
+    kest_entry(rt, "again", &echoes);
     char written[64];
     frame[0].text = kept;
     frame[1].integer = 4;
+    size_t wrote = 0;
     if (echoes < 0 || !kest_call(rt, echoes, frame, 2) ||
-        kest_gave_text(rt, echoes, frame, written, sizeof written) != 4 ||
-        strcmp(written, "kept") != 0) {
+        !kest_gave_text(rt, echoes, frame, written, sizeof written, &wrote) ||
+        wrote != 4 || strcmp(written, "kept") != 0) {
         kest_report(rt, stderr, KEST_FORM_TEXT);
         fprintf(stderr, "what a call gave back was not written\n");
         return false;
@@ -2347,8 +2353,9 @@ static bool text_as_long_as_it_says(void) {
     for (int i = 0; i < 3; i++) {
         frame[0].text = over[i];
         frame[1].integer = over_long[i];
-        if (kest_gave_text(rt, echoes, frame, written, sizeof written) != -1 ||
-            !said_that(rt, "K0632", over_why[i])) {
+        if (kest_gave_text(rt, echoes, frame, written, sizeof written,
+                           &wrote) ||
+            wrote != 0 || !said_that(rt, "K0632", over_why[i])) {
             fprintf(stderr,
                     "a frame written over after the call was read as "
                     "what it gave back (%d)\n",
@@ -2447,7 +2454,10 @@ static bool named_nothing(void) {
     }
     const KestLayout *laid = NULL;
     int32_t row[1] = {0};
-    if (kest_entry(rt, NULL) != -1 || kest_entry_of(rt, NULL, 0) != -1 ||
+    int32_t named = 0;
+    int32_t nth = 0;
+    if (kest_entry(rt, NULL, &named) || named != -1 ||
+        kest_entry_of(rt, NULL, 0, &nth) || nth != -1 ||
         kest_build_layout(build, NULL, &laid) != 0 || laid != NULL) {
         fprintf(stderr, "a door asked about no name found something\n");
         return false;
@@ -2513,8 +2523,9 @@ static bool built_from_files_handed_over(void) {
         kest_build_from(files, 2, "lib/", stderr, KEST_FORM_TEXT, 0);
     KestRuntime *rt = build == NULL ? NULL : kest_start(build, NULL, NULL);
     KestValue frame[2] = {{0}};
-    if (rt == NULL || !kest_call(rt, kest_entry(rt, "main"), frame, 2) ||
-        frame[0].integer != 42) {
+    int32_t main_at = -1;
+    if (!kest_entry(rt, "main", &main_at) ||
+        !kest_call(rt, main_at, frame, 2) || frame[0].integer != 42) {
         fprintf(stderr, "a program handed over did not answer 42\n");
         return false;
     }
@@ -2627,7 +2638,8 @@ static bool answered_with_what_it_gave(void) {
     unsigned char block[4] = {1, 2, 3, 4};
     answering.lent =
         rt == NULL ? (KestValue){0} : kest_borrow(rt, block, 4, "u8", 1);
-    int32_t count = rt == NULL ? -1 : kest_entry(rt, "count");
+    int32_t count = -1;
+    kest_entry(rt, "count", &count);
     KestValue frame[2] = {{0}};
     answering.how = 0;
     if (answering.lent.object == NULL || count < 0 ||
@@ -2715,9 +2727,12 @@ static bool numbers_it_could_not_make(void) {
         return false;
     }
     KestRuntime *rt = kest_start(build, host, NULL);
-    int32_t asked = rt == NULL ? -1 : kest_entry(rt, "asked");
-    int32_t felt = rt == NULL ? -1 : kest_entry(rt, "felt");
-    int32_t aged = rt == NULL ? -1 : kest_entry(rt, "aged");
+    int32_t asked = -1;
+    kest_entry(rt, "asked", &asked);
+    int32_t felt = -1;
+    kest_entry(rt, "felt", &felt);
+    int32_t aged = -1;
+    kest_entry(rt, "aged", &aged);
     KestValue frame[5] = {{0}};
     if (asked < 0 || felt < 0 || aged < 0 || !kest_call(rt, asked, frame, 5) ||
         frame[0].integer != 1) {
@@ -3892,7 +3907,8 @@ int main(int argc, char **argv) {
                             "start\n");
             return 1;
         }
-        int32_t fills = kest_entry(filling, "filling");
+        int32_t fills = -1;
+        kest_entry(filling, "filling", &fills);
         KestValue asking[4] = {{0}};
         asking[0].integer = 40;
         if (fills < 0 || kest_call(filling, fills, asking, 4)) {
@@ -4104,13 +4120,14 @@ int main(int argc, char **argv) {
     // and what the checks below read is what the program's own calls left in
     // it. A door refusing what it was handed is an answer; what is looked for
     // is a report from the sanitisers.
-    int32_t hostile = kest_entry(engine.runtime, "hostile");
+    int32_t hostile = -1;
+    kest_entry(engine.runtime, "hostile", &hostile);
     if (hostile >= 0) {
         // The door that asks the program back asks it by the entry this host
         // looks up for the machine it runs, which is set further down for the
         // run below: without it, the first run of this found the door asking
         // for a function at -1.
-        decider.rule = kest_entry(engine.runtime, "rule");
+        kest_entry(engine.runtime, "rule", &decider.rule);
         KestValue answer[8];
         memset(answer, 0, sizeof answer);
         if (!kest_call(engine.runtime, hostile, answer,
@@ -4124,7 +4141,8 @@ int main(int argc, char **argv) {
         for (int64_t at = 0; at < calls; at++) {
             char name[32];
             snprintf(name, sizeof name, "hostile%lld", (long long)at);
-            int32_t one = kest_entry(engine.runtime, name);
+            int32_t one = -1;
+            kest_entry(engine.runtime, name, &one);
             memset(answer, 0, sizeof answer);
             if (one >= 0 && kest_call(engine.runtime, one, answer,
                                       sizeof answer / sizeof answer[0])) {
@@ -4362,7 +4380,7 @@ int main(int argc, char **argv) {
     // every one of them about a question the host was right to ask. The walk
     // ends in silence; asking for a name that is not there at all does not,
     // and that half is held further down.
-    decider.rule = kest_entry(engine.runtime, "rule");
+    kest_entry(engine.runtime, "rule", &decider.rule);
 
     for (size_t i = 0; i < sizeof(wanted) / sizeof(wanted[0]); i++) {
         // Found once, at the start. What a name means is a search over
@@ -4373,12 +4391,13 @@ int main(int argc, char **argv) {
         // the second one says whether this is such a name without asking for
         // an index that is not there. This host means the one that takes a
         // `Point`, so it walks them and asks each what it takes.
-        if (kest_entry_of(engine.runtime, wanted[i].name, 1) >= 0) {
+        int32_t another = -1;
+        if (kest_entry_of(engine.runtime, wanted[i].name, 1, &another)) {
             engine.entry[i] = -1;
             for (uint32_t at = 0; engine.entry[i] < 0; at++) {
-                int32_t candidate =
-                    kest_entry_of(engine.runtime, wanted[i].name, at);
-                if (candidate < 0) {
+                int32_t candidate = -1;
+                if (!kest_entry_of(engine.runtime, wanted[i].name, at,
+                                   &candidate)) {
                     break;
                 }
                 const KestLayout *first =
@@ -4390,7 +4409,7 @@ int main(int argc, char **argv) {
                 }
             }
         } else {
-            engine.entry[i] = kest_entry(engine.runtime, wanted[i].name);
+            kest_entry(engine.runtime, wanted[i].name, &engine.entry[i]);
         }
         // And what the walk said, which is nothing, whatever it found. A host
         // walks this for every name it looks up and most names are one
@@ -4406,8 +4425,10 @@ int main(int argc, char **argv) {
         // walk exists to avoid: a name that is several functions has no one
         // index, and a host that asks anyway is told so rather than given the
         // first of them. Asked here because this is where a host meets it.
-        if (kest_entry_of(engine.runtime, wanted[i].name, 1) >= 0) {
-            if (kest_entry(engine.runtime, wanted[i].name) >= 0) {
+        int32_t second = -1;
+        if (kest_entry_of(engine.runtime, wanted[i].name, 1, &second)) {
+            int32_t one = -1;
+            if (kest_entry(engine.runtime, wanted[i].name, &one)) {
                 fprintf(stderr,
                         "`%s` is several functions and one index came "
                         "back for it\n",
@@ -4513,10 +4534,11 @@ int main(int argc, char **argv) {
     // back is the room they need.
     char said[32];
     char mine[32];
-    int64_t room = kest_gave_text(engine.runtime, engine.entry[STEP],
-                                  engine.frame, said, sizeof(said));
+    size_t room = 0;
+    bool step_said = kest_gave_text(engine.runtime, engine.entry[STEP],
+                                    engine.frame, said, sizeof(said), &room);
     snprintf(mine, sizeof(mine), "%lld", (long long)engine.frame[0].integer);
-    if (room < 0 || (size_t)room >= sizeof(said) || strcmp(said, mine) != 0) {
+    if (!step_said || room >= sizeof(said) || strcmp(said, mine) != 0) {
         fprintf(stderr, "what came back reads as `%s` and is %s\n", said, mine);
         return 1;
     }
@@ -4527,9 +4549,10 @@ int main(int argc, char **argv) {
     // -- so this asks twice, either side of the swap above, and the answer is
     // the host's own words about what it is doing.
     char about[32];
+    size_t about_length = 0;
     if (!asks(&engine, UNDER) ||
-        kest_gave_text(engine.runtime, engine.entry[UNDER], engine.frame, about,
-                       sizeof(about)) < 0) {
+        !kest_gave_text(engine.runtime, engine.entry[UNDER], engine.frame,
+                        about, sizeof(about), &about_length)) {
         kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
         return 1;
     }
@@ -4543,12 +4566,13 @@ int main(int argc, char **argv) {
     // here rather than refused somewhere.
     char apart_about[32];
     KestValue apart_frame[6] = {{0}};
-    int32_t apart_under = kest_entry(apart_at, "under");
+    int32_t apart_under = -1;
+    kest_entry(apart_at, "under", &apart_under);
     if (apart_under < 0 ||
         !kest_call(apart_at, apart_under, apart_frame,
                    sizeof(apart_frame) / sizeof(apart_frame[0])) ||
-        kest_gave_text(apart_at, apart_under, apart_frame, apart_about,
-                       sizeof(apart_about)) < 0) {
+        !kest_gave_text(apart_at, apart_under, apart_frame, apart_about,
+                        sizeof(apart_about), &about_length)) {
         kest_report(apart_at, stderr, KEST_FORM_TEXT);
         return 1;
     }
@@ -4581,8 +4605,8 @@ int main(int argc, char **argv) {
     // And the machine runs on, so the next answer is read the same as the one
     // before the refusal.
     if (!asks(&engine, UNDER) ||
-        kest_gave_text(engine.runtime, engine.entry[UNDER], engine.frame, about,
-                       sizeof(about)) < 0) {
+        !kest_gave_text(engine.runtime, engine.entry[UNDER], engine.frame,
+                        about, sizeof(about), &about_length)) {
         kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
         return 1;
     }
@@ -4657,10 +4681,10 @@ int main(int argc, char **argv) {
     // rather than inventing one. What the host wants of a store, only the host
     // knows. This is the shape that reads that message, since a struct
     // writes itself, so the message is read here rather than only the
-    // answer: minus one on its own is what a host cannot tell apart from an
+    // answer: false on its own is what a host cannot tell apart from an
     // index that is no function.
     if (kest_gave_text(engine.runtime, engine.entry[CREATE], engine.frame, said,
-                       sizeof(said)) >= 0) {
+                       sizeof(said), &room)) {
         fprintf(stderr, "a store has no text and something wrote one\n");
         return 1;
     }
@@ -4764,7 +4788,8 @@ int main(int argc, char **argv) {
     // can ask the program for. `Io.write` is this host's own binding read the
     // other way round, and a host that asks for it has the two directions
     // confused -- which is the mistake this whole boundary is shaped to say.
-    if (kest_entry(engine.runtime, "Io.write") >= 0) {
+    int32_t asked_bound = -1;
+    if (kest_entry(engine.runtime, "Io.write", &asked_bound)) {
         fprintf(stderr, "a name the program asks the host for came back as "
                         "something to call\n");
         return 1;
@@ -4779,7 +4804,7 @@ int main(int argc, char **argv) {
     // handed back -- which is what a host polling for a name it might have was
     // paying every frame.
     size_t after_saying = kest_build_cost(build);
-    if (kest_entry(engine.runtime, "Io.write") >= 0 ||
+    if (kest_entry(engine.runtime, "Io.write", &asked_bound) ||
         kest_build_cost(build) != after_saying ||
         !said_nothing(engine.runtime, "the same name asked for twice")) {
         fprintf(stderr,
@@ -4919,8 +4944,8 @@ int main(int argc, char **argv) {
     // name and the other function under it.
     int32_t by_words = -1;
     for (uint32_t at = 0; by_words < 0; at++) {
-        int32_t candidate = kest_entry_of(engine.runtime, "lengthOf", at);
-        if (candidate < 0) {
+        int32_t candidate = -1;
+        if (!kest_entry_of(engine.runtime, "lengthOf", at, &candidate)) {
             break;
         }
         const KestLayout *first =
@@ -4994,11 +5019,13 @@ int main(int argc, char **argv) {
     {
         char digits[64];
         double answered = engine.frame[0].real;
-        int64_t room = kest_gave_text(engine.runtime, engine.entry[LENGTH_OF],
-                                      engine.frame, digits, sizeof(digits));
+        size_t room = 0;
+        bool written =
+            kest_gave_text(engine.runtime, engine.entry[LENGTH_OF],
+                           engine.frame, digits, sizeof(digits), &room);
         char *after = NULL;
-        double read_back = room < 0 ? 0.0 : strtod(digits, &after);
-        if (room < 0 || after == digits || *after != '\0' ||
+        double read_back = written ? strtod(digits, &after) : 0.0;
+        if (!written || after == digits || *after != '\0' ||
             (float)read_back != (float)answered) {
             fprintf(stderr,
                     "what the program answered was written `%s` and this host "
@@ -5087,7 +5114,8 @@ int main(int argc, char **argv) {
         // ten deep that ends in arithmetic, and what comes back is what a
         // diagnostic holds and a count of the rest. Held here because the
         // command line was the only thing that had ever seen it.
-        int32_t deepest = kest_entry(engine.runtime, "tickWorld");
+        int32_t deepest = -1;
+        kest_entry(engine.runtime, "tickWorld", &deepest);
         KestValue sharing[2] = {{0}};
         if (deepest < 0 || kest_call(engine.runtime, deepest, sharing, 2)) {
             fprintf(stderr, "a run of calls ten deep divided by nothing and "
@@ -5114,7 +5142,8 @@ int main(int argc, char **argv) {
     // each what it takes -- the same walk that tells two functions of one name
     // apart, over two that were written once.
     {
-        if (kest_entry(engine.runtime, "pick") >= 0) {
+        int32_t picked = -1;
+        if (kest_entry(engine.runtime, "pick", &picked)) {
             fprintf(stderr, "a function of two copies had one index\n");
             return 1;
         }
@@ -5129,7 +5158,7 @@ int main(int argc, char **argv) {
         // A host that looks for an optional entry every frame is asking a
         // question, not making something happen.
         size_t named_once = kest_build_cost(build);
-        if (kest_entry(engine.runtime, "pick") >= 0 ||
+        if (kest_entry(engine.runtime, "pick", &picked) ||
             kest_build_cost(build) != named_once ||
             !said_nothing(engine.runtime, "a generic name asked for twice")) {
             fprintf(stderr,
@@ -5141,8 +5170,8 @@ int main(int argc, char **argv) {
         int32_t whole = -1;
         uint32_t copies = 0;
         for (uint32_t at = 0;; at++) {
-            int32_t one = kest_entry_of(engine.runtime, "pick", at);
-            if (one < 0) {
+            int32_t one = -1;
+            if (!kest_entry_of(engine.runtime, "pick", at, &one)) {
                 break;
             }
             copies++;
@@ -5187,9 +5216,10 @@ int main(int argc, char **argv) {
             if (strncmp(what, "examples.embed.pick#", 20) == 0) {
                 picks++;
             }
-            if (kest_entry(engine.runtime, what) != at) {
+            int32_t asked = -1;
+            if (!kest_entry(engine.runtime, what, &asked) || asked != at) {
                 fprintf(stderr, "`%s` is at %d and asking for it gave %d\n",
-                        what, at, kest_entry(engine.runtime, what));
+                        what, at, asked);
                 return 1;
             }
         }
@@ -5316,7 +5346,8 @@ int main(int argc, char **argv) {
         // name yet, so it is quiet because the walk ends quietly and not
         // because it has said its piece already.
         for (uint32_t at = 0;; at++) {
-            if (kest_entry_of(other, "pick", at) < 0) {
+            int32_t walked = -1;
+            if (!kest_entry_of(other, "pick", at, &walked)) {
                 break;
             }
         }
@@ -5329,9 +5360,10 @@ int main(int argc, char **argv) {
         // twice, so it names one place; `lengthOf` is two functions of a name
         // and it names both. Asked of the machine that has not been told,
         // because each of these is said once.
-        if (kest_entry(other, "pick") >= 0 ||
+        int32_t several = -1;
+        if (kest_entry(other, "pick", &several) ||
             !said_in_both(other, "embed.kest:188", "ask for one of them") ||
-            kest_entry(other, "lengthOf") >= 0 ||
+            kest_entry(other, "lengthOf", &several) ||
             !said_in_both(other, "embed.kest:149", "embed.kest:168")) {
             fprintf(stderr, "a name that is several functions said where none "
                             "of them is\n");
@@ -5359,7 +5391,9 @@ int main(int argc, char **argv) {
         // And the same one by the name it was compiled under, which is what
         // the refusal above spelled out. A host that keeps the name does not
         // have to walk again.
-        if (kest_entry(engine.runtime, "pick#T,T,bool$i32") != whole) {
+        int32_t spelled = -1;
+        if (!kest_entry(engine.runtime, "pick#T,T,bool$i32", &spelled) ||
+            spelled != whole) {
             fprintf(stderr, "the name a copy is compiled under found "
                             "another one\n");
             return 1;
@@ -5367,11 +5401,12 @@ int main(int argc, char **argv) {
         const char *given[3] = {"3", "4", "true"};
         uint32_t room = sizeof(engine.frame) / sizeof(engine.frame[0]);
         char said[32];
+        size_t spelled_length = 0;
         if (!kest_takes_text(engine.runtime, whole, engine.frame, room, given,
                              3) ||
             !kest_call(engine.runtime, whole, engine.frame, room) ||
-            kest_gave_text(engine.runtime, whole, engine.frame, said,
-                           sizeof(said)) < 0) {
+            !kest_gave_text(engine.runtime, whole, engine.frame, said,
+                            sizeof(said), &spelled_length)) {
             kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
             return 1;
         }
@@ -5457,9 +5492,9 @@ int main(int argc, char **argv) {
         // with `kest_frame_gives`, which is the paragraph below. What has no
         // text is what holds a handle, and a store above is asked exactly that.
         char said[64];
-        int64_t as_words = kest_gave_text(engine.runtime, engine.entry[MOVED],
-                                          engine.frame, said, sizeof(said));
-        if (as_words < 0) {
+        size_t as_words = 0;
+        if (!kest_gave_text(engine.runtime, engine.entry[MOVED], engine.frame,
+                            said, sizeof(said), &as_words)) {
             kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
             fprintf(stderr, "a shape has words now and this had none\n");
             return 1;
@@ -5472,7 +5507,7 @@ int main(int argc, char **argv) {
         // nothing back has nothing to say, which is not the same as having
         // nothing to say it with.
         if (kest_gave_text(engine.runtime, engine.entry[PUT_RECORD],
-                           engine.frame, said, sizeof(said)) >= 0) {
+                           engine.frame, said, sizeof(said), &as_words)) {
             fprintf(stderr, "a function that gives nothing wrote something\n");
             return 1;
         }
@@ -5976,8 +6011,10 @@ int main(int argc, char **argv) {
     // back is the same the other way. They are two kinds now, and the two
     // members are two answers.
     {
-        int32_t says = kest_entry(engine.runtime, "under");
-        int32_t lends = kest_entry(engine.runtime, "ownArray");
+        int32_t says = -1;
+        kest_entry(engine.runtime, "under", &says);
+        int32_t lends = -1;
+        kest_entry(engine.runtime, "ownArray", &lends);
         const KestLayout *of_text = kest_frame_gives(engine.runtime, says);
         const KestLayout *of_handle = kest_frame_gives(engine.runtime, lends);
         if (says < 0 || lends < 0 || of_text == NULL || of_handle == NULL ||
@@ -6515,8 +6552,10 @@ int main(int argc, char **argv) {
     // way of being told.
     {
         char nothing_said[8];
+        size_t nothing_length = 0;
         if (kest_gave_text(engine.runtime, engine.entry[STEP], NULL,
-                           nothing_said, sizeof(nothing_said)) >= 0) {
+                           nothing_said, sizeof(nothing_said),
+                           &nothing_length)) {
             fprintf(stderr, "a frame that was never made had something in "
                             "it\n");
             return 1;
@@ -7461,8 +7500,10 @@ int main(int argc, char **argv) {
     // machines from one build never stamp a place the same -- so a reference
     // from over there names nothing here.
     KestValue theirs_frame[6] = {{0}};
-    int32_t their_create = kest_entry(other, "create");
-    int32_t their_born = kest_entry(other, "born");
+    int32_t their_create = -1;
+    kest_entry(other, "create", &their_create);
+    int32_t their_born = -1;
+    kest_entry(other, "born", &their_born);
     if (their_create < 0 || their_born < 0 ||
         !kest_call(other, their_create, theirs_frame,
                    sizeof(theirs_frame) / sizeof(theirs_frame[0]))) {
@@ -7482,16 +7523,22 @@ int main(int argc, char **argv) {
     // machine's. Two machines counting on their own would stamp both of those
     // the same, and this hands one to the other to find out.
     KestValue third_frame[6] = {{0}};
-    if (!kest_call(third, kest_entry(third, "create"), third_frame,
+    int32_t third_create = -1;
+    int32_t third_born = -1;
+    if (!kest_entry(third, "create", &third_create) ||
+        !kest_entry(third, "born", &third_born) ||
+        !kest_call(third, third_create, third_frame,
                    sizeof(third_frame) / sizeof(third_frame[0])) ||
-        !kest_call(third, kest_entry(third, "born"), third_frame,
+        !kest_call(third, third_born, third_frame,
                    sizeof(third_frame) / sizeof(third_frame[0]))) {
         kest_build_report(build, stderr, KEST_FORM_TEXT);
         return 1;
     }
     theirs_frame[0] = their_store;
     theirs_frame[1] = third_frame[0];
-    if (!kest_call(other, kest_entry(other, "healthOf"), theirs_frame,
+    int32_t health_of = -1;
+    if (!kest_entry(other, "healthOf", &health_of) ||
+        !kest_call(other, health_of, theirs_frame,
                    sizeof(theirs_frame) / sizeof(theirs_frame[0])) ||
         theirs_frame[0].integer != -1) {
         fprintf(stderr,
@@ -7510,7 +7557,8 @@ int main(int argc, char **argv) {
     // looks for -- and the only thing wrong with it is which heap it lives on.
     // A host running two worlds has one of these to hand every frame.
     KestValue theirs[2] = {{0}};
-    int32_t make = kest_entry(other, "create");
+    int32_t make = -1;
+    kest_entry(other, "create", &make);
     if (make < 0 || !kest_call(other, make, theirs, 2)) {
         kest_report(other, stderr, KEST_FORM_TEXT);
         return 1;
@@ -8004,7 +8052,8 @@ int main(int argc, char **argv) {
         KestLimits little = {0, 0, 64, 0};
         KestRuntime *silent = kest_start(build, quietly, &little);
         kest_host_free(quietly);
-        int32_t fills = silent == NULL ? -1 : kest_entry(silent, "filling");
+        int32_t fills = -1;
+        kest_entry(silent, "filling", &fills);
         KestValue asking[4] = {{0}};
         asking[0].integer = 40;
         size_t before_saying = silent == NULL ? 0 : kest_runtime_cost(silent);
@@ -8052,7 +8101,8 @@ int main(int argc, char **argv) {
         KestLimits counted = {0, 0, 0, 10};
         KestRuntime *budgeted = kest_start(build, timed, &counted);
         kest_host_free(timed);
-        int32_t fills = budgeted == NULL ? -1 : kest_entry(budgeted, "filling");
+        int32_t fills = -1;
+        kest_entry(budgeted, "filling", &fills);
         KestValue asking[4] = {{0}};
         asking[0].integer = 1000;
         if (budgeted == NULL || fills < 0) {
@@ -8165,8 +8215,10 @@ int main(int argc, char **argv) {
     {
         static Row rows[4];
         static Tile tiles[4];
-        int32_t wants_tiles = kest_entry(engine.runtime, "worn");
-        int32_t wants_rows = kest_entry(engine.runtime, "heaviest");
+        int32_t wants_tiles = -1;
+        kest_entry(engine.runtime, "worn", &wants_tiles);
+        int32_t wants_rows = -1;
+        kest_entry(engine.runtime, "heaviest", &wants_rows);
         if (wants_tiles < 0 || wants_rows < 0) {
             fprintf(stderr, "the program has no `worn` or `heaviest`\n");
             return 1;
@@ -8230,7 +8282,8 @@ int main(int argc, char **argv) {
         }
         KestRuntime *refusing = kest_start(build, sorry, NULL);
         kest_host_free(sorry);
-        int32_t asks = refusing == NULL ? -1 : kest_entry(refusing, "hurtBy");
+        int32_t asks = -1;
+        kest_entry(refusing, "hurtBy", &asks);
         if (refusing == NULL || asks < 0) {
             fprintf(stderr, "a host that refuses would not start\n");
             return 1;
@@ -8423,7 +8476,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "a machine sized by naming would not start\n");
             return 1;
         }
-        int32_t chain = kest_entry(short_of_it, "tickWorld");
+        int32_t chain = -1;
+        kest_entry(short_of_it, "tickWorld", &chain);
         KestValue among[2] = {{0}};
         among[0].integer = 4;
         KestLimits enough = {0, 0, 0, 0};
@@ -8437,8 +8491,10 @@ int main(int argc, char **argv) {
         KestRuntime *sized = kest_start(build, shallow, &enough);
         kest_host_free(shallow);
         among[0].integer = 4;
-        if (sized == NULL || kest_entry(sized, "tickWorld") != chain ||
-            !kest_call(sized, chain, among, 2) || among[0].integer != 15) {
+        int32_t sized_chain = -1;
+        if (!kest_entry(sized, "tickWorld", &sized_chain) ||
+            sized_chain != chain || !kest_call(sized, chain, among, 2) ||
+            among[0].integer != 15) {
             kest_report(sized, stderr, KEST_FORM_TEXT);
             fprintf(stderr, "a machine sized by what the refusal said could "
                             "not make the call\n");
@@ -8481,7 +8537,7 @@ int main(int argc, char **argv) {
                             "start\n");
             return 1;
         }
-        asking.rule = kest_entry(given, "rule");
+        kest_entry(given, "rule", &asking.rule);
         KestLimits was_given = {0, 0, 0, 0};
         kest_allowed(given, &was_given);
         // And the heap, which this host said nothing about: nought is what no
@@ -8547,9 +8603,12 @@ int main(int argc, char **argv) {
                "the program and %u for the way back in\n",
                was_given.stack_slots, worst.stack_slots, way_back.stack_slots);
         KestValue turn[6] = {{0}};
-        int32_t made_world = kest_entry(given, "create");
-        int32_t put_one = kest_entry(given, "spawn");
-        int32_t a_step = kest_entry(given, "step");
+        int32_t made_world = -1;
+        kest_entry(given, "create", &made_world);
+        int32_t put_one = -1;
+        kest_entry(given, "spawn", &put_one);
+        int32_t a_step = -1;
+        kest_entry(given, "step", &a_step);
         if (made_world < 0 || put_one < 0 || a_step < 0 ||
             !kest_call(given, made_world, turn, 6)) {
             kest_report(given, stderr, KEST_FORM_TEXT);
@@ -8627,7 +8686,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "no machine for `%s` at two frames\n", deep_path);
             return 1;
         }
-        int32_t its_main = kest_entry(too_few, "main");
+        int32_t its_main = -1;
+        kest_entry(too_few, "main", &its_main);
         KestValue nothing_back[2] = {{0}};
         char refused[2048];
         if (its_main < 0 || kest_call(too_few, its_main, nothing_back, 2)) {
@@ -8689,7 +8749,8 @@ int main(int argc, char **argv) {
             kest_build_free(stopping);
             return 1;
         }
-        int32_t doubled = kest_entry(watched, "doubled");
+        int32_t doubled = -1;
+        kest_entry(watched, "doubled", &doubled);
         uint32_t many = 0;
         uint8_t *code = kest_code_of(watched, doubled, &many);
         if (doubled < 0 || code == NULL || many == 0) {
@@ -8709,18 +8770,25 @@ int main(int argc, char **argv) {
         KestValue asking[4] = {{0}};
         asking[0].integer = 21;
         bool finished = kest_call(watched, doubled, asking, 4);
-        if (finished || kest_stopped(watched) != 0 ||
-            kest_stopped_in(watched) != doubled) {
+        uint32_t stopped_at = UINT32_MAX;
+        int32_t stopped_in = -1;
+        if (finished || !kest_stopped(watched, &stopped_at) ||
+            stopped_at != 0 || !kest_stopped_in(watched, &stopped_in) ||
+            stopped_in != doubled) {
             fprintf(stderr, "a machine did not stop where a breakpoint is\n");
             return 1;
         }
+        int32_t frame_in = -1;
+        uint32_t frame_ip = UINT32_MAX;
         if (kest_frames_deep(watched) != 1 ||
-            kest_frame_in(watched, 0) != doubled ||
-            kest_frame_ip(watched, 0) != 0) {
+            !kest_frame_in(watched, 0, &frame_in) || frame_in != doubled ||
+            !kest_frame_ip(watched, 0, &frame_ip) || frame_ip != 0 ||
+            kest_frame_in(watched, 1, &frame_in) || frame_in != -1) {
             fprintf(stderr, "a stopped machine says the wrong frame\n");
             return 1;
         }
-        if (kest_came_from(watched, doubled, 0) < 0) {
+        uint32_t origin = 0;
+        if (!kest_came_from(watched, doubled, 0, &origin)) {
             fprintf(stderr, "a stopped machine cannot say where it is\n");
             return 1;
         }
@@ -8731,9 +8799,7 @@ int main(int argc, char **argv) {
         uint32_t column = 0;
         const char *file = kest_entry_source(watched, doubled);
         if (file == NULL || strstr(file, "embed.kest") == NULL ||
-            !kest_locate(watched, doubled,
-                         (uint32_t)kest_came_from(watched, doubled, 0), &line,
-                         &column) ||
+            !kest_locate(watched, doubled, origin, &line, &column) ||
             line != 923 || kest_entry_source(watched, -1) != NULL ||
             kest_locate(watched, doubled, UINT32_MAX, &line, &column)) {
             fprintf(stderr, "a stopped machine said the wrong place: %s:%u\n",
@@ -8744,7 +8810,8 @@ int main(int argc, char **argv) {
         // can say, because the byte under it is one wide and the instruction
         // it was written over is not: so the machine says nothing rather than
         // the middle of an instruction, until the byte is put back.
-        if (kest_next_at(watched, doubled, 0) != -1) {
+        uint32_t next = UINT32_MAX;
+        if (kest_next_at(watched, doubled, 0, &next) || next != 0) {
             fprintf(stderr, "a breakpoint was read as an instruction\n");
             return 1;
         }
@@ -8760,17 +8827,16 @@ int main(int argc, char **argv) {
         code[0] = was;
         bool n_written = kest_frame_written(watched, 0, 0);
         const char *n_as_text = kest_frame_text(watched, 0, 0, &text_length);
-        int64_t next = kest_next_at(watched, doubled, 0);
+        bool after_first = kest_next_at(watched, doubled, 0, &next);
         code[0] = kest_break_byte();
         if (!n_written || n_as_text != NULL || text_length != 0) {
             fprintf(stderr, "a number handed in was said not to be written, or "
                             "to be text\n");
             return 1;
         }
-        if (next <= 0 || next > (int64_t)many ||
-            kest_came_from(watched, doubled, (uint32_t)next) < 0) {
-            fprintf(stderr, "the instruction after the first is at %lld\n",
-                    (long long)next);
+        if (!after_first || next == 0 || next > many ||
+            !kest_came_from(watched, doubled, next, &origin)) {
+            fprintf(stderr, "the instruction after the first is at %u\n", next);
             return 1;
         }
         uint16_t slots = 0;
@@ -8833,7 +8899,7 @@ int main(int argc, char **argv) {
         // Put back, and let go: the instruction the byte was written over runs
         // first, so the program is the program again.
         code[0] = was;
-        if (!kest_resume(watched, asking, 4) || kest_stopped(watched) >= 0) {
+        if (!kest_resume(watched, asking, 4) || kest_stopped(watched, NULL)) {
             kest_report(watched, stderr, KEST_FORM_TEXT);
             fprintf(stderr, "a machine that was stopped did not carry on\n");
             return 1;
@@ -8889,7 +8955,8 @@ int main(int argc, char **argv) {
             kest_build_report(inward, stderr, KEST_FORM_TEXT);
             return 1;
         }
-        int32_t weighed = kest_entry(asking_in, "weighed");
+        int32_t weighed = -1;
+        kest_entry(asking_in, "weighed", &weighed);
         if (weighed < 0) {
             fprintf(stderr, "there is nothing to ask what something weighs\n");
             return 1;
@@ -9137,12 +9204,15 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "a machine of its own would not start\n");
                 return 1;
             }
-            quiet.rule = kest_entry(tight, "rule");
+            kest_entry(tight, "rule", &quiet.rule);
             quiet.asks_the_program = true;
             KestValue narrow[6] = {{0}};
-            int32_t made = kest_entry(tight, "create");
-            int32_t one = kest_entry(tight, "spawn");
-            int32_t stepped = kest_entry(tight, "step");
+            int32_t made = -1;
+            kest_entry(tight, "create", &made);
+            int32_t one = -1;
+            kest_entry(tight, "spawn", &one);
+            int32_t stepped = -1;
+            kest_entry(tight, "step", &stepped);
             if (made < 0 || one < 0 || stepped < 0 ||
                 !kest_call(tight, made, narrow, 6)) {
                 kest_report(tight, stderr, KEST_FORM_TEXT);
@@ -9337,14 +9407,19 @@ int main(int argc, char **argv) {
         KestValue frame[4] = {{0}};
         KestLimits allowed;
         KestValue nowhere[2] = {{0}, {0}};
+        int32_t nowhere_at = 0;
+        uint32_t nowhere_ip = 1;
+        size_t out_length = 1;
         bool quiet =
             !kest_text(NULL, "hi", 2, nowhere) && nowhere[0].text != NULL &&
             kest_borrow(NULL, numbers, 2, "i32", 4).object == NULL &&
             !kest_lend_ends(NULL, nothing) &&
             !kest_still_holds(NULL, nothing) &&
             kest_kept_where(NULL, nothing) == KEST_KEPT_NOWHERE &&
-            !kest_call(NULL, 0, frame, 1) && kest_entry(NULL, "main") < 0 &&
-            kest_entry_of(NULL, "main", 0) < 0 &&
+            !kest_call(NULL, 0, frame, 1) &&
+            !kest_entry(NULL, "main", &nowhere_at) && nowhere_at == -1 &&
+            !kest_entry(NULL, "main", NULL) &&
+            !kest_entry_of(NULL, "main", 0, &nowhere_at) &&
             kest_entry_name(NULL, 0) == NULL &&
             kest_entry_wrote(NULL, 0) == NULL &&
             !kest_entry_promises(NULL, 0, KEST_PROMISE_NO_ALLOC) &&
@@ -9354,7 +9429,13 @@ int main(int argc, char **argv) {
             !kest_frame_fills(NULL, 0, kinds, 2) &&
             !kest_frame_reads(NULL, 0, kinds, 2) &&
             !kest_takes_text(NULL, 0, frame, 1, words, 1) &&
-            kest_gave_text(NULL, 0, frame, out, sizeof out) < 0 &&
+            !kest_gave_text(NULL, 0, frame, out, sizeof out, &out_length) &&
+            out_length == 0 && !kest_stopped(NULL, NULL) &&
+            !kest_stopped_in(NULL, &nowhere_at) &&
+            !kest_frame_in(NULL, 0, &nowhere_at) &&
+            !kest_frame_ip(NULL, 0, &nowhere_ip) &&
+            !kest_came_from(NULL, 0, 0, &nowhere_ip) &&
+            !kest_next_at(NULL, 0, 0, &nowhere_ip) && nowhere_ip == 0 &&
             kest_frame_slots(NULL, 0) == 0 && kest_heap_used(NULL) == 0 &&
             kest_heap_wanted(NULL) == 0 && !kest_heap_reset(NULL) &&
             !kest_heap_allow(NULL, 16) && kest_runtime_cost(NULL) == 0 &&

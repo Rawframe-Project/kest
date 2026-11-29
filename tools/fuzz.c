@@ -393,7 +393,8 @@ static int fuzz_source(uint64_t seed, unsigned long many, const char *where) {
             folded = (folded ^ 2u) * 1099511628211ull;
         } else {
             compiled++;
-            int32_t at = kest_entry(runtime, "main");
+            int32_t at = -1;
+            kest_entry(runtime, "main", &at);
             uint64_t said = 3;
             if (at >= 0) {
                 KestValue frame[8] = {{0}};
@@ -520,13 +521,15 @@ static int fuzz_handles(uint64_t seed, unsigned long many, const char *where) {
     // Two real handles to make near misses of: one this machine made and one
     // another did. A handle from another machine is the case a pointer alone
     // cannot answer, and it is the one that used to be read.
-    int32_t making = kest_entry(runtime, "world");
+    int32_t making = -1;
+    kest_entry(runtime, "world", &making);
     KestValue mine[8] = {{0}};
     mine[0].integer = 8;
     bool made = making >= 0 && kest_call(runtime, making, mine, 8);
     KestValue theirs[8] = {{0}};
     theirs[0].integer = 8;
-    int32_t making_there = kest_entry(other, "world");
+    int32_t making_there = -1;
+    kest_entry(other, "world", &making_there);
     bool made_there =
         making_there >= 0 && kest_call(other, making_there, theirs, 8);
     unsigned char block[64];
@@ -723,12 +726,18 @@ static int fuzz_refs(uint64_t seed, unsigned long many, const char *where) {
         fprintf(stderr, "fuzz: the probing program would not start\n");
         return 1;
     }
-    int32_t making = kest_entry(runtime, "world");
-    int32_t looking = kest_entry(runtime, "look");
-    int32_t dropping = kest_entry(runtime, "drop");
-    int32_t putting = kest_entry(runtime, "put");
-    int32_t growing = kest_entry(runtime, "grow");
-    int32_t counting = kest_entry(runtime, "counted");
+    int32_t making = -1;
+    kest_entry(runtime, "world", &making);
+    int32_t looking = -1;
+    kest_entry(runtime, "look", &looking);
+    int32_t dropping = -1;
+    kest_entry(runtime, "drop", &dropping);
+    int32_t putting = -1;
+    kest_entry(runtime, "put", &putting);
+    int32_t growing = -1;
+    kest_entry(runtime, "grow", &growing);
+    int32_t counting = -1;
+    kest_entry(runtime, "counted", &counting);
     if (making < 0 || looking < 0 || dropping < 0 || putting < 0 ||
         growing < 0 || counting < 0) {
         fprintf(stderr, "fuzz: the probing program is missing a name\n");
@@ -962,8 +971,10 @@ static int fuzz_migrate(uint64_t seed, unsigned long many, const char *where) {
         fprintf(stderr, "fuzz: the probing program would not start\n");
         return 1;
     }
-    int32_t making = kest_entry(runtime, "world");
-    int32_t counting = kest_entry(runtime, "counted");
+    int32_t making = -1;
+    kest_entry(runtime, "world", &making);
+    int32_t counting = -1;
+    kest_entry(runtime, "counted", &counting);
     KestValue world[8] = {{0}};
     world[0].integer = 8;
     if (making < 0 || counting < 0 || !kest_call(runtime, making, world, 8) ||
@@ -1000,7 +1011,8 @@ static int fuzz_migrate(uint64_t seed, unsigned long many, const char *where) {
         KestBuild *candidate = NULL;
         KestRuntime *fresh = NULL;
         if (a_machine_for(source, edited, &candidate, &fresh)) {
-            int32_t there = kest_entry(fresh, "world");
+            int32_t there = -1;
+            kest_entry(fresh, "world", &there);
             KestValue theirs[8] = {{0}};
             theirs[0].integer = 4;
             if (there >= 0) {
@@ -1010,7 +1022,8 @@ static int fuzz_migrate(uint64_t seed, unsigned long many, const char *where) {
             // thing a host must not do and the machine must refuse.
             KestValue crossed[8] = {{0}};
             crossed[0] = world[0];
-            int32_t counted_there = kest_entry(fresh, "counted");
+            int32_t counted_there = -1;
+            kest_entry(fresh, "counted", &counted_there);
             if (counted_there >= 0 &&
                 kest_call(fresh, counted_there, crossed, 8)) {
                 fprintf(stderr, "fuzz: a world of one machine was counted by "
@@ -1174,7 +1187,8 @@ static int fuzz_chunks(uint64_t seed, unsigned long many, const char *where) {
             KestLimits bounded = {4096, 64, 4 * 1024 * 1024, 200000};
             KestRuntime *runtime = kest_start(build, host, &bounded);
             if (runtime != NULL) {
-                int32_t entry = kest_entry(runtime, "main");
+                int32_t entry = -1;
+                kest_entry(runtime, "main", &entry);
                 if (entry >= 0) {
                     KestValue frame[16];
                     memset(frame, 0, sizeof frame);

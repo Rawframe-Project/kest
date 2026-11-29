@@ -72,7 +72,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     KestLimits bounded = {4096, 64, (size_t)8 << 20, 200000};
     KestRuntime *runtime = kest_start(build, NULL, &bounded);
     if (runtime != NULL) {
-        int32_t at = kest_entry(runtime, "main");
+        int32_t at = -1;
+        kest_entry(runtime, "main", &at);
         if (at >= 0) {
             KestValue frame[16];
             memset(frame, 0, sizeof frame);

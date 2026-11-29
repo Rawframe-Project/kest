@@ -371,7 +371,8 @@ int main(int argc, char **argv) {
         }
     }
 
-    int32_t entry = kest_entry(runtime, called);
+    int32_t entry = -1;
+    bool found = kest_entry(runtime, called, &entry);
     KestValue frame[8] = {{0}};
     // And what to call it with, where somebody said so. Words are what a
     // command line has and what a host reading a line of configuration has;
@@ -380,15 +381,16 @@ int main(int argc, char **argv) {
     // them into the frame itself and says what it wrote with
     // `kest_frame_fills`, which is `examples/embed.c`.
     uint32_t given = argc > 3 ? (uint32_t)(argc - 3) : 0;
-    if (given > 0 && !kest_takes_text(runtime, entry, frame,
-                                      sizeof(frame) / sizeof(frame[0]),
-                                      (const char *const *)&argv[3], given)) {
+    if (found && given > 0 &&
+        !kest_takes_text(runtime, entry, frame,
+                         sizeof(frame) / sizeof(frame[0]),
+                         (const char *const *)&argv[3], given)) {
         kest_report(runtime, stderr, KEST_FORM_TEXT);
         kest_runtime_free(runtime);
         kest_build_free(build);
         return 1;
     }
-    if (entry < 0 ||
+    if (!found ||
         !kest_call(runtime, entry, frame, sizeof(frame) / sizeof(frame[0]))) {
         say_what_happened(runtime, NULL, called);
         kest_runtime_free(runtime);
@@ -402,17 +404,17 @@ int main(int argc, char **argv) {
     // reading a number. The length is what it needed rather than what fitted,
     // the way `snprintf` answers.
     //
-    // Nought less than nothing is a struct, a run, a store or a reference:
-    // what a program means by one of those is the host's to decide, and
-    // `examples/embed.c` is the host that decides it.
+    // No words is a struct, a run, a store or a reference: what a program
+    // means by one of those is the host's to decide, and `examples/embed.c` is
+    // the host that decides it.
     char said[128];
-    int64_t room = kest_gave_text(runtime, entry, frame, said, sizeof(said));
-    if (room < 0) {
+    size_t room = 0;
+    if (!kest_gave_text(runtime, entry, frame, said, sizeof(said), &room)) {
         kest_report(runtime, stdout, KEST_FORM_TEXT);
         printf("`%s` gave back something this host does not write\n", called);
-    } else if ((size_t)room >= sizeof(said)) {
-        printf("`%s` gave back %lld bytes and this host has room for %zu\n",
-               called, (long long)room, sizeof(said));
+    } else if (room >= sizeof(said)) {
+        printf("`%s` gave back %zu bytes and this host has room for %zu\n",
+               called, room, sizeof(said));
     } else {
         printf("`%s` gave back %s\n", called, said);
     }
