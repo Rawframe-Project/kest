@@ -363,7 +363,7 @@ cat > "$asking.c" <<'EOF'
 
 int main(int argc, char **argv) {
     (void)argc;
-    KestBuild *build = kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     KestHost *host = kest_host_new();
     KestRuntime *runtime = build == NULL ? NULL : kest_start(build, host, NULL);
     if (runtime == NULL) {
@@ -410,7 +410,7 @@ int main(int argc, char **argv) {
     // the only thing that can say it stopped short is somebody else's count
     // of the same thing.
     if (argc > 2) {
-        KestBuild *both = kest_build(argv[2], NULL, stderr, KEST_FORM_TEXT, 0);
+        KestBuild *both = kest_build(argv[2], KEST_BUILD_OPTIONS(.errors = stderr));
         KestRuntime *walking = both == NULL ? NULL
                                             : kest_start(both, host, NULL);
         if (walking == NULL) {
@@ -549,7 +549,7 @@ int main(int argc, char **argv) {
     if (argc != 2) {
         return 2;
     }
-    KestBuild *build = kest_build(argv[1], "lib/", stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
     if (build == NULL) {
         return 2;
     }
@@ -1026,7 +1026,7 @@ int main(int argc, char **argv) {
     if (argc < 2) {
         return 2;
     }
-    KestBuild *build = kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 2;
     }
@@ -1293,7 +1293,7 @@ static void *building(void *given) {
     for (int i = 0; one->rounds == 0 ? !atomic_load(one->done) : i < one->rounds;
          i++) {
         KestBuild *build =
-            kest_build(one->path, NULL, quiet, KEST_FORM_TEXT, one->room);
+            kest_build(one->path, KEST_BUILD_OPTIONS(.errors = quiet, .room = one->room));
         if (build == NULL) {
             one->refused++;
         } else if (kest_build_cost(build) != one->cost ||
@@ -1315,7 +1315,7 @@ int main(int argc, char **argv) {
     if (argc < 2) {
         return 2;
     }
-    KestBuild *build = kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 2;
     }
@@ -1400,7 +1400,7 @@ int main(int argc, char **argv) {
 
     // What one build costs and works alone, with no machine started on it.
     KestBuild *alone_built =
-        kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+        kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     if (alone_built == NULL) {
         return 2;
     }
@@ -1521,7 +1521,7 @@ int main(int argc, char **argv) {
     if (argc < 2) {
         return 2;
     }
-    KestBuild *build = kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 2;
     }
@@ -1649,7 +1649,7 @@ int main(int argc, char **argv) {
     if (argc < 2) {
         return 2;
     }
-    KestBuild *build = kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 2;
     }
@@ -2427,7 +2427,7 @@ int main(int argc, char **argv) {
     }
     /* Where `std` lives, which is beside this tree rather than installed: a
        host says it, and this one is run from the root of the tree. */
-    KestBuild *build = kest_build(argv[1], "lib/", stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
     if (build == NULL) {
         return 2;
     }

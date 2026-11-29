@@ -497,7 +497,8 @@ static double now_in_ms(void) {
 // the loop as how long taking it costs.
 static bool reload(Engine *engine, const char *path, const Saved *saved) {
     double began = now_in_ms();
-    KestBuild *candidate = kest_build(path, NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *candidate =
+        kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr));
     if (candidate == NULL) {
         printf("a reload was refused after %.2f ms, at building it\n",
                now_in_ms() - began);
@@ -614,7 +615,7 @@ int main(int argc, char **argv) {
     const char *after = argc > 2 ? argv[2] : path;
     Engine engine = {NULL, NULL, {{0}, {0}},           -1, -1, -1, -1, -1,
                      -1,   -1,   {0, 0, 0, 0, 0, 0, 0}};
-    engine.build = kest_build(path, NULL, stderr, KEST_FORM_TEXT, 0);
+    engine.build = kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr));
     if (engine.build == NULL) {
         return 1;
     }

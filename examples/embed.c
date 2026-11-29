@@ -2239,8 +2239,8 @@ static bool text_as_long_as_it_says(void) {
     };
     static int64_t said_long = 4;
     KestHost *host = kest_host_new();
-    KestBuild *build =
-        kest_build_from(files, 1, "lib/", stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
     if (host == NULL || build == NULL ||
         !kest_host_bind(host, "Gate.said", gate_said, &said_long)) {
         fprintf(stderr, "the saying program was not built\n");
@@ -2388,8 +2388,8 @@ static bool rewound_only_to_its_marks(void) {
                                   "    return len(rows)\n"
                                   "}\n";
     const KestFile files[] = {{"rewinding.kest", program, sizeof(program) - 1}};
-    KestBuild *build =
-        kest_build_from(files, 1, "lib/", stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
     KestRuntime *rt = build == NULL ? NULL : kest_start(build, NULL, NULL);
     if (rt == NULL) {
         fprintf(stderr, "the rewinding program was not built\n");
@@ -2445,8 +2445,8 @@ static bool named_nothing(void) {
                                   "}\n";
     const KestFile files[] = {{"unnamed.kest", program, sizeof(program) - 1}};
     KestHost *host = kest_host_new();
-    KestBuild *build =
-        kest_build_from(files, 1, "lib/", stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
     KestRuntime *rt = build == NULL ? NULL : kest_start(build, host, NULL);
     if (rt == NULL) {
         fprintf(stderr, "the unnamed program was not built\n");
@@ -2468,9 +2468,13 @@ static bool named_nothing(void) {
         return false;
     }
     FILE *quiet = tmpfile();
-    if (kest_build(NULL, "lib/", quiet, KEST_FORM_TEXT, 0) != NULL ||
-        kest_build_within(NULL, "lib/", quiet, KEST_FORM_TEXT, 0, 0) != NULL ||
-        kest_held_new(NULL, "lib/", host, quiet) != NULL) {
+    if (kest_build(NULL, KEST_BUILD_OPTIONS(.library = "lib/",
+                                            .errors = quiet)) != NULL ||
+        kest_build(NULL, KEST_BUILD_OPTIONS(.library = "lib/",
+                                            .errors = quiet)) != NULL ||
+        kest_held_new(NULL, host,
+                      KEST_BUILD_OPTIONS(.library = "lib/", .errors = quiet)) !=
+            NULL) {
         fprintf(stderr, "a build handed no path was made\n");
         return false;
     }
@@ -2497,6 +2501,89 @@ static bool named_nothing(void) {
     return true;
 }
 
+// Options handed over with a size this library does not know. A host built
+// against another `kest.h` hands options of another size: a smaller one than
+// these ever were has no `errors` that can be read and is NULL with nothing
+// said, a larger one with something set past what this library reads asks
+// for what it cannot do and is `K0669`, and a larger one with nothing set
+// there is the options it knows, read as they are.
+static bool sized_options(void) {
+    static const char program[] = "module sized\n"
+                                  "\n"
+                                  "fn main() -> i32 {\n"
+                                  "    return 0\n"
+                                  "}\n";
+    const KestFile files[] = {{"sized.kest", program, sizeof(program) - 1}};
+    // Options as a header with eight bytes more would have them: these, and
+    // after them what a later release could add.
+    _Alignas(
+        KestBuildOptions) unsigned char wider[sizeof(KestBuildOptions) + 8];
+    FILE *told = tmpfile();
+    KestBuildOptions known = {sizeof wider, "lib/", told, KEST_FORM_TEXT, 0, 0};
+    memset(wider, 0, sizeof wider);
+    memcpy(wider, &known, sizeof known);
+    const KestBuildOptions *handed = (const KestBuildOptions *)(void *)wider;
+    KestBuild *read_wider = kest_build_from(files, 1, handed);
+    wider[sizeof(KestBuildOptions)] = 1;
+    KestBuild *asks_more = kest_build_from(files, 1, handed);
+    KestBuildOptions short_of_it = {sizeof(size_t), "lib/", told,
+                                    KEST_FORM_TEXT, 0,      0};
+    KestBuild *too_short = kest_build_from(files, 1, &short_of_it);
+    char said[512] = {0};
+    if (told != NULL) {
+        rewind(told);
+        size_t got = fread(said, 1, sizeof(said) - 1, told);
+        said[got] = '\0';
+        fclose(told);
+    }
+    if (read_wider == NULL || asks_more != NULL || too_short != NULL ||
+        strstr(said, "K0669") == NULL ||
+        strstr(said, "the options a build was handed are") == NULL ||
+        strstr(strstr(said, "K0669") + 1, "K0669") != NULL) {
+        fprintf(stderr,
+                "options of sizes this library does not know were "
+                "read as if it did: %s\n",
+                said);
+        return false;
+    }
+    // And a machine's, which has a report to say it in.
+    _Alignas(
+        KestStartOptions) unsigned char machine[sizeof(KestStartOptions) + 8];
+    KestStartOptions starting = {sizeof machine, NULL, false};
+    memset(machine, 0, sizeof machine);
+    memcpy(machine, &starting, sizeof starting);
+    const KestStartOptions *asked = (const KestStartOptions *)(void *)machine;
+    machine[sizeof(KestStartOptions)] = 1;
+    KestRuntime *refused = kest_start(read_wider, NULL, asked);
+    char why[512] = {0};
+    FILE *report = tmpfile();
+    if (report != NULL) {
+        kest_build_report(read_wider, report, KEST_FORM_TEXT);
+        rewind(report);
+        size_t got = fread(why, 1, sizeof(why) - 1, report);
+        why[got] = '\0';
+        fclose(report);
+    }
+    machine[sizeof(KestStartOptions)] = 0;
+    KestRuntime *started = kest_start(read_wider, NULL, asked);
+    bool right = refused == NULL && started != NULL &&
+                 strstr(why, "K0669") != NULL &&
+                 strstr(why, "the options a machine was started with") != NULL;
+    kest_runtime_free(started);
+    kest_build_free(read_wider);
+    if (!right) {
+        fprintf(stderr,
+                "a machine's options of a size this library does not "
+                "know were read: %s\n",
+                why);
+        return false;
+    }
+    printf("options of a size this library does not know: K0669 where "
+           "something past what it reads was set, and read where nothing "
+           "was\n");
+    return true;
+}
+
 // A program built from files handed over rather than read, which is what a
 // release binary carries: the program, the modules it imports and the
 // library's, each where a build would have found it. What is handed is all
@@ -2519,8 +2606,8 @@ static bool built_from_files_handed_over(void) {
         {"handed.kest", program, sizeof(program) - 1},
         {"handed/more.kest", more, sizeof(more) - 1},
     };
-    KestBuild *build =
-        kest_build_from(files, 2, "lib/", stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build_from(
+        files, 2, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
     KestRuntime *rt = build == NULL ? NULL : kest_start(build, NULL, NULL);
     KestValue frame[2] = {{0}};
     int32_t main_at = -1;
@@ -2534,8 +2621,8 @@ static bool built_from_files_handed_over(void) {
     // And the same with the module it imports left out: there is nothing to
     // read it from, whatever is on the disk.
     FILE *quiet = tmpfile();
-    KestBuild *short_of_one =
-        kest_build_from(files, 1, "lib/", quiet, KEST_FORM_TEXT, 0);
+    KestBuild *short_of_one = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = quiet));
     char said[256] = {0};
     if (quiet != NULL) {
         rewind(quiet);
@@ -2551,7 +2638,8 @@ static bool built_from_files_handed_over(void) {
         return false;
     }
     // And a build handed nothing, which has no program to read.
-    if (kest_build_from(NULL, 0, "lib/", NULL, KEST_FORM_TEXT, 0) != NULL) {
+    if (kest_build_from(NULL, 0, KEST_BUILD_OPTIONS(.library = "lib/")) !=
+        NULL) {
         fprintf(stderr, "a build handed no files was made\n");
         return false;
     }
@@ -2569,8 +2657,9 @@ static bool built_from_files_handed_over(void) {
     };
     for (int h = 0; h < 2; h++) {
         FILE *pathless = tmpfile();
-        KestBuild *holed_build =
-            kest_build_from(holed[h], 3, "lib/", pathless, KEST_FORM_TEXT, 0);
+        KestBuild *holed_build = kest_build_from(
+            holed[h], 3,
+            KEST_BUILD_OPTIONS(.library = "lib/", .errors = pathless));
         char told[256] = {0};
         if (pathless != NULL) {
             rewind(pathless);
@@ -2627,8 +2716,8 @@ static bool answered_with_what_it_gave(void) {
     };
     static Answering answering;
     KestHost *host = kest_host_new();
-    KestBuild *build =
-        kest_build_from(files, 1, "lib/", stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
     if (host == NULL || build == NULL ||
         !kest_host_bind(host, "Gate.lent", gate_lent, &answering)) {
         fprintf(stderr, "the answering program was not built\n");
@@ -2719,8 +2808,8 @@ static bool numbers_it_could_not_make(void) {
     };
     static int64_t mood = 1;
     KestHost *host = kest_host_new();
-    KestBuild *build =
-        kest_build_from(files, 1, "lib/", stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
     if (host == NULL || build == NULL ||
         !kest_host_bind(host, "Engine.mood", mood_of, &mood)) {
         fprintf(stderr, "the program with a set of flags was not built\n");
@@ -2817,9 +2906,10 @@ static bool numbers_it_could_not_make(void) {
 
 static bool held_across_a_reload(void) {
     KestHost *host = kest_host_new();
-    KestHeld *held =
-        host == NULL ? NULL
-                     : kest_held_new("examples/held.kest", NULL, host, stderr);
+    KestHeld *held = host == NULL
+                         ? NULL
+                         : kest_held_new("examples/held.kest", host,
+                                         KEST_BUILD_OPTIONS(.errors = stderr));
     KestValue many = {.integer = 5};
     KestValue turn = {0};
     if (held == NULL || !kest_held_begin(held, "begin", &many, 1) ||
@@ -2880,7 +2970,8 @@ static bool held_across_a_reload(void) {
     if (file != NULL) {
         fputs("module changed\n\nfn main() -> i32 {\n    return 0\n}\n", file);
         fclose(file);
-        KestHeld *other = kest_held_new(path, NULL, host, stderr);
+        KestHeld *other =
+            kest_held_new(path, host, KEST_BUILD_OPTIONS(.errors = stderr));
         bool before = other != NULL && kest_held_changed(other);
         file = fopen(path, "ab");
         if (file != NULL) {
@@ -2936,9 +3027,10 @@ static bool held_across_a_reload(void) {
     // Values said to be there and given no address, which were copied from
     // nothing and stopped the host.
     FILE *heard_none = tmpfile();
-    KestHeld *unhanded = host == NULL ? NULL
-                                      : kest_held_new("examples/held.kest",
-                                                      NULL, host, heard_none);
+    KestHeld *unhanded =
+        host == NULL ? NULL
+                     : kest_held_new("examples/held.kest", host,
+                                     KEST_BUILD_OPTIONS(.errors = heard_none));
     bool refused_none = unhanded != NULL &&
                         !kest_held_begin(unhanded, "begin", NULL, 1) &&
                         kest_held_begin(unhanded, "begin", &many, 1) &&
@@ -3010,7 +3102,8 @@ static bool reload_refused_where_it_said(void) {
     KestValue from = {.integer = 7};
     KestValue turn = {0};
     if (host == NULL || reported == NULL || !wrote_world(path, step, true, 0) ||
-        (held = kest_held_new(path, NULL, host, reported)) == NULL ||
+        (held = kest_held_new(
+             path, host, KEST_BUILD_OPTIONS(.errors = reported))) == NULL ||
         !kest_held_begin(held, "begin", &from, 1) ||
         !kest_held_call(held, "step", NULL, 0, &turn) || turn.integer != 8) {
         fprintf(stderr, "a world to refuse reloads under was not made\n");
@@ -3059,7 +3152,8 @@ static bool reload_refused_where_it_said(void) {
     KestHeld *other = NULL;
     bool unsaved =
         wrote_world(path, step, false, 0) &&
-        (other = kest_held_new(path, NULL, host, reported)) != NULL &&
+        (other = kest_held_new(
+             path, host, KEST_BUILD_OPTIONS(.errors = reported))) != NULL &&
         kest_held_begin(other, "begin", &from, 1) &&
         wrote_world(path, step, true, 0) &&
         !kest_held_reload(other, path, said, sizeof(said)) &&
@@ -3158,7 +3252,7 @@ int main(int argc, char **argv) {
     // NULL for the library, which is the compiler finding its own: what
     // `KEST_LIB` says, or where it was installed.
     const char *path = argc > 1 ? argv[1] : "examples/embed.kest";
-    KestBuild *build = kest_build(path, NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 1;
     }
@@ -3170,7 +3264,8 @@ int main(int argc, char **argv) {
     // build to the next -- a build is its own arena and its own everything --
     // so the second is the first, to the byte.
     size_t first_build = kest_build_cost(build);
-    KestBuild *read_again = kest_build(path, NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *read_again =
+        kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr));
     if (read_again == NULL) {
         fprintf(stderr, "the same program would not build a second time\n");
         return 1;
@@ -3197,8 +3292,8 @@ int main(int argc, char **argv) {
                     (unsigned long long)kest_build_work(read_again));
             return 1;
         }
-        KestBuild *just =
-            kest_build_within(path, NULL, stderr, KEST_FORM_TEXT, 0, took);
+        KestBuild *just = kest_build(
+            path, KEST_BUILD_OPTIONS(.errors = stderr, .work = took));
         if (just == NULL || kest_build_work(just) != took) {
             fprintf(stderr,
                     "a build given the %llu units it takes was not "
@@ -3208,7 +3303,7 @@ int main(int argc, char **argv) {
         }
         kest_build_free(just);
         KestBuild *short_of =
-            kest_build_within(path, NULL, NULL, KEST_FORM_TEXT, 0, took - 1);
+            kest_build(path, KEST_BUILD_OPTIONS(.work = took - 1));
         if (short_of != NULL) {
             fprintf(stderr,
                     "a build given %llu units, one short of what it "
@@ -3223,7 +3318,8 @@ int main(int argc, char **argv) {
     // here were looked for as `libstd`. Every host in this tree wrote the
     // slash, so nothing had asked.
     {
-        KestBuild *named = kest_build(path, "lib", stderr, KEST_FORM_TEXT, 0);
+        KestBuild *named = kest_build(
+            path, KEST_BUILD_OPTIONS(.library = "lib", .errors = stderr));
         if (named == NULL) {
             fprintf(stderr, "a library named without a slash after it was not "
                             "found\n");
@@ -3900,7 +3996,8 @@ int main(int argc, char **argv) {
     // goes back: what a host has been told is the host's.
     {
         KestLimits tight = {0, 0, 64, 0};
-        KestRuntime *filling = kest_start(build, host, &tight);
+        KestRuntime *filling =
+            kest_start(build, host, KEST_START_OPTIONS(.limits = &tight));
         FILE *told = tmpfile();
         if (filling == NULL || told == NULL) {
             fprintf(stderr, "a machine with a heap of 64 bytes would not "
@@ -4077,7 +4174,8 @@ int main(int argc, char **argv) {
 
     Engine engine = {0};
     size_t build_before_machine = kest_build_cost(build);
-    engine.runtime = kest_start(build, host, &limits);
+    engine.runtime =
+        kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
     if (engine.runtime == NULL) {
         // Nothing started, so there is nothing to ask what went wrong: what a
         // host has then is the build, and it has been told.
@@ -4168,10 +4266,12 @@ int main(int argc, char **argv) {
     // it runs two worlds side by side. They share the program they were
     // compiled from and nothing else -- each has its own heap -- and what that
     // means for a handle is at the end of this file.
-    KestRuntime *other = kest_start(build, host, &limits);
+    KestRuntime *other =
+        kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
     // And a third, as new as the second: what the two of them are for is at
     // the end of this file, where a reference from one is handed to the other.
-    KestRuntime *third = kest_start(build, host, &limits);
+    KestRuntime *third =
+        kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
 
     // And a fourth from a second host, which shares nothing with the first.
     // Two hosts in one process are two lists of bindings, each the caller's
@@ -4198,7 +4298,8 @@ int main(int argc, char **argv) {
         kest_build_free(build);
         return 1;
     }
-    KestRuntime *apart_at = kest_start(build, elsewhere, &limits);
+    KestRuntime *apart_at =
+        kest_start(build, elsewhere, KEST_START_OPTIONS(.limits = &limits));
     // Freed here rather than beside the first, because a machine that has
     // started is done with the list it started from.
     kest_host_free(elsewhere);
@@ -7979,8 +8080,9 @@ int main(int argc, char **argv) {
             {&no_heap, "K0665", "on its heap"},
         };
         for (size_t r = 0; r < sizeof(refusals) / sizeof(refusals[0]); r++) {
-            if (kest_start_untrusted(build, strict, refusals[r].limits) !=
-                NULL) {
+            if (kest_start(build, strict,
+                           KEST_START_OPTIONS(.limits = refusals[r].limits,
+                                              .untrusted = true)) != NULL) {
                 fprintf(stderr, "a machine nobody trusts started without %s\n",
                         refusals[r].code);
                 return 1;
@@ -8024,7 +8126,9 @@ int main(int argc, char **argv) {
             fprintf(stderr, "a door nothing bound was opened\n");
             return 1;
         }
-        KestRuntime *untrusted = kest_start_untrusted(build, strict, &bounded);
+        KestRuntime *untrusted = kest_start(
+            build, strict,
+            KEST_START_OPTIONS(.limits = &bounded, .untrusted = true));
         kest_host_free(strict);
         if (untrusted == NULL || !kest_runtime_free(untrusted)) {
             fprintf(stderr, "a machine nobody trusts did not start with "
@@ -8060,7 +8164,8 @@ int main(int argc, char **argv) {
             return 1;
         }
         KestLimits little = {0, 0, 64, 0};
-        KestRuntime *silent = kest_start(build, quietly, &little);
+        KestRuntime *silent =
+            kest_start(build, quietly, KEST_START_OPTIONS(.limits = &little));
         kest_host_free(quietly);
         int32_t fills = -1;
         kest_entry(silent, "filling", &fills);
@@ -8109,7 +8214,8 @@ int main(int argc, char **argv) {
         }
         // Ten steps, and a loop of a thousand turns to spend them on.
         KestLimits counted = {0, 0, 0, 10};
-        KestRuntime *budgeted = kest_start(build, timed, &counted);
+        KestRuntime *budgeted =
+            kest_start(build, timed, KEST_START_OPTIONS(.limits = &counted));
         kest_host_free(timed);
         int32_t fills = -1;
         kest_entry(budgeted, "filling", &fills);
@@ -8355,8 +8461,10 @@ int main(int argc, char **argv) {
                             "made\n");
             return 1;
         }
-        KestRuntime *narrow = kest_start(build, sizing, &narrow_stack);
-        KestRuntime *wide = kest_start(build, sizing, &wide_stack);
+        KestRuntime *narrow = kest_start(
+            build, sizing, KEST_START_OPTIONS(.limits = &narrow_stack));
+        KestRuntime *wide = kest_start(
+            build, sizing, KEST_START_OPTIONS(.limits = &wide_stack));
         kest_host_free(sizing);
         if (narrow == NULL || wide == NULL) {
             kest_build_report(build, stderr, KEST_FORM_TEXT);
@@ -8420,8 +8528,10 @@ int main(int argc, char **argv) {
                             "made\n");
             return 1;
         }
-        KestRuntime *saying_nothing = kest_start(build, picking, &whole);
-        KestRuntime *naming = kest_start(build, picking, &driven);
+        KestRuntime *saying_nothing =
+            kest_start(build, picking, KEST_START_OPTIONS(.limits = &whole));
+        KestRuntime *naming =
+            kest_start(build, picking, KEST_START_OPTIONS(.limits = &driven));
         kest_host_free(picking);
         if (saying_nothing == NULL || naming == NULL) {
             kest_build_report(build, stderr, KEST_FORM_TEXT);
@@ -8480,7 +8590,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "a host to be refused with would not be made\n");
             return 1;
         }
-        KestRuntime *short_of_it = kest_start(build, shallow, &driven);
+        KestRuntime *short_of_it =
+            kest_start(build, shallow, KEST_START_OPTIONS(.limits = &driven));
         if (short_of_it == NULL) {
             kest_build_report(build, stderr, KEST_FORM_TEXT);
             fprintf(stderr, "a machine sized by naming would not start\n");
@@ -8498,7 +8609,8 @@ int main(int argc, char **argv) {
                             "deep, or said nothing about what it wanted\n");
             return 1;
         }
-        KestRuntime *sized = kest_start(build, shallow, &enough);
+        KestRuntime *sized =
+            kest_start(build, shallow, KEST_START_OPTIONS(.limits = &enough));
         kest_host_free(shallow);
         among[0].integer = 4;
         int32_t sized_chain = -1;
@@ -8669,7 +8781,7 @@ int main(int argc, char **argv) {
         // more bindings and nothing more shown.
         const char *deep_path = "examples/least.kest";
         KestBuild *deeply =
-            kest_build(deep_path, NULL, stderr, KEST_FORM_TEXT, 0);
+            kest_build(deep_path, KEST_BUILD_OPTIONS(.errors = stderr));
         if (deeply == NULL) {
             fprintf(stderr, "`%s` did not compile\n", deep_path);
             return 1;
@@ -8690,7 +8802,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "a host for `%s` would not be made\n", deep_path);
             return 1;
         }
-        KestRuntime *too_few = kest_start(deeply, quiet, &nowhere_near);
+        KestRuntime *too_few = kest_start(
+            deeply, quiet, KEST_START_OPTIONS(.limits = &nowhere_near));
         kest_host_free(quiet);
         if (too_few == NULL) {
             fprintf(stderr, "no machine for `%s` at two frames\n", deep_path);
@@ -8731,7 +8844,8 @@ int main(int argc, char **argv) {
     // is a refusal and the report is empty, which is why `kest_stopped` exists
     // to tell one from the other.
     {
-        KestBuild *stopping = kest_build(path, NULL, stderr, KEST_FORM_TEXT, 0);
+        KestBuild *stopping =
+            kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr));
         if (stopping == NULL) {
             fprintf(stderr, "the program would not build a second time\n");
             return 1;
@@ -8936,7 +9050,8 @@ int main(int argc, char **argv) {
     // divides by nothing ten frames down, and one with a breakpoint written
     // into it. Both have to leave `weighed` answering 42.
     {
-        KestBuild *inward = kest_build(path, NULL, stderr, KEST_FORM_TEXT, 0);
+        KestBuild *inward =
+            kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr));
         if (inward == NULL) {
             fprintf(stderr, "the program would not build a third time\n");
             return 1;
@@ -9163,11 +9278,14 @@ int main(int argc, char **argv) {
             // machine started to be refused something is not a machine this
             // host drives.
             KestBuild *aside =
-                kest_build(path, NULL, stderr, KEST_FORM_TEXT, 0);
+                kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr));
             KestLimits nothing_left = {0, 0, 0, 0};
             nothing_left.heap_bytes = 64;
             KestRuntime *starved =
-                aside == NULL ? NULL : kest_start(aside, apart, &nothing_left);
+                aside == NULL
+                    ? NULL
+                    : kest_start(aside, apart,
+                                 KEST_START_OPTIONS(.limits = &nothing_left));
             if (starved == NULL) {
                 fprintf(stderr, "a machine of its own would not start\n");
                 return 1;
@@ -9207,9 +9325,12 @@ int main(int argc, char **argv) {
                 return 1;
             }
             KestBuild *narrowly =
-                kest_build(path, NULL, stderr, KEST_FORM_TEXT, 0);
+                kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr));
             KestRuntime *tight =
-                narrowly == NULL ? NULL : kest_start(narrowly, apart, &bare);
+                narrowly == NULL
+                    ? NULL
+                    : kest_start(narrowly, apart,
+                                 KEST_START_OPTIONS(.limits = &bare));
             if (tight == NULL) {
                 fprintf(stderr, "a machine of its own would not start\n");
                 return 1;
@@ -9288,7 +9409,7 @@ int main(int argc, char **argv) {
             static Decider quietly = {-1,    1,     false,       true,
                                       false, false, DECIDER_MARK};
             KestBuild *reloaded =
-                kest_build(path, NULL, stderr, KEST_FORM_TEXT, 0);
+                kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr));
             if (over == NULL || reloaded == NULL ||
                 !kest_host_bind(over, "Io.write", io_write, stdout) ||
                 !kest_host_bind(over, "Engine.decide", engine_decide,
@@ -9346,8 +9467,8 @@ int main(int argc, char **argv) {
     // make sense of, and one of those asked this machine for sixty-five
     // gigabytes -- so what a build may have is a number, and the number this
     // host has in front of it is what building this one cost a moment ago.
-    KestBuild *walled =
-        kest_build(path, NULL, stderr, KEST_FORM_TEXT, first_build);
+    KestBuild *walled = kest_build(
+        path, KEST_BUILD_OPTIONS(.errors = stderr, .room = first_build));
     if (walled == NULL) {
         fprintf(stderr,
                 "a build given the %zu bytes it costs would not "
@@ -9378,7 +9499,8 @@ int main(int argc, char **argv) {
             return 1;
         }
         KestBuild *cannot =
-            kest_build(path, NULL, refused, KEST_FORM_TEXT, too_little[which]);
+            kest_build(path, KEST_BUILD_OPTIONS(.errors = refused,
+                                                .room = too_little[which]));
         if (cannot != NULL) {
             fprintf(stderr,
                     "a build given %zu of the %zu bytes it costs "
@@ -9507,6 +9629,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!named_nothing()) {
+        return 1;
+    }
+    if (!sized_options()) {
         return 1;
     }
     if (!rewound_only_to_its_marks()) {

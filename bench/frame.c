@@ -204,7 +204,8 @@ int main(int argc, char **argv) {
     }
 
     KestBuild *build =
-        kest_build("bench/frame.kest", "lib/", stderr, KEST_FORM_TEXT, 0);
+        kest_build("bench/frame.kest",
+                   KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
     if (build == NULL) {
         return 2;
     }

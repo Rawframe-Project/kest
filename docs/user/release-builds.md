@@ -34,4 +34,4 @@ A body the C backend cannot write is named in the file with the reason and stays
 
 **Promises.** The release engine keeps `no.alloc` and `no.host`. It spends no fuel budget, but it does hear `kest_cancel` at the back of every `while`, so a runaway loop in a release still stops when asked.
 
-**Untrusted code.** A release is for code its author trusts: nothing proves the C a host compiler made the way the verifier proves bytecode. A machine started with `kest_start_untrusted` never enters a compiled body, even one the host linked in. See [Running untrusted code](untrusted-code.md).
+**Untrusted code.** A release is for code its author trusts: nothing proves the C a host compiler made the way the verifier proves bytecode. A machine started with `KestStartOptions.untrusted` never enters a compiled body, even one the host linked in. See [Running untrusted code](untrusted-code.md).

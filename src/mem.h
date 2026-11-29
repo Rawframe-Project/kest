@@ -216,6 +216,21 @@ void kest_arena_cap(KestArena *arena, size_t bytes);
 #define KEST_ARENA_NEW(arena, type)                                            \
     ((type *)kest_arena_alloc((arena), sizeof(type), _Alignof(type)))
 
+// What a host's options say, read as far as this library knows them. Every
+// options struct starts with its own size, as the host's header had it: a
+// smaller one is a host built against an older header and the fields it never
+// had are nought; one smaller than `least` is no options this library ever
+// had; and a larger one is read up to `known` and asks for something this
+// library cannot do unless every byte past that is nought. More than a page
+// past `known` is refused unread, because a size is only a number.
+typedef enum {
+    KEST_SIZED_READ,
+    KEST_SIZED_SHORT,
+    KEST_SIZED_ASKS_MORE,
+} KestSized;
+KestSized kest_sized_read(void *into, size_t least, size_t known,
+                          const void *given);
+
 #define KEST_ARENA_ARRAY(arena, type, count)                                   \
     ((type *)kest_arena_alloc((arena), sizeof(type) * (count), _Alignof(type)))
 

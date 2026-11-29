@@ -74,7 +74,7 @@ cat > "$naming.c" <<'EOF'
 
 int main(int argc, char **argv) {
     (void)argc;
-    KestBuild *build = kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 2;
     }
@@ -206,7 +206,7 @@ cat > "$holding.c" <<'EOF'
 
 int main(int argc, char **argv) {
     (void)argc;
-    KestBuild *build = kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 2;
     }

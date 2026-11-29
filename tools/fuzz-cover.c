@@ -64,13 +64,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     fwrite(data, 1, size, file);
     fclose(file);
 
-    KestBuild *build = kest_build_within(where, library, NULL, KEST_FORM_TEXT,
-                                         (size_t)64 << 20, 20000000);
+    KestBuild *build = kest_build(
+        where, KEST_BUILD_OPTIONS(.library = library, .room = (size_t)64 << 20,
+                                  .work = 20000000));
     if (build == NULL) {
         return 0;
     }
     KestLimits bounded = {4096, 64, (size_t)8 << 20, 200000};
-    KestRuntime *runtime = kest_start(build, NULL, &bounded);
+    KestRuntime *runtime =
+        kest_start(build, NULL, KEST_START_OPTIONS(.limits = &bounded));
     if (runtime != NULL) {
         int32_t at = -1;
         kest_entry(runtime, "main", &at);

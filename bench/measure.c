@@ -365,7 +365,8 @@ int main(int argc, char **argv) {
             kest_build_free(build);
         }
         long long before = in_nanoseconds();
-        build = kest_build(path, library, stderr, KEST_FORM_TEXT, 0);
+        build = kest_build(
+            path, KEST_BUILD_OPTIONS(.library = library, .errors = stderr));
         build_took[i] = in_nanoseconds() - before;
         if (build == NULL) {
             free(build_took);

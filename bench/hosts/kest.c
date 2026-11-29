@@ -164,7 +164,8 @@ static void churns(const char *library, const char *engine, bool between) {
         exit(1);
     }
     KestHeld *held =
-        kest_held_new("bench/hosts/churn.kest", library, host, stderr);
+        kest_held_new("bench/hosts/churn.kest", host,
+                      KEST_BUILD_OPTIONS(.library = library, .errors = stderr));
     KestValue many = {.integer = THINGS};
     if (held == NULL || !kest_held_begin(held, "begin", &many, 1)) {
         fprintf(stderr, "the world did not start\n");
@@ -287,8 +288,9 @@ static void reloads(const char *library) {
     long long took[RELOADS];
     for (int r = -3; r < RELOADS; r++) {
         long long before = now_ns();
-        KestBuild *build = kest_build("examples/tetromino.kest", library,
-                                      stderr, KEST_FORM_TEXT, 0);
+        KestBuild *build = kest_build(
+            "examples/tetromino.kest",
+            KEST_BUILD_OPTIONS(.library = library, .errors = stderr));
         KestHost *host = kest_host_new();
         if (build == NULL || host == NULL ||
             !kest_host_bind(host, "Io.write", quiet, NULL)) {
@@ -312,8 +314,9 @@ static void reloads(const char *library) {
 
 int main(int argc, char **argv) {
     const char *library = argc > 1 ? argv[1] : "lib/";
-    KestBuild *build = kest_build("bench/hosts/bodies.kest", library, stderr,
-                                  KEST_FORM_TEXT, 0);
+    KestBuild *build =
+        kest_build("bench/hosts/bodies.kest",
+                   KEST_BUILD_OPTIONS(.library = library, .errors = stderr));
     if (build == NULL) {
         return 2;
     }
@@ -321,8 +324,9 @@ int main(int argc, char **argv) {
     KestRuntime *machine = started(build);
     weighed(build, machine);
     measured(machine, "Kest");
-    KestBuild *native = kest_build("bench/hosts/bodies.kest", library, stderr,
-                                   KEST_FORM_TEXT, 0);
+    KestBuild *native =
+        kest_build("bench/hosts/bodies.kest",
+                   KEST_BUILD_OPTIONS(.library = library, .errors = stderr));
     if (native == NULL) {
         return 2;
     }

@@ -1585,8 +1585,7 @@ static void asked_back(KestValue *frame, KestRuntime *runtime, void *context) {
 // the machine itself ran, which the C does not add to.
 static int ran(const char *path, bool compiled, bool untrusted,
                unsigned long long *stepped) {
-    KestBuild *build = kest_build(path, getenv("KEST_LIB"), stderr,
-                                  KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
     if (build == NULL) {
         fprintf(stderr, "no program\n");
         return -1;
@@ -1601,7 +1600,7 @@ static int ran(const char *path, bool compiled, bool untrusted,
         return -1;
     }
     KestLimits bounded = {0, 0, (size_t)1 << 22, (uint64_t)1 << 32};
-    KestRuntime *rt = untrusted ? kest_start_untrusted(build, host, &bounded)
+    KestRuntime *rt = untrusted ? kest_start(build, host, KEST_START_OPTIONS(.limits = &bounded, .untrusted = true))
                                 : kest_start(build, host, NULL);
     kest_host_free(host);
     if (rt == NULL) {
@@ -1743,8 +1742,7 @@ static void never(int signal) {
 }
 
 static int stopped(const char *path, bool compiled) {
-    KestBuild *build = kest_build(path, getenv("KEST_LIB"), stderr,
-                                  KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
     KestHost *host = kest_host_new();
     KestRuntime *rt =
         build == NULL || host == NULL ? NULL : kest_start(build, host, NULL);
@@ -1863,8 +1861,7 @@ typedef struct {
 // The line of the report with the code in it, or NULL when the run was not
 // refused with it.
 static char *refused(const char *path, bool compiled) {
-    KestBuild *build = kest_build(path, getenv("KEST_LIB"), stderr,
-                                  KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
     KestHost *host = kest_host_new();
     KestRuntime *rt =
         build == NULL || host == NULL ? NULL : kest_start(build, host, NULL);
@@ -2017,8 +2014,7 @@ typedef struct {
 // when the run was not refused with it.
 static char *refused(const char *path, bool compiled, const char *reader,
                      Sense first) {
-    KestBuild *build = kest_build(path, getenv("KEST_LIB"), stderr,
-                                  KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
     KestHost *host = kest_host_new();
     KestRuntime *rt =
         build == NULL || host == NULL ? NULL : kest_start(build, host, NULL);
@@ -2301,8 +2297,7 @@ static void shorten(KestValue *frame, KestRuntime *runtime, void *context) {
 }
 
 static int ran(const char *path, bool compiled) {
-    KestBuild *build = kest_build(path, getenv("KEST_LIB"), stderr,
-                                  KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
     if (build == NULL) {
         return -2;
     }
@@ -2382,8 +2377,7 @@ int main(int argc, char **argv) {
     if (argc < 2) {
         return 2;
     }
-    KestBuild *build = kest_build(argv[1], getenv("KEST_LIB"), stderr,
-                                  KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
     KestHost *host = kest_host_new();
     KestRuntime *rt = build == NULL || host == NULL
                           ? NULL
@@ -2449,8 +2443,7 @@ cat >"$work"/valued.c <<'HOST'
 bool kest_natives_here(KestRuntime *runtime);
 
 static void refused(const char *path, const char *summed, bool compiled) {
-    KestBuild *build = kest_build(path, getenv("KEST_LIB"), stderr,
-                                  KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
     KestHost *host = kest_host_new();
     KestRuntime *rt = build == NULL || host == NULL
                           ? NULL

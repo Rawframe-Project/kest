@@ -99,7 +99,7 @@ KestBuild *kest_build_open(const char *library, char **paths, int count,
                            size_t room);
 
 // The same with a ceiling on the work compiling may do, which nought leaves
-// off. See `kest_build_within`.
+// off. See `KestBuildOptions.work`.
 KestBuild *kest_build_open_within(const char *library, char **paths, int count,
                                   size_t room, uint64_t work);
 

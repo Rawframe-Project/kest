@@ -321,30 +321,54 @@ static bool pathless(const char *path, FILE *errors, KestForm form) {
     return true;
 }
 
-KestBuild *kest_build(const char *path, const char *library, FILE *errors,
-                      KestForm form, size_t room) {
-    if (pathless(path, errors, form)) {
-        return NULL;
+// What a build was handed to be made with, read as far as this library
+// knows it. Options too short to have an `errors` in them say nothing, and
+// options asking for more than this library knows say so there.
+static bool build_options(const KestBuildOptions *given,
+                          KestBuildOptions *into) {
+    if (given == NULL) {
+        memset(into, 0, sizeof *into);
+        return true;
     }
-    char *paths[1] = {(char *)path};
-    return finished(kest_build_open(library, paths, 1, room), errors, form,
-                    room);
+    switch (kest_sized_read(into, sizeof *into, sizeof *into, given)) {
+    case KEST_SIZED_READ:
+        return true;
+    case KEST_SIZED_SHORT:
+        return false;
+    case KEST_SIZED_ASKS_MORE: {
+        char said[160];
+        snprintf(said, sizeof said,
+                 "the options a build was handed are %zu bytes and this "
+                 "library reads %zu, and the rest are not nought",
+                 into->size, sizeof *into);
+        kest_diags_say_one(into->errors, into->form == KEST_FORM_JSON, "K0669",
+                           said);
+        return false;
+    }
+    }
+    return false;
 }
 
-KestBuild *kest_build_within(const char *path, const char *library,
-                             FILE *errors, KestForm form, size_t room,
-                             uint64_t work) {
-    if (pathless(path, errors, form)) {
+KestBuild *kest_build(const char *path, const KestBuildOptions *options) {
+    KestBuildOptions o;
+    if (!build_options(options, &o) || pathless(path, o.errors, o.form)) {
         return NULL;
     }
     char *paths[1] = {(char *)path};
-    return finished(kest_build_open_within(library, paths, 1, room, work),
-                    errors, form, room);
+    return finished(kest_build_open_within(o.library, paths, 1, o.room, o.work),
+                    o.errors, o.form, o.room);
 }
 
 KestBuild *kest_build_from(const KestFile *files, uint32_t count,
-                           const char *library, FILE *errors, KestForm form,
-                           size_t room) {
+                           const KestBuildOptions *options) {
+    KestBuildOptions o;
+    if (!build_options(options, &o)) {
+        return NULL;
+    }
+    const char *library = o.library;
+    FILE *errors = o.errors;
+    KestForm form = o.form;
+    size_t room = o.room;
     if (files == NULL || count == 0) {
         kest_diags_say_one(errors, form == KEST_FORM_JSON, "K0701",
                            "a build handed no files has no program to read");
@@ -368,7 +392,7 @@ KestBuild *kest_build_from(const KestFile *files, uint32_t count,
     // A library a build was not told of is looked for on no disk: everything
     // it reads is what it was handed.
     return finished(opened(library == NULL ? "" : library, paths, 1, files,
-                           count, NULL, 0, room, 0),
+                           count, NULL, 0, room, o.work),
                     errors, form, room);
 }
 
@@ -1075,16 +1099,40 @@ static KestRuntime *start(KestBuild *build, const KestHost *host,
     return runtime;
 }
 
-KestRuntime *kest_start(KestBuild *build, const KestHost *host,
-                        const KestLimits *limits) {
-    return start(build, host, limits, false);
-}
+static KestRuntime *start_untrusted(KestBuild *build, const KestHost *host,
+                                    const KestLimits *limits);
 
-KestRuntime *kest_start_untrusted(KestBuild *build, const KestHost *host,
-                                  const KestLimits *limits) {
+KestRuntime *kest_start(KestBuild *build, const KestHost *host,
+                        const KestStartOptions *options) {
     if (build == NULL || !build->compiled) {
         return NULL;
     }
+    KestStartOptions o;
+    memset(&o, 0, sizeof o);
+    if (options != NULL &&
+        kest_sized_read(&o, sizeof o, sizeof o, options) != KEST_SIZED_READ) {
+        // Read as bytes, as the options were: what was handed is the host's
+        // memory and only its first word is known to be a size.
+        size_t handed = 0;
+        memcpy(&handed, options, sizeof handed);
+        KestSpan nowhere = {0, 0};
+        kest_diags_in(&build->diags, NULL);
+        kest_diags_add(&build->diags, KEST_SEVERITY_ERROR, "K0669", nowhere,
+                       "the options a machine was started with are %zu bytes "
+                       "and this library reads %zu",
+                       handed, sizeof o);
+        kest_diags_suggest(&build->diags,
+                           "build the host against the `kest.h` of the library "
+                           "it links, and set `size` to the `sizeof` of the "
+                           "options it hands over");
+        return NULL;
+    }
+    return o.untrusted ? start_untrusted(build, host, o.limits)
+                       : start(build, host, o.limits, false);
+}
+
+static KestRuntime *start_untrusted(KestBuild *build, const KestHost *host,
+                                    const KestLimits *limits) {
     // A program nobody trusts is one that may never end and may ask for
     // everything, so what bounds it is not a default a host forgot to
     // change: nought is refused here rather than read as no ceiling. Said to

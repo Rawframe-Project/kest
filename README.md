@@ -86,7 +86,7 @@ A host builds a program, starts a machine and calls into it:
 ```c
 #include <kest.h>
 
-KestBuild *build = kest_build("rules.kest", NULL, stderr, KEST_FORM_TEXT, 0);
+KestBuild *build = kest_build("rules.kest", KEST_BUILD_OPTIONS(.errors = stderr));
 KestRuntime *vm = build ? kest_start(build, NULL, NULL) : NULL;
 int32_t damage;
 KestValue frame[4] = {{.integer = 80}, {.integer = 25}, {.integer = 5}};

@@ -250,7 +250,10 @@ int main(int argc, char **argv) {
     }
 
     KestHost *host = kest_host_new();
-    g.held = host == NULL ? NULL : kest_held_new(path, library, host, stderr);
+    g.held = host == NULL ? NULL
+                          : kest_held_new(path, host,
+                                          KEST_BUILD_OPTIONS(.library = library,
+                                                             .errors = stderr));
     if (g.held == NULL) {
         return 1;
     }

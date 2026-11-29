@@ -9,20 +9,20 @@ KestHost *host = kest_host_new();
 kest_host_bind(host, "Game.spawn", spawn, world);
 kest_host_open(host, "Game.spawn");
 KestLimits limits = {0, 0, 4 * 1024 * 1024, 1000000};
-KestRuntime *vm = kest_start_untrusted(build, host, &limits);
+KestRuntime *vm = kest_start(build, host, KEST_START_OPTIONS(.limits = &limits, .untrusted = true));
 ```
 
-`kest_start_untrusted` differs from `kest_start` in three ways:
+A machine started with `.untrusted = true` differs from any other in three ways:
 
 - **Only opened doors.** The program may ask only for doors the host bound and then opened with `kest_host_open`. A door bound for the host's own tools is not handed to every mod; a program asking for one is refused by name (`K0663`).
 - **Ceilings are required.** `limits` must give a fuel budget and a heap ceiling. Zero for either is refused (`K0664`, `K0665`) rather than read as "no ceiling", because a host that forgot is exactly the host this is for.
 - **Only the verified machine runs.** The machine runs only bytecode the verifier proved, never a body compiled to C by the release engine, even if the host linked one in.
 
-Compile untrusted source with ceilings too: `kest_build_within(path, library, errors, form, room, work)` bounds the bytes compiling may take and the work it may do, counted in units that are the same on every machine (`K0658`, `K0666`). Without a work ceiling, a crafted file can make compiling take time that grows faster than the file.
+Compile untrusted source with ceilings too: `KestBuildOptions.room` and `KestBuildOptions.work` bound the bytes compiling may take and the work it may do, counted in units that are the same on every machine (`K0658`, `K0666`). Without a work ceiling, a crafted file can make compiling take time that grows faster than the file.
 
 ## The threat model
 
-The attacker writes Kest source and nothing else: never bytecode (Kest has no bytecode format) and never the host. The source is compiled and run on someone else's machine by a host that started it with `kest_start_untrusted`.
+The attacker writes Kest source and nothing else: never bytecode (Kest has no bytecode format) and never the host. The source is compiled and run on someone else's machine by a host that started it with `KestStartOptions.untrusted`.
 
 For that source, Kest is to promise:
 

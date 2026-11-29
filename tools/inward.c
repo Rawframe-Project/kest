@@ -127,7 +127,8 @@ int main(void) {
         return 2;
     }
 
-    KestBuild *build = kest_build(path, "lib/", stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(
+        path, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
     remove(path);
     if (build == NULL) {
         return 2;
