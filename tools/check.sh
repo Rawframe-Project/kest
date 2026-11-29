@@ -30,6 +30,14 @@ TMPDIR="$scratch"/room
 export TMPDIR
 mkdir "$TMPDIR"
 
+# Every example runs in a room of this run's own rather than in the tree:
+# `examples/settlement.kest` writes its day where it is run and reads it back,
+# and two checks running it in one directory at once read each other's day
+# half written and answered 12.
+here=$(pwd)
+runs="$scratch"/runs
+mkdir "$runs"
+
 failed=0
 say() { printf '%-34s %s\n' "$1" "$2"; }
 complain() { say "$1" "$2"; failed=1; }
@@ -110,7 +118,7 @@ for file in $sources; do
     # would get from an empty file rather than what somebody's terminal
     # happens to have in it. An example is a program that answers the same
     # thing every time or it is not one.
-    out=$($build_dir/kest run "$file" 2>&1 </dev/null)
+    out=$(cd "$runs" && $build_dir/kest run "$here/$file" 2>&1 </dev/null)
     status=$?
     case "$out" in
     *"has no \`main\` to run"*)
@@ -131,7 +139,8 @@ for file in $sources; do
             # report -- the byte past the end of a piece of text is a byte the
             # arena handed out for something else -- so a run of each and a
             # comparison is what there is.
-            checked_said=$($build_dir/kest-debug run "$file" 2>&1 </dev/null)
+            checked_said=$(cd "$runs" &&
+                $build_dir/kest-debug run "$here/$file" 2>&1 </dev/null)
             checked_status=$?
             if [ "$checked_said" != "$out" ] ||
                [ $checked_status -ne $status ]; then
@@ -153,8 +162,8 @@ for file in $sources; do
                 not_walked=$((not_walked + 1))
                 ;;
             *)
-                walked_said=$(KEST_WALK_EVERY=1 $build_dir/kest-debug run "$file" \
-                                  2>&1 </dev/null)
+                walked_said=$(cd "$runs" && KEST_WALK_EVERY=1 \
+                    $build_dir/kest-debug run "$here/$file" 2>&1 </dev/null)
                 walked_status=$?
                 if [ "$walked_said" != "$out" ] ||
                    [ $walked_status -ne $status ]; then
@@ -2252,16 +2261,18 @@ for file in $sources; do
     if ! grep -q '^fn main(' "$file"; then
         continue
     fi
-    fused_said=$($build_dir/kest run "$file" 2>&1 </dev/null)
+    fused_said=$(cd "$runs" && $build_dir/kest run "$here/$file" 2>&1 </dev/null)
     fused_was=$?
-    plain_said=$(KEST_PLAIN=1 $build_dir/kest run "$file" 2>&1 </dev/null)
+    plain_said=$(cd "$runs" &&
+        KEST_PLAIN=1 $build_dir/kest run "$here/$file" 2>&1 </dev/null)
     plain_was=$?
     # And the same again with the optimizer turned off, which is the other
     # half of the same test: `KEST_PLAIN` holds the lowering's fusions and
     # `KEST_NOOPT` holds what the optimizer does to a body before the lowering
     # reads it. A pass that changes what a program answers is a pass that is
     # wrong, whatever it saved.
-    bare_said=$(KEST_NOOPT=1 $build_dir/kest run "$file" 2>&1 </dev/null)
+    bare_said=$(cd "$runs" &&
+        KEST_NOOPT=1 $build_dir/kest run "$here/$file" 2>&1 </dev/null)
     bare_was=$?
     case "$fused_said" in
     *"has no \`main\` to run"*) continue ;;

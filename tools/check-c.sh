@@ -19,6 +19,7 @@ set -u
 build_dir=${KEST_BUILD:-out/dev}
 case $build_dir in /*) ;; *) build_dir=$(pwd)/$build_dir ;; esac
 cc=${CC:-cc}
+here=$(pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -2573,9 +2574,15 @@ runs_both_ways() {
         } >>"$found"
         return
     fi
-    machine_said=$($build_dir/kest run "$file" 2>&1 </dev/null)
+    # Run in the room rather than in the tree, for the reason the gate's own
+    # runs are: a program that writes where it is run, run by two checks at
+    # once in one directory, reads the other's file half written.
+    whole=$file
+    case $whole in /*) ;; *) whole=$here/$file ;; esac
+    machine_said=$(cd "$room" && $build_dir/kest run "$whole" 2>&1 </dev/null)
     machine_was=$?
-    c_said=$(KEST_LIB=lib/ "$room"/one "$file" 2>&1 </dev/null)
+    c_said=$(cd "$room" && KEST_LIB="$here"/lib/ "$room"/one "$whole" 2>&1 \
+                 </dev/null)
     c_was=$?
     case "$c_said" in
     *"the host does not provide"*)
@@ -2604,8 +2611,8 @@ $c_was with what was written as C, or says something else"
         echo "not_walked 1" >>"$found"
         ;;
     examples/*)
-        walked_said=$(KEST_LIB=lib/ KEST_WALK_EVERY=1 "$room"/one "$file" \
-                          2>&1 </dev/null)
+        walked_said=$(cd "$room" && KEST_LIB="$here"/lib/ KEST_WALK_EVERY=1 \
+                          "$room"/one "$whole" 2>&1 </dev/null)
         walked_was=$?
         if [ "$walked_was" -ne "$c_was" ] || [ "$walked_said" != "$c_said" ]; then
             {
@@ -2622,7 +2629,8 @@ $walked_was walking the heap before every allocation, or says something else"
     if [ -n "$sanitisers" ] &&
             $cc -O1 -g $sanitisers -Iinclude -o "$room"/one-sane "$room"/one.c \
                 $build_dir/libkest.a -lm 2>/dev/null; then
-        sane_said=$(KEST_LIB=lib/ "$room"/one-sane "$file" 2>&1 </dev/null)
+        sane_said=$(cd "$room" && KEST_LIB="$here"/lib/ "$room"/one-sane \
+                        "$whole" 2>&1 </dev/null)
         sane_was=$?
         if [ "$sane_was" -ne "$c_was" ] || [ "$sane_said" != "$c_said" ]; then
             {

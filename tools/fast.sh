@@ -45,6 +45,12 @@ say build "release and the other host"
 # drives, and there is nothing here to drive it with. Which it is is read from
 # the file, because a program the command line cannot start says why it could
 # not start rather than that there was nothing to run.
+# Every example runs in a room of this run's own rather than in the tree:
+# `examples/settlement.kest` writes its day where it is run and reads it back,
+# and two checks running it in one directory at once read each other's day
+# half written and answered 12.
+here=$(pwd)
+mkdir "$scratch"/runs
 ran=0
 driven=0
 for one in examples/*.kest; do
@@ -56,7 +62,9 @@ for one in examples/*.kest; do
         driven=$((driven + 1))
         continue
     fi
-    if ! $build_dir/kest run "$one" >"$scratch"/said 2>"$scratch"/why </dev/null; then
+    if ! (cd "$scratch"/runs &&
+            $build_dir/kest run "$here/$one" >"$scratch"/said \
+                2>"$scratch"/why </dev/null); then
         say examples "$one answered $(cat "$scratch"/why | head -3)"
         failed=1
     fi
@@ -208,7 +216,12 @@ fi
 # program beside it frame by frame, so it crosses in both directions. It is
 # also where the budget is asked of the library rather than of the command
 # line: exhausted, replenished, spent to a number, cancelled and taken back.
-if ! $build_dir/examples/embed >"$scratch"/crossed 2>&1 </dev/null; then
+# It writes the programs it reloads under `TMPDIR`, or where it is run when
+# that is unset, by fixed names: a room of this run's own, so a second run at
+# once is not reloading this one's file half written.
+mkdir "$scratch"/embedded
+if ! TMPDIR="$scratch"/embedded $build_dir/examples/embed >"$scratch"/crossed \
+        2>&1 </dev/null; then
     say embedding "the other host refused"
     tail -5 "$scratch"/crossed
     failed=1
