@@ -1103,6 +1103,15 @@ static void check_text(const KestSource *source, KestDiags *diags) {
     uint32_t at = 0;
     while (at < source->length) {
         unsigned char byte = (unsigned char)source->text[at];
+        // A printable byte, a tab or a line break, which is nearly every
+        // byte of a program and none of which `UNSEEN` names. Asked of the
+        // table one byte at a time, a 107,000-line file spent more reading
+        // its text than Lua spends compiling it (#303).
+        if ((byte >= 0x20 && byte < 0x7f) || byte == '\n' || byte == '\t' ||
+            byte == '\r') {
+            at++;
+            continue;
+        }
         if (byte < 0x80) {
             const char *control = unseen_what(byte);
             if (control != NULL) {
