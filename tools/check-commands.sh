@@ -7082,6 +7082,80 @@ if [ "$served" != "yes" ]; then
     complain "lsp: the editor was not answered by this compiler: $served"
 fi
 
+# What completion offers is what the file writes. It offered every name under
+# its module's whole name, so `m.twice` for the file's own function,
+# `std.math.min` for an imported one (warned about as an import nothing
+# writes) and `std.math.Math.sqrt`, a door only `std.math` may call, once for
+# every function of the name.
+mkdir -p "$scratch"/offering
+cat > "$scratch"/offering/offer.kest <<'KEST'
+module offer
+
+import std.math
+
+fn twice(n: i32) -> i32 {
+    return n * 2
+}
+
+fn twice(n: f32) -> f32 {
+    return n * 2.0
+}
+
+fn main() -> i32 {
+    return twice(3) + math.max(1, 2) - 8
+}
+KEST
+offered=$(python3 - "$kest" "$scratch"/offering/offer.kest <<'PY'
+import json, os, subprocess, sys
+
+kest, path = sys.argv[1], os.path.abspath(sys.argv[2])
+text = open(path).read()
+uri = "file://" + path
+messages = [
+    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+    {"jsonrpc": "2.0", "method": "textDocument/didOpen",
+     "params": {"textDocument": {"uri": uri, "languageId": "kest",
+                                 "version": 1, "text": text}}},
+    {"jsonrpc": "2.0", "id": 2, "method": "textDocument/completion",
+     "params": {"textDocument": {"uri": uri},
+                "position": {"line": 13, "character": 4}}},
+]
+body = b""
+for one in messages:
+    written = json.dumps(one).encode()
+    body += b"Content-Length: %d\r\n\r\n" % len(written) + written
+out = subprocess.run([kest, "lsp"], input=body, capture_output=True).stdout
+labels = None
+at = 0
+while True:
+    head = out.find(b"Content-Length: ", at)
+    blank = out.find(b"\r\n\r\n", head)
+    if head < 0 or blank < 0:
+        break
+    many = int(out[head + 16:blank])
+    said = json.loads(out[blank + 4:blank + 4 + many])
+    at = blank + 4 + many
+    if said.get("id") == 2:
+        labels = [one["label"] for one in said["result"]["items"]]
+wrong = []
+if labels is None:
+    wrong.append("it was not answered")
+else:
+    for label in ("twice", "main", "math.max", "math.sqrt", "while"):
+        if labels.count(label) != 1:
+            wrong.append("`%s` is offered %d times" % (label,
+                                                       labels.count(label)))
+    for label in labels:
+        if label.startswith(("offer.", "std.", "math.Math.", "fdlibm.")):
+            wrong.append("`%s` is not what the file writes" % label)
+            break
+print("; ".join(wrong) if wrong else "yes")
+PY
+)
+if [ "$offered" != "yes" ]; then
+    complain "lsp: completion offers what the file cannot write: $offered"
+fi
+
 # And the module a declaration is under, written whole however long its name:
 # a copy into 256 bytes wrote `null` for a module named in more, which is a
 # declaration listed as under no module.
