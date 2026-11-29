@@ -433,15 +433,23 @@ static bool leads_to(Server *server, uint32_t from, uint32_t to) {
     return false;
 }
 
-static void imports_failing(Server *server, KestSaid *out, bool *first,
-                            const Open *file) {
+// The unit the build read an open file as, or NULL where it read none: a file
+// with no path, or one the build never reached.
+static const KestUnitInfo *unit_of(Server *server, const Open *file) {
     const KestUnits *units = &server->build->units;
     const KestUnitInfo *open = NULL;
-    for (uint32_t k = 0; k < units->count; k++) {
+    for (uint32_t k = 0; file->path != NULL && k < units->count; k++) {
         if (strcmp(units->items[k].source.path, file->path) == 0) {
             open = &units->items[k];
         }
     }
+    return open;
+}
+
+static void imports_failing(Server *server, KestSaid *out, bool *first,
+                            const Open *file) {
+    const KestUnits *units = &server->build->units;
+    const KestUnitInfo *open = unit_of(server, file);
     if (open == NULL) {
         return;
     }
@@ -1341,6 +1349,51 @@ static void symbols(Server *server, const KestJson *id, bool one_file,
     finish_answer(server, &out);
 }
 
+// What a file writes to name a symbol, or NULL where it cannot name it at all.
+// A symbol is held under its module's whole name, `std.math.min`, and that is
+// not what a file writes: its own module's names are written bare, and an
+// imported module's behind the alias it was imported as, `math.min`. A module
+// the file does not import is not reachable from it, and neither is another
+// module's door to its host, which only that module calls.
+static const char *written_as(Server *server, const KestUnitInfo *open,
+                              const KestSymbol *symbol) {
+    const KestUnits *units = &server->build->units;
+    const KestUnitInfo *home = NULL;
+    for (uint32_t k = 0; k < units->count; k++) {
+        if (&units->items[k].source == symbol->source) {
+            home = &units->items[k];
+            break;
+        }
+    }
+    if (home == NULL) {
+        return NULL;
+    }
+    size_t module = strlen(home->module);
+    if (module == 0 || strncmp(symbol->name, home->module, module) != 0 ||
+        symbol->name[module] != '.') {
+        return home == open ? symbol->name : NULL;
+    }
+    const char *bare = symbol->name + module + 1;
+    if (home == open) {
+        return bare;
+    }
+    if (symbol->type != NULL && symbol->type->is_foreign) {
+        return NULL;
+    }
+    for (uint32_t i = 0; i < open->import_count; i++) {
+        if (strcmp(open->import_paths[i], home->module) != 0) {
+            continue;
+        }
+        size_t room = strlen(open->imports[i]) + 1 + strlen(bare) + 1;
+        char *named = kest_arena_alloc(server->arena, room, 1);
+        if (named != NULL) {
+            snprintf(named, room, "%s.%s", open->imports[i], bare);
+        }
+        return named;
+    }
+    return NULL;
+}
+
 static void completion(Server *server, const KestJson *id) {
     KestSaid out = {0};
     start_answer(&out, id);
@@ -1359,14 +1412,47 @@ static void completion(Server *server, const KestJson *id) {
         kest_wire_text(&out, WORDS[i]);
         kest_wire_say(&out, ",\"kind\":14}");
     }
-    if (server->build != NULL && server->build->program != NULL) {
+    const KestUnitInfo *open =
+        server->build != NULL ? unit_of(server, here(server)) : NULL;
+    if (open != NULL && server->build->program != NULL) {
         KestProgram *program = server->build->program;
+        // Each name once: the functions that share one are one word to write,
+        // and an editor shown it four times shows four of the same thing.
+        // Slots hold one more than the place they name.
+        uint32_t slots = 64;
+        while (slots < program->global_count * 2) {
+            slots *= 2;
+        }
+        uint32_t *offered = KEST_ARENA_ARRAY(server->arena, uint32_t, slots);
+        const char **labels = KEST_ARENA_ARRAY(server->arena, const char *,
+                                               program->global_count);
         for (uint32_t i = 0; i < program->global_count; i++) {
             const KestSymbol *symbol = &program->globals[i];
+            const char *label = written_as(server, open, symbol);
+            if (label == NULL) {
+                continue;
+            }
+            if (offered != NULL && labels != NULL) {
+                size_t length = strlen(label);
+                uint32_t slot = kest_name_hash(label, length) & (slots - 1);
+                bool said = false;
+                while (offered[slot] != 0) {
+                    if (strcmp(labels[offered[slot] - 1], label) == 0) {
+                        said = true;
+                        break;
+                    }
+                    slot = (slot + 1) & (slots - 1);
+                }
+                if (said) {
+                    continue;
+                }
+                labels[i] = label;
+                offered[slot] = i + 1;
+            }
             kest_wire_say(&out, first ? "" : ",");
             first = false;
             kest_wire_say(&out, "{\"label\":");
-            kest_wire_text(&out, symbol->name);
+            kest_wire_text(&out, label);
             kest_wire_sayf(
                 &out, ",\"kind\":%d,\"detail\":",
                 symbol->type != NULL && symbol->type->tag == KEST_T_FN ? 3
