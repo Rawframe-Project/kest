@@ -3488,13 +3488,15 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "// A slot, under the name the machine's own backend gives it.\n"
         "typedef KestValue KV;\n"
         "\n"
-        "// The doors a file this backend wrote calls, and the only ones that\n"
-        "// are not in the public header: one binds a body to the chunk it\n"
-        "// was written from, the other says what a body says when it stops.\n"
-        "// Written out here rather than included, because what this includes\n"
-        "// is what a host includes. Link against `libkest.a`.\n"
-        "bool kest_native_at(KestRuntime *runtime, uint32_t index,\n"
-        "                    const char *symbol,\n"
+        "// What this file reads of the machine's own memory, and the doors\n"
+        "// it calls that are not in the public header. Written out here\n"
+        "// rather than included, because what this includes is what a host\n"
+        "// includes; they are the build's and not the ABI's, so `bound`\n"
+        "// hands the library the shapes they were written for and is\n"
+        "// refused by any other. Link against the `libkest.a` of the `kest`\n"
+        "// that wrote this.\n" KEST_SHAPES_TEXT "\n"
+        "bool kest_native_at(KestRuntime *runtime, uint32_t shapes,\n"
+        "                    uint32_t index, const char *symbol,\n"
         "                    bool (*body)(KestRuntime *, KestValue *,\n"
         "                                 uint16_t *));\n"
         "bool kest_native_stopped(KestRuntime *runtime, uint32_t offset,\n"
@@ -3809,8 +3811,9 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         if (!c->bodies[i].written || c->bodies[i].symbol == NULL) {
             continue;
         }
-        say(c, &file, " &&\n           kest_native_at(rt, %u, \"%s\", kn_%u)",
-            i, c->bodies[i].symbol, i);
+        say(c, &file,
+            " &&\n           kest_native_at(rt, %uu, %u, \"%s\", kn_%u)",
+            (unsigned)KEST_NATIVE_SHAPES, i, c->bodies[i].symbol, i);
     }
     say(c, &file,
         ";\n}\n"
@@ -4114,8 +4117,10 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "        return 1;\n"
         "    }\n"
         "    if (!bound(rt)) {\n"
-        "        fprintf(stderr, \"this C was written from another `%%s`\\n\","
-        "\n                path);\n"
+        "        fprintf(stderr,\n"
+        "                \"this C was written from another `%%s`, or\"\n"
+        "                \" by a `kest` other than this library's\\n\",\n"
+        "                path);\n"
         "        kest_runtime_free(rt);\n"
         "        kest_build_free(build);\n"
         "        return 1;\n"

@@ -2769,6 +2769,50 @@ does not provide could be refused" >>"$said"
     fi
 fi
 
+# A file written for other shapes of the machine's memory, refused when it
+# binds rather than run. The runs of elements and the ledger a generated file
+# reads are the build's and not the ABI's, so a file and a library from two
+# builds can disagree about them, and what holds the two to one build is the
+# number every body is bound with. Written here as a number no build has.
+cat >"$work"/shaped.kest <<'PROGRAM'
+module shaped
+
+fn main() -> i32 {
+    return 0
+}
+PROGRAM
+shaped_said="no file written for other shapes was bound"
+if ! $build_dir/kest emit --c "$work"/shaped.kest >"$work"/shaped.c \
+        2>"$work"/why; then
+    echo "    a program of one body could not be written as C" >>"$said"
+    wrong=$((wrong + 1))
+else
+    sed 's/kest_native_at(rt, [0-9]*u,/kest_native_at(rt, 4294967295u,/' \
+        "$work"/shaped.c >"$work"/reshaped.c
+    if ! grep -q 'kest_native_at(rt, 4294967295u,' "$work"/reshaped.c; then
+        echo "    a file written as C binds no body with the shapes it was \
+written for" >>"$said"
+        wrong=$((wrong + 1))
+    elif ! $cc -O1 -Iinclude -o "$work"/reshaped "$work"/reshaped.c \
+            $build_dir/libkest.a -lm 2>"$work"/why; then
+        echo "    a file written for other shapes would not compile:" >>"$said"
+        sed 's/^/        /' "$work"/why | head -5 >>"$said"
+        wrong=$((wrong + 1))
+    else
+        reshaped=$(cd "$work" && KEST_LIB="$here"/lib/ "$work"/reshaped \
+                       "$work"/shaped.kest 2>&1 </dev/null)
+        reshaped_was=$?
+        if [ "$reshaped_was" -eq 0 ] ||
+                ! printf '%s' "$reshaped" | grep -q 'by a `kest` other'; then
+            echo "    a file written for other shapes answered \
+$reshaped_was, saying: ${reshaped:-nothing}" >>"$said"
+            wrong=$((wrong + 1))
+        else
+            shaped_said="a file written for other shapes refused when it binds"
+        fi
+    fi
+fi
+
 # A walk before every allocation that walked nothing is a pass nobody took.
 if [ "$alike" -gt 0 ] && [ "$walked" -eq 0 ]; then
     echo "    no program written as C was run walking the heap before every \
@@ -2788,4 +2832,5 @@ again walking the heap before every allocation with $not_walked left out for \
 growing worlds, $sanitised again under the sanitisers, $fused_said, \
 $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
 $runsof_said, $wants_a_host that ask the host for what a file this wrote does not provide, \
-and $refused_walked allocation(s) of a host without its door refused in turn"
+$refused_walked allocation(s) of a host without its door refused in turn, \
+and $shaped_said"

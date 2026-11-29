@@ -10,6 +10,8 @@ One translation unit per program. It is both a translation and a host of that pr
 - a table binding those bodies to a machine, exported as `kest_natives_here(KestRuntime *)`;
 - with no `KEST_NO_MAIN`, a `main` that builds the program from source (or from files carried inside it, for `kest build --release`), binds the natives and runs `main`.
 
+The file reads some of the machine's own memory directly (a run of elements, a standing call and the ledger of calls), and calls doors that are not in `kest.h`. Those shapes are the build's, not the ABI's: `src/value.h` lists their fields once, the library builds its structs from that list and the backend writes the same list into the file, and every body is bound with `KEST_NATIVE_SHAPES`, which `kest_native_at` refuses for any other build. So a generated file is linked against the `libkest.a` of the `kest` that wrote it, and those structs may change in any release without moving `KEST_ABI_VERSION`; `tools/check-c.sh` binds a file written for other shapes to hold the refusal.
+
 A body that holds something the backend has no C for is named in the file with the reason and left to the machine; compiled bodies call it through a door of its own, so one such body costs only itself. Over the examples and the library every body is written. The one known gap is a constant run of numbers containing an infinity, whose bits cannot be written in a C initializer; two checks keep a body like that on purpose so the door from compiled code into the machine stays exercised.
 
 ## Rules the generated C keeps

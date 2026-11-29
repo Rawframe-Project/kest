@@ -9612,10 +9612,11 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
     return true;
 }
 
-bool kest_native_at(KestRuntime *runtime, uint32_t index, const char *symbol,
-                    KestNativeBody body) {
+bool kest_native_at(KestRuntime *runtime, uint32_t shapes, uint32_t index,
+                    const char *symbol, KestNativeBody body) {
     if (runtime == NULL || runtime->module == NULL || body == NULL ||
-        symbol == NULL || index >= runtime->module->count) {
+        symbol == NULL || shapes != KEST_NATIVE_SHAPES ||
+        index >= runtime->module->count) {
         return false;
     }
     KestChunk *chunk = runtime->module->functions[index];
