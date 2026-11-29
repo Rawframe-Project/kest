@@ -1087,4 +1087,86 @@ uint64_t kest_module_mark(const KestModule *module);
 bool kest_module_disassemble_json(const KestModule *module,
                                   const char *const *entries, FILE *out);
 
+// What the C this project's other backend writes reads of the machine's own
+// memory directly: a run of elements, a standing call and where the calls
+// stand. They are the library's, not a host's, so they may change in any
+// release without moving `KEST_ABI_VERSION`. A generated file writes them out
+// itself, from `KEST_SHAPES_TEXT` below, so the file and the library are the
+// one list of fields; `KEST_NATIVE_SHAPES` holds a file to the build that wrote
+// it, and `kest_native_at` refuses one written for any other.
+//
+// A read of one element was a call to `kest_elem_at`, and a call is a wall the
+// host's compiler cannot see past: it cannot hoist the length out of a loop or
+// keep the block in a register. With the shape in the file the fast path is
+// four lines of C and the refusals are still the machine's. A call was a call
+// to `kest_native_room`; writing its four fields in place took 28% of the
+// instructions and 35% of the cycles off `bench/rules.kest`.
+//
+// In a run, `borrowed` says the host lent the block, so it is not the
+// machine's to move and the run is not the machine's to grow, and `of` is the
+// build's own idea of one element. In a call, `chunk` is the build's own idea
+// of a function, `ip` is NULL for a call made from compiled code, which has no
+// instructions to point at, and `said_at` is where in the source the call was
+// made, which a compiled body knows and an instruction does not: nought means
+// "work it out from `ip`". In the ledger, `calls` and `many` are the calls
+// standing, `most` and `limit` how many there may be and how far the slots go,
+// `reached` how far up the slots are live for the collector (a call raises it
+// and nothing lowers it), and `chunks` the program's functions in the order a
+// generated file names them.
+#define KEST_RUN_FIELDS(F)                                                     \
+    F(uint32_t, what)                                                          \
+    F(uint32_t, length)                                                        \
+    F(uint32_t, capacity)                                                      \
+    F(uint16_t, stride)                                                        \
+    F(bool, borrowed)                                                          \
+    F(unsigned char *, bytes)                                                  \
+    F(const void *, of)
+#define KEST_CALL_FIELDS(F)                                                    \
+    F(const void *, chunk)                                                     \
+    F(const unsigned char *, ip)                                               \
+    F(KestValue *, base)                                                       \
+    F(uint32_t, said_at)
+#define KEST_LEDGER_FIELDS(F)                                                  \
+    F(KestCall *, calls)                                                       \
+    F(uint32_t *, many)                                                        \
+    F(uint32_t, most)                                                          \
+    F(const KestValue *, limit)                                                \
+    F(KestValue **, reached)                                                   \
+    F(const void *const *, chunks)
+
+#define KEST_FIELD(type, name) type name;
+#define KEST_FIELD_C(type, name) "    " #type " " #name ";\n"
+#define KEST_STRUCT_C(fields, name)                                            \
+    "typedef struct {\n" fields(KEST_FIELD_C) "} " #name ";\n"
+#define KEST_SPELLED(x) #x
+#define KEST_SPELLED_AS(x) KEST_SPELLED(x)
+
+typedef struct {
+    KEST_RUN_FIELDS(KEST_FIELD)
+} KestRun;
+
+// What the first word of one says, for the test that says a handle is a run
+// of elements rather than a world of them or a lend the host has taken back.
+#define KEST_RUN_IS 0x4b415252u
+
+typedef struct {
+    KEST_CALL_FIELDS(KEST_FIELD)
+} KestCall;
+
+typedef struct {
+    KEST_LEDGER_FIELDS(KEST_FIELD)
+} KestLedger;
+
+// The three above as C, for a generated file to write out.
+#define KEST_RUN_IS_C "#define KEST_RUN_IS " KEST_SPELLED_AS(KEST_RUN_IS) "\n"
+#define KEST_SHAPES_TEXT                                                       \
+    KEST_STRUCT_C(KEST_RUN_FIELDS, KestRun)                                    \
+    KEST_RUN_IS_C                                                              \
+    KEST_STRUCT_C(KEST_CALL_FIELDS, KestCall)                                  \
+    KEST_STRUCT_C(KEST_LEDGER_FIELDS, KestLedger)
+
+// Which shapes of the three above, and of the doors in `vm.h` a generated file
+// calls, a file was written for. It moves whenever any of them changes.
+#define KEST_NATIVE_SHAPES 1u
+
 #endif

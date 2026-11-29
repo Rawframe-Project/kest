@@ -22,7 +22,7 @@ kest emit --c rules.kest > rules.c
 cc -O2 -Iinclude -DKEST_NO_MAIN -c rules.c -o rules.o
 ```
 
-`rules.c` is one translation unit. With `-DKEST_NO_MAIN` it exports one function, `bool kest_natives_here(KestRuntime *runtime)`, which binds every compiled body to a machine the engine started. The engine builds the same program from source as usual (`kest_build`, `kest_start`), calls `kest_natives_here` on the machine, and from then on calls into compiled bodies through the same `kest_call` and the same frames. A compiled body that calls a door goes through the host's binding as the machine would.
+`rules.c` is one translation unit. With `-DKEST_NO_MAIN` it exports one function, `bool kest_natives_here(KestRuntime *runtime)`, which binds every compiled body to a machine the engine started. The engine builds the same program from source as usual (`kest_build`, `kest_start`), calls `kest_natives_here` on the machine, and from then on calls into compiled bodies through the same `kest_call` and the same frames. A compiled body that calls a door goes through the host's binding as the machine would. Link it against the `libkest.a` of the `kest` that wrote it: the file reads some of the machine's memory directly in shapes that may change in any release, so `kest_natives_here` answers false for a library of another build rather than binding bodies that would read it wrongly.
 
 A body the C backend cannot write is named in the file with the reason and stays with the machine, called from the compiled bodies through a door of its own; one such body costs that body and nothing above it. Over the examples and the standard library every body is written. The one thing it does not write today is a constant run of numbers containing an infinity.
 
