@@ -3397,8 +3397,9 @@ static void write_reading_main(KestEmitC *c, Text *file, const char *from) {
         "    // project's own command line finds it: the command line looks\n"
         "    // beside itself and then where it was installed, and a host has\n"
         "    // neither of those to go on.\n"
-        "    KestBuild *build = kest_build(path, getenv(\"KEST_LIB\"), "
-        "stderr,\n                                  KEST_FORM_TEXT, 0);\n"
+        "    KestBuild *build = kest_build(\n"
+        "        path, KEST_BUILD_OPTIONS(.library = getenv(\"KEST_LIB\"),\n"
+        "                                 .errors = stderr));\n"
         "    if (build == NULL) {\n"
         "        fprintf(stderr, \"`%%s` is not a program this can read\\n\","
         "\n                path);\n"
@@ -3432,11 +3433,12 @@ static void write_carried_main(KestEmitC *c, Text *file,
         "    program_args = argc > 1 ? argc - 1 : 0;\n"
         "    program_arg = argc > 1 ? argv + 1 : NULL;\n"
         "    KestBuild *build = kest_build_from(\n"
-        "        carried, sizeof(carried) / sizeof(carried[0]), ");
+        "        carried, sizeof(carried) / sizeof(carried[0]),\n"
+        "        KEST_BUILD_OPTIONS(.library = ");
     as_c_string(c, file, library == NULL ? "" : library,
                 library == NULL ? 0 : strlen(library));
     say(c, file,
-        ",\n        stderr, KEST_FORM_TEXT, 0);\n"
+        ",\n                           .errors = stderr));\n"
         "    if (build == NULL) {\n"
         "        fprintf(stderr, \"`%%s` is not a program this can read\\n\",\n"
         "                path);\n"

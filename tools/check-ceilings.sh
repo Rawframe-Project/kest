@@ -928,14 +928,14 @@ cat > "$work/lending.c" <<'HOST'
 
 int main(int argc, char **argv) {
     (void)argc;
-    KestBuild *build = kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 2;
     }
     KestHost *host = kest_host_new();
     /* Small, so that what runs out is this number rather than the machine. */
     KestLimits limits = {0, 0, 65536, 0};
-    KestRuntime *runtime = kest_start(build, host, &limits);
+    KestRuntime *runtime = kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
     kest_host_free(host);
     if (runtime == NULL) {
         kest_build_report(build, stderr, KEST_FORM_TEXT);
@@ -1173,7 +1173,7 @@ cat > "$work/narrow.c" <<'HOST'
 
 int main(int argc, char **argv) {
     (void)argc;
-    KestBuild *build = kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 2;
     }
@@ -1185,7 +1185,7 @@ int main(int argc, char **argv) {
     KestLimits limits = {(uint32_t)strtoul(argv[2], NULL, 10),
                          (uint32_t)strtoul(argv[3], NULL, 10),
                          (size_t)strtoul(argv[4], NULL, 10), 0};
-    KestRuntime *runtime = kest_start(build, host, &limits);
+    KestRuntime *runtime = kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
     kest_host_free(host);
     if (runtime == NULL) {
         return 2;
@@ -1280,7 +1280,7 @@ cat > "$work/spending.c" <<'HOST'
 
 int main(int argc, char **argv) {
     (void)argc;
-    KestBuild *build = kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 2;
     }
@@ -1291,7 +1291,7 @@ int main(int argc, char **argv) {
        what the message says about what was growing is a number a reader can
        hold. */
     KestLimits limits = {0, 0, (size_t)strtoul(argv[2], NULL, 10), 0};
-    KestRuntime *runtime = kest_start(build, host, &limits);
+    KestRuntime *runtime = kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
     kest_host_free(host);
     if (runtime == NULL) {
         return 2;
@@ -1427,13 +1427,13 @@ cat > "$work/asking.c" <<'HOST'
 
 int main(int argc, char **argv) {
     (void)argc;
-    KestBuild *build = kest_build(argv[1], NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 2;
     }
     KestHost *host = kest_host_new();
     KestLimits limits = {4000000000u, 1024, 0, 0};
-    KestRuntime *runtime = kest_start(build, host, &limits);
+    KestRuntime *runtime = kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
     kest_host_free(host);
     if (runtime != NULL) {
         return 3;
@@ -2627,7 +2627,7 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[1], "files") == 0) {
         KestBuild *build =
-            kest_build("examples/held.kest", NULL, NULL, KEST_FORM_TEXT, 0);
+            kest_build("examples/held.kest", NULL);
         uint32_t many = 0;
         while (build != NULL && kest_build_read(build, many) != NULL) {
             many++;
@@ -2649,7 +2649,7 @@ int main(int argc, char **argv) {
                                       "    return len(t)\n}\n";
         const KestFile files[] = {{"own.kest", program, sizeof(program) - 1}};
         KestBuild *build =
-            kest_build_from(files, 1, NULL, NULL, KEST_FORM_TEXT, 0);
+            kest_build_from(files, 1, NULL);
         KestRuntime *runtime =
             build == NULL ? NULL : kest_start(build, host, NULL);
         KestValue frame[2] = {{0}, {0}};
@@ -2674,8 +2674,7 @@ int main(int argc, char **argv) {
     /* A world `save` walks a frame a cell, made deeper than the frames a
        machine has when its walk cannot say how many it needs. */
     bool deep = strcmp(argv[1], "deep") == 0 && argc > 2;
-    KestHeld *held = kest_held_new(deep ? argv[2] : "examples/held.kest", NULL,
-                                   host, NULL);
+    KestHeld *held = kest_held_new(deep ? argv[2] : "examples/held.kest", host, NULL);
     KestValue cells = {.integer = deep ? 2000 : 57};
     if (held == NULL || !kest_held_begin(held, "begin", &cells, 1)) {
         printf("not held\n");

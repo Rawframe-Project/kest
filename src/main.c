@@ -2229,12 +2229,13 @@ static KestRuntime *a_machine_within(KestBuild *build, KestHost *host,
                                      KestLimits *least, size_t room) {
     const KestLimits *asked = room_for(build, entries, least, room);
     if (room == 0 || asked == NULL) {
-        return kest_start(build, host, asked);
+        return kest_start(build, host, KEST_START_OPTIONS(.limits = asked));
     }
     size_t rest = least->heap_bytes;
     KestLimits weighing = *least;
     weighing.heap_bytes = 1;
-    KestRuntime *runtime = kest_start(build, host, &weighing);
+    KestRuntime *runtime =
+        kest_start(build, host, KEST_START_OPTIONS(.limits = &weighing));
     if (runtime == NULL) {
         return NULL;
     }
@@ -2364,8 +2365,10 @@ static int write_hostile(const char *executable, const char *path,
     if (library == NULL) {
         return 1;
     }
-    KestBuild *build = kest_build(path, library, json ? stdout : stderr,
-                                  json ? KEST_FORM_JSON : KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(
+        path,
+        KEST_BUILD_OPTIONS(.library = library, .errors = json ? stdout : stderr,
+                           .form = json ? KEST_FORM_JSON : KEST_FORM_TEXT));
     if (build == NULL) {
         return 1;
     }
@@ -2464,8 +2467,11 @@ static int write_doc(const char *executable, const char *path, bool json,
     if (library == NULL) {
         return 1;
     }
-    KestBuild *build = kest_build(path, library, json ? stdout : stderr,
-                                  json ? KEST_FORM_JSON : KEST_FORM_TEXT, room);
+    KestBuild *build = kest_build(
+        path,
+        KEST_BUILD_OPTIONS(.library = library, .errors = json ? stdout : stderr,
+                           .form = json ? KEST_FORM_JSON : KEST_FORM_TEXT,
+                           .room = room));
     if (build == NULL) {
         return 1;
     }

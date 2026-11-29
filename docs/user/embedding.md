@@ -52,7 +52,7 @@ static void write_it(KestValue *frame, KestRuntime *runtime, void *context) {
 }
 
 int main(void) {
-    KestBuild *build = kest_build("rules.kest", NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build("rules.kest", KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 1;
     }
@@ -63,7 +63,7 @@ int main(void) {
         return 1;
     }
     KestLimits limits = {0, 0, 1024 * 1024, 0};
-    KestRuntime *vm = kest_start(build, host, &limits);
+    KestRuntime *vm = kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
     if (vm == NULL) {
         kest_build_report(build, stderr, KEST_FORM_TEXT);
         kest_host_free(host);
@@ -93,13 +93,15 @@ int main(void) {
 cc -std=c11 -Iinclude host.c out/dev/libkest.a -lm -o host && ./host
 ```
 
+`kest_build`, `kest_build_from` and `kest_held_new` take a `KestBuildOptions` and `kest_start` a `KestStartOptions`, by pointer, or NULL for every setting at its default. Each starts with its own `size`, which a host sets to `sizeof` the struct as its header has it, so a later 1.x release can add a setting at the end and a host built against an older header still works; `KEST_BUILD_OPTIONS(.errors = stderr)` and `KEST_START_OPTIONS(.limits = &limits)` make one with the size filled in and every setting not named at nought. Options of a size the library does not know, with something set past what it reads, are refused with `K0669`.
+
 The objects, and what must outlive what:
 
 | Object | Made by | Freed by | Notes |
 | --- | --- | --- | --- |
-| `KestBuild` | `kest_build`, `kest_build_within`, `kest_build_from` | `kest_build_free` | the compiled program; read-only once built, and it outlives every machine started from it (`kest_build_free` refuses while machines stand on it) |
+| `KestBuild` | `kest_build`, `kest_build_from` | `kest_build_free` | the compiled program; read-only once built, and it outlives every machine started from it (`kest_build_free` refuses while machines stand on it) |
 | `KestHost` | `kest_host_new` | `kest_host_free` | a list of bound doors; a machine copies it at start, so it may be freed once every machine using it has started |
-| `KestRuntime` | `kest_start`, `kest_start_untrusted` | `kest_runtime_free` | a machine: its own stack, heap and report; one build may start many |
+| `KestRuntime` | `kest_start` | `kest_runtime_free` | a machine: its own stack, heap and report; one build may start many |
 
 `kest_build` takes the path, the standard library directory (`NULL` for the usual search), where to write what stopped the build, the form to write it in, and a ceiling on the bytes compiling may take (0 for none). `kest_build_from` compiles files held in memory, which is how a release binary carries its program. Compiling a large program takes tens of milliseconds and starting a machine from a build takes well under one, so a host that wants many machines compiles once.
 

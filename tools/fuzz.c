@@ -377,7 +377,7 @@ static int fuzz_source(uint64_t seed, unsigned long many, const char *where) {
         // whether it says something rather than what. A refusal is the good
         // answer and there are a great many of them.
         KestBuild *build =
-            kest_build(where, TREE_LIBRARY, NULL, KEST_FORM_TEXT, 0);
+            kest_build(where, KEST_BUILD_OPTIONS(.library = TREE_LIBRARY));
         if (build == NULL) {
             refused++;
             folded = (folded ^ 1u) * 1099511628211ull;
@@ -387,7 +387,8 @@ static int fuzz_source(uint64_t seed, unsigned long many, const char *where) {
         // a loop that never ends or a table that never stops growing, and
         // this is not the place to find either out by waiting.
         KestLimits bounded = {4096, 64, 4 * 1024 * 1024, 200000};
-        KestRuntime *runtime = kest_start(build, NULL, &bounded);
+        KestRuntime *runtime =
+            kest_start(build, NULL, KEST_START_OPTIONS(.limits = &bounded));
         if (runtime == NULL) {
             refused++;
             folded = (folded ^ 2u) * 1099511628211ull;
@@ -489,12 +490,12 @@ static bool a_machine_for(const char *source, const char *where,
     }
     fwrite(source, 1, strlen(source), file);
     fclose(file);
-    *build = kest_build(where, TREE_LIBRARY, NULL, KEST_FORM_TEXT, 0);
+    *build = kest_build(where, KEST_BUILD_OPTIONS(.library = TREE_LIBRARY));
     if (*build == NULL) {
         return false;
     }
     KestLimits bounded = {4096, 64, 8 * 1024 * 1024, 2000000};
-    *runtime = kest_start(*build, NULL, &bounded);
+    *runtime = kest_start(*build, NULL, KEST_START_OPTIONS(.limits = &bounded));
     if (*runtime == NULL) {
         kest_build_free(*build);
         return false;
@@ -1105,9 +1106,11 @@ static int fuzz_chunks(uint64_t seed, unsigned long many, const char *where) {
     KestBuild *built[PROGRAMS];
     for (size_t i = 0; i < PROGRAMS; i++) {
         char *whole = in_tree(PROVEN[i]);
-        built[i] = whole == NULL ? NULL
-                                 : kest_build(whole, TREE_LIBRARY, NULL,
-                                              KEST_FORM_TEXT, 0);
+        built[i] =
+            whole == NULL
+                ? NULL
+                : kest_build(whole,
+                             KEST_BUILD_OPTIONS(.library = TREE_LIBRARY));
         free(whole);
         if (built[i] == NULL) {
             fprintf(stderr,
@@ -1185,7 +1188,8 @@ static int fuzz_chunks(uint64_t seed, unsigned long many, const char *where) {
         } else {
             held++;
             KestLimits bounded = {4096, 64, 4 * 1024 * 1024, 200000};
-            KestRuntime *runtime = kest_start(build, host, &bounded);
+            KestRuntime *runtime =
+                kest_start(build, host, KEST_START_OPTIONS(.limits = &bounded));
             if (runtime != NULL) {
                 int32_t entry = -1;
                 kest_entry(runtime, "main", &entry);

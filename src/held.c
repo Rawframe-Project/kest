@@ -27,6 +27,8 @@ typedef struct {
 struct KestHeld {
     char *path;
     char *library;
+    size_t room;
+    uint64_t work;
     const KestHost *host;
     FILE *errors;
     KestBuild *build;
@@ -119,17 +121,34 @@ static bool keep_world(KestRuntime *runtime, const KestLayout *shape,
     return true;
 }
 
-KestHeld *kest_held_new(const char *path, const char *library,
-                        const KestHost *host, FILE *errors) {
+KestHeld *kest_held_new(const char *path, const KestHost *host,
+                        const KestBuildOptions *options) {
+    KestBuildOptions o;
+    memset(&o, 0, sizeof o);
+    if (options != NULL &&
+        kest_sized_read(&o, sizeof o, sizeof o, options) != KEST_SIZED_READ) {
+        // Said, where it can be, by the build that reads them the same way.
+        kest_build(path, options);
+        return NULL;
+    }
+    // Handed on as this library's own options, of the size it knows: what
+    // the host's said was read above, and the rest was nought.
+    o.size = sizeof o;
+    FILE *errors = o.errors;
     KestHeld *held = calloc(1, sizeof(KestHeld));
     if (held == NULL) {
         return NULL;
     }
     held->path = copied(path);
-    held->library = copied(library);
+    held->library = copied(o.library);
+    held->room = o.room;
+    held->work = o.work;
     held->host = host;
     held->errors = errors;
-    held->build = kest_build(path, library, errors, KEST_FORM_TEXT, 0);
+    // In text whatever `form` says: a reload reads the first error's line
+    // back to say it.
+    o.form = KEST_FORM_TEXT;
+    held->build = kest_build(path, &o);
     if (held->build != NULL) {
         held->runtime = kest_start(held->build, host, NULL);
     }
@@ -440,9 +459,13 @@ bool kest_held_reload(KestHeld *held, const char *path, char *said,
     // game draws `said` in a corner, and a refusal that says only that it was
     // refused sends the person back to a terminal to find out what for.
     FILE *heard = kest_scratch_file();
-    KestBuild *candidate =
-        kest_build(from, held->library, heard != NULL ? heard : held->errors,
-                   KEST_FORM_TEXT, 0);
+    KestBuildOptions again = {sizeof(KestBuildOptions),
+                              held->library,
+                              heard != NULL ? heard : held->errors,
+                              KEST_FORM_TEXT,
+                              held->room,
+                              held->work};
+    KestBuild *candidate = kest_build(from, &again);
     if (heard != NULL) {
         // Where the first error's line starts and where the place after it
         // does, read back whole once everything heard has been passed on.

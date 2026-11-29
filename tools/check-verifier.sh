@@ -196,7 +196,7 @@ int main(int argc, char **argv) {
     }
     fputs(PROGRAM, out);
     fclose(out);
-    KestBuild *build = kest_build(where, NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(where, KEST_BUILD_OPTIONS(.errors = stderr));
     remove(where);
     if (build == NULL) {
         fprintf(stderr, "refuse: the program did not compile\n");

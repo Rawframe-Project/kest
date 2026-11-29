@@ -122,7 +122,7 @@ int main(int argc, char **argv) {
 
     // Compiling says what is wrong with the program where it is wrong, into
     // the file this host hands it. Nothing is a machine yet.
-    KestBuild *build = kest_build(path, NULL, stderr, KEST_FORM_TEXT, 0);
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr));
     if (build == NULL) {
         return 1;
     }
@@ -200,8 +200,10 @@ int main(int argc, char **argv) {
     if (!measured) {
         KestLimits few = {0, 16, 0, 0};
         KestLimits many = {0, 64, 0, 0};
-        KestRuntime *shallow = kest_start(build, host, &few);
-        KestRuntime *deeper = kest_start(build, host, &many);
+        KestRuntime *shallow =
+            kest_start(build, host, KEST_START_OPTIONS(.limits = &few));
+        KestRuntime *deeper =
+            kest_start(build, host, KEST_START_OPTIONS(.limits = &many));
         KestLimits had_few = {0, 0, 0, 0};
         KestLimits had_many = {0, 0, 0, 0};
         kest_allowed(shallow, &had_few);
@@ -326,7 +328,10 @@ int main(int argc, char **argv) {
     }
     KestRuntime *runtime = kest_start(
         build, host,
-        measured ? &limits : (asked_for.stack_slots > 0 ? &asked_for : NULL));
+        KEST_START_OPTIONS(.limits = measured ? &limits
+                                              : (asked_for.stack_slots > 0
+                                                     ? &asked_for
+                                                     : NULL)));
     // Freeing nothing is not a refusal, the same as freeing no machine, so a
     // host that has none says nothing special here.
     kest_host_free(host);

@@ -208,13 +208,11 @@ FAMILY = {
  # running: what a host that compiles a program, binds what it asks for, sizes
  # a machine and calls it needs.
  "kest_build":"running","kest_build_from":"running","kest_build_free":"running",
- "kest_build_within":"running",
  "kest_build_report":"running",
  "kest_build_extern":"running","kest_build_capability":"running",
  "kest_extern_takes":"running","kest_extern_layout":"running","kest_extern_gives":"running",
  "kest_host_new":"running","kest_host_free":"running","kest_host_bind":"running",
  "kest_host_open":"running","kest_host_opened":"running",
- "kest_start_untrusted":"running",
  "kest_host_find":"running","kest_start":"running","kest_runtime_free":"running",
  "kest_entry":"running","kest_call":"running","kest_report":"running",
  "kest_needs":"running","kest_bound":"running","kest_needs_of":"running",

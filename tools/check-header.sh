@@ -66,6 +66,34 @@ if ! "$work/host"; then
     exit 1
 fi
 
+# And the header as C++, which is how the engine that embeds this library
+# includes it: a construct C has and C++ has not -- an assertion, a compound
+# literal in a declaration -- stops a C++ host at the include, and nothing
+# here built one. Held to the oldest standard such a host may use and to the
+# one it most likely does, with every extension refused.
+cxx=${CXX:-}
+if [ -z "$cxx" ]; then
+    for one in c++ g++ clang++; do
+        if command -v "$one" >/dev/null 2>&1; then
+            cxx=$one
+            break
+        fi
+    done
+fi
+if [ -z "$cxx" ]; then
+    echo "there is no C++ compiler to hold the header to C++ with: set CXX"
+    exit 1
+fi
+printf '#include "kest.h"\n\nint main() { return 0; }\n' >"$work/host.cpp"
+for std in c++11 c++17; do
+    if ! "$cxx" -std=$std -pedantic-errors -Wall -Wextra -Werror \
+            -fsyntax-only -Iinclude "$work/host.cpp" 2>"$work/why"; then
+        echo "a C++ host cannot include the header ($cxx, -std=$std):"
+        cat "$work/why"
+        exit 1
+    fi
+done
+
 # And the hosts' own files, which are built without `-Wshadow`: each is one
 # long main of blocks that reuse short names. MSVC drops only a local hiding a
 # local (C4456) and refuses a local hiding a name at file scope (C4459), so
@@ -106,4 +134,4 @@ for host in $hosts; do
 done
 
 echo "the header stands alone: $count function(s), libc and nothing else;" \
-     "and no host hides a name at file scope"
+     "C++ includes it; and no host hides a name at file scope"

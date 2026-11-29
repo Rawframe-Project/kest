@@ -119,7 +119,8 @@ int main(int argc, char **argv) {
         library = "lib/";
     }
     KestHeld *held =
-        kest_held_new("examples/tetris/game.kest", library, host, stderr);
+        kest_held_new("examples/tetris/game.kest", host,
+                      KEST_BUILD_OPTIONS(.library = library, .errors = stderr));
     KestValue seed = {.integer = 2023};
     if (held == NULL || !kest_held_begin(held, "begin", &seed, 1)) {
         fprintf(stderr, "the game did not start\n");

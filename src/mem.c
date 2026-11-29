@@ -738,3 +738,24 @@ size_t kest_arena_refused_holding(const KestArena *arena) {
 size_t kest_arena_most_beneath(const KestArena *arena) {
     return arena->most_beneath;
 }
+
+KestSized kest_sized_read(void *into, size_t least, size_t known,
+                          const void *given) {
+    memset(into, 0, known);
+    size_t size = 0;
+    memcpy(&size, given, sizeof size);
+    if (size < least) {
+        return KEST_SIZED_SHORT;
+    }
+    if (size > known && size - known > 4096) {
+        return KEST_SIZED_ASKS_MORE;
+    }
+    memcpy(into, given, size < known ? size : known);
+    const unsigned char *bytes = given;
+    for (size_t at = known; at < size; at++) {
+        if (bytes[at] != 0) {
+            return KEST_SIZED_ASKS_MORE;
+        }
+    }
+    return KEST_SIZED_READ;
+}

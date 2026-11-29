@@ -1723,7 +1723,7 @@ KestNative kest_host_find(const KestHost *host, const char *name,
                           void **context);
 
 // Says a door already bound may be called by code nobody trusts: a machine
-// started with `kest_start_untrusted` is refused a program that asks for any
+// started for code nobody trusts is refused a program that asks for any
 // door not said so, by name. What a door does with what it is handed is the
 // host's to get right -- this is the host saying it has. False for a name not
 // bound.
@@ -1732,50 +1732,77 @@ bool kest_host_open(KestHost *host, const char *name);
 // Whether a door is open to code nobody trusts.
 bool kest_host_opened(const KestHost *host, const char *name);
 
+// How a build is made, for every door that makes one: by pointer, or NULL for
+// every setting at its default, which is nought in every field.
+//
+// A setting added in a later 1.x release is a field added at the end, so a host
+// sets `size` to `sizeof(KestBuildOptions)` as its own header has it and this
+// library reads what it knows of that. A host compiled against an older header
+// hands a smaller one, and the fields it never had are nought. One smaller than
+// these options were at 1.0 is NULL and nothing said, because there is no
+// `errors` in it that can be read to say it to. A larger one whose bytes past
+// what this library knows are not all nought is asking for something this
+// library cannot do, and is refused with `K0669` written to `errors`.
+//
+// So a field 1.x adds has to grow `sizeof`: one that fitted in what the
+// compiler left over at the end would make options of the same size that ask
+// for something, and a library that does not know it would read them as its
+// own and drop the setting without a word. None of these structs ends in
+// padding, on 32-bit or 64-bit, which `src/build.c` asserts: here an assertion
+// would stop a C++ host at the include.
+typedef struct {
+    size_t size;
+    // Where `std` lives -- a directory, with a separator after it or without,
+    // the way `KEST_LIB` is read -- or NULL for `lib/` beside the program.
+    const char *library;
+    // Where what could not be compiled goes, in `form`, or NULL for nowhere.
+    // A program that compiled and had something said about it -- a shape
+    // nothing names, a declaration nothing calls -- has that waiting in
+    // `kest_build_report`, because a build that answered is one a host may
+    // want to say nothing about. Asking costs nothing and says nothing twice.
+    FILE *errors;
+    KestForm form;
+    // The most this may ask the machine for while it reads, checks and
+    // compiles, in bytes, and nought is as much as there is. It is the same
+    // question `KestLimits.heap_bytes` asks about a machine and it is asked
+    // here because compiling is where the answer is unbounded: what a program
+    // allocates is a number the program chose, and what compiling one costs is
+    // a number nobody chose -- a file this compiler cannot make sense of can
+    // ask for everything there is, and one did. A build refused by this says
+    // what it had taken, what it was allowed and what the allocation that
+    // crossed it wanted; a build refused by the machine says so instead,
+    // because one of the two is raised by picking a bigger number and the
+    // other is not.
+    size_t room;
+    // A ceiling on the work compiling does, as `room` is on the bytes it asks
+    // for: `room` bounds how much a file can make this hold and `work` how
+    // long it can make it take. A unit is a word read, a piece of the tree
+    // made or checked, an instruction laid down or walked over while it is
+    // proved, so the count is the same on every machine and for every run of
+    // the same files, and a ceiling that let one through lets it through
+    // again. Nought is as much as it needs. A build that reaches the ceiling
+    // stops where it is and is refused with K0666, which says how much it was
+    // given; the count one that got through took is in `kest_build_work`.
+    uint64_t work;
+} KestBuildOptions;
+
+// Options with their size filled in, made where they are handed over: a host
+// names the settings it sets and the rest are nought, as in
+// `kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr))`.
+#define KEST_BUILD_OPTIONS(...)                                                \
+    (&(const KestBuildOptions){.size = sizeof(KestBuildOptions), __VA_ARGS__})
+
 // A compiled program, and everything it was compiled from. One of these is
 // what a host has instead of the stages there are.
-// Compiles a file and everything it imports. `library` is where `std` lives --
-// a directory, with a separator after it or without, the way `KEST_LIB` is
-// read -- or NULL for `lib/` beside the program. Returns NULL when it did not
+// Compiles a file and everything it imports. Returns NULL when it did not
 // compile, and for a `path` of NULL, which is `K0701` written to `errors`;
-// `kest_build_within` and `kest_held_new` answer the same.
-//
-// What it could not compile goes to `errors` in the form asked for, or nowhere
-// when that is NULL. A program that compiled and had something said about it --
-// a shape nothing names, a declaration nothing calls -- has that waiting in
-// `kest_build_report`, because a build that answered is one a host may want to
-// say nothing about. Asking costs nothing and says nothing twice.
-//
-// `room` is the most this may ask the machine for while it reads, checks and
-// compiles, in bytes, and nought is as much as there is. It is the same
-// question `KestLimits.heap_bytes` asks about a machine and it is asked here
-// because compiling is where the answer is unbounded: what a program allocates
-// is a number the program chose, and what compiling one costs is a number
-// nobody chose -- a file this compiler cannot make sense of can ask for
-// everything there is, and one did. A build refused by this says what it had
-// taken, what it was allowed and what the allocation that crossed it wanted;
-// a build refused by the machine says so instead, because one of the two is
-// raised by picking a bigger number and the other is not.
-KestBuild *kest_build(const char *path, const char *library, FILE *errors,
-                      KestForm form, size_t room);
-
-// The same with a ceiling on the work compiling does as well as on the bytes
-// it asks for. `room` bounds how much a file can make this hold and `work`
-// bounds how long it can make it take: a unit is a word read, a piece of the
-// tree made or checked, an instruction laid down or walked over while it is
-// proved, so the count is the same on every machine and for every run of the
-// same files, and a ceiling that let one through lets it through again. Nought
-// is as much as it needs. A build that reaches the ceiling stops where it is
-// and is refused with K0666, which says how much it was given; the count one
-// that got through took is in `kest_build_work`.
-KestBuild *kest_build_within(const char *path, const char *library,
-                             FILE *errors, KestForm form, size_t room,
-                             uint64_t work);
+// `kest_held_new` answers the same.
+KestBuild *kest_build(const char *path, const KestBuildOptions *options);
 
 // How many units of work compiling this took, whether it was given a ceiling
-// or not. The count is what `kest_build_within` is told, so a host that wants
-// a ceiling with room in it can measure what its own programs take and give
-// them a multiple.
+// or not. The count is what `KestBuildOptions.work` is told, so a host that
+// wants a ceiling with room in it can measure what its own programs take and
+// give them a multiple.
 uint64_t kest_build_work(const KestBuild *build);
 
 // The same from files handed over rather than read: the first is the program
@@ -1788,8 +1815,7 @@ uint64_t kest_build_work(const KestBuild *build);
 // no files, or a file with no path, is NULL with `K0701` written to `errors`.
 // What a release binary starts with, carrying the program inside it.
 KestBuild *kest_build_from(const KestFile *files, uint32_t count,
-                           const char *library, FILE *errors, KestForm form,
-                           size_t room);
+                           const KestBuildOptions *options);
 // Frees the build and everything on it. Answers whether there is no build now:
 // true when it freed one and true when there was none, false when a machine is
 // still standing on it. The program the machines run is on here, and so is
@@ -1959,8 +1985,36 @@ uint32_t kest_build_layout(const KestBuild *build, const char *name,
 // machine has started -- `examples/embed.c` does that, rather than saying so.
 // The layouts a build lent are the build's and go with it.
 //
-// A machine for a compiled program. The build has to outlive it, and
-// `limits` may be NULL. Free it with `kest_runtime_free`.
+// How a machine is started: by pointer, or NULL for every setting at its
+// default. `size` is read as `KestBuildOptions.size` is, and a size this
+// library does not know is refused with `K0669` in the build's report.
+typedef struct {
+    size_t size;
+    // What the machine is allowed, or NULL for what the program asked for.
+    const KestLimits *limits;
+    // A machine for a program nobody trusts. Every door the program asks for
+    // has to be one the host opened with `kest_host_open`. `limits` has to
+    // say how long it may run and how much heap it may have -- nought for
+    // either is refused rather than read as no ceiling (`K0664`, `K0665`). And
+    // it runs only what the verifier proved: a body the other backend wrote as
+    // C and a host linked in is not entered, and the machine runs the
+    // instructions it was proved from instead. Refused by name in the build's
+    // report, like a door that is not bound. What this machine is to promise,
+    // and how far each promise is kept, is SECURITY.md.
+    //
+    // Nought or one, and a whole word rather than a `bool` so the options end
+    // where it does: a `bool` here left seven bytes a setting added after it
+    // would have fitted in.
+    uint64_t untrusted;
+} KestStartOptions;
+
+// The same for a machine: `kest_start(build, host,
+// KEST_START_OPTIONS(.limits = &limits, .untrusted = true))`.
+#define KEST_START_OPTIONS(...)                                                \
+    (&(const KestStartOptions){.size = sizeof(KestStartOptions), __VA_ARGS__})
+
+// A machine for a compiled program. The build has to outlive it. Free it with
+// `kest_runtime_free`.
 //
 // A build makes as many machines as a host wants. Each has its own stack,
 // heap and diagnostics, and what they share is the compiled program. What one
@@ -1973,19 +2027,7 @@ uint32_t kest_build_layout(const KestBuild *build, const char *name,
 // from one thread, and debug a build no other machine is standing on. See
 // `kest_code_of`.
 KestRuntime *kest_start(KestBuild *build, const KestHost *host,
-                        const KestLimits *limits);
-
-// A machine for a program nobody trusts, which is `kest_start` with three
-// things more. Every door the program asks for has to be one the host opened
-// with `kest_host_open`. `limits` has to say how long it may run and how much
-// heap it may have -- nought for either is refused rather than read as no
-// ceiling. And it runs only what the verifier proved: a body the other backend
-// wrote as C and a host linked in is not entered, and the machine runs the
-// instructions it was proved from instead. Refused by name in the build's
-// report, like a door that is not bound. What this machine is to promise, and
-// how far each promise is kept, is SECURITY.md.
-KestRuntime *kest_start_untrusted(KestBuild *build, const KestHost *host,
-                                  const KestLimits *limits);
+                        const KestStartOptions *options);
 
 // After the call it was made for returns. A bound function that frees the
 // machine from inside one is refused and told, because the frames and the
@@ -2017,13 +2059,13 @@ bool kest_runtime_free(KestRuntime *runtime);
 // two hosts writing them are two sets of the same mistakes.
 typedef struct KestHeld KestHeld;
 
-// Builds `path` against `library` (NULL as `kest_build` takes it) and starts a
+// Builds `path` with `options` (NULL as `kest_build` takes it) and starts a
 // machine over it with `host`, which has to outlive what this answers: a
-// reload starts another machine with it. What would not build goes to
-// `errors`. NULL when it did not build or start, and then there is nothing to
-// free.
-KestHeld *kest_held_new(const char *path, const char *library,
-                        const KestHost *host, FILE *errors);
+// reload starts another machine with it and builds with the same options. What
+// would not build goes to `options->errors`. NULL when it did not build or
+// start, and then there is nothing to free.
+KestHeld *kest_held_new(const char *path, const KestHost *host,
+                        const KestBuildOptions *options);
 
 // Frees the machine and the build. True when there is nothing held now.
 bool kest_held_free(KestHeld *held);
