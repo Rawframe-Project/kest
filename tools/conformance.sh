@@ -17,12 +17,22 @@ kest=${1:?say which kest to run}
 out=${2:?say where to write}
 expected=${3:-}
 
+here=$(pwd)
+case $kest in /* | [A-Za-z]:*) ;; *) kest=$here/$kest ;; esac
+# Every example runs in a room of this run's own rather than in the tree:
+# `examples/settlement.kest` writes its day where it is run and reads it back,
+# and two checks running it in one directory at once read each other's day
+# half written and answered 12.
+room=$(mktemp -d "${TMPDIR:-/tmp}/kest-conformance.XXXXXX")
+trap 'rm -rf "$room"' EXIT INT TERM
+
 : >"$out"
 for one in examples/*.kest; do
     if ! grep -q '^fn main(' "$one"; then
         continue
     fi
-    said=$("$kest" run "$one" 2>&1 </dev/null) && answer=0 || answer=$?
+    said=$(cd "$room" && "$kest" run "$here/$one" 2>&1 </dev/null) &&
+        answer=0 || answer=$?
     printf '== %s\n' "$one" >>"$out"
     printf '%s\n' "$said" >>"$out"
     printf 'answered %s\n' "$answer" >>"$out"
