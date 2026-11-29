@@ -1574,6 +1574,8 @@ LEFT_OUT = {
     ("KestModule", "machines"): "how many machines stand on it",
     ("KestModule", "layout_types"): "the types behind the layouts, which a host "
                                     "cannot tell apart from the layouts",
+    ("KestLaid", "own"): "where the layout itself is, which is an address "
+                         "rather than part of a shape",
     ("KestLaid", "type"): "the type behind the layout, the one `layout_types` "
                           "holds beside it",
 }

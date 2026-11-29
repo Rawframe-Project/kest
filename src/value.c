@@ -1072,6 +1072,10 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
         module->layouts = layouts;
         module->layout_types = types;
         module->layout_capacity = capacity;
+        // Each says where it is, and growing moved them all.
+        for (uint32_t i = 0; i < module->layout_count; i++) {
+            module->layouts[i].own = &module->layouts[i];
+        }
     }
 
     uint16_t slots = type == NULL || type->slots == 0 ? 1 : type->slots;
@@ -1084,6 +1088,7 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
     }
 
     KestLaid *layout = &module->layouts[module->layout_count];
+    layout->own = layout;
     layout->pieces = pieces;
     layout->count = describe(module->arena, pieces, 0, type, 0, NULL);
     layout->slots = slots;
@@ -1111,11 +1116,11 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
     return (int32_t)module->layout_count++;
 }
 
-// The machine's layout behind one it handed a host. Only for a pointer this
-// library handed out, which is the only kind a door takes back: it starts a
-// `KestLaid`, so the cast reads nothing.
+// The machine's layout behind one a host hands back. Read through `own`
+// rather than by casting what was handed: a host may hand back a copy, and a
+// copy of the host's half is not followed by the machine's.
 static const KestLaid *laid_of(const KestLayout *layout) {
-    return (const KestLaid *)(const void *)layout;
+    return layout == NULL ? NULL : (const KestLaid *)layout->own;
 }
 
 // What the tag names and what it carries, out of what the layout above laid
@@ -1124,7 +1129,7 @@ static const KestLaid *laid_of(const KestLayout *layout) {
 // layout could not name.
 const char *kest_case_of(const KestLayout *handed, uint16_t piece, int32_t tag,
                          const KestPiece **carries, uint16_t *count) {
-    const KestLaid *layout = handed == NULL ? NULL : laid_of(handed);
+    const KestLaid *layout = laid_of(handed);
     if (layout == NULL || piece >= layout->count ||
         layout->pieces[piece].kind != KEST_L_TAG) {
         return NULL;

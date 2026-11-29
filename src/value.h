@@ -696,9 +696,9 @@ typedef struct {
 // A layout as the machine keeps it: what a host is handed, and beside it what
 // only the machine reads. The union lets this file's code name the host's
 // fields as its own (`laid->slots`) while a door hands out `&laid->seen`; the
-// two halves are the same fields in the same order, held to it below. A host
-// is handed a pointer to `seen`, which is where this starts, so the machine
-// turns one a host hands back into this with a cast and no load.
+// two halves are the same fields in the same order, held to it below. `own`
+// is where this is, so a layout a host hands back -- the one it was handed,
+// or a copy of it -- leads back here without being read as more than it is.
 typedef struct {
     union {
         KestLayout seen;
@@ -709,6 +709,7 @@ typedef struct {
             uint16_t size;
             uint16_t align;
             bool tagged;
+            const void *own;
         };
     };
     const KestType *type;
@@ -736,7 +737,8 @@ _Static_assert(offsetof(KestLaid, seen) == 0 &&
                    offsetof(KestLaid, slots) == offsetof(KestLayout, slots) &&
                    offsetof(KestLaid, size) == offsetof(KestLayout, size) &&
                    offsetof(KestLaid, align) == offsetof(KestLayout, align) &&
-                   offsetof(KestLaid, tagged) == offsetof(KestLayout, tagged),
+                   offsetof(KestLaid, tagged) == offsetof(KestLayout, tagged) &&
+                   offsetof(KestLaid, own) == offsetof(KestLayout, own),
                "a layout's two halves name the host's fields alike");
 
 typedef struct {

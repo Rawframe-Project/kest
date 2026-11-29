@@ -300,9 +300,12 @@ typedef struct {
 // depends on the tag. A value that holds one anywhere says so, and is moved by
 // reading the tag first rather than by walking the pieces.
 //
-// This is all of it a host sees. What the machine keeps about a layout beside
-// this -- the type behind it, how it moves one, whether a value handed over
-// needs looking at -- is its own and may change in any release.
+// What the machine keeps about a layout beside this -- the type behind it,
+// how it moves one, whether a value handed over needs looking at -- is its own
+// and may change in any release; `own` is where it is, and nothing a host
+// reads. A host may copy a layout: the copy says where the machine's part is
+// as the original does, so a door handed the copy reads what it would have
+// read from the original, for as long as the build lasts.
 typedef struct {
     const KestPiece *pieces;
     uint16_t count;
@@ -312,6 +315,7 @@ typedef struct {
     uint16_t size;
     uint16_t align;
     bool tagged;
+    const void *own;
 } KestLayout;
 
 // A number that moves when this shape does: its size, what it is aligned to,
