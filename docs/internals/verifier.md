@@ -20,7 +20,7 @@ One read cannot be placed by the walk: a `for` over text reads a byte at a posit
 
 ## For the debugger
 
-The same walk answers what a stopped frame may show. `kest_frame_written` asks whether the body has written a slot on every path to where the frame stands, and `kest_frame_text` hands over a slot's text only where it is one piece of text on every path. Both walk the body again for the asking, in an arena that is given back, so a debugger never follows a slot that is not text as an address. `locals` shows a slot not yet written as `not written yet` and a slot that is not one piece of text on every path as `text, not one piece here`, rather than reading either.
+The same walk answers what a stopped frame may show. `kest_stack_written` asks whether the body has written a slot on every path to where the frame stands, and `kest_stack_text` hands over a slot's text only where it is one piece of text on every path. Both walk the body again for the asking, in an arena that is given back, so a debugger never follows a slot that is not text as an address. `locals` shows a slot not yet written as `not written yet` and a slot that is not one piece of text on every path as `text, not one piece here`, rather than reading either.
 
 ## How it is tested
 

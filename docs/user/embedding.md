@@ -103,7 +103,7 @@ options.errors = stderr;
 KestBuild *build = kest_build("rules.kest", &options);
 ```
 
-The structs a host and the library fill for each other start with a `size` too: `KestLimits`, `KestCounted`, `KestTelemetry` and `KestPause`. Whoever owns the memory sets it to `sizeof` the struct as its header has it, and a door that fills one writes only what both sides know and writes down in `size` how much that was. One smaller than 1.0's is left as the host had it, and the door that would have filled it answers false; limits that size handed to `kest_start` are refused with `K0669`.
+The structs a host and the library fill for each other start with a `size` too: `KestLimits`, `KestCounted`, `KestTelemetry` and `KestPause`. Whoever owns the memory sets it to `sizeof` the struct as its header has it, and a door that fills one writes only what both sides know and writes down in `size` how much that was. One smaller than 1.0's is left as the host had it, and the door that would have filled it answers false; limits that size handed to `kest_start` are refused with `K0669`. The other way round, a `KestPause` the library hands a host says in `size` how much of it the library wrote, and a host built against a later header reads a field only where `size` reaches past it.
 
 The objects, and what must outlive what:
 

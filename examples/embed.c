@@ -225,7 +225,13 @@ typedef struct {
 static void host_was_told_a_pause(const KestPause *pause, void *context) {
     PausesHeard *heard = context;
     heard->count++;
-    heard->last = *pause;
+    // As much as the library wrote and no more: one older than this header
+    // fills a shorter struct, and a field past its `size` is not there to be
+    // read. What it did not write stays nought.
+    size_t wrote =
+        pause->size < sizeof heard->last ? pause->size : sizeof heard->last;
+    memset(&heard->last, 0, sizeof heard->last);
+    memcpy(&heard->last, pause, wrote);
 }
 
 // What this host decides with, and the reason it is a thing rather than a
@@ -9027,10 +9033,10 @@ int main(int argc, char **argv) {
         }
         int32_t frame_in = -1;
         uint32_t frame_ip = UINT32_MAX;
-        if (kest_frames_deep(watched) != 1 ||
-            !kest_frame_in(watched, 0, &frame_in) || frame_in != doubled ||
-            !kest_frame_ip(watched, 0, &frame_ip) || frame_ip != 0 ||
-            kest_frame_in(watched, 1, &frame_in) || frame_in != -1) {
+        if (kest_stack_depth(watched) != 1 ||
+            !kest_stack_entry(watched, 0, &frame_in) || frame_in != doubled ||
+            !kest_stack_ip(watched, 0, &frame_ip) || frame_ip != 0 ||
+            kest_stack_entry(watched, 1, &frame_in) || frame_in != -1) {
             fprintf(stderr, "a stopped machine says the wrong frame\n");
             return 1;
         }
@@ -9066,14 +9072,14 @@ int main(int argc, char **argv) {
         // is the body as compiled: with a breakpoint in it, nothing is said
         // to be written, and a number is never handed over as text.
         uint32_t text_length = 0;
-        if (kest_frame_written(watched, 0, 0)) {
+        if (kest_stack_written(watched, 0, 0)) {
             fprintf(stderr,
                     "a body with a breakpoint in it was answered for\n");
             return 1;
         }
         code[0] = was;
-        bool n_written = kest_frame_written(watched, 0, 0);
-        const char *n_as_text = kest_frame_text(watched, 0, 0, &text_length);
+        bool n_written = kest_stack_written(watched, 0, 0);
+        const char *n_as_text = kest_stack_text(watched, 0, 0, &text_length);
         bool after_first = kest_next_at(watched, doubled, 0, &next);
         code[0] = kest_break_byte();
         if (!n_written || n_as_text != NULL || text_length != 0) {
@@ -9088,19 +9094,19 @@ int main(int argc, char **argv) {
         }
         uint16_t slots = 0;
         uint8_t kind = 0;
-        const char *called = kest_frame_name(watched, 0, 0, &slots, &kind);
+        const char *called = kest_stack_name(watched, 0, 0, &slots, &kind);
         // And whether that slot holds where the value is rather than the
         // value. `n` is a number a caller handed over, so it holds what it is
         // called; what does not is an element a `for` bound by address, which
         // `examples/engine.c` stops inside.
-        if (kest_frame_at_address(watched, 0, 0)) {
+        if (kest_stack_by_address(watched, 0, 0)) {
             fprintf(stderr, "a number handed in was said to be an address\n");
             return 1;
         }
         KestValue held_here = {0};
         if (called == NULL || strcmp(called, "n") != 0 ||
-            kest_frame_wide(watched, 0) == 0 ||
-            !kest_frame_slot(watched, 0, 0, &held_here) ||
+            kest_stack_wide(watched, 0) == 0 ||
+            !kest_stack_slot(watched, 0, 0, &held_here) ||
             held_here.integer != 21) {
             fprintf(stderr, "a stopped machine cannot say what it holds\n");
             return 1;
@@ -9687,8 +9693,8 @@ int main(int argc, char **argv) {
             !kest_gave_text(NULL, 0, frame, out, sizeof out, &out_length) &&
             out_length == 0 && !kest_stopped(NULL, NULL) &&
             !kest_stopped_in(NULL, &nowhere_at) &&
-            !kest_frame_in(NULL, 0, &nowhere_at) &&
-            !kest_frame_ip(NULL, 0, &nowhere_ip) &&
+            !kest_stack_entry(NULL, 0, &nowhere_at) &&
+            !kest_stack_ip(NULL, 0, &nowhere_ip) &&
             !kest_came_from(NULL, 0, 0, &nowhere_ip) &&
             !kest_next_at(NULL, 0, 0, &nowhere_ip) && nowhere_ip == 0 &&
             kest_frame_slots(NULL, 0) == 0 && kest_heap_used(NULL) == 0 &&

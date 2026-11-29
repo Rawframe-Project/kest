@@ -259,7 +259,7 @@ static void standing(Debugger *held, int32_t *in, uint32_t *line,
     uint32_t at = 0;
     bool stopped =
         kest_stopped_in(held->runtime, in) && kest_stopped(held->runtime, &at);
-    *deep = kest_frames_deep(held->runtime);
+    *deep = kest_stack_depth(held->runtime);
     as_it_was(held);
     uint32_t from = 0;
     bool came = stopped && kest_came_from(held->runtime, *in, at, &from);
@@ -273,7 +273,7 @@ static void standing(Debugger *held, int32_t *in, uint32_t *line,
 // to the line it came from stop there rather than run to the end.
 static bool one_move(Debugger *held, bool into, Written *keeping,
                      bool *putting_back, bool *went) {
-    uint32_t deep = kest_frames_deep(held->runtime);
+    uint32_t deep = kest_stack_depth(held->runtime);
     if (into) {
         for (uint32_t i = 0; i < held->build->module.count; i++) {
             write_every_line(held, (int32_t)i);
@@ -281,7 +281,7 @@ static bool one_move(Debugger *held, bool into, Written *keeping,
     } else {
         for (uint32_t i = 0; i < deep; i++) {
             int32_t in = -1;
-            if (kest_frame_in(held->runtime, i, &in)) {
+            if (kest_stack_entry(held->runtime, i, &in)) {
                 write_every_line(held, in);
             }
         }
@@ -382,7 +382,7 @@ static KestDebugState let_it_go(Debugger *held) {
 }
 
 static void say_frames(Debugger *held) {
-    uint32_t deep = kest_frames_deep(held->runtime);
+    uint32_t deep = kest_stack_depth(held->runtime);
     if (deep == 0) {
         fprintf(held->out, "nothing is running\n");
         return;
@@ -390,8 +390,8 @@ static void say_frames(Debugger *held) {
     for (uint32_t i = deep; i > 0; i--) {
         int32_t in = -1;
         uint32_t at = 0;
-        if (!kest_frame_in(held->runtime, i - 1, &in) ||
-            !kest_frame_ip(held->runtime, i - 1, &at)) {
+        if (!kest_stack_entry(held->runtime, i - 1, &in) ||
+            !kest_stack_ip(held->runtime, i - 1, &at)) {
             continue;
         }
         char before[32];
@@ -431,15 +431,15 @@ static void local_said(Debugger *held, uint32_t deep, uint16_t slot,
     *whole_length = 0;
     into[0] = '\0';
     as_it_was(held);
-    bool written = kest_frame_written(held->runtime, deep, slot);
+    bool written = kest_stack_written(held->runtime, deep, slot);
     uint32_t length = 0;
     const char *text = kind == KEST_L_TEXT
-                           ? kest_frame_text(held->runtime, deep, slot, &length)
+                           ? kest_stack_text(held->runtime, deep, slot, &length)
                            : NULL;
     as_it_is(held);
     if (!written) {
         snprintf(into, room, "not written yet");
-    } else if (kest_frame_at_address(held->runtime, deep, slot)) {
+    } else if (kest_stack_by_address(held->runtime, deep, slot)) {
         // A slot that holds where the value is rather than the value, which
         // a `for` does for an element the body never writes. Saying
         // the number as though it were the value is saying an address is a
@@ -458,18 +458,18 @@ static void local_said(Debugger *held, uint32_t deep, uint16_t slot,
 }
 
 static void say_locals(Debugger *held, const char *only) {
-    uint32_t deep = kest_frames_deep(held->runtime);
+    uint32_t deep = kest_stack_depth(held->runtime);
     if (deep == 0) {
         fprintf(held->out, "nothing is running\n");
         return;
     }
-    uint16_t wide = kest_frame_wide(held->runtime, deep - 1);
+    uint16_t wide = kest_stack_wide(held->runtime, deep - 1);
     uint32_t said = 0;
     for (uint16_t slot = 0; slot < wide; slot++) {
         uint16_t slots = 1;
         uint8_t kind = KEST_L_WORD;
         const char *name =
-            kest_frame_name(held->runtime, deep - 1, slot, &slots, &kind);
+            kest_stack_name(held->runtime, deep - 1, slot, &slots, &kind);
         if (name == NULL) {
             continue;
         }
@@ -477,7 +477,7 @@ static void say_locals(Debugger *held, const char *only) {
             continue;
         }
         KestValue value = {0};
-        if (!kest_frame_slot(held->runtime, deep - 1, slot, &value)) {
+        if (!kest_stack_slot(held->runtime, deep - 1, slot, &value)) {
             continue;
         }
         char said_value[256];
@@ -606,18 +606,18 @@ KestDebugState kest_debugger_step(KestDebugger *held, KestStep how) {
 }
 
 uint32_t kest_debugger_frames(KestDebugger *held) {
-    return kest_frames_deep(held->runtime);
+    return kest_stack_depth(held->runtime);
 }
 
 bool kest_debugger_frame(KestDebugger *held, uint32_t deep, const char **body,
                          const char **path, uint32_t *line, uint32_t *column) {
-    if (deep >= kest_frames_deep(held->runtime)) {
+    if (deep >= kest_stack_depth(held->runtime)) {
         return false;
     }
     int32_t in = -1;
     uint32_t at = 0;
-    bool known = kest_frame_in(held->runtime, deep, &in) &&
-                 kest_frame_ip(held->runtime, deep, &at);
+    bool known = kest_stack_entry(held->runtime, deep, &in) &&
+                 kest_stack_ip(held->runtime, deep, &at);
     const KestSource *source = source_of(held, in);
     as_it_was(held);
     uint32_t from = 0;
@@ -636,7 +636,7 @@ bool kest_debugger_frame(KestDebugger *held, uint32_t deep, const char **body,
 }
 
 uint16_t kest_debugger_wide(KestDebugger *held, uint32_t deep) {
-    return kest_frame_wide(held->runtime, deep);
+    return kest_stack_wide(held->runtime, deep);
 }
 
 const char *kest_debugger_local(KestDebugger *held, uint32_t deep,
@@ -645,12 +645,12 @@ const char *kest_debugger_local(KestDebugger *held, uint32_t deep,
                                 uint32_t *length) {
     uint8_t kind = KEST_L_WORD;
     *slots = 1;
-    const char *name = kest_frame_name(held->runtime, deep, slot, slots, &kind);
+    const char *name = kest_stack_name(held->runtime, deep, slot, slots, &kind);
     if (name == NULL) {
         return NULL;
     }
     KestValue held_there = {0};
-    if (!kest_frame_slot(held->runtime, deep, slot, &held_there)) {
+    if (!kest_stack_slot(held->runtime, deep, slot, &held_there)) {
         return NULL;
     }
     local_said(held, deep, slot, kind, held_there, value, room, text, length);

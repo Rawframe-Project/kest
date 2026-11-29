@@ -1297,9 +1297,11 @@ void kest_collect_after(KestRuntime *runtime, uint32_t times);
 // changes when it is set -- which is what keeps `deterministic` true, the same
 // as for `kest_clock`.
 typedef struct {
-    // `sizeof(KestPause)` as the host's header has it, set by whoever owns the
-    // memory: the door that fills one writes only what both sides know and
-    // writes what that was here.
+    // How much of this struct the library wrote, which is the `sizeof` its
+    // own header has. A host built against a later header than the library
+    // it links has fields this library does not know and did not write, and
+    // reads one only where `size` reaches past its end -- or copies `size`
+    // bytes into one it zeroed and reads that, as `examples/embed.c` does.
     size_t size;
     // What the whole of it took and the two halves, in whatever unit the clock
     // `kest_clock` was given counts in. Nought for a machine given no clock,
@@ -1484,7 +1486,7 @@ bool kest_locate(const KestRuntime *runtime, int32_t entry, uint32_t offset,
 // length after its last. It is what a host steps past a breakpoint it is
 // standing on with: take it out, write one here, carry on, and write the first
 // back when the machine stops at the second. `at` has to be where an
-// instruction starts, which `kest_stopped`, `kest_frame_ip` and this answer.
+// instruction starts, which `kest_stopped`, `kest_stack_ip` and this answer.
 //
 // False for an index that is no function, for an `at` past the end, and for a
 // breakpoint at `at`: the byte a host wrote is one wide and the instruction
@@ -1493,24 +1495,29 @@ bool kest_locate(const KestRuntime *runtime, int32_t entry, uint32_t offset,
 bool kest_next_at(const KestRuntime *runtime, int32_t entry, uint32_t at,
                   uint32_t *next);
 
-// How many frames deep the machine is, and what each is: `kest_frame_in` is
-// which body, by the number `kest_entry` writes, and `kest_frame_ip` is how
+// The stack of a stopped machine, for a debugger: the `kest_stack_` doors take
+// how deep a frame stands, where the `kest_frame_` doors above take a function
+// a host is about to call, by entry, and say what its frame holds.
+//
+// How many frames deep the machine is, and what each is: `kest_stack_entry` is
+// which body, by the number `kest_entry` writes, and `kest_stack_ip` is how
 // far into its code it is. Nought frames for a machine that is not running and
 // not stopped, and false for a `deep` past the last.
-uint32_t kest_frames_deep(const KestRuntime *runtime);
-bool kest_frame_in(const KestRuntime *runtime, uint32_t deep, int32_t *entry);
-bool kest_frame_ip(const KestRuntime *runtime, uint32_t deep, uint32_t *at);
+uint32_t kest_stack_depth(const KestRuntime *runtime);
+bool kest_stack_entry(const KestRuntime *runtime, uint32_t deep,
+                      int32_t *entry);
+bool kest_stack_ip(const KestRuntime *runtime, uint32_t deep, uint32_t *at);
 
 // One slot of one frame, for reading a local out of a stopped machine. False
 // past the last frame and past the slots that frame has.
-bool kest_frame_slot(const KestRuntime *runtime, uint32_t deep, uint16_t slot,
+bool kest_stack_slot(const KestRuntime *runtime, uint32_t deep, uint16_t slot,
                      KestValue *into);
 
 // What the body called that slot, or NULL for one it did not name. `kind` is
 // what a layout piece is, so a host reads the slot as what it holds. A body
 // that reused a slot after a scope ended gave it more than one name and the
 // last is the one answered.
-const char *kest_frame_name(const KestRuntime *runtime, uint32_t deep,
+const char *kest_stack_name(const KestRuntime *runtime, uint32_t deep,
                             uint16_t slot, uint16_t *slots, uint8_t *kind);
 
 // Whether that slot holds *where* the value is rather than the value. A `for`
@@ -1522,14 +1529,14 @@ const char *kest_frame_name(const KestRuntime *runtime, uint32_t deep,
 //
 // What to do with one: the address is where the element is, laid out the way
 // `kest_build_layout` says that type is, so a host reads it through
-// `kest_frame_slot` and then reads the memory as the layout. `kest debug`
+// `kest_stack_slot` and then reads the memory as the layout. `kest debug`
 // writes `at 0x...` for one rather than printing the address as though it
 // were the value, which is what it did.
-bool kest_frame_at_address(const KestRuntime *runtime, uint32_t deep,
+bool kest_stack_by_address(const KestRuntime *runtime, uint32_t deep,
                            uint16_t slot);
 
 // How many slots a frame has, which is how far a host walks looking for names.
-uint16_t kest_frame_wide(const KestRuntime *runtime, uint32_t deep);
+uint16_t kest_stack_wide(const KestRuntime *runtime, uint32_t deep);
 
 // Whether the body has written that slot on every way it can have come to
 // where the frame stands. A name is the body's for the whole of the body, and
@@ -1541,7 +1548,7 @@ uint16_t kest_frame_wide(const KestRuntime *runtime, uint32_t deep);
 // the asking, so it is asked of the body as it was compiled, with the bytes a
 // host wrote over put back: a body with a breakpoint in it is answered false,
 // because what was proved is not what is there.
-bool kest_frame_written(const KestRuntime *runtime, uint32_t deep,
+bool kest_stack_written(const KestRuntime *runtime, uint32_t deep,
                         uint16_t slot);
 
 // The bytes of the text in that slot and the one after it, and how many, where
@@ -1550,7 +1557,7 @@ bool kest_frame_written(const KestRuntime *runtime, uint32_t deep,
 // frame that never follows a slot that is not text as an address: a host
 // serving a debugger to somebody else is showing them whatever that address
 // is. `""` for a text that is nought.
-const char *kest_frame_text(const KestRuntime *runtime, uint32_t deep,
+const char *kest_stack_text(const KestRuntime *runtime, uint32_t deep,
                             uint16_t slot, uint32_t *length);
 
 // Give this machine a budget, or take its budget away with

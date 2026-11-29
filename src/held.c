@@ -126,7 +126,8 @@ KestHeld *kest_held_new(const char *path, const KestHost *host,
     KestBuildOptions o;
     memset(&o, 0, sizeof o);
     if (options != NULL &&
-        kest_sized_read(&o, sizeof o, sizeof o, options) != KEST_SIZED_READ) {
+        kest_sized_read(&o, KEST_BUILD_OPTIONS_SIZE_1_0, sizeof o, options) !=
+            KEST_SIZED_READ) {
         // Said, where it can be, by the build that reads them the same way.
         kest_build(path, options);
         return NULL;
