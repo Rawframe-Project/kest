@@ -6,6 +6,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Every function here is C's, said so to a C++ host so that it need not wrap
+// the include itself; one that does still may.
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // The library version, said in one place. CMakeLists.txt reads it for the
 // project's version and the name of a release archive, and release-please
 // moves all four between the markers.
@@ -404,6 +410,12 @@ const char *kest_case_of(const KestLayout *layout, uint16_t piece, int32_t tag,
 // did not write needs this one -- `while true {}` is a program, the compiler is
 // right to accept it, and without a budget it is a frame that never ends.
 typedef struct {
+    // This struct's size as the host's header has it: `sizeof(KestLimits)`.
+    // A door that fills one writes only what both sides know and writes what
+    // that was here; one smaller than at 1.0 is not filled, and handed to a
+    // machine it is `K0669`. See `KestBuildOptions` for why a 1.x field grows
+    // `sizeof`; like those options, this ends where its last field does.
+    size_t size;
     uint32_t stack_slots;
     uint32_t call_depth;
     size_t heap_bytes;
@@ -1117,6 +1129,10 @@ size_t kest_heap_most(const KestRuntime *runtime);
 // clock belongs to the host, which is the one thing that can say how long a
 // thing took on the machine it is running on.
 typedef struct {
+    // `sizeof(KestCounted)` as the host's header has it, set by whoever owns
+    // the memory: the door that fills one writes only what both sides know and
+    // writes what that was here.
+    size_t size;
     // What the run spent, in the unit a budget is spent in: the same steps
     // `kest_fuel_set` bounds, so a profile and a frame budget are in the same
     // currency and a host can read one against the other. It is not one per
@@ -1139,12 +1155,12 @@ typedef struct {
     uint64_t fuel_left;
     // What the program's heap holds now, which goes down as well as up: a
     // world that replaces a name every round holds what the world holds.
-    size_t heap;
+    uint64_t heap;
     // And the most it ever held at once, which is the number that says a
     // world has settled -- a run driven ten times as long that stops at the
     // same figure is bounded by what it holds rather than by how long it has
     // been running.
-    size_t most;
+    uint64_t most;
 } KestCounted;
 
 // What the memory under a program did, which is counted always rather than
@@ -1158,6 +1174,10 @@ typedef struct {
 // are what `KEST_ABI_VERSION` is about and 1.x does not move that: what a
 // minor version may add is a door.
 typedef struct {
+    // `sizeof(KestTelemetry)` as the host's header has it, set by whoever owns
+    // the memory: the door that fills one writes only what both sides know and
+    // writes what that was here.
+    size_t size;
     // Places handed out, bytes asked for, and what the places they were cut
     // from are worth. The second against the third is what the ladder of
     // widths costs -- a run of a hundred and thirty bytes is in a place of a
@@ -1201,7 +1221,8 @@ typedef struct {
     uint64_t copied;
 } KestTelemetry;
 
-// Answers false for no machine and no room to write into, and true otherwise.
+// Answers false for no machine and no room to write into -- `into` NULL or
+// smaller than this header's, then left as it was -- and true otherwise.
 // There is nothing to turn on: these are counted whether or not anybody asks.
 bool kest_telemetry(const KestRuntime *runtime, KestTelemetry *into);
 
@@ -1276,6 +1297,10 @@ void kest_collect_after(KestRuntime *runtime, uint32_t times);
 // changes when it is set -- which is what keeps `deterministic` true, the same
 // as for `kest_clock`.
 typedef struct {
+    // `sizeof(KestPause)` as the host's header has it, set by whoever owns the
+    // memory: the door that fills one writes only what both sides know and
+    // writes what that was here.
+    size_t size;
     // What the whole of it took and the two halves, in whatever unit the clock
     // `kest_clock` was given counts in. Nought for a machine given no clock,
     // and a host that wants a distribution gives one.
@@ -1325,7 +1350,8 @@ void kest_clock(KestRuntime *runtime, uint64_t (*now)(void *), void *context);
 // which is a question the caller asked rather than anything about the program.
 bool kest_count(KestRuntime *runtime, bool on);
 
-// What has been counted so far, or false for a machine nobody asked.
+// What has been counted so far, or false for a machine nobody asked and for
+// `into` smaller than this header's, which is then left as it was.
 bool kest_counted(const KestRuntime *runtime, KestCounted *into);
 
 // How many times one function of this program was entered, by the number
@@ -1792,6 +1818,19 @@ typedef struct {
 #define KEST_BUILD_OPTIONS(...)                                                \
     (&(const KestBuildOptions){.size = sizeof(KestBuildOptions), __VA_ARGS__})
 
+// The same without a compound literal, which C++ does not have: the options
+// with their size filled in and every setting nought, for a host to set what
+// it wants on and hand over by address.
+static inline KestBuildOptions kest_build_options(void) {
+#ifdef __cplusplus
+    KestBuildOptions options = KestBuildOptions();
+    options.size = sizeof options;
+#else
+    KestBuildOptions options = {.size = sizeof(KestBuildOptions)};
+#endif
+    return options;
+}
+
 // A compiled program, and everything it was compiled from. One of these is
 // what a host has instead of the stages there are.
 // Compiles a file and everything it imports. Returns NULL when it did not
@@ -2013,6 +2052,19 @@ typedef struct {
 #define KEST_START_OPTIONS(...)                                                \
     (&(const KestStartOptions){.size = sizeof(KestStartOptions), __VA_ARGS__})
 
+// The same without a compound literal, which C++ does not have: the options
+// with their size filled in and every setting nought, for a host to set what
+// it wants on and hand over by address.
+static inline KestStartOptions kest_start_options(void) {
+#ifdef __cplusplus
+    KestStartOptions options = KestStartOptions();
+    options.size = sizeof options;
+#else
+    KestStartOptions options = {.size = sizeof(KestStartOptions)};
+#endif
+    return options;
+}
+
 // A machine for a compiled program. The build has to outlive it. Free it with
 // `kest_runtime_free`.
 //
@@ -2115,5 +2167,9 @@ bool kest_held_changed(KestHeld *held);
 // did, and what would not build goes to the errors this was made with.
 bool kest_held_reload(KestHeld *held, const char *path, char *said,
                       size_t room);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -8,7 +8,7 @@ A host that runs code it did not write (a mod, a player's script, a level from t
 KestHost *host = kest_host_new();
 kest_host_bind(host, "Game.spawn", spawn, world);
 kest_host_open(host, "Game.spawn");
-KestLimits limits = {0, 0, 4 * 1024 * 1024, 1000000};
+KestLimits limits = {sizeof(KestLimits), 0, 0, 4 * 1024 * 1024, 1000000};
 KestRuntime *vm = kest_start(build, host, KEST_START_OPTIONS(.limits = &limits, .untrusted = true));
 ```
 

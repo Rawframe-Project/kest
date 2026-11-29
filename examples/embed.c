@@ -819,8 +819,8 @@ static uint32_t places_said(KestRuntime *runtime, const char *words) {
 // called back into, and then the second half is nothing.
 static bool room_for_calling(KestBuild *build, const char *const *names,
                              const char *into, KestLimits *limits) {
-    KestLimits back_in = {0, 0, 0, 0};
-    KestLimits from_there = {0, 0, 0, 0};
+    KestLimits back_in = {sizeof(KestLimits), 0, 0, 0, 0};
+    KestLimits from_there = {sizeof(KestLimits), 0, 0, 0, 0};
     if (into != NULL && (!kest_needs_from(build, NULL, &back_in, NULL) ||
                          !kest_needs_of(build, into, &from_there, NULL))) {
         fprintf(stderr,
@@ -832,7 +832,7 @@ static bool room_for_calling(KestBuild *build, const char *const *names,
     limits->stack_slots = back_in.stack_slots + from_there.stack_slots;
     limits->call_depth = back_in.call_depth + from_there.call_depth;
     for (uint32_t i = 0; names[i] != NULL; i++) {
-        KestLimits one = {0, 0, 0, 0};
+        KestLimits one = {sizeof(KestLimits), 0, 0, 0, 0};
         if (!kest_needs_of(build, names[i], &one, NULL)) {
             fprintf(stderr, "`%s` is not there to ask about\n", names[i]);
             return false;
@@ -1793,7 +1793,7 @@ static bool spends_the_heap(Engine *engine, KestValue kept) {
     // whether a megabyte was nearly enough. The two numbers are one number
     // said from either side: what it used stops short of what it was allowed
     // by exactly what it was refused.
-    KestLimits given = {0, 0, 0, 0};
+    KestLimits given = {sizeof(KestLimits), 0, 0, 0, 0};
     kest_allowed(engine->runtime, &given);
     size_t wanted = kest_heap_wanted(engine->runtime);
     if (wanted == 0 ||
@@ -2581,6 +2581,116 @@ static bool sized_options(void) {
     printf("options of a size this library does not know: K0669 where "
            "something past what it reads was set, and read where nothing "
            "was\n");
+    return true;
+}
+
+// The structs a host and this library fill for each other, of a size this
+// library does not know. One smaller than these ever were is left as the host
+// had it -- a door that answers says false, and limits a machine is handed are
+// `K0669` -- and one larger has what this library knows written and `size`
+// written down to that, the bytes past it the host's and left alone. Made with
+// the doors that fill in options' size, which is how a host without compound
+// literals, a C++ one, makes them.
+static bool sized_structs(void) {
+    static const char program[] = "module sized\n"
+                                  "\n"
+                                  "fn main() -> i32 {\n"
+                                  "    return 0\n"
+                                  "}\n";
+    const KestFile files[] = {{"sized.kest", program, sizeof(program) - 1}};
+    KestBuildOptions build_options = kest_build_options();
+    build_options.library = "lib/";
+    build_options.errors = stderr;
+    KestBuild *build = kest_build_from(files, 1, &build_options);
+    if (build == NULL || build_options.size != sizeof(KestBuildOptions)) {
+        fprintf(stderr, "options made by the door did not build\n");
+        return false;
+    }
+    KestLimits short_limits = {sizeof(size_t), 64, 8, 1 << 16, 0};
+    KestStartOptions start_options = kest_start_options();
+    start_options.limits = &short_limits;
+    KestRuntime *refused = kest_start(build, NULL, &start_options);
+    char why[512] = {0};
+    FILE *report = tmpfile();
+    if (report != NULL) {
+        kest_build_report(build, report, KEST_FORM_TEXT);
+        rewind(report);
+        size_t got = fread(why, 1, sizeof(why) - 1, report);
+        why[got] = '\0';
+        fclose(report);
+    }
+    start_options.limits = NULL;
+    KestRuntime *rt = kest_start(build, NULL, &start_options);
+    if (refused != NULL || rt == NULL || strstr(why, "K0669") == NULL ||
+        strstr(why, "the limits a machine was started with") == NULL) {
+        fprintf(stderr,
+                "limits of a size this library does not know were "
+                "read: %s\n",
+                why);
+        kest_runtime_free(refused);
+        kest_runtime_free(rt);
+        kest_build_free(build);
+        return false;
+    }
+    int32_t main_at = -1;
+    KestValue frame[1] = {{0}};
+    bool ran = kest_count(rt, true) && kest_entry(rt, "main", &main_at) &&
+               kest_call(rt, main_at, frame, 1);
+
+    // Smaller than these ever were: left as the host had it.
+    KestLimits little_limits = {sizeof(size_t), 7, 7, 7, 7};
+    kest_allowed(rt, &little_limits);
+    KestCounted little_counted = {.size = sizeof(size_t), .steps = 7};
+    KestTelemetry little_telemetry = {.size = sizeof(size_t), .copied = 7};
+    bool little =
+        !kest_counted(rt, &little_counted) &&
+        !kest_telemetry(rt, &little_telemetry) &&
+        little_limits.size == sizeof(size_t) &&
+        little_limits.stack_slots == 7 && little_limits.fuel == 7 &&
+        little_counted.size == sizeof(size_t) && little_counted.steps == 7 &&
+        little_telemetry.size == sizeof(size_t) && little_telemetry.copied == 7;
+
+    // Larger, as a header with eight bytes more would have them: filled as far
+    // as this library knows, and told how far that was.
+    _Alignas(KestLimits) unsigned char wide_limits[sizeof(KestLimits) + 8];
+    _Alignas(KestCounted) unsigned char wide_counted[sizeof(KestCounted) + 8];
+    _Alignas(
+        KestTelemetry) unsigned char wide_telemetry[sizeof(KestTelemetry) + 8];
+    memset(wide_limits, 0xEE, sizeof wide_limits);
+    memset(wide_counted, 0xEE, sizeof wide_counted);
+    memset(wide_telemetry, 0xEE, sizeof wide_telemetry);
+    size_t wide = sizeof wide_limits;
+    memcpy(wide_limits, &wide, sizeof wide);
+    wide = sizeof wide_counted;
+    memcpy(wide_counted, &wide, sizeof wide);
+    wide = sizeof wide_telemetry;
+    memcpy(wide_telemetry, &wide, sizeof wide);
+    KestLimits *limits = (KestLimits *)(void *)wide_limits;
+    KestCounted *counted = (KestCounted *)(void *)wide_counted;
+    KestTelemetry *telemetry = (KestTelemetry *)(void *)wide_telemetry;
+    kest_allowed(rt, limits);
+    bool filled = kest_counted(rt, counted) && kest_telemetry(rt, telemetry) &&
+                  limits->size == sizeof(KestLimits) &&
+                  limits->stack_slots != 0 &&
+                  counted->size == sizeof(KestCounted) &&
+                  telemetry->size == sizeof(KestTelemetry);
+    for (size_t at = 0; at < 8; at++) {
+        filled = filled && wide_limits[sizeof(KestLimits) + at] == 0xEE &&
+                 wide_counted[sizeof(KestCounted) + at] == 0xEE &&
+                 wide_telemetry[sizeof(KestTelemetry) + at] == 0xEE;
+    }
+    kest_runtime_free(rt);
+    kest_build_free(build);
+    if (!ran || !little || !filled) {
+        fprintf(stderr,
+                "structs of a size this library does not know were "
+                "filled as if it did (ran %d, smaller %d, larger %d)\n",
+                (int)ran, (int)little, (int)filled);
+        return false;
+    }
+    printf("structs of a size this library does not know: a smaller one left "
+           "as it was, a larger one filled as far as this library knows and "
+           "told so\n");
     return true;
 }
 
@@ -3416,7 +3526,7 @@ int main(int argc, char **argv) {
     // so does every machine started from it, which used to do the same walk in
     // its own room. Measured on the second build, which nobody has asked
     // anything yet -- the first has been asked several times by here.
-    KestLimits asked = {0, 0, 0, 0};
+    KestLimits asked = {sizeof(KestLimits), 0, 0, 0, 0};
     size_t before_asking = kest_build_cost(read_again);
     if (!kest_needs(read_again, &asked, NULL)) {
         fprintf(stderr, "a build that compiled says nothing about what it "
@@ -3780,7 +3890,7 @@ int main(int argc, char **argv) {
     // number a program has, and all three of these doors say that the same way
     // rather than one of them leaving the field as it found it. A host's own
     // cap goes on after asking, which is what this one does below.
-    KestLimits limits = {0, 0, 64, 0};
+    KestLimits limits = {sizeof(KestLimits), 0, 0, 64, 0};
     KestReason why = {KEST_REACH_UNASKED, NULL};
     if (kest_needs(build, &limits, &why)) {
         if (limits.heap_bytes != 0) {
@@ -3804,7 +3914,7 @@ int main(int argc, char **argv) {
         // The same asking of one function, with the same heap written in
         // first: three doors, one shape, one answer about the field none of
         // them knows.
-        KestLimits stepping = {0, 0, 64, 0};
+        KestLimits stepping = {sizeof(KestLimits), 0, 0, 64, 0};
         if (kest_needs_of(build, "step", &stepping, NULL) &&
             stepping.heap_bytes != 0) {
             fprintf(stderr,
@@ -3824,7 +3934,7 @@ int main(int argc, char **argv) {
         // and the frames are not looked at: a host that asks the second
         // question of a program that can answer the first gets the first,
         // which is what makes it safe to ask always.
-        KestLimits bounded = {0, 0, 0, 0};
+        KestLimits bounded = {sizeof(KestLimits), 0, 0, 0, 0};
         KestReason which_one = {KEST_REACH_UNASKED, NULL};
         if (!kest_bound_of(build, "step", 4, &bounded, &which_one) ||
             which_one.reach != KEST_REACH_KNOWN ||
@@ -3841,8 +3951,8 @@ int main(int argc, char **argv) {
         // functions, and what that needs is not a number to double and hope
         // over: it is where the machine already is when it reaches a host
         // function, plus what the function called from there needs on its own.
-        KestLimits inside = {0, 0, 0, 0};
-        KestLimits rule = {0, 0, 0, 0};
+        KestLimits inside = {sizeof(KestLimits), 0, 0, 0, 0};
+        KestLimits rule = {sizeof(KestLimits), 0, 0, 0, 0};
         if (kest_needs_from(build, NULL, &inside, NULL) &&
             inside.call_depth > 0 &&
             kest_needs_of(build, "rule", &rule, NULL)) {
@@ -3879,9 +3989,9 @@ int main(int argc, char **argv) {
     // floor under both for a host that is called from inside a frame, which
     // this one is.
     {
-        KestLimits everything = {0, 0, 0, 0};
-        KestLimits named = {0, 0, 0, 0};
-        KestLimits from_inside = {0, 0, 0, 0};
+        KestLimits everything = {sizeof(KestLimits), 0, 0, 0, 0};
+        KestLimits named = {sizeof(KestLimits), 0, 0, 0, 0};
+        KestLimits from_inside = {sizeof(KestLimits), 0, 0, 0, 0};
         static const char *const calls[] = {"step", "create", "spawn", NULL};
         if (!kest_needs(build, &everything, NULL)) {
             fprintf(stderr, "the program says nothing about what it needs\n");
@@ -3891,7 +4001,7 @@ int main(int argc, char **argv) {
         // answer. This program has a least, so that is what comes back and the
         // frames are not looked at -- the first of the three doors holding the
         // same promise as the other two.
-        KestLimits at_most = {0, 0, 0, 0};
+        KestLimits at_most = {sizeof(KestLimits), 0, 0, 0, 0};
         KestReason most_why = {KEST_REACH_UNASKED, NULL};
         if (!kest_bound(build, 4, &at_most, &most_why) ||
             most_why.reach != KEST_REACH_KNOWN ||
@@ -3940,7 +4050,7 @@ int main(int argc, char **argv) {
         // call is in rather than the one at the top of the chain that gets
         // there. A name that came back as the function asked about would
         // answer the whole program's own number.
-        KestLimits there = {0, 0, 0, 0};
+        KestLimits there = {sizeof(KestLimits), 0, 0, 0, 0};
         if (where.where == NULL ||
             !kest_needs_from(build, where.where, &there, NULL) ||
             there.stack_slots == 0 ||
@@ -3960,7 +4070,7 @@ int main(int argc, char **argv) {
         // the host reaches being some of those, never more. A number the
         // other way round would be a host told to make room for a place the
         // program cannot get to.
-        KestLimits everywhere = {0, 0, 0, 0};
+        KestLimits everywhere = {sizeof(KestLimits), 0, 0, 0, 0};
         if (!kest_needs_of(build, where.where, &everywhere, NULL) ||
             there.stack_slots > everywhere.stack_slots) {
             fprintf(stderr,
@@ -3974,7 +4084,7 @@ int main(int argc, char **argv) {
                where.where, there.stack_slots);
         // And the third door asked of a program that can answer it without a
         // bound, which has to be the answer and not a bound above it.
-        KestLimits bounded_from = {0, 0, 0, 0};
+        KestLimits bounded_from = {sizeof(KestLimits), 0, 0, 0, 0};
         KestReason which_from = {KEST_REACH_UNASKED, NULL};
         if (!kest_bound_from(build, NULL, 4, &bounded_from, &which_from) ||
             which_from.reach != KEST_REACH_KNOWN ||
@@ -3995,7 +4105,7 @@ int main(int argc, char **argv) {
     // and the room the words were written in is this machine's. Read, and it
     // goes back: what a host has been told is the host's.
     {
-        KestLimits tight = {0, 0, 64, 0};
+        KestLimits tight = {sizeof(KestLimits), 0, 0, 64, 0};
         KestRuntime *filling =
             kest_start(build, host, KEST_START_OPTIONS(.limits = &tight));
         FILE *told = tmpfile();
@@ -4158,7 +4268,7 @@ int main(int argc, char **argv) {
     // a program's worth of diagnostics sitting in the report. A host told
     // `nothing was asked` for both has to guess which it is looking at, and
     // guessing is what this boundary is written not to make anybody do.
-    KestLimits nowhere = {0, 0, 0, 0};
+    KestLimits nowhere = {sizeof(KestLimits), 0, 0, 0, 0};
     KestReason no_name = {KEST_REACH_UNASKED, NULL};
     if (kest_needs_of(build, "noSuchFunction", &nowhere, &no_name) ||
         no_name.reach != KEST_REACH_NO_NAME) {
@@ -6343,6 +6453,18 @@ int main(int argc, char **argv) {
         fprintf(stderr, "a copy of a layout marks other than the layout\n");
         return 1;
     }
+    // And one a host made itself, which says nowhere the machine keeps it: no
+    // mark and no case, as for no layout at all, rather than a read through
+    // the pointer it left nought.
+    KestLayout made_layout = kept_layout;
+    made_layout.own = NULL;
+    if (kest_layout_mark(&made_layout) != 0 ||
+        kest_case_of(&made_layout, 0, 0, NULL, NULL) != NULL ||
+        kest_case_of(&kept_layout, 0, 0, NULL, NULL) == NULL) {
+        fprintf(stderr, "a layout a host made was read as one it was "
+                        "handed\n");
+        return 1;
+    }
     engine.frame[0] = four_events;
     Event heaviest_event;
     if (!asks(&engine, WORST) ||
@@ -7425,7 +7547,7 @@ int main(int argc, char **argv) {
 
     // What the machine is running with, asked of the machine rather than kept
     // beside it: a number allocated is a number without a scale on its own.
-    KestLimits allowed = {0, 0, 0, 0};
+    KestLimits allowed = {sizeof(KestLimits), 0, 0, 0, 0};
     kest_allowed(engine.runtime, &allowed);
     printf("used %zu of %zu bytes, in %u slots and %u frames\n",
            kest_heap_used(engine.runtime), allowed.heap_bytes,
@@ -8067,9 +8189,10 @@ int main(int argc, char **argv) {
                             "given its doors\n");
             return 1;
         }
-        KestLimits bounded = {0, 0, (size_t)1 << 22, UINT64_C(1) << 32};
-        KestLimits no_fuel = {0, 0, (size_t)1 << 22, 0};
-        KestLimits no_heap = {0, 0, 0, UINT64_C(1) << 32};
+        KestLimits bounded = {sizeof(KestLimits), 0, 0, (size_t)1 << 22,
+                              UINT64_C(1) << 32};
+        KestLimits no_fuel = {sizeof(KestLimits), 0, 0, (size_t)1 << 22, 0};
+        KestLimits no_heap = {sizeof(KestLimits), 0, 0, 0, UINT64_C(1) << 32};
         struct {
             const KestLimits *limits;
             const char *code;
@@ -8163,7 +8286,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "a host to say nothing with would not be made\n");
             return 1;
         }
-        KestLimits little = {0, 0, 64, 0};
+        KestLimits little = {sizeof(KestLimits), 0, 0, 64, 0};
         KestRuntime *silent =
             kest_start(build, quietly, KEST_START_OPTIONS(.limits = &little));
         kest_host_free(quietly);
@@ -8213,7 +8336,7 @@ int main(int argc, char **argv) {
             return 1;
         }
         // Ten steps, and a loop of a thousand turns to spend them on.
-        KestLimits counted = {0, 0, 0, 10};
+        KestLimits counted = {sizeof(KestLimits), 0, 0, 0, 10};
         KestRuntime *budgeted =
             kest_start(build, timed, KEST_START_OPTIONS(.limits = &counted));
         kest_host_free(timed);
@@ -8227,7 +8350,7 @@ int main(int argc, char **argv) {
         }
         // What the machine was told it may have, read back the way the other
         // three are.
-        KestLimits allowed_steps = {0, 0, 0, 0};
+        KestLimits allowed_steps = {sizeof(KestLimits), 0, 0, 0, 0};
         kest_allowed(budgeted, &allowed_steps);
         if (allowed_steps.fuel != 10) {
             fprintf(stderr,
@@ -8443,8 +8566,8 @@ int main(int argc, char **argv) {
     // which is a host that reloads paying for one machine rather than for
     // every machine it has ever started.
     {
-        KestLimits narrow_stack = {4096, 16, 0, 0};
-        KestLimits wide_stack = {8192, 16, 0, 0};
+        KestLimits narrow_stack = {sizeof(KestLimits), 4096, 16, 0, 0};
+        KestLimits wide_stack = {sizeof(KestLimits), 8192, 16, 0, 0};
         size_t build_before = kest_build_cost(build);
         KestHost *sizing = kest_host_new();
         static Decider still = {-1, 1, false, true, false, false, DECIDER_MARK};
@@ -8504,8 +8627,8 @@ int main(int argc, char **argv) {
         // naming what it calls is a slot dearer, not cheaper, because the way
         // back in is nearly the whole program's width and the function called
         // from there is added to it.
-        KestLimits whole = {0, 0, 0, 0};
-        KestLimits driven = {0, 0, 0, 0};
+        KestLimits whole = {sizeof(KestLimits), 0, 0, 0, 0};
+        KestLimits driven = {sizeof(KestLimits), 0, 0, 0, 0};
         static const char *const drives[] = {"step", "create", "spawn", NULL};
         if (!kest_needs(build, &whole, NULL)) {
             fprintf(stderr, "the program says nothing about what it needs\n");
@@ -8601,7 +8724,7 @@ int main(int argc, char **argv) {
         kest_entry(short_of_it, "tickWorld", &chain);
         KestValue among[2] = {{0}};
         among[0].integer = 4;
-        KestLimits enough = {0, 0, 0, 0};
+        KestLimits enough = {sizeof(KestLimits), 0, 0, 0, 0};
         if (chain < 0 || kest_call(short_of_it, chain, among, 2) ||
             !needed_for(short_of_it, &enough) ||
             enough.call_depth <= driven.call_depth) {
@@ -8660,7 +8783,7 @@ int main(int argc, char **argv) {
             return 1;
         }
         kest_entry(given, "rule", &asking.rule);
-        KestLimits was_given = {0, 0, 0, 0};
+        KestLimits was_given = {sizeof(KestLimits), 0, 0, 0, 0};
         kest_allowed(given, &was_given);
         // And the heap, which this host said nothing about: nought is what no
         // ceiling is, and the two beside it are always a number because a
@@ -8689,7 +8812,7 @@ int main(int argc, char **argv) {
         // needs to be called, and the way back in from a host function is on
         // top of it. This host is the one that goes that way, so it is the one
         // that would find out.
-        KestLimits worst = {0, 0, 0, 0};
+        KestLimits worst = {sizeof(KestLimits), 0, 0, 0, 0};
         if (!kest_needs(build, &worst, NULL) ||
             was_given.stack_slots <= worst.stack_slots ||
             was_given.call_depth <= worst.call_depth) {
@@ -8708,7 +8831,7 @@ int main(int argc, char **argv) {
         // rather than as an order, because an order is kept by a machine that
         // is merely generous and this is the arithmetic a host has to redo to
         // get the same machine by hand.
-        KestLimits way_back = {0, 0, 0, 0};
+        KestLimits way_back = {sizeof(KestLimits), 0, 0, 0, 0};
         if (!kest_needs_from(build, NULL, &way_back, NULL) ||
             was_given.stack_slots != worst.stack_slots + way_back.stack_slots ||
             was_given.call_depth != worst.call_depth + way_back.call_depth) {
@@ -8786,7 +8909,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "`%s` did not compile\n", deep_path);
             return 1;
         }
-        KestLimits nowhere_near = {0, 0, 0, 0};
+        KestLimits nowhere_near = {sizeof(KestLimits), 0, 0, 0, 0};
         KestReason bounded_at = {KEST_REACH_UNASKED, NULL};
         if (!kest_bound_of(deeply, "main", 2, &nowhere_near, &bounded_at) ||
             bounded_at.reach == KEST_REACH_KNOWN ||
@@ -9151,7 +9274,7 @@ int main(int argc, char **argv) {
     // work. Nothing was turned on to get it -- every one of these is at an
     // allocation, a walk or a lend, so they are counted whether or not
     // anybody asks.
-    KestTelemetry did = {0};
+    KestTelemetry did = {.size = sizeof(KestTelemetry)};
     if (!kest_telemetry(engine.runtime, &did) || kest_telemetry(NULL, &did) ||
         kest_telemetry(engine.runtime, NULL)) {
         fprintf(stderr, "what the heap did was not answered for\n");
@@ -9193,11 +9316,11 @@ int main(int argc, char **argv) {
     // allocation would have set one off. A host with a frame to fit into asks
     // for it between frames; here it is asked for between calls, which is the
     // only place it is allowed, and asked of nothing to see it refuse.
-    KestTelemetry before_walk = {0};
+    KestTelemetry before_walk = {.size = sizeof(KestTelemetry)};
     kest_telemetry(engine.runtime, &before_walk);
     unsigned long long heard_before = pauses_heard.count;
     bool walked = kest_collect(engine.runtime);
-    KestTelemetry after_walk = {0};
+    KestTelemetry after_walk = {.size = sizeof(KestTelemetry)};
     kest_telemetry(engine.runtime, &after_walk);
     // It answers whether it walked, and a walk that could not remember where
     // it had got to takes nothing and says so -- which is what a machine with
@@ -9279,7 +9402,7 @@ int main(int argc, char **argv) {
             // host drives.
             KestBuild *aside =
                 kest_build(path, KEST_BUILD_OPTIONS(.errors = stderr));
-            KestLimits nothing_left = {0, 0, 0, 0};
+            KestLimits nothing_left = {sizeof(KestLimits), 0, 0, 0, 0};
             nothing_left.heap_bytes = 64;
             KestRuntime *starved =
                 aside == NULL
@@ -9318,7 +9441,7 @@ int main(int argc, char **argv) {
             // What `step` alone wants, which is what a host that knows which
             // function it drives would take and is exactly the number that
             // leaves nothing over for the call this host makes from inside it.
-            KestLimits bare = {0, 0, 0, 0};
+            KestLimits bare = {sizeof(KestLimits), 0, 0, 0, 0};
             if (!kest_needs_of(build, "step", &bare, NULL)) {
                 fprintf(stderr, "the program says nothing about what `step` "
                                 "needs\n");
@@ -9537,7 +9660,7 @@ int main(int argc, char **argv) {
         const char *words[1] = {"a"};
         char out[8];
         KestValue frame[4] = {{0}};
-        KestLimits allowed;
+        KestLimits allowed = {.size = sizeof(KestLimits)};
         KestValue nowhere[2] = {{0}, {0}};
         int32_t nowhere_at = 0;
         uint32_t nowhere_ip = 1;
@@ -9588,7 +9711,7 @@ int main(int argc, char **argv) {
     // two, and the next line a host writes is `kest_start`. Twenty-five doors,
     // and two of them took the process down.
     {
-        KestLimits least;
+        KestLimits least = {.size = sizeof(KestLimits)};
         KestReason why = {0, NULL};
         const KestLayout *laid = NULL;
         bool quiet =
@@ -9632,6 +9755,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!sized_options()) {
+        return 1;
+    }
+    if (!sized_structs()) {
         return 1;
     }
     if (!rewound_only_to_its_marks()) {

@@ -1393,6 +1393,9 @@ static bool gather(Vm *rt, KestValue *reach) {
         kest_ground_plots(rt->ground, &plots);
         KestPause pause;
         memset(&pause, 0, sizeof pause);
+        // So a host built against a later header can tell which of its
+        // fields this library wrote.
+        pause.size = sizeof pause;
         pause.took = rt->clock == NULL ? 0 : ended - began;
         pause.marking = rt->clock == NULL ? 0 : marked - began;
         pause.sweeping = rt->clock == NULL ? 0 : ended - marked;
@@ -7860,7 +7863,8 @@ bool kest_cancelled(const KestRuntime *runtime) {
 }
 
 void kest_allowed(const KestRuntime *runtime, KestLimits *limits) {
-    if (runtime == NULL || limits == NULL) {
+    if (runtime == NULL || limits == NULL ||
+        !kest_sized_out(limits, sizeof *limits, sizeof *limits)) {
         return;
     }
     limits->stack_slots = runtime->stack_slots;
@@ -8187,10 +8191,14 @@ bool kest_count(KestRuntime *runtime, bool on) {
     return true;
 }
 
-bool kest_counted(const KestRuntime *runtime, KestCounted *into) {
-    if (runtime == NULL || into == NULL || runtime->entered == NULL) {
+bool kest_counted(const KestRuntime *runtime, KestCounted *handed) {
+    if (runtime == NULL || handed == NULL || runtime->entered == NULL) {
         return false;
     }
+    // Filled here and given as much of it as the host's struct holds: a host
+    // built against an older header has a shorter one.
+    KestCounted counted;
+    KestCounted *into = &counted;
     memset(into, 0, sizeof(*into));
     into->steps = runtime->fuel_given - runtime->fuel_left;
     for (uint32_t which = 0; which < runtime->entered_room; which++) {
@@ -8205,7 +8213,7 @@ bool kest_counted(const KestRuntime *runtime, KestCounted *into) {
         runtime->fuel_given == UINT64_MAX ? 0 : runtime->fuel_left;
     into->heap = kest_heap_used(runtime);
     into->most = kest_heap_most(runtime);
-    return true;
+    return kest_sized_give(handed, sizeof counted, &counted, sizeof counted);
 }
 
 uint64_t kest_counted_entry(const KestRuntime *runtime, int32_t entry) {
@@ -11119,10 +11127,12 @@ void kest_clock(KestRuntime *runtime, uint64_t (*now)(void *), void *context) {
     runtime->clock_context = context;
 }
 
-bool kest_telemetry(const KestRuntime *runtime, KestTelemetry *into) {
-    if (runtime == NULL || into == NULL) {
+bool kest_telemetry(const KestRuntime *runtime, KestTelemetry *handed) {
+    if (runtime == NULL || handed == NULL) {
         return false;
     }
+    KestTelemetry told;
+    KestTelemetry *into = &told;
     memset(into, 0, sizeof *into);
     KestGroundCounts ground = {0};
     kest_ground_counted(runtime->ground, &ground);
@@ -11143,7 +11153,7 @@ bool kest_telemetry(const KestRuntime *runtime, KestTelemetry *into) {
     into->lends = runtime->lends;
     into->lent_elements = runtime->lent_elements;
     into->copied = runtime->copied;
-    return true;
+    return kest_sized_give(handed, sizeof told, &told, sizeof told);
 }
 
 bool kest_collect(KestRuntime *runtime) {

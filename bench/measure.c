@@ -484,12 +484,12 @@ int main(int argc, char **argv) {
         for (uint32_t a = 0; a < arg_count; a++) {
             frame[a].integer = args[a];
         }
-        KestTelemetry was = {0};
+        KestTelemetry was = {.size = sizeof(KestTelemetry)};
         kest_telemetry(runtime, &was);
         long long before = in_nanoseconds();
         bool went = kest_call(runtime, entry, frame, wide);
         call_took[i] = in_nanoseconds() - before;
-        KestTelemetry now = {0};
+        KestTelemetry now = {.size = sizeof(KestTelemetry)};
         kest_telemetry(runtime, &now);
         walk_took[i] = (long long)(now.walked - was.walked);
         if (!went) {
@@ -500,9 +500,9 @@ int main(int argc, char **argv) {
             return 3;
         }
     }
-    KestCounted counted = {0};
+    KestCounted counted = {.size = sizeof(KestCounted)};
     kest_counted(runtime, &counted);
-    KestTelemetry heap = {0};
+    KestTelemetry heap = {.size = sizeof(KestTelemetry)};
     kest_telemetry(runtime, &heap);
 
     Spread building = spread_of(build_took, builds);

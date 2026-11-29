@@ -95,6 +95,15 @@ for header in sorted(os.listdir("src")) + ["../include/kest.h"]:
 # taken out for the same reason they are taken out of a header.
 calling = {path: re.sub(r"//[^\n]*", "", open(path).read())
            for path in sorted(glob.glob(os.path.join("src", "*.c")))}
+# And the hosts' own files, for a body the public header writes: the library
+# calls none of those, and whether a host does is a question for the text, as
+# a body folded into its caller leaves the objects nothing to say.
+HOST_FILES = [os.path.join("src", "main.c"),
+              os.path.join("examples", "embed.c"),
+              os.path.join("examples", "engine.c")]
+hosting = {path: re.sub(r"//[^\n]*", "", open(path).read())
+           for path in HOST_FILES}
+PUBLIC_HEADER = os.path.normpath(os.path.join("src", "../include/kest.h"))
 
 made = {}
 inside = {}
@@ -365,7 +374,17 @@ some("the objects of the build that checks itself", checked)
 some("the names the headers declare", declared)
 some("the files that could call a body written in a header", calling)
 
+# A body the public header writes is for hosts, and the rule for the public
+# header below asks whether one calls it.
+hosts_call = set()
+for name, header in sorted(in_headers.items()):
+    if header == PUBLIC_HEADER and any(
+            re.search(r"\b%s\s*\(" % name, text) for text in hosting.values()):
+        hosts_call.add(name)
+
 for name, header in sorted(declared.items()):
+    if name in in_headers and in_headers[name] == PUBLIC_HEADER:
+        continue
     if name in in_headers:
         # One file calling it is a body written where it does not belong: it
         # belongs in that file, where nothing has to be said about it at all.
@@ -428,7 +447,7 @@ for symbol, where in sorted(inside.items()):
     print("%s: `%s` is this file's own and is named as a public one"
           % (where, symbol))
     failed = 1
-for name in sorted(public - command_line - engine):
+for name in sorted(public - command_line - engine - hosts_call):
     print("include/kest.h: `%s` is declared and no host in this tree calls it"
           % name)
     failed = 1

@@ -759,3 +759,27 @@ KestSized kest_sized_read(void *into, size_t least, size_t known,
     }
     return KEST_SIZED_READ;
 }
+
+bool kest_sized_out(void *into, size_t least, size_t known) {
+    size_t size = 0;
+    memcpy(&size, into, sizeof size);
+    if (size < least) {
+        return false;
+    }
+    if (size > known) {
+        memcpy(into, &known, sizeof known);
+    }
+    return true;
+}
+
+bool kest_sized_give(void *into, size_t least, const void *full, size_t known) {
+    size_t size = 0;
+    memcpy(&size, into, sizeof size);
+    if (size < least) {
+        return false;
+    }
+    size_t wrote = size < known ? size : known;
+    memcpy(into, full, wrote);
+    memcpy(into, &wrote, sizeof wrote);
+    return true;
+}

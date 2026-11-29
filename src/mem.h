@@ -231,6 +231,15 @@ typedef enum {
 KestSized kest_sized_read(void *into, size_t least, size_t known,
                           const void *given);
 
+// And a struct a host hands over to be filled, which starts with its size as
+// the host's header had it. `kest_sized_out` says whether it is one this
+// library can write -- not smaller than `least` -- and, when it is larger than
+// `known`, writes `known` into it, so a host built against a later header
+// reads which of its fields were written. `kest_sized_give` copies `full` into
+// it, as much as both know, and the size of that.
+bool kest_sized_out(void *into, size_t least, size_t known);
+bool kest_sized_give(void *into, size_t least, const void *full, size_t known);
+
 #define KEST_ARENA_ARRAY(arena, type, count)                                   \
     ((type *)kest_arena_alloc((arena), sizeof(type) * (count), _Alignof(type)))
 

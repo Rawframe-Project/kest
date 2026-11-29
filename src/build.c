@@ -306,7 +306,8 @@ bool kest_build_emit(KestBuild *build) {
     return build->compiled;
 }
 
-// The options a host hands over end where their last field does, on 32-bit
+// The options a host hands over, and the structs a host and the library
+// fill for each other, end where their last field does, on 32-bit
 // and 64-bit alike: a field a later release adds has to grow `sizeof`, or
 // options asking for it would be the size a library that does not know it
 // reads as its own. Asserted here rather than in `kest.h`, which a C++ host
@@ -317,6 +318,18 @@ _Static_assert(sizeof(KestBuildOptions) ==
 _Static_assert(sizeof(KestStartOptions) ==
                    offsetof(KestStartOptions, untrusted) + sizeof(uint64_t),
                "KestStartOptions ends where its last field does");
+_Static_assert(sizeof(KestLimits) ==
+                   offsetof(KestLimits, fuel) + sizeof(uint64_t),
+               "KestLimits ends where its last field does");
+_Static_assert(sizeof(KestCounted) ==
+                   offsetof(KestCounted, most) + sizeof(uint64_t),
+               "KestCounted ends where its last field does");
+_Static_assert(sizeof(KestTelemetry) ==
+                   offsetof(KestTelemetry, copied) + sizeof(uint64_t),
+               "KestTelemetry ends where its last field does");
+_Static_assert(sizeof(KestPause) ==
+                   offsetof(KestPause, free_bytes) + sizeof(uint64_t),
+               "KestPause ends where its last field does");
 
 static KestBuild *finished(KestBuild *build, FILE *errors, KestForm form,
                            size_t room);
@@ -827,7 +840,9 @@ bool kest_needs(KestBuild *build, KestLimits *least, KestReason *why) {
     // `kest_build` frees it and answers NULL -- so this is the same nothing as
     // a NULL: what could be said about it is a program's worth of diagnostics
     // and none of them is a reason there is no least.
-    if (build == NULL || least == NULL || !build->compiled) {
+    if (build == NULL || least == NULL ||
+        !kest_sized_out(least, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !build->compiled) {
         return false;
     }
     const KestWalk *walked = walk_it(build);
@@ -859,7 +874,9 @@ bool kest_needs_of(KestBuild *build, const char *name, KestLimits *least,
     }
     why->reach = KEST_REACH_UNASKED;
     why->where = NULL;
-    if (build == NULL || name == NULL || least == NULL || !build->compiled) {
+    if (build == NULL || name == NULL || least == NULL ||
+        !kest_sized_out(least, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !build->compiled) {
         return false;
     }
     // The name a host writes, which is the one the file wrote: the same lookup
@@ -900,7 +917,9 @@ bool kest_bound(KestBuild *build, uint32_t frames, KestLimits *most,
     }
     why->reach = KEST_REACH_UNASKED;
     why->where = NULL;
-    if (build == NULL || most == NULL || !build->compiled) {
+    if (build == NULL || most == NULL ||
+        !kest_sized_out(most, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !build->compiled) {
         return false;
     }
     if (kest_needs(build, most, why)) {
@@ -930,7 +949,9 @@ bool kest_bound_of(KestBuild *build, const char *name, uint32_t frames,
     }
     why->reach = KEST_REACH_UNASKED;
     why->where = NULL;
-    if (build == NULL || name == NULL || most == NULL || !build->compiled) {
+    if (build == NULL || name == NULL || most == NULL ||
+        !kest_sized_out(most, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !build->compiled) {
         return false;
     }
     // The same lookup the two above do, which is the one `kest_entry` does:
@@ -979,7 +1000,9 @@ bool kest_needs_from(KestBuild *build, const char *name, KestLimits *inside,
     }
     why->reach = KEST_REACH_UNASKED;
     why->where = NULL;
-    if (build == NULL || inside == NULL || !build->compiled) {
+    if (build == NULL || inside == NULL ||
+        !kest_sized_out(inside, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !build->compiled) {
         return false;
     }
     int32_t found = -1;
@@ -1023,7 +1046,9 @@ bool kest_bound_from(KestBuild *build, const char *name, uint32_t frames,
     }
     why->reach = KEST_REACH_UNASKED;
     why->where = NULL;
-    if (build == NULL || inside == NULL || !build->compiled) {
+    if (build == NULL || inside == NULL ||
+        !kest_sized_out(inside, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !build->compiled) {
         return false;
     }
     int32_t from = -1;
@@ -1139,8 +1164,30 @@ KestRuntime *kest_start(KestBuild *build, const KestHost *host,
                            "options it hands over");
         return NULL;
     }
-    return o.untrusted ? start_untrusted(build, host, o.limits)
-                       : start(build, host, o.limits, false);
+    // And the limits it points at, read the same way, so a host built against
+    // a header whose `KestLimits` is longer or shorter is read for what it
+    // says.
+    KestLimits limits;
+    const KestLimits *allowed = NULL;
+    if (o.limits != NULL) {
+        if (kest_sized_read(&limits, sizeof limits, sizeof limits, o.limits) !=
+            KEST_SIZED_READ) {
+            size_t handed = 0;
+            memcpy(&handed, o.limits, sizeof handed);
+            KestSpan nowhere = {0, 0};
+            kest_diags_in(&build->diags, NULL);
+            kest_diags_add(&build->diags, KEST_SEVERITY_ERROR, "K0669", nowhere,
+                           "the limits a machine was started with are %zu "
+                           "bytes and this library reads %zu",
+                           handed, sizeof limits);
+            kest_diags_suggest(&build->diags,
+                               "set `size` to `sizeof(KestLimits)`");
+            return NULL;
+        }
+        allowed = &limits;
+    }
+    return o.untrusted ? start_untrusted(build, host, allowed)
+                       : start(build, host, allowed, false);
 }
 
 static KestRuntime *start_untrusted(KestBuild *build, const KestHost *host,

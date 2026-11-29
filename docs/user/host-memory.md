@@ -121,7 +121,7 @@ fn restore(saved: [u8]) -> World no.host deterministic {
 }
 ```
 
-A host saving a world by its own means compares layouts: every layout has a mark (`kest_layout_mark`) folded from its size, alignment and every piece's offset, kind and name, and for an enum or a set of flags which cases or bits it has in what order. The same mark means the same shape; a different one means a field moved, changed width or was renamed, or a case or flag was added in the middle, which renumbers the ones after it. A reference is not an identity across machines, so a saved world stores the program's own identifiers and remaps them on the way back in.
+A host saving a world by its own means compares layouts: every layout has a mark (`kest_layout_mark`) folded from its size, alignment and every piece's offset, kind and name, and for an enum or a set of flags which cases or bits it has in what order. The same mark means the same shape; a different one means a field moved, changed width or was renamed, or a case or flag was added in the middle, which renumbers the ones after it. The mark is read from what the machine keeps about the layout, which a copy of a handed layout points at as the original does; a layout a host fills in itself points nowhere, and its mark is nought, as is the mark of no layout. A reference is not an identity across machines, so a saved world stores the program's own identifiers and remaps them on the way back in.
 
 `kest_build_code_mark` changes when what the machine will run changes and not for a comment; `kest_build_mark` changes when any byte of any file read changes. A host caching builds asks the first; a host watching files asks the second, or `kest_held_changed`.
 

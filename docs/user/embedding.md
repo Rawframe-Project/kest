@@ -62,7 +62,7 @@ int main(void) {
         kest_build_free(build);
         return 1;
     }
-    KestLimits limits = {0, 0, 1024 * 1024, 0};
+    KestLimits limits = {sizeof(KestLimits), 0, 0, 1024 * 1024, 0};
     KestRuntime *vm = kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
     if (vm == NULL) {
         kest_build_report(build, stderr, KEST_FORM_TEXT);
@@ -94,6 +94,16 @@ cc -std=c11 -Iinclude host.c out/dev/libkest.a -lm -o host && ./host
 ```
 
 `kest_build`, `kest_build_from` and `kest_held_new` take a `KestBuildOptions` and `kest_start` a `KestStartOptions`, by pointer, or NULL for every setting at its default. Each starts with its own `size`, which a host sets to `sizeof` the struct as its header has it, so a later 1.x release can add a setting at the end and a host built against an older header still works; `KEST_BUILD_OPTIONS(.errors = stderr)` and `KEST_START_OPTIONS(.limits = &limits)` make one with the size filled in and every setting not named at nought. Options of a size the library does not know, with something set past what it reads, are refused with `K0669`.
+
+C++ has no compound literal for those macros to take the address of, so a C++ host makes its options with `kest_build_options()` and `kest_start_options()`, which answer them with the size filled in and every setting at nought, sets what it wants and hands them over by address. The header declares its functions `extern "C"` itself, so a C++ host includes it as it is:
+
+```cpp
+KestBuildOptions options = kest_build_options();
+options.errors = stderr;
+KestBuild *build = kest_build("rules.kest", &options);
+```
+
+The structs a host and the library fill for each other start with a `size` too: `KestLimits`, `KestCounted`, `KestTelemetry` and `KestPause`. Whoever owns the memory sets it to `sizeof` the struct as its header has it, and a door that fills one writes only what both sides know and writes down in `size` how much that was. One smaller than 1.0's is left as the host had it, and the door that would have filled it answers false; limits that size handed to `kest_start` are refused with `K0669`.
 
 The objects, and what must outlive what:
 
@@ -138,7 +148,7 @@ Calling by name costs a search; calling by number costs about the same as a call
 
 ## Sizing a machine
 
-`KestLimits` is four numbers: stack slots, call depth, heap bytes and fuel. Zero for the first two means what the program needs, which the machine works out; zero heap means no ceiling; zero fuel means no budget.
+`KestLimits` is its `size` and four numbers: stack slots, call depth, heap bytes and fuel. Zero for the first two means what the program needs, which the machine works out; zero heap means no ceiling; zero fuel means no budget.
 
 `kest_needs(build, &limits, &why)` answers the stack and depth the whole program needs; `kest_needs_of` answers for one function and what it reaches; `kest_needs_from` answers where the machine stands when the program calls into the host, which a host that calls back in from inside a door adds to what that callee needs. A program that can call itself, or calls through a function value, has no least: `why` says which, and the host gives a number of frames, which `kest_bound` and `kest_bound_of` turn into slots. `kest emit` prints the same numbers beside each function. A machine that runs out says what it needed.
 
