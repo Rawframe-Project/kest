@@ -741,6 +741,23 @@ _Static_assert(offsetof(KestLaid, seen) == 0 &&
                    offsetof(KestLaid, own) == offsetof(KestLayout, own),
                "a layout's two halves name the host's fields alike");
 
+// The size each struct a host and this library hand each other had at 1.0,
+// frozen: the least one may be and still be read or filled, which stays where
+// it is when a 1.x release adds a field and `sizeof` grows. Written as where
+// 1.0's last field ends, so it is the same number every compiler lays the
+// struct out to, on 32-bit and 64-bit alike. `src/build.c` asserts each is
+// `sizeof` today; a release that adds a field trips that, and moves the
+// assertion to the new last field while this stays.
+#define KEST_BUILD_OPTIONS_SIZE_1_0                                            \
+    (offsetof(KestBuildOptions, work) + sizeof(uint64_t))
+#define KEST_START_OPTIONS_SIZE_1_0                                            \
+    (offsetof(KestStartOptions, untrusted) + sizeof(uint64_t))
+#define KEST_LIMITS_SIZE_1_0 (offsetof(KestLimits, fuel) + sizeof(uint64_t))
+#define KEST_COUNTED_SIZE_1_0 (offsetof(KestCounted, most) + sizeof(uint64_t))
+#define KEST_TELEMETRY_SIZE_1_0                                                \
+    (offsetof(KestTelemetry, copied) + sizeof(uint64_t))
+#define KEST_PAUSE_SIZE_1_0 (offsetof(KestPause, free_bytes) + sizeof(uint64_t))
+
 typedef struct {
     KestArena *arena;
     // What the file that was named calls itself. A host writes `spawn` and

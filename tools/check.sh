@@ -1673,7 +1673,7 @@ int main(int argc, char **argv) {
     KestValue frame[4] = {{0}};
     frame[0].integer = 1;
     if (kest_call(runtime, work, frame, 4) || !kest_stopped(runtime, NULL) ||
-        kest_frames_deep(runtime) != 2) {
+        kest_stack_depth(runtime) != 2) {
         fprintf(stderr, "a machine did not stop under a frame\n");
         return 5;
     }

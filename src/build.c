@@ -312,24 +312,23 @@ bool kest_build_emit(KestBuild *build) {
 // options asking for it would be the size a library that does not know it
 // reads as its own. Asserted here rather than in `kest.h`, which a C++ host
 // includes.
-_Static_assert(sizeof(KestBuildOptions) ==
-                   offsetof(KestBuildOptions, work) + sizeof(uint64_t),
-               "KestBuildOptions ends where its last field does");
-_Static_assert(sizeof(KestStartOptions) ==
-                   offsetof(KestStartOptions, untrusted) + sizeof(uint64_t),
-               "KestStartOptions ends where its last field does");
-_Static_assert(sizeof(KestLimits) ==
-                   offsetof(KestLimits, fuel) + sizeof(uint64_t),
-               "KestLimits ends where its last field does");
-_Static_assert(sizeof(KestCounted) ==
-                   offsetof(KestCounted, most) + sizeof(uint64_t),
-               "KestCounted ends where its last field does");
-_Static_assert(sizeof(KestTelemetry) ==
-                   offsetof(KestTelemetry, copied) + sizeof(uint64_t),
-               "KestTelemetry ends where its last field does");
-_Static_assert(sizeof(KestPause) ==
-                   offsetof(KestPause, free_bytes) + sizeof(uint64_t),
-               "KestPause ends where its last field does");
+//
+// Each against its 1.0 size, which is where 1.0's last field ends: a field a
+// 1.x release adds makes the two differ, and then this asserts that `sizeof`
+// is where the new last field ends and the 1.0 size stays the least a host
+// may hand over.
+_Static_assert(sizeof(KestBuildOptions) == KEST_BUILD_OPTIONS_SIZE_1_0,
+               "KestBuildOptions ends where its last field does, as at 1.0");
+_Static_assert(sizeof(KestStartOptions) == KEST_START_OPTIONS_SIZE_1_0,
+               "KestStartOptions ends where its last field does, as at 1.0");
+_Static_assert(sizeof(KestLimits) == KEST_LIMITS_SIZE_1_0,
+               "KestLimits ends where its last field does, as at 1.0");
+_Static_assert(sizeof(KestCounted) == KEST_COUNTED_SIZE_1_0,
+               "KestCounted ends where its last field does, as at 1.0");
+_Static_assert(sizeof(KestTelemetry) == KEST_TELEMETRY_SIZE_1_0,
+               "KestTelemetry ends where its last field does, as at 1.0");
+_Static_assert(sizeof(KestPause) == KEST_PAUSE_SIZE_1_0,
+               "KestPause ends where its last field does, as at 1.0");
 
 static KestBuild *finished(KestBuild *build, FILE *errors, KestForm form,
                            size_t room);
@@ -355,7 +354,8 @@ static bool build_options(const KestBuildOptions *given,
         memset(into, 0, sizeof *into);
         return true;
     }
-    switch (kest_sized_read(into, sizeof *into, sizeof *into, given)) {
+    switch (kest_sized_read(into, KEST_BUILD_OPTIONS_SIZE_1_0, sizeof *into,
+                            given)) {
     case KEST_SIZED_READ:
         return true;
     case KEST_SIZED_SHORT:
@@ -841,7 +841,7 @@ bool kest_needs(KestBuild *build, KestLimits *least, KestReason *why) {
     // a NULL: what could be said about it is a program's worth of diagnostics
     // and none of them is a reason there is no least.
     if (build == NULL || least == NULL ||
-        !kest_sized_out(least, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !kest_sized_out(least, KEST_LIMITS_SIZE_1_0, sizeof(KestLimits)) ||
         !build->compiled) {
         return false;
     }
@@ -875,7 +875,7 @@ bool kest_needs_of(KestBuild *build, const char *name, KestLimits *least,
     why->reach = KEST_REACH_UNASKED;
     why->where = NULL;
     if (build == NULL || name == NULL || least == NULL ||
-        !kest_sized_out(least, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !kest_sized_out(least, KEST_LIMITS_SIZE_1_0, sizeof(KestLimits)) ||
         !build->compiled) {
         return false;
     }
@@ -918,7 +918,7 @@ bool kest_bound(KestBuild *build, uint32_t frames, KestLimits *most,
     why->reach = KEST_REACH_UNASKED;
     why->where = NULL;
     if (build == NULL || most == NULL ||
-        !kest_sized_out(most, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !kest_sized_out(most, KEST_LIMITS_SIZE_1_0, sizeof(KestLimits)) ||
         !build->compiled) {
         return false;
     }
@@ -950,7 +950,7 @@ bool kest_bound_of(KestBuild *build, const char *name, uint32_t frames,
     why->reach = KEST_REACH_UNASKED;
     why->where = NULL;
     if (build == NULL || name == NULL || most == NULL ||
-        !kest_sized_out(most, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !kest_sized_out(most, KEST_LIMITS_SIZE_1_0, sizeof(KestLimits)) ||
         !build->compiled) {
         return false;
     }
@@ -1001,7 +1001,7 @@ bool kest_needs_from(KestBuild *build, const char *name, KestLimits *inside,
     why->reach = KEST_REACH_UNASKED;
     why->where = NULL;
     if (build == NULL || inside == NULL ||
-        !kest_sized_out(inside, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !kest_sized_out(inside, KEST_LIMITS_SIZE_1_0, sizeof(KestLimits)) ||
         !build->compiled) {
         return false;
     }
@@ -1047,7 +1047,7 @@ bool kest_bound_from(KestBuild *build, const char *name, uint32_t frames,
     why->reach = KEST_REACH_UNASKED;
     why->where = NULL;
     if (build == NULL || inside == NULL ||
-        !kest_sized_out(inside, sizeof(KestLimits), sizeof(KestLimits)) ||
+        !kest_sized_out(inside, KEST_LIMITS_SIZE_1_0, sizeof(KestLimits)) ||
         !build->compiled) {
         return false;
     }
@@ -1147,7 +1147,8 @@ KestRuntime *kest_start(KestBuild *build, const KestHost *host,
     KestStartOptions o;
     memset(&o, 0, sizeof o);
     if (options != NULL &&
-        kest_sized_read(&o, sizeof o, sizeof o, options) != KEST_SIZED_READ) {
+        kest_sized_read(&o, KEST_START_OPTIONS_SIZE_1_0, sizeof o, options) !=
+            KEST_SIZED_READ) {
         // Read as bytes, as the options were: what was handed is the host's
         // memory and only its first word is known to be a size.
         size_t handed = 0;
@@ -1170,8 +1171,8 @@ KestRuntime *kest_start(KestBuild *build, const KestHost *host,
     KestLimits limits;
     const KestLimits *allowed = NULL;
     if (o.limits != NULL) {
-        if (kest_sized_read(&limits, sizeof limits, sizeof limits, o.limits) !=
-            KEST_SIZED_READ) {
+        if (kest_sized_read(&limits, KEST_LIMITS_SIZE_1_0, sizeof limits,
+                            o.limits) != KEST_SIZED_READ) {
             size_t handed = 0;
             memcpy(&handed, o.limits, sizeof handed);
             KestSpan nowhere = {0, 0};

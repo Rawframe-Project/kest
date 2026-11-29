@@ -7864,7 +7864,7 @@ bool kest_cancelled(const KestRuntime *runtime) {
 
 void kest_allowed(const KestRuntime *runtime, KestLimits *limits) {
     if (runtime == NULL || limits == NULL ||
-        !kest_sized_out(limits, sizeof *limits, sizeof *limits)) {
+        !kest_sized_out(limits, KEST_LIMITS_SIZE_1_0, sizeof *limits)) {
         return;
     }
     limits->stack_slots = runtime->stack_slots;
@@ -7902,7 +7902,7 @@ KestRefusal kest_heap_refused_by(const KestRuntime *runtime) {
 }
 
 // Which function a standing frame is running, by its index in the module: the
-// one walk `kest_stopped_in` and `kest_frame_in` both need.
+// one walk `kest_stopped_in` and `kest_stack_entry` both need.
 static bool entry_running(const KestRuntime *runtime, uint32_t deep,
                           int32_t *entry) {
     const KestChunk *chunk = runtime->frames[deep].chunk;
@@ -8042,7 +8042,7 @@ bool kest_next_at(const KestRuntime *runtime, int32_t entry, uint32_t at,
     return true;
 }
 
-bool kest_frame_at_address(const KestRuntime *runtime, uint32_t deep,
+bool kest_stack_by_address(const KestRuntime *runtime, uint32_t deep,
                            uint16_t slot) {
     if (runtime == NULL || deep >= runtime->frame_count) {
         return false;
@@ -8055,11 +8055,12 @@ bool kest_frame_at_address(const KestRuntime *runtime, uint32_t deep,
     return at_address;
 }
 
-uint32_t kest_frames_deep(const KestRuntime *runtime) {
+uint32_t kest_stack_depth(const KestRuntime *runtime) {
     return runtime == NULL ? 0 : runtime->frame_count;
 }
 
-bool kest_frame_in(const KestRuntime *runtime, uint32_t deep, int32_t *entry) {
+bool kest_stack_entry(const KestRuntime *runtime, uint32_t deep,
+                      int32_t *entry) {
     if (entry == NULL) {
         return false;
     }
@@ -8070,7 +8071,7 @@ bool kest_frame_in(const KestRuntime *runtime, uint32_t deep, int32_t *entry) {
     return entry_running(runtime, deep, entry);
 }
 
-bool kest_frame_ip(const KestRuntime *runtime, uint32_t deep, uint32_t *at) {
+bool kest_stack_ip(const KestRuntime *runtime, uint32_t deep, uint32_t *at) {
     if (at == NULL) {
         return false;
     }
@@ -8083,7 +8084,7 @@ bool kest_frame_ip(const KestRuntime *runtime, uint32_t deep, uint32_t *at) {
     return true;
 }
 
-bool kest_frame_slot(const KestRuntime *runtime, uint32_t deep, uint16_t slot,
+bool kest_stack_slot(const KestRuntime *runtime, uint32_t deep, uint16_t slot,
                      KestValue *into) {
     if (runtime == NULL || into == NULL || deep >= runtime->frame_count) {
         return false;
@@ -8096,7 +8097,7 @@ bool kest_frame_slot(const KestRuntime *runtime, uint32_t deep, uint16_t slot,
     return true;
 }
 
-const char *kest_frame_name(const KestRuntime *runtime, uint32_t deep,
+const char *kest_stack_name(const KestRuntime *runtime, uint32_t deep,
                             uint16_t slot, uint16_t *slots, uint8_t *kind) {
     if (runtime == NULL || deep >= runtime->frame_count) {
         return NULL;
@@ -8116,21 +8117,21 @@ static KestProved frame_proved(const KestRuntime *runtime, uint32_t deep,
     }
     int32_t in = -1;
     uint32_t at = 0;
-    if (!kest_frame_in(runtime, deep, &in) ||
-        !kest_frame_ip(runtime, deep, &at)) {
+    if (!kest_stack_entry(runtime, deep, &in) ||
+        !kest_stack_ip(runtime, deep, &at)) {
         return KEST_PROVED_UNKNOWN;
     }
     return kest_module_proved(runtime->module, (uint32_t)in, at, slot,
                               runtime->own);
 }
 
-bool kest_frame_written(const KestRuntime *runtime, uint32_t deep,
+bool kest_stack_written(const KestRuntime *runtime, uint32_t deep,
                         uint16_t slot) {
     KestProved proved = frame_proved(runtime, deep, slot);
     return proved == KEST_PROVED_WRITTEN || proved == KEST_PROVED_TEXT;
 }
 
-const char *kest_frame_text(const KestRuntime *runtime, uint32_t deep,
+const char *kest_stack_text(const KestRuntime *runtime, uint32_t deep,
                             uint16_t slot, uint32_t *length) {
     if (length != NULL) {
         *length = 0;
@@ -8148,7 +8149,7 @@ const char *kest_frame_text(const KestRuntime *runtime, uint32_t deep,
     return base[slot].text;
 }
 
-uint16_t kest_frame_wide(const KestRuntime *runtime, uint32_t deep) {
+uint16_t kest_stack_wide(const KestRuntime *runtime, uint32_t deep) {
     if (runtime == NULL || deep >= runtime->frame_count) {
         return 0;
     }
@@ -8213,7 +8214,8 @@ bool kest_counted(const KestRuntime *runtime, KestCounted *handed) {
         runtime->fuel_given == UINT64_MAX ? 0 : runtime->fuel_left;
     into->heap = kest_heap_used(runtime);
     into->most = kest_heap_most(runtime);
-    return kest_sized_give(handed, sizeof counted, &counted, sizeof counted);
+    return kest_sized_give(handed, KEST_COUNTED_SIZE_1_0, &counted,
+                           sizeof counted);
 }
 
 uint64_t kest_counted_entry(const KestRuntime *runtime, int32_t entry) {
@@ -11153,7 +11155,7 @@ bool kest_telemetry(const KestRuntime *runtime, KestTelemetry *handed) {
     into->lends = runtime->lends;
     into->lent_elements = runtime->lent_elements;
     into->copied = runtime->copied;
-    return kest_sized_give(handed, sizeof told, &told, sizeof told);
+    return kest_sized_give(handed, KEST_TELEMETRY_SIZE_1_0, &told, sizeof told);
 }
 
 bool kest_collect(KestRuntime *runtime) {

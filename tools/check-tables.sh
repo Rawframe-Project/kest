@@ -248,11 +248,11 @@ FAMILY = {
  # stopping: a debugger written by somebody else.
  "kest_break_byte":"stopping","kest_stopped":"stopping","kest_stopped_in":"stopping",
  "kest_resume":"stopping","kest_code_of":"stopping","kest_came_from":"stopping",
- "kest_frames_deep":"stopping","kest_frame_in":"stopping","kest_frame_ip":"stopping",
- "kest_frame_slot":"stopping","kest_frame_name":"stopping","kest_frame_wide":"stopping",
- "kest_frame_at_address":"stopping",
+ "kest_stack_depth":"stopping","kest_stack_entry":"stopping","kest_stack_ip":"stopping",
+ "kest_stack_slot":"stopping","kest_stack_name":"stopping","kest_stack_wide":"stopping",
+ "kest_stack_by_address":"stopping",
  "kest_entry_source":"stopping","kest_locate":"stopping","kest_next_at":"stopping",
- "kest_frame_written":"stopping","kest_frame_text":"stopping",
+ "kest_stack_written":"stopping","kest_stack_text":"stopping",
  # reading: what a program and a build are made of, for a tool.
  "kest_version":"reading","kest_abi_version":"reading","kest_profile":"reading",
  "kest_checked":"reading",
