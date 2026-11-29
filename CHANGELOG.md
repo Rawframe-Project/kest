@@ -2,6 +2,75 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## 0.9.0 (2026-11-29)
+
+This release settles the shape of the C API for 1.0. Every host that embeds Kest changes. `KEST_ABI_VERSION` moves from 4 to 5. The language, the determinism profile (`kest-det 5`), the edition and the JSON the command line writes are unchanged. [Migrating a host](#migrating-a-host-to-090) below lists every change a host makes.
+
+### Changed
+
+- **Breaking:** Nine doors answer `bool` and write their answer through a last parameter: `kest_entry`, `kest_entry_of`, `kest_gave_text`, `kest_stopped`, `kest_stopped_in`, `kest_came_from`, `kest_next_at`, and the two stack doors now named `kest_stack_entry` and `kest_stack_ip`. They used to answer -1 when refused. On false the parameter is still written: -1 for an entry, which `kest_call` refuses, and 0 for an offset or a length. A NULL parameter answers false, except for `kest_stopped`, which takes NULL so a host can ask only whether the machine stopped. Offsets are `uint32_t`. ([#288](https://github.com/Rawframe-Project/kest/pull/288))
+- **Breaking:** `kest_build`, `kest_build_from`, `kest_held_new` and `kest_start` take an options struct by pointer, `KestBuildOptions` (`library`, `errors`, `form`, `room`, `work`) or `KestStartOptions` (`limits`, `untrusted`). They used to take these settings as arguments. NULL means every setting at its default. `KEST_BUILD_OPTIONS(.errors = stderr)` and `KEST_START_OPTIONS(.limits = &limits)` make options in C with the size filled in. ([#294](https://github.com/Rawframe-Project/kest/pull/294))
+- **Breaking:** These structs now start with a `size`: the options, `KestLimits` and `KestCounted`, `KestTelemetry` and `KestPause`, which a host and the library fill for each other. Whoever owns the memory sets it to `sizeof` the struct, so a 1.x release can add a field at the end and a host built against an older header still works.
+  - Options or limits handed in are read as far as the library knows. If something is set past what this library reads, they are refused with the new `K0669`: written to `errors` for a build, or into the build's report for `kest_start`.
+  - A struct a door fills is filled only as far as both sides know, and `size` is set to how far that was. One smaller than 1.0's is left as it was, and `kest_counted` and `kest_telemetry` answer false.
+  - `KestCounted.heap` and `.most` are `uint64_t`, so `KestCounted` has the same fields on 32-bit and 64-bit, and `KestStartOptions.untrusted` is a 64-bit word. None of these structs ends in padding.
+
+  ([#294](https://github.com/Rawframe-Project/kest/pull/294), [#295](https://github.com/Rawframe-Project/kest/pull/295), [#296](https://github.com/Rawframe-Project/kest/pull/296))
+- **Breaking:** A stopped machine's stack is read through the `kest_stack_` doors, and a call's frame keeps `kest_frame_`. `kest_frames_deep`, `kest_frame_in`, `kest_frame_ip`, `kest_frame_slot`, `kest_frame_name`, `kest_frame_wide`, `kest_frame_at_address`, `kest_frame_written` and `kest_frame_text` are now `kest_stack_depth`, `kest_stack_entry`, `kest_stack_ip`, `kest_stack_slot`, `kest_stack_name`, `kest_stack_wide`, `kest_stack_by_address`, `kest_stack_written` and `kest_stack_text`. ([#296](https://github.com/Rawframe-Project/kest/pull/296))
+- **Breaking:** `KestLayout` holds `pieces`, `count`, `slots`, `size`, `align` and `tagged`, plus `own`, an opaque pointer to the machine's part. A host's copy of a layout answers `kest_case_of` and `kest_layout_mark` as the original does, for as long as the build lasts. A layout a host fills in itself, with `own` NULL, gets a mark of 0 and no case. ([#293](https://github.com/Rawframe-Project/kest/pull/293), [#295](https://github.com/Rawframe-Project/kest/pull/295))
+- **Breaking:** C written by `kest emit --c` binds only to the library of the `kest` that wrote it. A file written by another build is refused when it binds, rather than run. ([#292](https://github.com/Rawframe-Project/kest/pull/292))
+
+### Added
+
+- A C++ host includes `kest.h` as it is: the header declares its functions `extern "C"` itself, and a host that still wraps the include in `extern "C"` compiles too. `kest_build_options()` and `kest_start_options()` return options with the size filled in and every setting at zero. They are for C++, which has no compound literal for the macros to take the address of, and they work in C as well. ([#295](https://github.com/Rawframe-Project/kest/pull/295))
+
+### Removed
+
+- **Breaking:** `kest_build_within` and `kest_start_untrusted` are gone. Their settings are `KestBuildOptions.work` and `KestStartOptions.untrusted`. ([#294](https://github.com/Rawframe-Project/kest/pull/294))
+- **Breaking:** `KestRun`, `KestCall`, `KestLedger` and `KEST_RUN_IS` leave `kest.h`. They were the C backend's own, and the library and the C it writes share them privately. ([#292](https://github.com/Rawframe-Project/kest/pull/292))
+- **Breaking:** `KestLayout.type`, `.by_the_type`, `.any_value` and `.walk` leave the public struct. ([#293](https://github.com/Rawframe-Project/kest/pull/293))
+
+### Migrating a host to 0.9.0
+
+1. **Builds and machines.**
+   - `kest_build(path, library, errors, form, room)` → `kest_build(path, KEST_BUILD_OPTIONS(.library = library, .errors = errors, .form = form, .room = room))`. Leave out what is NULL or 0, and pass NULL when every setting is.
+   - `kest_build_from(files, count, library, errors, form, room)` → `kest_build_from(files, count, KEST_BUILD_OPTIONS(...))`.
+   - `kest_build_within(path, library, errors, form, room, work)` → `kest_build(path, KEST_BUILD_OPTIONS(..., .work = work))`.
+   - `kest_held_new(path, library, host, errors)` → `kest_held_new(path, host, KEST_BUILD_OPTIONS(.library = library, .errors = errors))`.
+   - `kest_start(build, host, &limits)` → `kest_start(build, host, KEST_START_OPTIONS(.limits = &limits))`. `kest_start(build, host, NULL)` is unchanged.
+   - `kest_start_untrusted(build, host, &limits)` → `kest_start(build, host, KEST_START_OPTIONS(.limits = &limits, .untrusted = true))`.
+2. **Doors that answer `bool`.** Declare the variable the answer used to go into, pass its address last, and test the `bool`:
+   - `entry = kest_entry(rt, name)` → `kest_entry(rt, name, &entry)`.
+   - `entry = kest_entry_of(rt, name, at)` → `kest_entry_of(rt, name, at, &entry)`.
+   - `length = kest_gave_text(rt, entry, frame, out, room)` → `kest_gave_text(rt, entry, frame, out, room, &length)`, where `length` is a `size_t`.
+   - `at = kest_stopped(rt)` → `kest_stopped(rt, &at)`, or `kest_stopped(rt, NULL)` to ask only whether it stopped.
+   - `entry = kest_stopped_in(rt)` → `kest_stopped_in(rt, &entry)`.
+   - `offset = kest_came_from(rt, entry, at)` → `kest_came_from(rt, entry, at, &offset)`.
+   - `next = kest_next_at(rt, entry, at)` → `kest_next_at(rt, entry, at, &next)`.
+   - `entry = kest_frame_in(rt, deep)` → `kest_stack_entry(rt, deep, &entry)`.
+   - `at = kest_frame_ip(rt, deep)` → `kest_stack_ip(rt, deep, &at)`.
+
+   Offsets and `at` are `uint32_t`, and entries are `int32_t`.
+3. **Renamed stack doors**, with the same arguments:
+   - `kest_frames_deep` → `kest_stack_depth`
+   - `kest_frame_slot` → `kest_stack_slot`
+   - `kest_frame_name` → `kest_stack_name`
+   - `kest_frame_wide` → `kest_stack_wide`
+   - `kest_frame_at_address` → `kest_stack_by_address`
+   - `kest_frame_written` → `kest_stack_written`
+   - `kest_frame_text` → `kest_stack_text`
+4. **Sized structs.**
+   - `KestLimits limits = {slots, depth, heap, fuel}` → `{sizeof(KestLimits), slots, depth, heap, fuel}`.
+   - A `KestLimits` handed to `kest_needs`, `kest_needs_of`, `kest_needs_from`, `kest_bound`, `kest_bound_of`, `kest_bound_from` or `kest_allowed`, a `KestCounted` handed to `kest_counted`, and a `KestTelemetry` handed to `kest_telemetry` each have `size` set first: `KestCounted counted = {.size = sizeof(KestCounted)}`. One left at `size` 0 is not filled.
+   - `KestCounted.heap` and `.most` are `uint64_t`, so print them with `PRIu64` or a cast, not `%zu`.
+   - A `KestPause` the library hands over says in `size` how much it wrote. A host built against a later header reads a field only where `size` reaches past it.
+5. **Layouts.** Read only `pieces`, `count`, `slots`, `size`, `align` and `tagged`. Copy a `KestLayout` by value when you need to, as long as the build it came from lasts.
+6. **C written by `kest emit --c`.** Write it again with this release's `kest`, and link it against this release's library.
+7. **C++ hosts.**
+   - `#include "kest.h"` needs no `extern "C"` around it.
+   - Make options with `KestBuildOptions options = kest_build_options(); options.errors = stderr; kest_build(path, &options);`, and the same with `kest_start_options()` for `kest_start`.
+   - Make limits with `KestLimits limits = {sizeof(KestLimits), 0, 0, heap, fuel};`, or with `KestLimits limits = KestLimits(); limits.size = sizeof limits;` and then set the fields.
+
 ## 0.8.1 (2026-11-29)
 
 ### Fixed
