@@ -2,6 +2,32 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.9.0](https://github.com/Rawframe-Project/kest/compare/v0.8.1...v0.9.0) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** a host that reads a stopped machine's stack calls the `kest_stack_*` names above. The old names are gone. This is part of the `KEST_ABI_VERSION` 5 move already named for this release in #288. No new version moves.
+* **api:** every host sets `size` on a `KestLimits`, `KestCounted` or `KestTelemetry` it hands in (`{sizeof(KestLimits), ...}` or `{.size = sizeof(KestCounted)}`). A struct left with `size` zero is not filled, and limits with `size` zero are refused with `K0669`. `KestCounted.heap` and `.most` are `uint64_t`. This is part of the `KEST_ABI_VERSION` 5 move already named for this release in #288. No new version moves.
+* **api:** kest_build, kest_build_from, kest_held_new and kest_start take an options struct; kest_build_within and kest_start_untrusted are gone.
+* **api:** KestLayout holds only pieces, count, slots, size, align and tagged.
+* **api:** KestRun, KestCall, KestLedger and KEST_RUN_IS leave kest.h; generated C binds only to the library of the kest that wrote it.
+* **api:** nine doors of kest.h answer bool and write their answer through a parameter; KEST_ABI_VERSION is 5.
+
+### Added
+
+* **api:** answer a bool where a door could answer -1 ([#288](https://github.com/Rawframe-Project/kest/issues/288)) ([66b42c2](https://github.com/Rawframe-Project/kest/commit/66b42c27c0595ed9da331304a32a733030b50d42))
+* **api:** keep the machine's own layout fields out of KestLayout ([#293](https://github.com/Rawframe-Project/kest/issues/293)) ([5ef3d7f](https://github.com/Rawframe-Project/kest/commit/5ef3d7f13b4fcd98a8daa4416dde9027b4b90ea7))
+* **api:** keep the release engine's own structs out of kest.h ([#292](https://github.com/Rawframe-Project/kest/issues/292)) ([027e3d3](https://github.com/Rawframe-Project/kest/commit/027e3d3e7338661548172cbc3c07593a0be5244b))
+* **api:** name a stopped machine's frames kest_stack_* ([#296](https://github.com/Rawframe-Project/kest/issues/296)) ([a97db25](https://github.com/Rawframe-Project/kest/commit/a97db25c039553cc637f2aee23a28a7bca38b7ec))
+* **api:** size the structs a host and the library fill for each other ([#295](https://github.com/Rawframe-Project/kest/issues/295)) ([85a48d5](https://github.com/Rawframe-Project/kest/commit/85a48d596183bc55dc0ffbb2116dbf12035736d5))
+* **api:** take a build's and a machine's settings as options ([#294](https://github.com/Rawframe-Project/kest/issues/294)) ([e0e8d78](https://github.com/Rawframe-Project/kest/commit/e0e8d78d7a92330da129cf447b5cef5522b62b2c))
+
+
+### Fixed
+
+* **tools:** run each example in a room of the check's own ([#291](https://github.com/Rawframe-Project/kest/issues/291)) ([2b0a7f8](https://github.com/Rawframe-Project/kest/commit/2b0a7f884774b8690eeffc8777b4b82506a72a46))
+
 ## 0.8.1 (2026-11-29)
 
 ### Fixed
