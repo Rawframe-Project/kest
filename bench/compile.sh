@@ -12,7 +12,9 @@
 #
 # Where each comparator is, the way `bench/compare.sh` takes them, and
 # `KEST_QJS` for QuickJS's `qjs`, `KEST_CXX` a C++ compiler and `KEST_RUSTC`
-# Rust's; a row whose engine is not given is left out.
+# Rust's; a row whose engine is not given is left out. wasm3 has no row: what
+# it runs was compiled ahead of time, which is the C++ row. A machine with no
+# `perf` is measured by `bench/cpu.py`, as in `bench/compare.sh`.
 set -eu
 
 best=${BEST:-5}
@@ -56,6 +58,13 @@ once() {
     while IFS= read -r word; do
         set -- "$@" "$word"
     done <"$room/row$which.argv"
+    if [ -z "$perf" ]; then
+        if ! (cd "$room" && python3 "$here/bench/cpu.py" "$@") \
+                >>"$room/row$which.took"; then
+            echo failed >>"$room/row$which.took"
+        fi
+        return
+    fi
     if ! counted=$(cd "$room" && perf stat -x, -e task-clock "$@" \
                        2>&1 >/dev/null </dev/null); then
         echo failed >>"$room/row$which.took"
@@ -65,7 +74,12 @@ once() {
         awk -F, '$3 ~ /^task-clock/ { print $1 }' >>"$room/row$which.took"
 }
 
-kest=$(pwd)/kest
+here=$(pwd)
+perf=$(command -v perf || true)
+# The command line the preset built, as `bench/compare.sh` takes it, made
+# absolute because every row runs in the room the programs were written to.
+kest=${KEST:-${KEST_BUILD:-out/dev}/kest}
+case $kest in /*) ;; *) kest=$here/$kest ;; esac
 export KEST_LIB="$(pwd)/lib/"
 row long "Kest" "$kest" run long.kest
 [ -n "${KEST_LUAU:-}" ] && row long "Luau" "$KEST_LUAU" -O2 long.lua
