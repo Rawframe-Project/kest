@@ -617,7 +617,7 @@ const KestLayout *kest_extern_layout(const KestBuild *build, uint32_t at,
     if (which >= one->takes_count) {
         return NULL;
     }
-    return &build->module.layouts[one->takes[which]];
+    return &build->module.layouts[one->takes[which]].seen;
 }
 
 const KestLayout *kest_extern_gives(const KestBuild *build, uint32_t at) {
@@ -625,7 +625,7 @@ const KestLayout *kest_extern_gives(const KestBuild *build, uint32_t at) {
         return NULL;
     }
     const KestExtern *one = &build->module.externs[at];
-    return one->gives_value ? &build->module.layouts[one->gives] : NULL;
+    return one->gives_value ? &build->module.layouts[one->gives].seen : NULL;
 }
 
 uint32_t kest_build_layout(const KestBuild *build, const char *name,
@@ -636,12 +636,12 @@ uint32_t kest_build_layout(const KestBuild *build, const char *name,
         }
         return 0;
     }
-    const KestLayout *only = NULL;
+    const KestLaid *only = NULL;
     uint32_t named = kest_module_layout_of(&build->module, name, &only, 1);
     if (layout != NULL) {
         // One is what a lend can be held to. Two of them is a name and not a
         // type, and none is nothing to hand over.
-        *layout = named == 1 ? only : NULL;
+        *layout = named == 1 ? &only->seen : NULL;
     }
     return named;
 }

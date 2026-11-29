@@ -823,7 +823,7 @@ static void typed(Verifying *v, const KestType *type, Kind *into, uint32_t *at,
 // can say anything about.
 static uint32_t laid_out(Verifying *v, uint32_t which, Kind *into) {
     const KestModule *module = v->module;
-    const KestLayout *layout = &module->layouts[which];
+    const KestLaid *layout = &module->layouts[which];
     const KestType *type = module->layout_types[which];
     uint32_t at = 0;
     typed(v, type, into, &at, false);

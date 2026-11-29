@@ -326,7 +326,7 @@ void kest_module_holds(const KestModule *module, uint32_t *code,
     *chunks = (uint32_t)(module->capacity * sizeof(KestChunk *) +
                          module->count * sizeof(KestChunk) +
                          module->extern_capacity * sizeof(KestExtern));
-    *layouts = (uint32_t)(module->layout_capacity * sizeof(KestLayout));
+    *layouts = (uint32_t)(module->layout_capacity * sizeof(KestLaid));
     for (uint32_t i = 0; i < module->layout_count; i++) {
         *layouts += (uint32_t)(module->layouts[i].count * sizeof(KestPiece));
     }
@@ -602,7 +602,7 @@ const char *kest_module_nearest(const KestModule *module, const char *name) {
 }
 
 const char *kest_module_askable(const KestModule *module, const char *name) {
-    const KestLayout *found[8];
+    const KestLaid *found[8];
     uint32_t count = kest_module_layout_of(module, name, found, 8);
     if (count <= 1) {
         return count == 0 ? NULL : name;
@@ -620,7 +620,7 @@ const char *kest_module_askable(const KestModule *module, const char *name) {
 }
 
 uint32_t kest_module_layout_of(const KestModule *module, const char *name,
-                               const KestLayout **found, uint32_t room) {
+                               const KestLaid **found, uint32_t room) {
     const KestType *last = NULL;
     uint32_t count = 0;
     for (uint32_t i = 0; i < module->layout_count; i++) {
@@ -1060,9 +1060,8 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
     }
     if (module->layout_count == module->layout_capacity) {
         uint32_t capacity = module->layout_capacity;
-        void *layouts =
-            grow(module->arena, module->layouts, module->layout_count,
-                 &capacity, sizeof(KestLayout));
+        void *layouts = grow(module->arena, module->layouts,
+                             module->layout_count, &capacity, sizeof(KestLaid));
         uint32_t types_capacity = module->layout_capacity;
         void *types =
             grow(module->arena, module->layout_types, module->layout_count,
@@ -1073,6 +1072,10 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
         module->layouts = layouts;
         module->layout_types = types;
         module->layout_capacity = capacity;
+        // Each says where it is, and growing moved them all.
+        for (uint32_t i = 0; i < module->layout_count; i++) {
+            module->layouts[i].own = &module->layouts[i];
+        }
     }
 
     uint16_t slots = type == NULL || type->slots == 0 ? 1 : type->slots;
@@ -1084,7 +1087,8 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
         return -1;
     }
 
-    KestLayout *layout = &module->layouts[module->layout_count];
+    KestLaid *layout = &module->layouts[module->layout_count];
+    layout->own = layout;
     layout->pieces = pieces;
     layout->count = describe(module->arena, pieces, 0, type, 0, NULL);
     layout->slots = slots;
@@ -1112,12 +1116,20 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
     return (int32_t)module->layout_count++;
 }
 
+// The machine's layout behind one a host hands back. Read through `own`
+// rather than by casting what was handed: a host may hand back a copy, and a
+// copy of the host's half is not followed by the machine's.
+static const KestLaid *laid_of(const KestLayout *layout) {
+    return layout == NULL ? NULL : (const KestLaid *)layout->own;
+}
+
 // What the tag names and what it carries, out of what the layout above laid
 // out for each case. A host that has read a tag out of slot nought has this and
 // nothing else: the pieces of the case, which are the ones the enum's own
 // layout could not name.
-const char *kest_case_of(const KestLayout *layout, uint16_t piece, int32_t tag,
+const char *kest_case_of(const KestLayout *handed, uint16_t piece, int32_t tag,
                          const KestPiece **carries, uint16_t *count) {
+    const KestLaid *layout = laid_of(handed);
     if (layout == NULL || piece >= layout->count ||
         layout->pieces[piece].kind != KEST_L_TAG) {
         return NULL;
@@ -3186,10 +3198,11 @@ static void fold_number(uint64_t *mark, uint64_t value, unsigned bytes) {
     *mark = kest_mark_number(*mark, value, bytes);
 }
 
-uint64_t kest_layout_mark(const KestLayout *layout) {
-    if (layout == NULL) {
+uint64_t kest_layout_mark(const KestLayout *handed) {
+    if (handed == NULL) {
         return 0;
     }
+    const KestLaid *layout = laid_of(handed);
     uint64_t mark = KEST_MARK_START;
     fold_number(&mark, layout->size, 2);
     fold_number(&mark, layout->align, 2);
@@ -3214,7 +3227,7 @@ uint64_t kest_layout_mark(const KestLayout *layout) {
         // changed.
         if (layout->pieces[p].kind == KEST_L_TAG) {
             for (int32_t tag = 0;; tag++) {
-                const char *named = kest_case_of(layout, p, tag, NULL, NULL);
+                const char *named = kest_case_of(handed, p, tag, NULL, NULL);
                 if (named == NULL) {
                     fold_number(&mark, (uint64_t)tag, 2);
                     break;
@@ -3342,7 +3355,7 @@ uint64_t kest_module_mark(const KestModule *module) {
         fold_number(&mark, host->deterministic, 1);
     }
     for (uint32_t at = 0; at < module->layout_count; at++) {
-        const KestLayout *shape = &module->layouts[at];
+        const KestLaid *shape = &module->layouts[at];
         fold_number(&mark, shape->size, 2);
         fold_number(&mark, shape->align, 2);
         // How wide it is in slots, which is not how many pieces it has: a
@@ -3364,7 +3377,7 @@ bool kest_module_disassemble_json(const KestModule *module,
     bool whole = true;
     fputs("\"layouts\":[", out);
     for (uint32_t i = 0; i < module->layout_count; i++) {
-        const KestLayout *layout = &module->layouts[i];
+        const KestLaid *layout = &module->layouts[i];
         // `tagged` is what the C side of this carries and the JSON did not:
         // a host reading pieces has to know whether they are pieces it may
         // walk or a payload it has to switch on.
@@ -3400,7 +3413,7 @@ bool kest_module_disassemble_json(const KestModule *module,
             fputc('}', out);
         }
         fprintf(out, "],\"mark\":\"%016llx\"}",
-                (unsigned long long)kest_layout_mark(layout));
+                (unsigned long long)kest_layout_mark(&layout->seen));
     }
 
     fputs("],\"hosts\":[", out);
@@ -3564,7 +3577,7 @@ bool kest_module_disassemble(const KestModule *module,
               out);
     }
     for (uint32_t i = 0; i < module->layout_count; i++) {
-        const KestLayout *layout = &module->layouts[i];
+        const KestLaid *layout = &module->layouts[i];
         fprintf(out, "layout %u  %u byte%s aligned %u%s:", i, layout->size,
                 layout->size == 1 ? "" : "s", layout->align,
                 layout->tagged ? ", tagged" : "");

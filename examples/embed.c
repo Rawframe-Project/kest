@@ -6232,10 +6232,20 @@ int main(int argc, char **argv) {
         fprintf(stderr, "the program gives back an enum and says otherwise\n");
         return 1;
     }
+    // And read through a copy of the layout rather than the one handed out:
+    // a host keeping layouts keeps them by value, and a door handed the copy
+    // answers what it answers for the original -- the case a tag names and
+    // the mark, both of which read what the machine keeps about the enum.
+    KestLayout kept_layout = *answered;
+    if (kest_layout_mark(&kept_layout) != kest_layout_mark(answered) ||
+        kest_layout_mark(&kept_layout) == 0) {
+        fprintf(stderr, "a copy of a layout marks other than the layout\n");
+        return 1;
+    }
     engine.frame[0] = four_events;
     Event heaviest_event;
     if (!asks(&engine, WORST) ||
-        !read_event(answered, engine.frame, &heaviest_event)) {
+        !read_event(&kept_layout, engine.frame, &heaviest_event)) {
         kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
         return 1;
     }

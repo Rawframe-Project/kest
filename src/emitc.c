@@ -1146,7 +1146,7 @@ static bool write_elem(Walk *walk, const KestIrOp *op, const KestIrPlace *place,
         cannot(walk, "an element of a shape this module has not laid out");
         return false;
     }
-    const KestLayout *layout = &c->module->layouts[place->layout];
+    const KestLaid *layout = &c->module->layouts[place->layout];
     if (layout->type == NULL || layout->slots != place->slots) {
         cannot(walk, "an element read at a width the layout does not have");
         return false;
@@ -1274,7 +1274,7 @@ static bool write_at(Walk *walk, const KestIrPlace *place, uint32_t value,
         cannot(walk, "a field of a shape this module has not laid out");
         return false;
     }
-    const KestLayout *layout = &c->module->layouts[place->layout];
+    const KestLaid *layout = &c->module->layouts[place->layout];
     if (layout->type == NULL || layout->slots != place->slots) {
         cannot(walk, "a field read at a width the layout does not have");
         return false;
@@ -2452,7 +2452,7 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         // The last one off the end, and whether there was one. Where it was
         // is still the run's own memory, so the move reads it after the
         // length has already moved -- which is what the instruction does too.
-        const KestLayout *layout =
+        const KestLaid *layout =
             c->module == NULL || op->imm[0] >= c->module->layout_count
                 ? NULL
                 : &c->module->layouts[op->imm[0]];
@@ -2488,7 +2488,7 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
     case KEST_IR_ARRAY: {
         // A run written out in the program: that many values, already where
         // they are read from, becoming the one thing that names them.
-        const KestLayout *layout =
+        const KestLaid *layout =
             c->module == NULL || op->imm[1] >= c->module->layout_count
                 ? NULL
                 : &c->module->layouts[op->imm[1]];
@@ -2509,7 +2509,7 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         // One out of the middle: read where it is, move it into slots, and
         // then take it away. Two doors and the moves between them, which is
         // the same three things the instruction does.
-        const KestLayout *layout =
+        const KestLaid *layout =
             c->module == NULL || op->imm[0] >= c->module->layout_count
                 ? NULL
                 : &c->module->layouts[op->imm[0]];
