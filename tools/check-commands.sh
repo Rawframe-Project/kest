@@ -8961,6 +8961,20 @@ if [ "$plain_counted" != 0 ] || [ "$checked_counted" = 0 ] ||
 things and says so $checked_says time(s), and the one that does not counted \
 $plain_counted and says so $plain_says"
 fi
+# And what compiling took, stage by stage, which `KEST_SPENT` asks for in either
+# build and nothing else does. Nothing ran it, so a stage that stopped being
+# timed, or a line that stopped being written, was a switch that said nothing.
+spent_said=$(KEST_SPENT=1 "$kest" run "$scratch"/marking/real.kest 2>&1 \
+             >/dev/null </dev/null | grep '^spent reading ' || true)
+quiet_said=$("$kest" run "$scratch"/marking/real.kest 2>&1 >/dev/null \
+             </dev/null | grep -c '^spent ' || true)
+case $spent_said in
+"spent reading "[0-9]*" naming "[0-9]*" bodies "[0-9]*" promises "[0-9]*" writing "[0-9]*" verifying "[0-9]*" optimizing "[0-9]*" lowering "[0-9]*" finishing "[0-9]*" of-which-copies "[0-9]*) ;;
+*) complain "run: KEST_SPENT did not say what compiling took: $spent_said" ;;
+esac
+if [ "$quiet_said" != 0 ]; then
+    complain "run: what compiling took was said with KEST_SPENT unset"
+fi
 
 # And the machine the command line makes for the names it drives, which is
 # sized from those names and not from the file they are in. One entry with no

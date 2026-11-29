@@ -59,6 +59,7 @@ Every check script runs on its own from the root of the tree after a build, read
 | `KEST_PLAIN=1` | no fused instructions and no carried bodies |
 | `KEST_NOOPT=1` | no IR rewrites (written-out walks, numbers in joins) |
 | `KEST_DEEP=1` | with `kest-debug`, report instruction counts and the machine's own questions |
+| `KEST_SPENT=1` | in either build, write one `spent` line to standard error saying how many nanoseconds each stage of compiling took (reading, naming, bodies, promises, writing, verifying, optimizing, lowering, finishing) |
 | `KEST_WALK_EVERY=1` | collect at every allocation, to shake out a missing root |
 | `KEST_REFUSE_ARENA`, `KEST_REFUSE_AT` | make an arena refuse at a chosen request, to walk out-of-memory paths |
 | `KEST_REFUSE_MALLOC` | refuses one allocation of the standard library lookup, which runs before any arena exists |
