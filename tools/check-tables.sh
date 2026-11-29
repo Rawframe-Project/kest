@@ -1521,16 +1521,16 @@ LEFT_OUT = {
                                     "was written down rather than what it "
                                     "means and shows in the code the mark "
                                     "folds",
-    ("KestLayout", "walk"): "the steps moving a value takes, written out once "
+    ("KestLaid", "walk"): "the steps moving a value takes, written out once "
                             "from the type the mark already folds and "
                             "something the machine reads rather than part of "
                             "a shape",
-    ("KestLayout", "by_the_type"): "whether what a host writes into this has "
+    ("KestLaid", "by_the_type"): "whether what a host writes into this has "
                                    "to be read by its type, which is worked "
                                    "out from the type the mark already folds "
                                    "and is a thing about reading a value "
                                    "rather than part of one",
-    ("KestLayout", "any_value"): "whether nothing a host writes into this can "
+    ("KestLaid", "any_value"): "whether nothing a host writes into this can "
                                  "be wrong, which is worked out from the "
                                  "pieces the mark already folds and is a "
                                  "thing about reading a value rather than "
@@ -1574,7 +1574,8 @@ LEFT_OUT = {
     ("KestModule", "machines"): "how many machines stand on it",
     ("KestModule", "layout_types"): "the types behind the layouts, which a host "
                                     "cannot tell apart from the layouts",
-    ("KestLayout", "type"): "the same, said to a host as a handle",
+    ("KestLaid", "type"): "the type behind the layout, the one `layout_types` "
+                          "holds beside it",
 }
 
 

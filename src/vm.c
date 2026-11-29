@@ -152,9 +152,9 @@ typedef struct {
 // Memory to stack and back. Everything goes through memcpy, because a
 // borrowed block is aligned the way its owner aligned it and not the way this
 // machine would like.
-static void unpack(KestValue *out, const KestLayout *layout,
+static void unpack(KestValue *out, const KestLaid *layout,
                    const unsigned char *from, TagRead *told);
-static void pack(unsigned char *to, const KestLayout *layout,
+static void pack(unsigned char *to, const KestLaid *layout,
                  const KestValue *from);
 
 // One scalar, read out of memory into slots and written back. It is the same
@@ -564,7 +564,7 @@ static void walk_out(unsigned char *to_bytes, const KestMoving *walk,
 // One piece with no tag in it is most of what a program moves -- a number, a
 // handle, a piece of text -- and is moved here rather than through a call and
 // a walk of one.
-static void unpack(KestValue *out, const KestLayout *layout,
+static void unpack(KestValue *out, const KestLaid *layout,
                    const unsigned char *from, TagRead *told) {
     if (layout->count == 1 && !layout->tagged) {
         read_piece(out, layout->pieces[0].kind,
@@ -575,7 +575,7 @@ static void unpack(KestValue *out, const KestLayout *layout,
     walk_in(out, walk, 0, walk->count, from, told);
 }
 
-static void pack(unsigned char *to, const KestLayout *layout,
+static void pack(unsigned char *to, const KestLaid *layout,
                  const KestValue *from) {
     if (layout->count == 1 && !layout->tagged) {
         write_piece(to + layout->pieces[0].offset, layout->pieces[0].kind,
@@ -619,7 +619,7 @@ typedef struct {
     // And how it is laid out, kept rather than looked up: a walk of what a
     // world can still reach reads every live place in it, and looking the
     // layout up would be a search of the module for every one of them.
-    const KestLayout *holds;
+    const KestLaid *holds;
 } Store;
 
 // How many working-memory blocks one machine may have open at once. Nesting is
@@ -1136,7 +1136,7 @@ typedef struct KestRuntime Vm;
 // makes -- and a walk that could not follow one would give away what the
 // elements name.
 typedef struct {
-    const KestLayout *layout;
+    const KestLaid *layout;
     // How many elements there is room for, not how many there are: what is
     // past the length was left as nought when the room was taken, so reading
     // it finds nothing to follow, and a length kept in step here would be a
@@ -1199,7 +1199,7 @@ static void follow_packed(Vm *rt, const unsigned char *bytes,
         }
         return;
     }
-    const KestLayout *layout = head->layout;
+    const KestLaid *layout = head->layout;
     for (uint32_t which = 0; which < head->places; which++) {
         const unsigned char *one = bytes + (size_t)which * head->stride;
         for (uint16_t piece = 0; piece < layout->count; piece++) {
@@ -1216,8 +1216,8 @@ static void follow_packed(Vm *rt, const unsigned char *bytes,
 
 // One place in a world, which is slots rather than packed bytes: a piece of
 // text is one piece of a layout and two of these.
-static void follow_slots(Vm *rt, const KestValue *entry,
-                         const KestLayout *layout, uint16_t slots) {
+static void follow_slots(Vm *rt, const KestValue *entry, const KestLaid *layout,
+                         uint16_t slots) {
     if (layout == NULL || layout->tagged) {
         follow_loosely(rt, entry, entry + slots);
         return;
@@ -1572,7 +1572,7 @@ static bool handed_over(Vm *rt, void *at) {
 // nothing can reach.
 // Whether anything in one of these is an address, so an array of numbers is
 // stepped over by a walk rather than read element by element.
-static bool holds_addresses(const KestLayout *layout) {
+static bool holds_addresses(const KestLaid *layout) {
     if (layout->tagged) {
         return true;
     }
@@ -1674,7 +1674,7 @@ static const char *written_shape(KestArena *arena, const KestType *type) {
 //
 // A layout the module does not hold is not one of these: it is said, because
 // nothing here knows what it is about.
-static bool told_about(KestRuntime *runtime, const KestLayout *layout) {
+static bool told_about(KestRuntime *runtime, const KestLaid *layout) {
     if (layout == NULL || runtime->module->layouts == NULL) {
         return false;
     }
@@ -1689,7 +1689,7 @@ static bool told_about(KestRuntime *runtime, const KestLayout *layout) {
     return false;
 }
 
-static void note_declaration(KestRuntime *runtime, const KestLayout *layout,
+static void note_declaration(KestRuntime *runtime, const KestLaid *layout,
                              const char *label) {
     const KestType *type = layout->type;
     if (type == NULL || type->declared_in == NULL) {
@@ -1859,10 +1859,10 @@ KestValue kest_borrow(KestRuntime *runtime, void *data, uint32_t length,
     // What the program lays this type out as. Only a type the program uses as
     // an element has one, which is exactly the set that can be lent, and a
     // host asking beforehand asks the same thing.
-    const KestLayout *named_layouts[2] = {NULL, NULL};
+    const KestLaid *named_layouts[2] = {NULL, NULL};
     uint32_t named =
         kest_module_layout_of(runtime->module, element, named_layouts, 2);
-    const KestLayout *layout = named_layouts[0];
+    const KestLaid *layout = named_layouts[0];
     // A lend is not in a file, so nothing is pointed at.
     KestSpan nowhere = {0, 0};
     kest_diags_in(runtime->diags, NULL);
@@ -3038,7 +3038,7 @@ static KestValue *resolve_ref(Store *store, int64_t handle) {
 // place nothing was handed out at, and two arrays with no elements would be
 // the same array.
 static unsigned char *elements_for(Vm *rt, KestValue *reach,
-                                   const KestLayout *layout, uint32_t places) {
+                                   const KestLaid *layout, uint32_t places) {
     size_t span = sizeof(Elems) + (size_t)places * layout->size + 1;
     Elems *head = take(rt, reach, span, KEST_GROUND_ELEMS);
     if (head == NULL) {
@@ -3057,7 +3057,7 @@ static unsigned char *elements_for(Vm *rt, KestValue *reach,
 // this is for: the place a run of a hundred and twenty-eight bytes sits in
 // holds two hundred and fifty-six.
 static unsigned char *elements_grown(Vm *rt, KestValue *reach, Array *array,
-                                     const KestLayout *layout,
+                                     const KestLaid *layout,
                                      uint32_t capacity) {
     size_t want = sizeof(Elems) + (size_t)capacity * layout->size + 1;
     if (array->bytes != NULL) {
@@ -3087,7 +3087,7 @@ static unsigned char *elements_grown(Vm *rt, KestValue *reach, Array *array,
 // for, and a caller that fills it grows fewer times and copies less. What is
 // past the length is nought, because that is what the place was handed out as.
 static uint32_t all_it_holds(Vm *rt, unsigned char *bytes,
-                             const KestLayout *layout, uint32_t asked) {
+                             const KestLaid *layout, uint32_t asked) {
     if (bytes == NULL || layout->size == 0) {
         return asked;
     }
@@ -3298,7 +3298,7 @@ static bool fits_the_piece(uint8_t kind, KestValue given_as) {
 // Whether every piece of a value fits the width it is kept at, without saying
 // which did not: the question the walk below answers in words, asked first
 // where it can be asked flat. A piece of text is two slots.
-static bool pieces_fit(const KestLayout *layout, const KestValue *frame) {
+static bool pieces_fit(const KestLaid *layout, const KestValue *frame) {
     uint16_t slot = 0;
     for (uint16_t p = 0; p < layout->count; p++) {
         if (!fits_the_piece(layout->pieces[p].kind, frame[slot])) {
@@ -4641,7 +4641,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t count = READ_U16();
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 SPEND_WORK((uint64_t)count);
                 // The elements first, because the header names them and a walk
                 // set off by taking the header would find elements nothing
@@ -4687,7 +4687,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_MAKE_ARRAY) {
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 top -= layout->slots;
                 KestValue *fill = top;
                 int64_t count = (--top)->integer;
@@ -4715,7 +4715,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_ROOM) {
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 int64_t wanted = (--top)->integer;
                 void *given = (--top)->object;
                 // What was taken off the stack is still what this is about, so
@@ -4782,7 +4782,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_PUSH) {
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 top -= layout->slots;
                 KestValue *value = top;
                 KestValue handle = *--top;
@@ -4808,7 +4808,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_FIT) {
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 top -= layout->slots;
                 KestValue *value = top;
                 Array *array = (--top)->object;
@@ -4840,7 +4840,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_PUSH_TEXT) {
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 Said piece = TEXT_OFF();
                 Array *array = (--top)->object;
                 HOLD(array, KEST_IS_ARRAY, "an array");
@@ -4897,7 +4897,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_FIT_TEXT) {
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 (void)layout;
                 Said piece = TEXT_OFF();
                 Array *array = (--top)->object;
@@ -4929,7 +4929,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_INDEX) {
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 int64_t index = (--top)->integer;
                 const Array *array = (--top)->object;
                 HOLD(array, KEST_IS_ARRAY, "an array");
@@ -4955,7 +4955,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 }
 #endif
                 MOVED(moved_loaded, 2 * sizeof(KestValue));
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 int64_t index = mine[at].integer;
                 const Array *array = mine[holds].object;
                 HOLD(array, KEST_IS_ARRAY, "an array");
@@ -4979,7 +4979,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 }
 #endif
                 MOVED(moved_loaded, sizeof(KestValue));
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 int64_t index = mine[at].integer;
                 const Array *array = (--top)->object;
                 HOLD(array, KEST_IS_ARRAY, "an array");
@@ -4998,7 +4998,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t of_which = READ_U16();
                 uint16_t slot = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 int64_t index = (--top)->integer;
                 const Array *array = (--top)->object;
                 HOLD(array, KEST_IS_ARRAY, "an array");
@@ -5021,7 +5021,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t holds = READ_U16();
                 uint16_t at = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot,
                                slot + layout->slots) ||
@@ -5048,7 +5048,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t holds = READ_U16();
                 uint16_t at = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot,
                                slot + layout->slots) ||
@@ -5073,7 +5073,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t of_which = READ_U16();
                 uint16_t slot = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 int64_t index = (--top)->integer;
                 Array *array = (--top)->object;
                 HOLD(array, KEST_IS_ARRAY, "an array");
@@ -5093,7 +5093,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_POP_LAST) {
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 Array *array = (--top)->object;
                 HOLD(array, KEST_IS_ARRAY, "an array");
                 if (array->borrowed) {
@@ -5121,7 +5121,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_TAKE) {
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 int64_t index = (--top)->integer;
                 Array *array = (--top)->object;
                 KestValue handle = *top;
@@ -5177,7 +5177,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t offset = READ_U16();
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 int64_t index = (--top)->integer;
                 Array *array = (--top)->object;
                 HOLD(array, KEST_IS_ARRAY, "an array");
@@ -5252,7 +5252,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t offset = READ_U16();
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 const unsigned char *at = (--top)->object;
                 READ_INTO(top, layout, at + offset,
                           LOOKED_AT(layout) && in_a_lend(rt, at + offset));
@@ -5271,7 +5271,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t offset = READ_U16();
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 int64_t index = top[-1].integer;
                 Array *array = top[-2].object;
                 HOLD(array, KEST_IS_ARRAY, "an array");
@@ -5287,7 +5287,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t offset = READ_U16();
                 uint16_t of_which = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 top -= layout->slots;
                 KestValue *value = top;
                 int64_t index = (--top)->integer;
@@ -5309,7 +5309,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t stride = READ_U16();
                 uint16_t count = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 int64_t within = top[-1].integer;
                 int64_t index = top[-2].integer;
                 Array *array = top[-3].object;
@@ -5330,7 +5330,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t stride = READ_U16();
                 uint16_t count = READ_U16();
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
-                const KestLayout *layout = &module->layouts[of_which];
+                const KestLaid *layout = &module->layouts[of_which];
                 top -= layout->slots;
                 KestValue *value = top;
                 int64_t within = (--top)->integer;
@@ -6617,7 +6617,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         OWN_ELEMENT_AND_CONSTANT(holds, at, which);                            \
         MOVED(moved_loaded, 2 * sizeof(KestValue));                            \
         MOVED(moved_held, sizeof(KestValue));                                  \
-        const KestLayout *layout = &module->layouts[of_which];                 \
+        const KestLaid *layout = &module->layouts[of_which];                   \
         int64_t index = mine[at].integer;                                      \
         const Array *array = mine[holds].object;                               \
         HOLD(array, KEST_IS_ARRAY, "an array");                                \
@@ -7026,7 +7026,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     for (uint16_t which = 0;
                          which < callee->takes_count && slot < argument_slots;
                          which++) {
-                        const KestLayout *what =
+                        const KestLaid *what =
                             &module->layouts[callee->takes[which]];
                         for (uint16_t piece = 0;
                              piece < what->count && slot < argument_slots;
@@ -7280,7 +7280,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 // run.
                 if (frame->chunk->returns_value && count > 0) {
                     rt->guarded++;
-                    const KestLayout *given =
+                    const KestLaid *given =
                         &module->layouts[frame->chunk->gives];
                     uint16_t slot = 0;
                     for (uint16_t piece = 0;
@@ -8771,7 +8771,7 @@ const KestLayout *kest_frame_gives(KestRuntime *runtime, int32_t entry) {
     }
     // Nothing is what a function that gives nothing gives, and a layout for
     // it would be a shape for something that is not there.
-    return chunk->returns_value ? &runtime->module->layouts[chunk->gives]
+    return chunk->returns_value ? &runtime->module->layouts[chunk->gives].seen
                                 : NULL;
 }
 
@@ -9047,7 +9047,7 @@ const KestLayout *kest_frame_layout(KestRuntime *runtime, int32_t entry,
     if (which >= chunk->takes_count) {
         return NULL;
     }
-    return &runtime->module->layouts[chunk->takes[which]];
+    return &runtime->module->layouts[chunk->takes[which]].seen;
 }
 
 // What a host says about a run of slots, against what the program says they
@@ -9086,7 +9086,7 @@ static bool frame_agrees(KestRuntime *runtime, const KestChunk *chunk,
 
     uint32_t at = 0;
     for (uint32_t i = 0; i < layouts; i++) {
-        const KestLayout *layout = &runtime->module->layouts[which[i]];
+        const KestLaid *layout = &runtime->module->layouts[which[i]];
         for (uint16_t p = 0; p < layout->count; p++) {
             if (kinds[at] != layout->pieces[p].kind) {
                 kest_diags_add(
@@ -9237,7 +9237,7 @@ bool kest_takes_text(KestRuntime *runtime, int32_t entry, KestValue *frame,
 
     uint32_t at = 0;
     for (uint32_t i = 0; i < count; i++) {
-        const KestLayout *layout = &runtime->module->layouts[chunk->takes[i]];
+        const KestLaid *layout = &runtime->module->layouts[chunk->takes[i]];
         const KestType *type = layout->type;
         const char *why = NULL;
         // Text is the one of them a host cannot hand over by pointing at its
@@ -9539,8 +9539,7 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
     // Most arguments are numbers, and they cost the walk that says so.
     uint32_t at = 0;
     for (uint32_t which = 0; which < chunk->takes_count; which++) {
-        const KestLayout *layout =
-            &runtime->module->layouts[chunk->takes[which]];
+        const KestLaid *layout = &runtime->module->layouts[chunk->takes[which]];
         // Read off the layout rather than off its pieces: what has to be
         // walked is a thing about the type, and the type does not change
         // between calls.
@@ -10009,7 +10008,7 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
     bool anything = gives != NULL && gives->width == 64 &&
                     (gives->tag == KEST_T_INT || gives->tag == KEST_T_FLOAT);
     if (module->externs[index].gives_value && !anything) {
-        const KestLayout *answers =
+        const KestLaid *answers =
             &module->layouts[module->externs[index].gives];
         // Everything in what came back, read the way the door reads what a
         // host hands in: the same walk, over the one value a crossing answers
@@ -10164,7 +10163,7 @@ bool kest_array_new(KestRuntime *rt, uint16_t layout, int64_t count,
         layout >= rt->module->layout_count || into == NULL) {
         return false;
     }
-    const KestLayout *what = &rt->module->layouts[layout];
+    const KestLaid *what = &rt->module->layouts[layout];
     if (count < 0) {
         return stopped_saying(rt, where, "K0604",
                               "an array cannot have %lld elements",
@@ -10231,7 +10230,7 @@ bool kest_array_push(KestRuntime *rt, KestValue handle, uint16_t layout,
     if (array == NULL) {
         return false;
     }
-    const KestLayout *what = &rt->module->layouts[layout];
+    const KestLaid *what = &rt->module->layouts[layout];
     if (it_is_lent(rt, array, where, true)) {
         return false;
     }
@@ -10320,7 +10319,7 @@ bool kest_array_room(KestRuntime *rt, KestValue handle, uint16_t layout,
                               MAX_COUNTED);
     }
     if (wanted > (int64_t)array->capacity) {
-        const KestLayout *what = &rt->module->layouts[layout];
+        const KestLaid *what = &rt->module->layouts[layout];
         uint32_t capacity = (uint32_t)wanted;
         unsigned char *grown = elements_grown(rt, NULL, array, what, capacity);
         if (grown == NULL) {
@@ -10384,7 +10383,7 @@ bool kest_array_written(KestRuntime *rt, uint16_t layout, uint16_t count,
         layout >= rt->module->layout_count || into == NULL) {
         return false;
     }
-    const KestLayout *what = &rt->module->layouts[layout];
+    const KestLaid *what = &rt->module->layouts[layout];
     uint32_t hands = rt->hands;
     unsigned char *bytes = in_hand(rt, elements_for(rt, NULL, what, count));
     Array *array =
@@ -10428,7 +10427,7 @@ bool kest_array_fit(KestRuntime *rt, KestValue handle, uint16_t layout,
     if (it_is_lent(rt, array, where, true)) {
         return false;
     }
-    const KestLayout *what = &rt->module->layouts[layout];
+    const KestLaid *what = &rt->module->layouts[layout];
     if (array->length >= array->capacity || array->length == MAX_COUNTED) {
         *put = 0;
         return true;
@@ -10454,7 +10453,7 @@ bool kest_array_push_text(KestRuntime *rt, KestValue handle, uint16_t layout,
     if (array == NULL) {
         return false;
     }
-    const KestLayout *what = &rt->module->layouts[layout];
+    const KestLaid *what = &rt->module->layouts[layout];
     if (it_is_lent(rt, array, where, true)) {
         return false;
     }

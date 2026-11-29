@@ -693,6 +693,52 @@ typedef struct {
     bool looks;
 } KestMoving;
 
+// A layout as the machine keeps it: what a host is handed, and beside it what
+// only the machine reads. The union lets this file's code name the host's
+// fields as its own (`laid->slots`) while a door hands out `&laid->seen`; the
+// two halves are the same fields in the same order, held to it below. A host
+// is handed a pointer to `seen`, which is where this starts, so the machine
+// turns one a host hands back into this with a cast and no load.
+typedef struct {
+    union {
+        KestLayout seen;
+        struct {
+            const KestPiece *pieces;
+            uint16_t count;
+            uint16_t slots;
+            uint16_t size;
+            uint16_t align;
+            bool tagged;
+        };
+    };
+    const KestType *type;
+    // Whether what a host writes into this has to be read by its type rather
+    // than by its pieces. A piece says how wide a slot is and what it is read
+    // through, and for most values that is the whole of what can be wrong --
+    // but a handle is a handle of something, a tag is a tag of an enum, and a
+    // set of bits is a set of named ones, and none of those is a thing a
+    // width can say. The machine reads this rather than looking at the pieces
+    // every call.
+    bool by_the_type;
+    // Nothing a host can write into this is a value the program could not
+    // have made -- every piece is sixty-four bits of a number -- so a call
+    // handing one over has nothing to look at.
+    bool any_value;
+    // A value written out once as the runs of reads and writes moving one
+    // takes, so moving one is a walk of that rather than of its type or of its
+    // pieces.
+    const void *walk;
+} KestLaid;
+
+_Static_assert(offsetof(KestLaid, seen) == 0 &&
+                   offsetof(KestLaid, pieces) == offsetof(KestLayout, pieces) &&
+                   offsetof(KestLaid, count) == offsetof(KestLayout, count) &&
+                   offsetof(KestLaid, slots) == offsetof(KestLayout, slots) &&
+                   offsetof(KestLaid, size) == offsetof(KestLayout, size) &&
+                   offsetof(KestLaid, align) == offsetof(KestLayout, align) &&
+                   offsetof(KestLaid, tagged) == offsetof(KestLayout, tagged),
+               "a layout's two halves name the host's fields alike");
+
 typedef struct {
     KestArena *arena;
     // What the file that was named calls itself. A host writes `spawn` and
@@ -736,7 +782,7 @@ typedef struct {
     // many times each body was entered, which is a question about the program
     // as written rather than about how it was written out.
     bool carrying_off;
-    KestLayout *layouts;
+    KestLaid *layouts;
     const KestType **layout_types;
     uint32_t layout_count;
     uint32_t layout_capacity;
@@ -997,7 +1043,7 @@ int32_t kest_module_layout(KestModule *module, const KestType *type);
 // that needs the module written in front of it. A lend and a host asking what
 // it will be lending ask this, so the two cannot come apart about either.
 uint32_t kest_module_layout_of(const KestModule *module, const char *name,
-                               const KestLayout **found, uint32_t room);
+                               const KestLaid **found, uint32_t room);
 // The nearest name that can be lent to, or NULL when nothing is near enough.
 // Only what the program holds in an array is offered, because a name it has
 // and cannot lend is a suggestion that fails the same way.

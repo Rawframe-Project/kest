@@ -299,6 +299,10 @@ typedef struct {
 // A tagged union has no one piece per slot: which type a payload slot holds
 // depends on the tag. A value that holds one anywhere says so, and is moved by
 // reading the tag first rather than by walking the pieces.
+//
+// This is all of it a host sees. What the machine keeps about a layout beside
+// this -- the type behind it, how it moves one, whether a value handed over
+// needs looking at -- is its own and may change in any release.
 typedef struct {
     const KestPiece *pieces;
     uint16_t count;
@@ -307,25 +311,7 @@ typedef struct {
     uint16_t slots;
     uint16_t size;
     uint16_t align;
-    const void *type;
     bool tagged;
-    // Whether what a host writes into this has to be read by its type rather
-    // than by its pieces. A piece says how wide a slot is and what it is read
-    // through, and for most values that is the whole of what can be wrong --
-    // but a handle is a handle of something, a tag is a tag of an enum, and a
-    // set of bits is a set of named ones, and none of those is a thing a
-    // width can say. The machine reads this rather than looking at the pieces
-    // every call.
-    bool by_the_type;
-    // The machine's own: nothing a host can write into this is a value the
-    // program could not have made -- every piece is sixty-four bits of a
-    // number -- so a call handing one over has nothing to look at. It sits in
-    // what the two above leave over.
-    bool any_value;
-    // The machine's own: a value written out once as the runs of reads and
-    // writes moving one takes, so moving one is a walk of that rather than of
-    // its type or of its pieces. Nothing a host reads.
-    const void *walk;
 } KestLayout;
 
 // A number that moves when this shape does: its size, what it is aligned to,
