@@ -2,6 +2,15 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.8.1](https://github.com/Rawframe-Project/kest/compare/v0.8.0...v0.8.1) (2026-11-29)
+
+
+### Fixed
+
+* **lsp:** offer each name as the open file writes it ([#276](https://github.com/Rawframe-Project/kest/issues/276)) ([e6569c4](https://github.com/Rawframe-Project/kest/commit/e6569c46defc863549b38854af14bf95e42e7fa5))
+* **lsp:** tell a closed buffer it has nothing wrong with it ([#278](https://github.com/Rawframe-Project/kest/issues/278)) ([a09613a](https://github.com/Rawframe-Project/kest/commit/a09613a161b8b1cb0a620725d697e7e84c86a4d4))
+* **tools:** refuse a push while tracked files differ from HEAD ([#272](https://github.com/Rawframe-Project/kest/issues/272)) ([736c893](https://github.com/Rawframe-Project/kest/commit/736c893dccab342ac772a3181350e33c558f6b0c))
+
 ## 0.8.0 (2026-11-27)
 
 ### Changed
