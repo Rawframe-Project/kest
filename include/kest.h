@@ -1748,7 +1748,8 @@ bool kest_host_opened(const KestHost *host, const char *name);
 // compiler left over at the end would make options of the same size that ask
 // for something, and a library that does not know it would read them as its
 // own and drop the setting without a word. None of these structs ends in
-// padding, on 32-bit or 64-bit, which the assertions after each hold.
+// padding, on 32-bit or 64-bit, which `src/build.c` asserts: here an assertion
+// would stop a C++ host at the include.
 typedef struct {
     size_t size;
     // Where `std` lives -- a directory, with a separator after it or without,
@@ -1784,9 +1785,6 @@ typedef struct {
     // given; the count one that got through took is in `kest_build_work`.
     uint64_t work;
 } KestBuildOptions;
-_Static_assert(sizeof(KestBuildOptions) ==
-                   offsetof(KestBuildOptions, work) + sizeof(uint64_t),
-               "KestBuildOptions ends where its last field does");
 
 // Options with their size filled in, made where they are handed over: a host
 // names the settings it sets and the rest are nought, as in
@@ -2009,9 +2007,6 @@ typedef struct {
     // would have fitted in.
     uint64_t untrusted;
 } KestStartOptions;
-_Static_assert(sizeof(KestStartOptions) ==
-                   offsetof(KestStartOptions, untrusted) + sizeof(uint64_t),
-               "KestStartOptions ends where its last field does");
 
 // The same for a machine: `kest_start(build, host,
 // KEST_START_OPTIONS(.limits = &limits, .untrusted = true))`.

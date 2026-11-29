@@ -306,6 +306,18 @@ bool kest_build_emit(KestBuild *build) {
     return build->compiled;
 }
 
+// The options a host hands over end where their last field does, on 32-bit
+// and 64-bit alike: a field a later release adds has to grow `sizeof`, or
+// options asking for it would be the size a library that does not know it
+// reads as its own. Asserted here rather than in `kest.h`, which a C++ host
+// includes.
+_Static_assert(sizeof(KestBuildOptions) ==
+                   offsetof(KestBuildOptions, work) + sizeof(uint64_t),
+               "KestBuildOptions ends where its last field does");
+_Static_assert(sizeof(KestStartOptions) ==
+                   offsetof(KestStartOptions, untrusted) + sizeof(uint64_t),
+               "KestStartOptions ends where its last field does");
+
 static KestBuild *finished(KestBuild *build, FILE *errors, KestForm form,
                            size_t room);
 
