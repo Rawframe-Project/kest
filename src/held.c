@@ -233,9 +233,10 @@ bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
     if (held == NULL || entry == NULL || unhanded(held, entry, args, count)) {
         return false;
     }
-    int32_t found = kest_entry(held->runtime, entry);
-    const KestLayout *shape =
-        found < 0 ? NULL : kest_frame_gives(held->runtime, found);
+    int32_t found = -1;
+    const KestLayout *shape = kest_entry(held->runtime, entry, &found)
+                                  ? kest_frame_gives(held->runtime, found)
+                                  : NULL;
     KestValue *frame = NULL;
     if (shape == NULL || call_with(held, held->runtime, found, false, args,
                                    count, &frame) != CALLED) {
@@ -266,8 +267,8 @@ static Door *door_named(KestHeld *held, const char *name) {
             return &held->doors[i];
         }
     }
-    int32_t entry = kest_entry(held->runtime, name);
-    if (entry < 0) {
+    int32_t entry = -1;
+    if (!kest_entry(held->runtime, name, &entry)) {
         return NULL;
     }
     if (held->door_count == held->door_room) {
@@ -489,16 +490,19 @@ bool kest_held_reload(KestHeld *held, const char *path, char *said,
         return refused(said, room, "refused at building `%s`", from);
     }
     KestRuntime *fresh = kest_start(candidate, held->host, NULL);
-    int32_t save = kest_entry(held->runtime, "save");
-    int32_t restore = fresh == NULL ? -1 : kest_entry(fresh, "restore");
+    int32_t save = -1;
+    int32_t restore = -1;
+    bool saves = kest_entry(held->runtime, "save", &save);
     const KestLayout *shape =
-        restore < 0 ? NULL : kest_frame_gives(fresh, restore);
-    if (fresh == NULL || save < 0 || shape == NULL) {
+        fresh != NULL && kest_entry(fresh, "restore", &restore)
+            ? kest_frame_gives(fresh, restore)
+            : NULL;
+    if (fresh == NULL || !saves || shape == NULL) {
         kest_runtime_free(fresh);
         kest_build_free(candidate);
         return refused(said, room,
                        fresh == NULL ? "refused at starting a machine%s"
-                       : save < 0    ? "refused: the running program has no "
+                       : !saves      ? "refused: the running program has no "
                                        "`save`%s"
                                      : "refused: the new program has no "
                                        "`restore` that answers a world%s",
@@ -509,16 +513,17 @@ bool kest_held_reload(KestHeld *held, const char *path, char *said,
     // it took beyond the world. Asked before anything is saved, because this
     // is the refusal that costs nothing to back out of.
     for (uint32_t i = 0; i < held->door_count; i++) {
-        int32_t entry = kest_entry(fresh, held->doors[i].name);
-        uint32_t takes = entry < 0 ? 0 : kest_frame_takes(fresh, entry);
+        int32_t entry = -1;
+        bool there = kest_entry(fresh, held->doors[i].name, &entry);
+        uint32_t takes = there ? kest_frame_takes(fresh, entry) : 0;
         uint32_t beyond = takes > shape->slots ? takes - shape->slots : 0;
-        if (entry < 0 || beyond != held->doors[i].beyond) {
+        if (!there || beyond != held->doors[i].beyond) {
             kest_runtime_free(fresh);
             kest_build_free(candidate);
             return refused(said, room,
-                           entry < 0 ? "refused: the new program has no `%s`"
-                                     : "refused: `%s` takes something other "
-                                       "than it took",
+                           !there ? "refused: the new program has no `%s`"
+                                  : "refused: `%s` takes something other "
+                                    "than it took",
                            held->doors[i].name);
         }
     }
@@ -623,7 +628,8 @@ bool kest_held_reload(KestHeld *held, const char *path, char *said,
     held->slots = shape->slots;
     held->shape = shape;
     for (uint32_t i = 0; i < held->door_count; i++) {
-        held->doors[i].entry = kest_entry(fresh, held->doors[i].name);
+        // Every one was found above, in the same program.
+        kest_entry(fresh, held->doors[i].name, &held->doors[i].entry);
     }
     if (path != NULL && strcmp(path, held->path) != 0) {
         char *kept = copied(path);

@@ -26,9 +26,12 @@ static void refused(KestRuntime *runtime, const char *what) {
 }
 
 static void measured(KestRuntime *runtime, const char *engine) {
-    int32_t stepping = kest_entry(runtime, "bench.hosts.bodies.step");
-    int32_t once = kest_entry(runtime, "bench.hosts.bodies.one");
-    int32_t asking = kest_entry(runtime, "bench.hosts.bodies.asks");
+    int32_t stepping = -1;
+    kest_entry(runtime, "bench.hosts.bodies.step", &stepping);
+    int32_t once = -1;
+    kest_entry(runtime, "bench.hosts.bodies.one", &once);
+    int32_t asking = -1;
+    kest_entry(runtime, "bench.hosts.bodies.asks", &asking);
     if (stepping < 0 || once < 0 || asking < 0) {
         refused(runtime, "the program has not got `step`, `one` or `asks`");
     }
@@ -194,7 +197,7 @@ static void *lane_make(void *context) {
     Scaling *scaling = context;
     Lane_state *lane = malloc(sizeof *lane);
     lane->runtime = started(scaling->build);
-    lane->stepping = kest_entry(lane->runtime, "bench.hosts.bodies.step");
+    kest_entry(lane->runtime, "bench.hosts.bodies.step", &lane->stepping);
     lane->world = malloc(sizeof *lane->world * BODIES);
     fill(lane->world, BODIES);
     return lane;
@@ -234,8 +237,8 @@ static void *spin_make(void *context) {
     Scaling *scaling = context;
     Spinning *spinning = malloc(sizeof *spinning);
     spinning->runtime = started(scaling->build);
-    spinning->spinning =
-        kest_entry(spinning->runtime, "bench.hosts.bodies.spin");
+    kest_entry(spinning->runtime, "bench.hosts.bodies.spin",
+               &spinning->spinning);
     return spinning;
 }
 

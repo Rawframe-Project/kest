@@ -421,7 +421,8 @@ int main(int argc, char **argv) {
     Pauses pauses = {NULL, 0, 0, 0};
     kest_collected(runtime, keep_the_pause, &pauses);
 
-    int32_t entry = kest_entry(runtime, entry_name);
+    int32_t entry = -1;
+    kest_entry(runtime, entry_name, &entry);
     if (entry < 0) {
         fprintf(stderr, "measure: this program has no `%s`\n", entry_name);
         kest_report(runtime, stderr, KEST_FORM_TEXT);

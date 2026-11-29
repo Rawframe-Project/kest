@@ -70,11 +70,14 @@ int main(void) {
         kest_build_free(build);
         return 1;
     }
-    kest_call(vm, kest_entry(vm, "announce"), NULL, 0);
+    int32_t announce = -1;
+    if (kest_entry(vm, "announce", &announce)) {
+        kest_call(vm, announce, NULL, 0);
+    }
 
-    int32_t damage = kest_entry(vm, "damage");
+    int32_t damage = -1;
     KestValue frame[3] = {{.integer = 80}, {.integer = 25}, {.integer = 5}};
-    if (kest_call(vm, damage, frame, 3)) {
+    if (kest_entry(vm, "damage", &damage) && kest_call(vm, damage, frame, 3)) {
         printf("hp left: %lld\n", (long long)frame[0].integer);
     } else {
         kest_report(vm, stderr, KEST_FORM_TEXT);
@@ -116,7 +119,7 @@ A bound function receives the frame: its arguments laid out in slots, which it o
 
 ## Calling in: frames
 
-`kest_entry(vm, name)` finds a function once; it answers -1 for a name the program does not define, and is refused (with the copies named in the report) for a name that is several functions. Calls then go by the number. A number belongs to the build it came from, so after a reload a host asks again.
+`kest_entry(vm, name, &entry)` finds a function once and writes where it is to `entry`; it answers false for a name the program does not define, and is refused (with the copies named in the report) for a name that is several functions. Calls then go by the number. Every door that answers a number which may not exist answers `bool` and writes the number through a parameter, so a host cannot read "none" as a number by forgetting to check. A number belongs to the build it came from, so after a reload a host asks again.
 
 `kest_call(vm, entry, frame, slots)` puts the arguments in the frame and writes the answer over them. A frame is `KestValue` slots, and a value takes one slot per scalar:
 

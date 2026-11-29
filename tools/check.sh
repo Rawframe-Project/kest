@@ -362,12 +362,14 @@ int main(int argc, char **argv) {
     }
     KestValue frame[4] = {{0}};
     char out[64];
-    int32_t at = kest_entry(runtime, "first");
-    if (kest_gave_text(runtime, at, frame, out, sizeof(out)) >= 0) {
+    int32_t at = -1;
+    kest_entry(runtime, "first", &at);
+    size_t length = 0;
+    if (kest_gave_text(runtime, at, frame, out, sizeof(out), &length)) {
         return 3;
     }
     // And which refusal that was, rather than only that there was one. A host
-    // gets `-1` and a report, and the report is the half that says what to do
+    // gets false and a report, and the report is the half that says what to do
     // about it.
     kest_report(runtime, stdout, KEST_FORM_TEXT);
     // And a function value that is not a function. Everything else a host
@@ -377,16 +379,20 @@ int main(int argc, char **argv) {
     KestValue wrong[2] = {{0}};
     wrong[0].integer = 999999;
     wrong[1].integer = 1;
-    if (kest_call(runtime, kest_entry(runtime, "through"), wrong, 2)) {
+    int32_t through = -1;
+    kest_entry(runtime, "through", &through);
+    if (kest_call(runtime, through, wrong, 2)) {
         return 5;
     }
     kest_report(runtime, stdout, KEST_FORM_TEXT);
     // And the same slot with a function in it, which is the half that says
     // the refusal above is about the number rather than about the crossing.
     KestValue right[2] = {{0}};
-    right[0].integer = kest_entry(runtime, "twice");
+    int32_t twice = -1;
+    kest_entry(runtime, "twice", &twice);
+    right[0].integer = twice;
     right[1].integer = 21;
-    if (!kest_call(runtime, kest_entry(runtime, "through"), right, 2) ||
+    if (!kest_call(runtime, through, right, 2) ||
         right[0].integer != 42) {
         return 6;
     }
@@ -402,7 +408,8 @@ int main(int argc, char **argv) {
             return 4;
         }
         uint32_t copies = 0;
-        while (kest_entry_of(walking, "two", copies) >= 0) {
+        int32_t copy = -1;
+        while (kest_entry_of(walking, "two", copies, &copy)) {
             copies++;
         }
         printf("copies %u\n", copies);
@@ -488,7 +495,8 @@ static int nearer(const void *left, const void *right) {
 
 static int call(KestRuntime *rt, const char *name, KestValue *frame,
                 uint32_t slots) {
-    int32_t which = kest_entry(rt, name);
+    int32_t which = -1;
+    kest_entry(rt, name, &which);
     return which >= 0 && kest_call(rt, which, frame, slots);
 }
 
@@ -987,9 +995,9 @@ static int turning(void *given) {
     } else {
         frame[0].integer = 100000;
     }
-    worker->ran = kest_call(worker->runtime,
-                            kest_entry(worker->runtime, worker->call), frame,
-                            4) ? 1 : 0;
+    int32_t called = -1;
+    kest_entry(worker->runtime, worker->call, &called);
+    worker->ran = kest_call(worker->runtime, called, frame, 4) ? 1 : 0;
     worker->answered = frame[0].integer;
     return 0;
 }
@@ -1211,10 +1219,9 @@ static void *turning(void *given) {
     KestValue frame[4] = {{0}};
     frame[0].integer = worker->from;
     frame[1].integer = worker->upto;
-    worker->ran = kest_call(worker->runtime,
-                            kest_entry(worker->runtime, "part"), frame, 4)
-                      ? 1
-                      : 0;
+    int32_t part = -1;
+    kest_entry(worker->runtime, "part", &part);
+    worker->ran = kest_call(worker->runtime, part, frame, 4) ? 1 : 0;
     worker->answered = frame[0].integer;
     return NULL;
 }
@@ -1244,7 +1251,9 @@ static void *its_own(void *given) {
     KestValue frame[4] = {{0}};
     frame[0].integer = 0;
     frame[1].integer = one->rounds;
-    one->ran = kest_call(runtime, kest_entry(runtime, "part"), frame, 4) ? 1 : 0;
+    int32_t part = -1;
+    kest_entry(runtime, "part", &part);
+    one->ran = kest_call(runtime, part, frame, 4) ? 1 : 0;
     one->answered = frame[0].integer;
     if (!kest_runtime_free(runtime)) {
         one->ran = 0;
@@ -1513,8 +1522,10 @@ int main(int argc, char **argv) {
         kest_build_report(build, stderr, KEST_FORM_TEXT);
         return 3;
     }
-    int32_t here = kest_entry(first, "work");
-    int32_t there = kest_entry(second, "work");
+    int32_t here = -1;
+    kest_entry(first, "work", &here);
+    int32_t there = -1;
+    kest_entry(second, "work", &there);
     uint32_t many = 0;
     uint32_t also = 0;
     uint8_t *ours = kest_code_of(first, here, &many);
@@ -1539,13 +1550,15 @@ int main(int argc, char **argv) {
     }
     KestValue frame[4] = {{0}};
     frame[0].integer = 100;
-    if (kest_call(second, there, frame, 4) || kest_stopped(second) < 0) {
+    uint32_t stopped_at = 0;
+    if (kest_call(second, there, frame, 4) ||
+        !kest_stopped(second, &stopped_at)) {
         fprintf(stderr, "a breakpoint written into one machine did not stop "
                         "the other\n");
         return 7;
     }
-    printf("a breakpoint written for one machine stopped another at %lld\n",
-           (long long)kest_stopped(second));
+    printf("a breakpoint written for one machine stopped another at %u\n",
+           stopped_at);
     // And the byte going back is the program going back, for both of them.
     ours[0] = was;
     if (!kest_resume(second, frame, 4)) {
@@ -1636,8 +1649,10 @@ int main(int argc, char **argv) {
         kest_build_report(build, stderr, KEST_FORM_TEXT);
         return 3;
     }
-    int32_t work = kest_entry(runtime, "work");
-    int32_t inner = kest_entry(runtime, "inner");
+    int32_t work = -1;
+    kest_entry(runtime, "work", &work);
+    int32_t inner = -1;
+    kest_entry(runtime, "inner", &inner);
     uint32_t many = 0;
     uint8_t *code = kest_code_of(runtime, inner, &many);
     if (work < 0 || code == NULL || many == 0) {
@@ -1648,7 +1663,7 @@ int main(int argc, char **argv) {
     code[0] = kest_break_byte();
     KestValue frame[4] = {{0}};
     frame[0].integer = 1;
-    if (kest_call(runtime, work, frame, 4) || kest_stopped(runtime) < 0 ||
+    if (kest_call(runtime, work, frame, 4) || !kest_stopped(runtime, NULL) ||
         kest_frames_deep(runtime) != 2) {
         fprintf(stderr, "a machine did not stop under a frame\n");
         return 5;
@@ -2444,7 +2459,9 @@ int main(int argc, char **argv) {
         return 2;
     }
     KestValue frame[4] = {{0}};
-    if (!kest_call(runtime, kest_entry(runtime, KEST_MAIN), frame, 4)) {
+    int32_t main_at = -1;
+    if (!kest_entry(runtime, KEST_MAIN, &main_at) ||
+        !kest_call(runtime, main_at, frame, 4)) {
         kest_report(runtime, stderr, KEST_FORM_TEXT);
         return 3;
     }

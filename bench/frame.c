@@ -220,8 +220,10 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    int32_t stepping = kest_entry(runtime, "bench.frame.step");
-    int32_t once = kest_entry(runtime, "bench.frame.one");
+    int32_t stepping = -1;
+    kest_entry(runtime, "bench.frame.step", &stepping);
+    int32_t once = -1;
+    kest_entry(runtime, "bench.frame.one", &once);
     if (stepping < 0 || once < 0) {
         fprintf(stderr, "frame: this program has no `step` or `one`\n");
         kest_report(runtime, stderr, KEST_FORM_TEXT);
@@ -367,8 +369,10 @@ int main(int argc, char **argv) {
         fprintf(stderr, "frame: this C was written from another program\n");
         return 2;
     }
-    int32_t stepping_c = kest_entry(compiled, "bench.frame.step");
-    int32_t once_c = kest_entry(compiled, "bench.frame.one");
+    int32_t stepping_c = -1;
+    kest_entry(compiled, "bench.frame.step", &stepping_c);
+    int32_t once_c = -1;
+    kest_entry(compiled, "bench.frame.one", &once_c);
     if (stepping_c < 0 || once_c < 0) {
         fprintf(stderr, "frame: the compiled program has no `step` or `one`\n");
         return 2;

@@ -256,9 +256,9 @@ static const char *launch(Adapter *adapter, const char *program,
         kest_build_report(adapter->build, diagnostics, KEST_FORM_TEXT);
         return "the program did not start";
     }
-    adapter->entry = kest_entry(adapter->runtime,
-                                kest_build_name(adapter->build, KEST_MAIN));
-    if (adapter->entry < 0) {
+    if (!kest_entry(adapter->runtime,
+                    kest_build_name(adapter->build, KEST_MAIN),
+                    &adapter->entry)) {
         return "this program has no `main` to run";
     }
     kest_debugger_open(&adapter->debugger, adapter->build, adapter->runtime,

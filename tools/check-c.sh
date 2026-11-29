@@ -1561,7 +1561,8 @@ static void wrote_it(KestValue *frame, KestRuntime *runtime, void *context) {
 
 static void asked_back(KestValue *frame, KestRuntime *runtime, void *context) {
     (void)context;
-    int32_t which = kest_entry(runtime, "reentry.doubled");
+    int32_t which = -1;
+    kest_entry(runtime, "reentry.doubled", &which);
     if (which < 0) {
         kest_native_failed(runtime, "there is no `doubled`");
         return;
@@ -1613,7 +1614,8 @@ static int ran(const char *path, bool compiled, bool untrusted,
         kest_build_free(build);
         return -1;
     }
-    int32_t which = kest_entry(rt, "reentry.main");
+    int32_t which = -1;
+    kest_entry(rt, "reentry.main", &which);
     KestValue answer[8];
     memset(answer, 0, sizeof answer);
     kest_count(rt, true);
@@ -1750,7 +1752,8 @@ static int stopped(const char *path, bool compiled) {
         fprintf(stderr, "no machine\n");
         return 2;
     }
-    int32_t which = kest_entry(rt, "spinning.spin");
+    int32_t which = -1;
+    kest_entry(rt, "spinning.spin", &which);
     KestValue slots[4];
     memset(slots, 0, sizeof slots);
     slots[0].integer = 1;
@@ -1876,7 +1879,8 @@ static char *refused(const char *path, bool compiled) {
         rt, days, 2,
         "WhatTheWorldSaidHappenedToTheSettlementOnTheDayTheRaidersCameDown",
         sizeof(Day));
-    int32_t which = kest_entry(rt, "tagsaid.lost");
+    int32_t which = -1;
+    kest_entry(rt, "tagsaid.lost", &which);
     char *line = NULL;
     FILE *report = tmpfile();
     if (slots[0].object != NULL && which >= 0 && report != NULL &&
@@ -2029,7 +2033,8 @@ static char *refused(const char *path, bool compiled, const char *reader,
     slots[1].integer = 1;
     // Written after the lend, which is when a host's bytes change.
     senses[0] = first;
-    int32_t which = kest_entry(rt, reader);
+    int32_t which = -1;
+    kest_entry(rt, reader, &which);
     char *line = NULL;
     FILE *report = tmpfile();
     if (slots[0].object != NULL && which >= 0 && report != NULL &&
@@ -2279,7 +2284,8 @@ bool kest_natives_here(KestRuntime *rt);
 
 static void shorten(KestValue *frame, KestRuntime *runtime, void *context) {
     (void)context;
-    int32_t which = kest_entry(runtime, "hostwalk.dropLast");
+    int32_t which = -1;
+    kest_entry(runtime, "hostwalk.dropLast", &which);
     if (which < 0) {
         kest_native_failed(runtime, "there is no `dropLast`");
         return;
@@ -2308,7 +2314,8 @@ static int ran(const char *path, bool compiled) {
     if (rt == NULL || (compiled && !kest_natives_here(rt))) {
         return -2;
     }
-    int32_t which = kest_entry(rt, "hostwalk.main");
+    int32_t which = -1;
+    kest_entry(rt, "hostwalk.main", &which);
     KestValue answer[8];
     memset(answer, 0, sizeof answer);
     bool went = which >= 0 &&
@@ -2384,8 +2391,10 @@ int main(int argc, char **argv) {
     if (rt == NULL) {
         return 2;
     }
-    int32_t named = kest_entry(rt, "seven");
-    int32_t first = kest_entry_of(rt, "seven", 0);
+    int32_t named = -1;
+    kest_entry(rt, "seven", &named);
+    int32_t first = -1;
+    kest_entry_of(rt, "seven", 0, &first);
     KestValue answer[4];
     memset(answer, 0, sizeof answer);
     bool went = named >= 0 &&
@@ -2452,9 +2461,12 @@ static void refused(const char *path, const char *summed, bool compiled) {
     }
     KestValue slots[4];
     memset(slots, 0, sizeof slots);
-    slots[0].integer = kest_entry(rt, summed);
+    int32_t summing = -1;
+    kest_entry(rt, summed, &summing);
+    slots[0].integer = summing;
     slots[1].integer = 5;
-    int32_t apply = kest_entry(rt, "apply");
+    int32_t apply = -1;
+    kest_entry(rt, "apply", &apply);
     FILE *report = tmpfile();
     if (apply >= 0 && slots[0].integer >= 0 && report != NULL &&
         !kest_call(rt, apply, slots, 4)) {
