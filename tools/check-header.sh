@@ -84,11 +84,65 @@ if [ -z "$cxx" ]; then
     echo "there is no C++ compiler to hold the header to C++ with: set CXX"
     exit 1
 fi
-printf '#include "kest.h"\n\nint main() { return 0; }\n' >"$work/host.cpp"
+# And a C++ host that runs something, the way the engine does: the header
+# included bare, with nothing wrapped round it, so the library's functions are
+# C's because the header says so; options made with the doors that fill in
+# their size, since the macros take the address of a compound literal and C++
+# has none; and the library linked in, so a name the header gives C++ linkage
+# by mistake is a link that fails.
+cat > "$work/answer.kest" <<'KEST'
+module answer
+
+fn answer(more: i32) -> i32 {
+    return 41 + more
+}
+KEST
+cat > "$work/host.cpp" <<'CPP'
+#include "kest.h"
+
+int main(int argc, char **argv) {
+    if (argc < 2) {
+        return 2;
+    }
+    KestBuildOptions build_options = kest_build_options();
+    build_options.errors = stderr;
+    KestBuild *build = kest_build(argv[1], &build_options);
+    if (build == nullptr) {
+        return 3;
+    }
+    KestLimits limits = KestLimits();
+    limits.size = sizeof limits;
+    limits.heap_bytes = 1 << 16;
+    KestStartOptions start_options = kest_start_options();
+    start_options.limits = &limits;
+    KestRuntime *runtime = kest_start(build, nullptr, &start_options);
+    int32_t entry = -1;
+    KestValue frame[1];
+    frame[0].integer = 1;
+    bool answered = runtime != nullptr &&
+                    kest_entry(runtime, "answer", &entry) &&
+                    kest_call(runtime, entry, frame, 1) &&
+                    frame[0].integer == 42;
+    if (runtime != nullptr && !answered) {
+        kest_report(runtime, stderr, KEST_FORM_TEXT);
+    }
+    kest_runtime_free(runtime);
+    kest_build_free(build);
+    return answered ? 0 : 4;
+}
+CPP
 for std in c++11 c++17; do
-    if ! "$cxx" -std=$std -pedantic-errors -Wall -Wextra -Werror \
-            -fsyntax-only -Iinclude "$work/host.cpp" 2>"$work/why"; then
-        echo "a C++ host cannot include the header ($cxx, -std=$std):"
+    if ! "$cxx" -std=$std -pedantic-errors -Wall -Wextra -Werror -Iinclude \
+            -o "$work/host-$std" "$work/host.cpp" $build_dir/libkest.a \
+            2>"$work/why"; then
+        echo "a C++ host cannot be written against the header" \
+             "($cxx, -std=$std):"
+        cat "$work/why"
+        exit 1
+    fi
+    if ! "$work/host-$std" "$work/answer.kest" \
+            2>"$work/why"; then
+        echo "the C++ host the header describes did not run (-std=$std):"
         cat "$work/why"
         exit 1
     fi
@@ -134,4 +188,4 @@ for host in $hosts; do
 done
 
 echo "the header stands alone: $count function(s), libc and nothing else;" \
-     "C++ includes it; and no host hides a name at file scope"
+     "a C++ host runs against it; and no host hides a name at file scope"

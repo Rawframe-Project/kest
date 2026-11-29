@@ -2160,7 +2160,7 @@ static const KestLimits *room_for(KestBuild *build, const char *const *entries,
     KestReason why = {KEST_REACH_UNASKED, NULL};
     bool asked = false;
     for (uint32_t i = 0; entries != NULL && entries[i] != NULL; i++) {
-        KestLimits one = {0, 0, 0, 0};
+        KestLimits one = {sizeof(KestLimits), 0, 0, 0, 0};
         // The least where the name has one and a bound where it has not, which
         // is one question rather than two: a name that reaches itself used to
         // throw away the answers for the names beside it and for itself, and
@@ -2290,9 +2290,10 @@ static void say_profile(const KestCounted *counted, const Entered *bodies,
     fprintf(
         stderr,
         "%llu step(s), %llu call(s), %llu crossing(s) into the host, "
-        "%zu byte(s) of heap and %zu at most",
+        "%llu byte(s) of heap and %llu at most",
         (unsigned long long)counted->steps, (unsigned long long)counted->calls,
-        (unsigned long long)counted->crossings, counted->heap, counted->most);
+        (unsigned long long)counted->crossings,
+        (unsigned long long)counted->heap, (unsigned long long)counted->most);
     if (counted->fuel_given > 0) {
         fprintf(stderr, ", %llu of %llu step(s) of budget spent",
                 (unsigned long long)(counted->fuel_given - counted->fuel_left),
@@ -3251,7 +3252,7 @@ static int run(const char *command, const char *executable, char **paths,
     bool debugging = strcmp(command, "debug") == 0;
     bool running =
         strcmp(command, "run") == 0 || ticking || profiling || debugging;
-    KestCounted counted = {0};
+    KestCounted counted = {.size = sizeof(KestCounted)};
     bool was_counted = false;
     Entered *bodies = NULL;
     uint32_t body_count = 0;
@@ -3346,7 +3347,7 @@ static int run(const char *command, const char *executable, char **paths,
                 // Sized for the one that was chosen: the name typed is every
                 // function that shares it, and asked about on its own it
                 // answers for the first of them.
-                KestLimits least = {0, 0, 0, 0};
+                KestLimits least = {sizeof(KestLimits), 0, 0, 0, 0};
                 KestRuntime *runtime =
                     host == NULL
                         ? NULL
@@ -3499,7 +3500,7 @@ static int run(const char *command, const char *executable, char **paths,
             // `run` calls `main` and nothing else, and `tick` calls whichever
             // of the two handlers the file has. Asking about the ones this
             // host will call is asking about what will run.
-            KestLimits least = {0, 0, 0, 0};
+            KestLimits least = {sizeof(KestLimits), 0, 0, 0, 0};
             KestRuntime *runtime = a_machine_within(
                 build, host, ticking ? TICK_CALLS : RUN_CALLS, &least, room);
             kest_fuel_set(runtime, fuel);
@@ -3520,7 +3521,7 @@ static int run(const char *command, const char *executable, char **paths,
                     // the command line asks the program what it needs, so
                     // this is what asking gets you.
                     ticked.machine = kest_runtime_cost(runtime);
-                    KestLimits given_room = {0, 0, 0, 0};
+                    KestLimits given_room = {sizeof(KestLimits), 0, 0, 0, 0};
                     kest_allowed(runtime, &given_room);
                     ticked.slots = given_room.stack_slots;
                     ticked.frames = given_room.call_depth;
@@ -3941,13 +3942,15 @@ static int run(const char *command, const char *executable, char **paths,
         if (was_counted) {
             fprintf(stdout,
                     ",\"profile\":{\"steps\":%llu,\"calls\":%llu,"
-                    "\"crossings\":%llu,\"heap\":%zu,\"most\":%zu,"
+                    "\"crossings\":%llu,\"heap\":%llu,\"most\":%llu,"
                     "\"fuelGiven\":%llu,"
                     "\"fuelLeft\":%llu,\"bodies\":[",
                     (unsigned long long)counted.steps,
                     (unsigned long long)counted.calls,
-                    (unsigned long long)counted.crossings, counted.heap,
-                    counted.most, (unsigned long long)counted.fuel_given,
+                    (unsigned long long)counted.crossings,
+                    (unsigned long long)counted.heap,
+                    (unsigned long long)counted.most,
+                    (unsigned long long)counted.fuel_given,
                     (unsigned long long)counted.fuel_left);
             for (uint32_t which = 0; which < body_count; which++) {
                 fprintf(stdout, "%s{\"name\":", which == 0 ? "" : ",");

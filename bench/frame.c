@@ -246,7 +246,7 @@ int main(int argc, char **argv) {
     /* One crossing a frame. The run is lent where it stands, so what crosses
        is an address and a count rather than the bodies. */
     double answered = 0.0;
-    KestTelemetry before_frames = {0};
+    KestTelemetry before_frames = {.size = sizeof(KestTelemetry)};
     kest_telemetry(runtime, &before_frames);
     if (!lending(runtime, stepping, world, many, frames, took, "lend",
                  &answered)) {
@@ -259,7 +259,7 @@ int main(int argc, char **argv) {
        this shape cannot be interrupted by one. That is a thing to read in the
        source and a thing to show: over every frame above, this is what the
        heap under it did. */
-    KestTelemetry after = {0};
+    KestTelemetry after = {.size = sizeof(KestTelemetry)};
     kest_telemetry(runtime, &after);
     printf("over those %lld frame(s): %llu allocation(s), %llu walk(s), "
            "%llu byte(s) copied, %llu lend(s)\n",

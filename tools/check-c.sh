@@ -1599,7 +1599,7 @@ static int ran(const char *path, bool compiled, bool untrusted,
         fprintf(stderr, "no host\n");
         return -1;
     }
-    KestLimits bounded = {0, 0, (size_t)1 << 22, (uint64_t)1 << 32};
+    KestLimits bounded = {sizeof(KestLimits), 0, 0, (size_t)1 << 22, (uint64_t)1 << 32};
     KestRuntime *rt = untrusted ? kest_start(build, host, KEST_START_OPTIONS(.limits = &bounded, .untrusted = true))
                                 : kest_start(build, host, NULL);
     kest_host_free(host);
@@ -1625,8 +1625,7 @@ static int ran(const char *path, bool compiled, bool untrusted,
     if (!went) {
         kest_report(rt, stderr, KEST_FORM_TEXT);
     }
-    KestCounted counted;
-    memset(&counted, 0, sizeof counted);
+    KestCounted counted = {.size = sizeof(KestCounted)};
     kest_counted(rt, &counted);
     *stepped = (unsigned long long)counted.steps;
     int said = went ? (int)answer[0].integer : -1;

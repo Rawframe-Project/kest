@@ -386,7 +386,8 @@ static int fuzz_source(uint64_t seed, unsigned long many, const char *where) {
         // A budget and a ceiling, because a program made out of pieces may be
         // a loop that never ends or a table that never stops growing, and
         // this is not the place to find either out by waiting.
-        KestLimits bounded = {4096, 64, 4 * 1024 * 1024, 200000};
+        KestLimits bounded = {sizeof(KestLimits), 4096, 64, 4 * 1024 * 1024,
+                              200000};
         KestRuntime *runtime =
             kest_start(build, NULL, KEST_START_OPTIONS(.limits = &bounded));
         if (runtime == NULL) {
@@ -494,7 +495,8 @@ static bool a_machine_for(const char *source, const char *where,
     if (*build == NULL) {
         return false;
     }
-    KestLimits bounded = {4096, 64, 8 * 1024 * 1024, 2000000};
+    KestLimits bounded = {sizeof(KestLimits), 4096, 64, 8 * 1024 * 1024,
+                          2000000};
     *runtime = kest_start(*build, NULL, KEST_START_OPTIONS(.limits = &bounded));
     if (*runtime == NULL) {
         kest_build_free(*build);
@@ -1187,7 +1189,8 @@ static int fuzz_chunks(uint64_t seed, unsigned long many, const char *where) {
             refused++;
         } else {
             held++;
-            KestLimits bounded = {4096, 64, 4 * 1024 * 1024, 200000};
+            KestLimits bounded = {sizeof(KestLimits), 4096, 64, 4 * 1024 * 1024,
+                                  200000};
             KestRuntime *runtime =
                 kest_start(build, host, KEST_START_OPTIONS(.limits = &bounded));
             if (runtime != NULL) {

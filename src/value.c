@@ -3199,10 +3199,12 @@ static void fold_number(uint64_t *mark, uint64_t value, unsigned bytes) {
 }
 
 uint64_t kest_layout_mark(const KestLayout *handed) {
-    if (handed == NULL) {
+    // A layout a host made rather than was handed says nowhere it lives: a
+    // mark of nothing, as for no layout at all.
+    const KestLaid *layout = laid_of(handed);
+    if (layout == NULL) {
         return 0;
     }
-    const KestLaid *layout = laid_of(handed);
     uint64_t mark = KEST_MARK_START;
     fold_number(&mark, layout->size, 2);
     fold_number(&mark, layout->align, 2);
