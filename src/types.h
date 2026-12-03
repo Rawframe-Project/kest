@@ -759,8 +759,16 @@ uint64_t kest_mix(uint64_t bits);
 // machine runs one of these for every `+`, `-` and `*` on a number narrower
 // than a slot, and a call across a file for a switch of six cases cost more
 // than the dispatch that reached it: a loop hop went from sixteen nanoseconds
-// to twelve when this stopped being a call.
-static inline int64_t kest_narrow_to(uint16_t scalar, int64_t value) {
+// to twelve when this stopped being a call. `inline` alone is a suggestion
+// the compiler declines inside the machine's loop, which is the one place it
+// matters, so where it can be told it is.
+#if defined(__GNUC__)
+#define KEST_NARROW_INLINE __attribute__((always_inline))
+#else
+#define KEST_NARROW_INLINE
+#endif
+static inline KEST_NARROW_INLINE int64_t kest_narrow_to(uint16_t scalar,
+                                                        int64_t value) {
     switch (scalar) {
     case KEST_L_I8:
         return (int8_t)value;
