@@ -62,7 +62,7 @@ Every workflow sets `permissions: {}` and grants each job what it needs, runs it
 Other workflows:
 
 - `pr-title.yml` checks the pull request title against the scopes in `AGENTS.md`.
-- `pr-gate.yml` closes a pull request from outside the organization unless it closes an issue labeled `accepted`.
+- `pr-gate.yml` runs every hour and closes an open pull request from outside the organization unless it closes an issue labeled `accepted`.
 - `codeql.yml` analyzes the C sources on every pull request, on `main` and weekly, then deletes the trap caches of `main` a newer one replaced, as `prune-caches` does.
 - `scorecard.yml` grades the repository's supply chain weekly for the README badge.
 - `release.yml` keeps the release pull request and builds a release's files, see [Release](release.md).
