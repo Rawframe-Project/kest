@@ -6,8 +6,9 @@
 # lowering's fusions, without the IR rewrites, and compiled to C. Every run has
 # to answer 0 and write what the release build wrote. Each one in
 # `test/refused` says on its first line which code it is refused with, and
-# both builds have to refuse it with that code first. The comment at the top
-# of each file names the defect it guards.
+# both builds have to refuse it with that code first, and the release build
+# in the same words and at the same place without the fusions and without the
+# rewrites. The comment at the top of each file names the defect it guards.
 set -u
 
 # What the build made: the preset's build directory, out/dev unless
@@ -98,6 +99,20 @@ for file in test/refused/*.kest; do
             complain "$file" "was refused under $binary with '$first', not $code"
         fi
     done
+    # And said the same, word and place, without the lowering's fusions and
+    # without the IR rewrites: a refusal is something a program writes, and
+    # a fused instruction carries the origin of what in it can refuse.
+    $build_dir/kest run "$file" >"$scratch/refused.want" 2>&1 </dev/null
+    for way in plain noopt; do
+        case $way in
+        plain) KEST_PLAIN=1 $build_dir/kest run "$file" ;;
+        noopt) KEST_NOOPT=1 $build_dir/kest run "$file" ;;
+        esac >"$scratch/refused.$way" 2>&1 </dev/null
+        if ! cmp -s "$scratch/refused.want" "$scratch/refused.$way"; then
+            complain "$file" "was refused in other words run $way"
+            diff "$scratch/refused.want" "$scratch/refused.$way" | head -5
+        fi
+    done
     refused=$((refused + 1))
 done
 
@@ -107,5 +122,5 @@ fi
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
-printf 'regress: %u program(s) answer the same six ways, and %u are refused with their code under both builds\n' \
+printf 'regress: %u program(s) answer the same six ways, and %u are refused with their code under both builds and in the same words three ways\n' \
     "$ran" "$refused"
