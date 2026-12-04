@@ -2,6 +2,26 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.10.0](https://github.com/Rawframe-Project/kest/compare/v0.9.0...v0.10.0) (2026-12-04)
+
+
+### Added
+
+* **bench:** pin the rivals and run wasm3 beside them ([#304](https://github.com/Rawframe-Project/kest/issues/304)) ([787fceb](https://github.com/Rawframe-Project/kest/commit/787fceb37fc54ba6ea10e5107fb83e6136ed3e20))
+
+
+### Fixed
+
+* **api:** say why options far longer than the library knows are refused ([#298](https://github.com/Rawframe-Project/kest/issues/298)) ([899ef5a](https://github.com/Rawframe-Project/kest/commit/899ef5a4165d8a499eab4b67f6eeb2bb7b9bb3db)), closes [#297](https://github.com/Rawframe-Project/kest/issues/297)
+* **compiler:** say a fused index read where the index is ([#319](https://github.com/Rawframe-Project/kest/issues/319)) ([96fa2a5](https://github.com/Rawframe-Project/kest/commit/96fa2a505d99935d1f96adbeaf463ea85c907c2c))
+* **vm:** refuse a lent optional that says it holds something with 2 ([#317](https://github.com/Rawframe-Project/kest/issues/317)) ([c6fde21](https://github.com/Rawframe-Project/kest/commit/c6fde2195e2bf5097d311029a5b6059cc9696cd0))
+
+
+### Changed
+
+* **lexer:** step past printable bytes before asking what is unseen ([#306](https://github.com/Rawframe-Project/kest/issues/306)) ([1d8296c](https://github.com/Rawframe-Project/kest/commit/1d8296c8b674cf1aa6a48cbebba4435bf20e7a68))
+* **vm:** keep narrowing a number inside the machine's loop ([#308](https://github.com/Rawframe-Project/kest/issues/308)) ([21d8950](https://github.com/Rawframe-Project/kest/commit/21d8950011ab6f753720bb1fed14be1975a63b72))
+
 ## 0.9.0 (2026-11-29)
 
 This release settles the shape of the C API for 1.0. Every host that embeds Kest changes. `KEST_ABI_VERSION` moves from 4 to 5. The language, the determinism profile (`kest-det 5`), the edition and the JSON the command line writes are unchanged. [Migrating a host](#migrating-a-host-to-090) below lists every change a host makes.
