@@ -114,6 +114,7 @@ static const char *PROGRAM =
     "    let outers: [Outer] = array()\n"
     "    let manys: [Many] = array()\n"
     "    io.print(\"{total} {inside(outers, 0, 2)} {many(manys, 0, 1, 2)}\")\n"
+    "    io.print(\"{careful(total)} {heaped(total)}\")\n"
     "    return total % 7\n"
     "}\n"
     "\n"
@@ -125,6 +126,20 @@ static const char *PROGRAM =
     "fn many(manys: [Many], k: i32, i: i32, j: i32) -> i32 {\n"
     "    manys[k].grid[i][j] = 9\n"
     "    return k\n"
+    "}\n"
+    "\n"
+    "fn careful(n: i32) -> i32 no.alloc {\n"
+    "    return calm(n) * 2\n"
+    "}\n"
+    "\n"
+    "fn calm(n: i32) -> i32 {\n"
+    "    return n + 1\n"
+    "}\n"
+    "\n"
+    "fn heaped(n: i32) -> i32 {\n"
+    "    let ys: [i32] = array()\n"
+    "    push(ys, n)\n"
+    "    return ys[0]\n"
     "}\n";
 
 // Whether the module is held, and if not, whether what was said carries this
@@ -412,6 +427,42 @@ int main(int argc, char **argv) {
             chunk->code_count = code_count;
             chunk->slot_count = slot_count;
             chunk->stack_needed = stack_needed;
+        }
+    }
+    // A promise the checker held and the code does not keep: `careful`
+    // promises `no.alloc` and calls `calm`, and its call is turned to
+    // `heaped`, which takes and gives as much and makes an array. Every
+    // instruction is what it says it is, so only the walk of what each body
+    // reaches finds it, and says so as a fault in the compiler.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        uint32_t heaped = UINT32_MAX;
+        for (uint32_t f = 0; f < build->module.count; f++) {
+            const char *wrote = build->module.functions[f]->wrote;
+            if (wrote != NULL && strcmp(wrote, "refused.heaped") == 0) {
+                heaped = f;
+            }
+        }
+        if (heaped == UINT32_MAX ||
+            !first_with(&build->module, "call", 0, false, "refused.careful",
+                        &chunk, &at)) {
+            printf("refuse: no call in `careful` to turn to `heaped`\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[at + 1];
+            uint8_t high = chunk->code[at + 2];
+            chunk->code[at + 1] = (uint8_t)(heaped & 0xFF);
+            chunk->code[at + 2] = (uint8_t)(heaped >> 8);
+            if (refused_with(build, "K0405")) {
+                refused++;
+            } else {
+                printf("refuse: a `no.alloc` body calling one that makes an "
+                       "array was held\n");
+                missed++;
+            }
+            chunk->code[at + 1] = low;
+            chunk->code[at + 2] = high;
         }
     }
     if (!refused_with(build, NULL)) {
