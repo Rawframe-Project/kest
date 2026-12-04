@@ -364,7 +364,8 @@ static bool build_options(const KestBuildOptions *given,
         char said[160];
         snprintf(said, sizeof said,
                  "the options a build was handed are %zu bytes and this "
-                 "library reads %zu, and the rest are not nought",
+                 "library reads %zu, and the rest are set or are more than a "
+                 "later header could add",
                  into->size, sizeof *into);
         kest_diags_say_one(into->errors, into->form == KEST_FORM_JSON, "K0669",
                            said);

@@ -747,10 +747,15 @@ KestSized kest_sized_read(void *into, size_t least, size_t known,
     if (size < least) {
         return KEST_SIZED_SHORT;
     }
+    // What this library knows is read before anything past it is refused, so
+    // that the refusal is said where the options say to say it: refused
+    // first, options far longer than a later header could make were read as
+    // none, and a build that had been handed somewhere to say why said
+    // nothing.
+    memcpy(into, given, size < known ? size : known);
     if (size > known && size - known > 4096) {
         return KEST_SIZED_ASKS_MORE;
     }
-    memcpy(into, given, size < known ? size : known);
     const unsigned char *bytes = given;
     for (size_t at = known; at < size; at++) {
         if (bytes[at] != 0) {

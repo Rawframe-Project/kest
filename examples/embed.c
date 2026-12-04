@@ -2556,6 +2556,34 @@ static bool sized_options(void) {
                 said);
         return false;
     }
+    // And options far longer than a later header could make them, refused
+    // without what is past this library's being looked at. Refused before
+    // anything was read, they were read as no options at all, and the build
+    // said nothing where it had been handed somewhere to say it.
+    static _Alignas(
+        KestBuildOptions) unsigned char beyond[sizeof(KestBuildOptions) + 8192];
+    FILE *far_told = tmpfile();
+    KestBuildOptions farther = {sizeof beyond,  "lib/", far_told,
+                                KEST_FORM_TEXT, 0,      0};
+    memcpy(beyond, &farther, sizeof farther);
+    KestBuild *too_far =
+        kest_build_from(files, 1, (const KestBuildOptions *)(void *)beyond);
+    char far_said[512] = {0};
+    if (far_told != NULL) {
+        rewind(far_told);
+        size_t got = fread(far_said, 1, sizeof(far_said) - 1, far_told);
+        far_said[got] = '\0';
+        fclose(far_told);
+    }
+    if (too_far != NULL || strstr(far_said, "K0669") == NULL) {
+        fprintf(stderr,
+                "options far longer than this library reads were refused "
+                "without a word: %s\n",
+                far_said);
+        kest_build_free(too_far);
+        kest_build_free(read_wider);
+        return false;
+    }
     // And a machine's, which has a report to say it in.
     _Alignas(
         KestStartOptions) unsigned char machine[sizeof(KestStartOptions) + 8];

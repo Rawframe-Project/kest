@@ -221,8 +221,9 @@ void kest_arena_cap(KestArena *arena, size_t bytes);
 // smaller one is a host built against an older header and the fields it never
 // had are nought; one smaller than `least` is no options this library ever
 // had; and a larger one is read up to `known` and asks for something this
-// library cannot do unless every byte past that is nought. More than a page
-// past `known` is refused unread, because a size is only a number.
+// library cannot do unless every byte past that is nought. One more than a page
+// past `known` is read up to `known` and refused with the bytes past it left
+// unread, because a size is only a number.
 typedef enum {
     KEST_SIZED_READ,
     KEST_SIZED_SHORT,
