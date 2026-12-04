@@ -1,0 +1,37 @@
+// Guards against room made in a store, rather than an array, going wrong in a
+// program compiled to C: the door it goes through there had only ever been
+// asked about arrays.
+
+module test.regress.storeroom
+
+struct Dot {
+    x: i32
+    y: i32
+}
+
+fn filled(world: store<Dot>, many: i32) -> i32 {
+    room(world, many)
+    let i = 0
+    while i < many {
+        add(world, Dot(i, i * 2))
+        i += 1
+    }
+    return len(world)
+}
+
+fn main() -> i32 {
+    let world: store<Dot> = store(2)
+    if filled(world, 30) != 30 {
+        return 1
+    }
+    let total = 0
+    for at in world {
+        if let dot = get(world, at) {
+            total += dot.y - dot.x
+        }
+    }
+    if total != 435 {
+        return 2
+    }
+    return 0
+}
