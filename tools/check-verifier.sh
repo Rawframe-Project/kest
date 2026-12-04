@@ -115,7 +115,7 @@ static const char *PROGRAM =
     "    let manys: [Many] = array()\n"
     "    io.print(\"{total} {inside(outers, 0, 2)} {many(manys, 0, 1, 2)}\")\n"
     "    io.print(\"{careful(total)} {heaped(total)} {worked(total)}\")\n"
-    "    io.print(\"{guarded(total)}\")\n"
+    "    io.print(\"{guarded(total)} {stores(total)} {spelled(total)}\")\n"
     "    return total % 7\n"
     "}\n"
     "\n"
@@ -163,6 +163,22 @@ static const char *PROGRAM =
     "        }\n"
     "    }\n"
     "    return total\n"
+    "}\n"
+    "\n"
+    "fn stores(n: i32) -> i32 {\n"
+    "    let pairs: store<Pair> = store(2)\n"
+    "    let ints: store<i32> = store(2)\n"
+    "    add(pairs, Pair(n, n + 1))\n"
+    "    add(ints, n)\n"
+    "    return len(pairs) + len(ints)\n"
+    "}\n"
+    "\n"
+    "fn spelled(n: i32) -> i32 {\n"
+    "    let bytes: [u8] = array()\n"
+    "    push(bytes, u8(65))\n"
+    "    let words: [i32] = array()\n"
+    "    push(words, n)\n"
+    "    return len(text(bytes)) + len(words)\n"
     "}\n";
 
 // Whether the module is held, and if not, whether what was said carries this
@@ -224,6 +240,18 @@ static bool first_with(KestModule *module, const char *named, uint32_t operand,
         }
     }
     return false;
+}
+
+// The next instruction in the chunk that is the same one as the instruction
+// at `at`, or UINT32_MAX when there is none.
+static uint32_t next_same(const KestChunk *chunk, uint32_t at) {
+    for (uint32_t i = at + kest_op_wide(chunk->code[at]); i < chunk->code_count;
+         i += kest_op_wide(chunk->code[i])) {
+        if (chunk->code[i] == chunk->code[at]) {
+            return i;
+        }
+    }
+    return UINT32_MAX;
 }
 
 // What is written in place of a number that is one fewer than it was, and in
@@ -594,6 +622,90 @@ int main(int argc, char **argv) {
             }
             chunk->code[place] = low;
             chunk->code[place + 1] = high;
+        }
+    }
+    // A store made as one of what another store holds: `stores` makes a
+    // store of `Pair` and one of `i32`, and the first is written as made of
+    // the second's layout. Adding a `Pair` to it then writes two slots into
+    // a store its handle says holds one, a layout the module has and a stack
+    // as deep as before, so only the walk of what each slot holds can tell.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t first = 0;
+        uint32_t second = UINT32_MAX;
+        if (first_with(&build->module, "new.store", 1, false, "refused.stores",
+                       &chunk, &first)) {
+            second = next_same(chunk, first);
+        }
+        if (second == UINT32_MAX) {
+            printf("refuse: no two stores made in `stores`\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[first + 3];
+            uint8_t high = chunk->code[first + 4];
+            chunk->code[first + 3] = chunk->code[second + 3];
+            chunk->code[first + 4] = chunk->code[second + 4];
+            if (refused_saying(build, "K0411", "into a store of what it")) {
+                refused++;
+            } else {
+                printf("refuse: a `Pair` added to a store made of `i32` was "
+                       "held\n");
+                missed++;
+            }
+            chunk->code[first + 3] = low;
+            chunk->code[first + 4] = high;
+        }
+    }
+    // Text read out of an array that is not bytes: `spelled` loads `bytes`
+    // for `text`, and the load is pointed at `words`, the slot the next load
+    // reads, which holds an array of `i32`. An array either way and the
+    // stack as deep, so only the walk of what each slot holds can tell.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t loaded = UINT32_MAX;
+        uint32_t other = UINT32_MAX;
+        uint8_t load = 0;
+        while (load < 255 && strcmp(kest_op_name(load), "load") != 0) {
+            load++;
+        }
+        for (uint32_t f = 0; chunk == NULL && f < build->module.count; f++) {
+            KestChunk *one = build->module.functions[f];
+            if (one->wrote == NULL ||
+                strcmp(one->wrote, "refused.spelled") != 0) {
+                continue;
+            }
+            // `text.from` carries no number, so it is looked for here rather
+            // than through `first_with`, with the instruction before it.
+            for (uint32_t i = 0; i < one->code_count;
+                 i += kest_op_wide(one->code[i])) {
+                if (strcmp(kest_op_name(one->code[i]), "text.from") == 0) {
+                    chunk = one;
+                    break;
+                }
+                loaded = i;
+            }
+        }
+        if (chunk != NULL && loaded != UINT32_MAX &&
+            chunk->code[loaded] == load) {
+            other = next_same(chunk, loaded);
+        }
+        if (other == UINT32_MAX) {
+            printf("refuse: no `bytes` and `words` loaded in `spelled`\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[loaded + 1];
+            uint8_t high = chunk->code[loaded + 2];
+            chunk->code[loaded + 1] = chunk->code[other + 1];
+            chunk->code[loaded + 2] = chunk->code[other + 2];
+            if (refused_saying(build, "K0411", "an array that is not bytes")) {
+                refused++;
+            } else {
+                printf("refuse: text read out of an array of `i32` was "
+                       "held\n");
+                missed++;
+            }
+            chunk->code[loaded + 1] = low;
+            chunk->code[loaded + 2] = high;
         }
     }
     if (!refused_with(build, NULL)) {
