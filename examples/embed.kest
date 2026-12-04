@@ -979,3 +979,15 @@ struct Gapped {
 fn gapped(one: Gapped) -> i32 no.alloc {
     return damageOf(one.what) + len(one.name)
 }
+
+fn roomed(raw: [u8]) -> i32 {
+    room(raw, 8)
+    return len(raw)
+}
+
+fn fitted(raw: [u8]) -> i32 {
+    if fit(raw, 1) {
+        return 1
+    }
+    return 0
+}

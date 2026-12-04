@@ -138,6 +138,8 @@ enum {
     POPPED,
     TOOK,
     EMPTIED,
+    ROOMED,
+    FITTED,
     UNDER,
     NAMED,
     AT_ONCE,
@@ -1747,13 +1749,15 @@ static bool lends_bytes(Engine *engine) {
     printf("and refused a byte that begins no character\n");
     letters[2] = 'a';
 
-    // And the four things that would change how many there are. The length of
-    // a lent run is the host's, so a program may read and write what is there
-    // and may not make it longer or shorter. Nothing here had ever asked, so
-    // the refusals were four sentences nobody had heard.
-    const int32_t changes[4] = {GREW, POPPED, TOOK, EMPTIED};
-    const char *changed_it[4] = {"push", "pop", "remove", "clear"};
-    for (int which = 0; which < 4; which++) {
+    // And the six things that would change how many there are, or how many
+    // there is room for. The length of a lent run is the host's, so a program
+    // may read and write what is there and may not make it longer or shorter,
+    // nor make room in it for more. Nothing here had ever asked, so the
+    // refusals were sentences nobody had heard.
+    const int32_t changes[6] = {GREW, POPPED, TOOK, EMPTIED, ROOMED, FITTED};
+    const char *changed_it[6] = {"push",  "pop",  "remove",
+                                 "clear", "room", "fit"};
+    for (int which = 0; which < 6; which++) {
         engine->frame[0] =
             kest_borrow(engine->runtime, letters, 4, "u8", sizeof(letters[0]));
         if (engine->frame[0].object == NULL) {
@@ -4526,6 +4530,8 @@ int main(int argc, char **argv) {
         {"popped", {KEST_L_WORD}, 1, {KEST_L_I32}, 1},
         {"took", {KEST_L_WORD}, 1, {KEST_L_I32}, 1},
         {"emptied", {KEST_L_WORD}, 1, {KEST_L_I32}, 1},
+        {"roomed", {KEST_L_WORD}, 1, {KEST_L_I32}, 1},
+        {"fitted", {KEST_L_WORD}, 1, {KEST_L_I32}, 1},
         {"under", {0}, 0, {KEST_L_TEXT}, 1},
         {"named", {KEST_L_TEXT}, 1, {KEST_L_I32}, 1},
         {"atOnce", {KEST_L_I32}, 1, {KEST_L_I32}, 1},
