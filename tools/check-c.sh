@@ -2805,6 +2805,145 @@ $reshaped_was, saying: ${reshaped:-nothing}" >>"$said"
     fi
 fi
 
+# And room made in a store before it is filled, in both engines: a store filled
+# up to the room made for it takes nothing more from the heap, which the host
+# reads off its own telemetry from inside the run. The same store filled with
+# no room made first has to take something, or the count says nothing. A
+# `room` that made no room would still answer every length right, because
+# `add` grows the store anyway; this is what tells the two apart.
+reserved_said="no room made in a store was held to before it was filled"
+cat >"$work"/roomy.kest <<'PROGRAM'
+module roomy
+
+extern fn Host.allocations() -> i64
+
+struct Dot {
+    x: i32
+    y: i32
+}
+
+fn filling(world: store<Dot>, many: i32) -> i64 {
+    let before = Host.allocations()
+    let i = 0
+    while i < many {
+        add(world, Dot(i, i * 2))
+        i += 1
+    }
+    if len(world) != many {
+        return -1
+    }
+    return Host.allocations() - before
+}
+
+fn reserved(many: i32) -> i64 {
+    let world: store<Dot> = store(2)
+    room(world, many)
+    return filling(world, many)
+}
+
+fn unreserved(many: i32) -> i64 {
+    let world: store<Dot> = store(2)
+    return filling(world, many)
+}
+PROGRAM
+cat >"$work"/roomy.c <<'HOST'
+#include "kest.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+bool kest_natives_here(KestRuntime *runtime);
+
+static void allocations(KestValue *frame, KestRuntime *runtime,
+                        void *context) {
+    (void)context;
+    KestTelemetry did = {.size = sizeof(KestTelemetry)};
+    if (!kest_telemetry(runtime, &did)) {
+        kest_native_failed(runtime, "no telemetry");
+        return;
+    }
+    frame[0].integer = (int64_t)did.allocations;
+}
+
+// What `entry` answers for thirty, with the C bound or without it, or -2 when
+// it did not run.
+static long long took(const char *path, bool compiled, const char *entry) {
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
+    KestHost *host = kest_host_new();
+    if (build == NULL || host == NULL ||
+        !kest_host_bind(host, "Host.allocations", allocations, NULL) ||
+        !kest_host_open(host, "Host.allocations")) {
+        fprintf(stderr, "no program or no host\n");
+        kest_host_free(host);
+        kest_build_free(build);
+        return -2;
+    }
+    KestRuntime *rt = kest_start(build, host, NULL);
+    kest_host_free(host);
+    if (rt == NULL || (compiled && !kest_natives_here(rt))) {
+        fprintf(stderr, "no machine\n");
+        kest_runtime_free(rt);
+        kest_build_free(build);
+        return -2;
+    }
+    int32_t which = -1;
+    kest_entry(rt, entry, &which);
+    KestValue slots[8];
+    memset(slots, 0, sizeof slots);
+    slots[0].integer = 30;
+    long long answer = -2;
+    if (which >= 0 && kest_call(rt, which, slots, 8)) {
+        answer = (long long)slots[0].integer;
+    } else {
+        kest_report(rt, stderr, KEST_FORM_TEXT);
+    }
+    kest_runtime_free(rt);
+    kest_build_free(build);
+    return answer;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) {
+        fprintf(stderr, "usage: roomy <program>\n");
+        return 2;
+    }
+    long long compiled = took(argv[1], true, "roomy.reserved");
+    long long machine = took(argv[1], false, "roomy.reserved");
+    long long compiled_grew = took(argv[1], true, "roomy.unreserved");
+    long long machine_grew = took(argv[1], false, "roomy.unreserved");
+    printf("reserved compiled %lld machine %lld, unreserved compiled %lld "
+           "machine %lld\n",
+           compiled, machine, compiled_grew, machine_grew);
+    return compiled == 0 && machine == 0 && compiled_grew > 0 &&
+                   machine_grew > 0
+               ? 0
+               : 1;
+}
+HOST
+if ! $build_dir/kest emit --c "$work"/roomy.kest >"$work"/roomy-body.c 2>"$work"/why ||
+        ! $cc -O1 -Iinclude -DKEST_NO_MAIN -c -o "$work"/roomy-body.o \
+            "$work"/roomy-body.c 2>>"$work"/why ||
+        ! $cc -O1 -Iinclude -o "$work"/roomy "$work"/roomy.c \
+            "$work"/roomy-body.o $build_dir/libkest.a -lm 2>>"$work"/why; then
+    {
+        echo "    a host filling a store it made room in will not build \
+against the C this wrote:"
+        sed 's/^/        /' "$work"/why | head -5
+    } >>"$said"
+    wrong=$((wrong + 1))
+else
+    roomy=$(KEST_LIB=lib/ "$work"/roomy "$work"/roomy.kest 2>&1 </dev/null)
+    if [ $? -ne 0 ]; then
+        echo "    a store filled up to the room made for it: \
+$(printf '%s' "$roomy" | tr '\n' ' ')" >>"$said"
+        wrong=$((wrong + 1))
+    else
+        reserved_said="a store filled up to the room made for it taking \
+nothing more from the heap in both engines, and growing without it"
+    fi
+fi
+
 # A walk before every allocation that walked nothing is a pass nobody took.
 if [ "$alike" -gt 0 ] && [ "$walked" -eq 0 ]; then
     echo "    no program written as C was run walking the heap before every \
@@ -2823,6 +2962,7 @@ own run both ways for the same answer and the same words, $walked of those \
 again walking the heap before every allocation with $not_walked left out for \
 growing worlds, $sanitised again under the sanitisers, $fused_said, \
 $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
-$runsof_said, $wants_a_host that ask the host for what a file this wrote does not provide, \
+$runsof_said, $reserved_said, \
+$wants_a_host that ask the host for what a file this wrote does not provide, \
 $refused_walked allocation(s) of a host without its door refused in turn, \
 and $shaped_said"
