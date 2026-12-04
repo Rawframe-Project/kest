@@ -6936,16 +6936,18 @@ def refused_then_stepped(program):
     until("event", "stopped")
     ask("setBreakpoints", {"source": {"path": program}, "breakpoints": []})
     until("response", "setBreakpoints")
-    ask("stepIn", {"threadId": 1})
-    until("event", "stopped")
-    ask("stackTrace", {"threadId": 1})
-    inside = until("response", "stackTrace")
-    ask("stepOut", {"threadId": 1})
-    until("event", "stopped")
-    ask("stackTrace", {"threadId": 1})
-    outside = until("response", "stackTrace")
+    # A step that ran the program to its end stopped nowhere, and there is
+    # no frame to ask about.
+    frames = []
+    for verb in ("stepIn", "stepOut"):
+        ask(verb, {"threadId": 1})
+        if until("event", "stopped") is None:
+            break
+        ask("stackTrace", {"threadId": 1})
+        frames.append(until("response", "stackTrace"))
     leave()
-    return [early, unnamed, unknown], inside, outside
+    frames += [None] * (2 - len(frames))
+    return [early, unnamed, unknown], frames[0], frames[1]
 
 
 def run_to_the_end(program):
@@ -6960,7 +6962,8 @@ def run_to_the_end(program):
 
 
 def innermost(frames):
-    return frames["body"]["stackFrames"][0] if frames else {}
+    listed = (frames or {}).get("body", {}).get("stackFrames") or [{}]
+    return listed[0]
 
 
 wrong = []
@@ -7013,9 +7016,17 @@ ended = [one["body"]["exitCode"] for one in heard
          if one.get("event") == "exited"]
 if "K0604" not in console or ended != [1]:
     wrong.append("failed")
-sys.stdout.write(" ".join(wrong))
+# Said last, so a script that died part of the way through, with nothing
+# written, is not a conversation in which nothing went wrong.
+sys.stdout.write(" ".join(wrong + ["finished"]))
 PYEOF_DAP
 )
+case " $adapted " in
+*" finished "*) ;;
+*)
+    complain "dap: the conversation with the adapter did not run to its end"
+    ;;
+esac
 case " $adapted " in
 *" line "*)
     complain "dap: an editor was not stopped at the line its breakpoint is on"
