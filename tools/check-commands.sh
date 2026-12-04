@@ -4528,6 +4528,7 @@ K0310|fn main() -> i32 {\n    let s: store<i32> = store(1.5)\n    return 0\n}|a 
 K0310|fn main() -> i32 {\n    let t = "abc"\n    let at = "x"\n    let s = slice(t, at, 1)\n    return len(s)\n}|`from` expects `i32`, found `text`
 K0310|fn main() -> i32 {\n    let t = "abc"\n    let at = "x"\n    let s = rest(t, at)\n    return len(s)\n}|`at` expects `i32`, found `text`
 K0310|fn main() -> i32 {\n    let t = "abc"\n    let n = 1\n    if matches(t, 0, n) {\n        return 1\n    }\n    return 0\n}|`needle` expects `text`, found `i32`
+K0310|fn main() -> i32 {\n    let t = "abc"\n    let at = "x"\n    if matches(t, at, "b") {\n        return 1\n    }\n    return 0\n}|`at` expects `i32`, found `text`
 K0314|fn main() -> i32 {\n    let a = true << 1\n    return 0\n}|`<<` does not apply to `bool`
 K0314|fn main() -> i32 {\n    let xs: [i32] = array()\n    let ys: [i32] = array()\n    if xs == ys {\n        return 1\n    }\n    return 0\n}|`==` does not apply to `[i32]`
 K0314|fn main() -> i32 {\n    let a = true % true\n    return 0\n}|`%` does not apply to `bool`
