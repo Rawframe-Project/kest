@@ -510,7 +510,7 @@ int main(int argc, char **argv) {
         }
         const char *swapped[2] = {"scratch", "unscratch"};
         const uint8_t into[2] = {unscratch, scratch};
-        const char *saying[2] = {"nothing opened", "open"};
+        const char *saying[2] = {"nothing opened", "leaves with"};
         for (uint32_t s = 0; s < 2; s++) {
             KestChunk *chunk = NULL;
             uint32_t at = 0;
