@@ -1,0 +1,59 @@
+// Guards against a run of narrow numbers or truths read back out of an
+// array's element as anything but what was written: each width is its own
+// case in the walk that moves a value out of memory, sign or no sign, and
+// only `i32`, `f32` and the word-wide ones were ever read back whole.
+
+module test.regress.runs
+
+struct Narrow {
+    a: [i8; 3]
+    b: [i16; 3]
+    c: [u8; 3]
+    d: [u16; 3]
+    e: [u32; 3]
+    f: [bool; 3]
+    g: [text; 2]
+}
+
+fn made() -> Narrow {
+    let a: [i8; 3] = [-1, -128, 127]
+    let b: [i16; 3] = [-1, -32768, 32767]
+    let c: [u8; 3] = [255, 0, 128]
+    let d: [u16; 3] = [65535, 0, 32768]
+    let e: [u32; 3] = [4294967295, 0, 2147483648]
+    let f: [bool; 3] = [true, false, true]
+    let g: [text; 2] = ["one", "and two"]
+    return Narrow(a, b, c, d, e, f, g)
+}
+
+fn main() -> i32 {
+    let xs: [Narrow] = array()
+    push(xs, made())
+    push(xs, made())
+    let n = xs[1]
+    if n.a[0] != -1 || n.a[1] != -128 || n.a[2] != 127 {
+        return 1
+    }
+    if n.b[0] != -1 || n.b[1] != -32768 || n.b[2] != 32767 {
+        return 2
+    }
+    if n.c[0] != 255 || n.c[1] != 0 || n.c[2] != 128 {
+        return 3
+    }
+    if n.d[0] != 65535 || n.d[1] != 0 || n.d[2] != 32768 {
+        return 4
+    }
+    if n.e[0] != 4294967295 || n.e[1] != 0 || n.e[2] != 2147483648 {
+        return 5
+    }
+    if !n.f[0] || n.f[1] || !n.f[2] {
+        return 6
+    }
+    if n.g[0] != "one" || n.g[1] != "and two" {
+        return 7
+    }
+    if n != made() {
+        return 8
+    }
+    return 0
+}
