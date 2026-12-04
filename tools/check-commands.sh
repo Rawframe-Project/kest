@@ -346,6 +346,62 @@ if ! grep -qE 'Engine\.felt\(Mood\.(Hungry|Tired)\)' \
         "$scratch"/hostile/sets-handed; then
     complain "hostile: no door was handed one flag of a set"
 fi
+# And a door of every kind a program can hand something: whole numbers at
+# every width, floats, a truth, optionals, arrays, a fixed array, a struct, an
+# enum with cases that carry something, and a store, which a program cannot
+# make out of nothing. Over eight seeds every file it writes checks with
+# nothing to say, the ends of the widest numbers and every kind of value are
+# handed over, and the door taking a store is said about rather than called.
+cat >"$scratch"/hostile/kinds.kest <<'KEST'
+module kinds
+
+struct Spot {
+    x: f32
+    y: f64
+}
+
+enum Thing {
+    Nothing
+    Some(i64, bool)
+    Named(text)
+}
+
+extern fn Engine.wide(a: i64, b: u64, c: i8, d: u8) -> i32
+extern fn Engine.real(a: f32, b: f64) -> i32
+extern fn Engine.truth(a: bool) -> i32
+extern fn Engine.maybe(a: i32?, b: text?) -> i32
+extern fn Engine.many(a: [i32], b: [text]) -> i32
+extern fn Engine.fixed(a: [u16; 3]) -> i32
+extern fn Engine.shaped(a: Spot, b: Thing) -> i32
+extern fn Engine.kept(a: store<Spot>) -> i32
+
+fn main() -> i32 {
+    return 0
+}
+KEST
+: >"$scratch"/hostile/kinds-handed
+for seed in 1 2 3 4 5 6 7 8; do
+    if ! $kest hostile "$scratch"/hostile/kinds.kest "$seed" \
+            >"$scratch"/hostile/kinds-$seed.kest 2>/dev/null </dev/null ||
+       ! $kest check "$scratch"/hostile/kinds-$seed.kest \
+            >/dev/null 2>&1 </dev/null; then
+        complain "hostile: seed $seed wrote a file with a door of some kind \
+that does not check"
+    fi
+    cat "$scratch"/hostile/kinds-$seed.kest >>"$scratch"/hostile/kinds-handed
+done
+for handed in -9223372036854775808 18446744073709551615 -128 255 none true \
+    false '(0.0 / 0.0)' 5.0e-324 1.0e-45 'Engine.many([' 'Engine.fixed([' \
+    'Spot(' Thing.Nothing Thing.Some Thing.Named '\u{0}' \
+    '`Engine.kept` takes what a program cannot make'; do
+    if ! grep -qF -e "$handed" "$scratch"/hostile/kinds-handed; then
+        complain "hostile: no door was handed \`$handed\`"
+    fi
+done
+if grep -qE '^ +Engine[.]kept[(]' "$scratch"/hostile/kinds-handed; then
+    complain "hostile: a door taking a store was called with one made of \
+nothing"
+fi
 if $kest debug --json examples/embed.kest >"$scratch"/hostile/debug \
         2>&1 </dev/null ||
    ! python3 -c '
