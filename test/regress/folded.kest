@@ -1,0 +1,126 @@
+// Guards against a constant worked out by the compiler answering other than
+// the machine. Comparisons of whole numbers, floats and text, the bitwise
+// operators, `!` and the bits of an `f32` each fold where they are written,
+// and none of them had been asked to: each is held here to the same
+// arithmetic done while running on values the compiler cannot see.
+
+module test.regress.folded
+
+const LESS: bool = 3 < 4
+const AT_MOST: bool = 4 <= 4
+const MORE: bool = 3 > 4
+const AT_LEAST: bool = 3 >= 4
+const OTHER: bool = 3 != 4
+const NOT: bool = !LESS
+const BOTH: bool = LESS && MORE
+const EITHER: bool = LESS || MORE
+
+const U_LESS: bool = u32(4000000000) < u32(5)
+const U_MORE: bool = u32(4000000000) > u32(5)
+const U_AT_MOST: bool = u32(5) <= u32(5)
+const U_AT_LEAST: bool = u32(4) >= u32(4000000000)
+
+const F_LESS: bool = 1.5 < 2.5
+const F_AT_MOST: bool = 2.5 <= 2.5
+const F_MORE: bool = 1.5 > 2.5
+const F_AT_LEAST: bool = 1.5 >= 2.5
+const F_SAME: bool = 2.5 == 2.5
+const F_OTHER: bool = 1.5 != 2.5
+
+const T_SAME: bool = "abc" == "abc"
+const T_OTHER: bool = "abc" != "abd"
+const T_LESS: bool = "abc" < "abd"
+const T_AT_MOST: bool = "abd" <= "abc"
+const T_MORE: bool = "b" > "abc"
+const T_AT_LEAST: bool = "abc" >= "abc"
+
+const AND: i32 = 12 & 10
+const OR: i32 = 12 | 10
+const XOR: i32 = 12 ^ 10
+
+const BITS: u32 = bits(f32(1.5))
+const FLOAT: f32 = float(u32(1069547520))
+
+fn seen(n: i32) -> i32 {
+    return n
+}
+
+fn seen_u(n: u32) -> u32 {
+    return n
+}
+
+fn seen_f(x: f64) -> f64 {
+    return x
+}
+
+fn seen_t(s: text) -> text {
+    return s
+}
+
+fn main() -> i32 {
+    let three = seen(3)
+    let four = seen(4)
+    if LESS != three < four || AT_MOST != four <= four {
+        return 1
+    }
+    if MORE != three > four || AT_LEAST != three >= four {
+        return 2
+    }
+    if OTHER != (three != four) || NOT != !(three < four) {
+        return 3
+    }
+    if BOTH != (three < four && three > four) {
+        return 4
+    }
+    if EITHER != (three < four || three > four) {
+        return 5
+    }
+    let big = seen_u(u32(4000000000))
+    let five = seen_u(u32(5))
+    let small = seen_u(u32(4))
+    if U_LESS != big < five || U_MORE != big > five {
+        return 6
+    }
+    if U_AT_MOST != five <= five || U_AT_LEAST != small >= big {
+        return 7
+    }
+    let low = seen_f(1.5)
+    let high = seen_f(2.5)
+    if F_LESS != low < high || F_AT_MOST != high <= high {
+        return 8
+    }
+    if F_MORE != low > high || F_AT_LEAST != low >= high {
+        return 9
+    }
+    if F_SAME != (high == high) || F_OTHER != (low != high) {
+        return 10
+    }
+    let abc = seen_t("abc")
+    let abd = seen_t("abd")
+    let b = seen_t("b")
+    if T_SAME != (abc == abc) || T_OTHER != (abc != abd) {
+        return 11
+    }
+    if T_LESS != abc < abd || T_AT_MOST != abd <= abc {
+        return 12
+    }
+    if T_MORE != b > abc || T_AT_LEAST != abc >= abc {
+        return 13
+    }
+    let twelve = seen(12)
+    let ten = seen(10)
+    if AND != twelve & ten || OR != twelve | ten {
+        return 14
+    }
+    if XOR != twelve ^ ten {
+        return 15
+    }
+    let half = f32(seen_f(1.5))
+    if BITS != bits(half) || BITS != u32(1069547520) {
+        return 16
+    }
+    if FLOAT != float(seen_u(u32(1069547520))) || FLOAT != f32(1.5) {
+        return 17
+    }
+    return 0
+}
