@@ -116,6 +116,7 @@ static const char *PROGRAM =
     "    io.print(\"{total} {inside(outers, 0, 2)} {many(manys, 0, 1, 2)}\")\n"
     "    io.print(\"{careful(total)} {heaped(total)} {worked(total)}\")\n"
     "    io.print(\"{guarded(total)} {stores(total)} {spelled(total)}\")\n"
+    "    io.print(\"{called(total)} {handed(calm, total)}\")\n"
     "    return total % 7\n"
     "}\n"
     "\n"
@@ -179,6 +180,15 @@ static const char *PROGRAM =
     "    let words: [i32] = array()\n"
     "    push(words, n)\n"
     "    return len(text(bytes)) + len(words)\n"
+    "}\n"
+    "\n"
+    "fn called(n: i32) -> i32 {\n"
+    "    let f = calm\n"
+    "    return n + f(n)\n"
+    "}\n"
+    "\n"
+    "fn handed(f: fn(i32) -> i32, n: i32) -> i32 {\n"
+    "    return n + f(n)\n"
     "}\n";
 
 // Whether the module is held, and if not, whether what was said carries this
@@ -706,6 +716,77 @@ int main(int argc, char **argv) {
             }
             chunk->code[loaded + 1] = low;
             chunk->code[loaded + 2] = high;
+        }
+    }
+    // A function value that is known exactly, called as what it is not:
+    // `called` keeps the constant that is `calm` and calls it, and the
+    // constant is made `made` instead, which takes the one slot `calm` does
+    // and gives two. A function the module has and a call as deep as
+    // before, so only the walk of what each slot holds can tell.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t kept = 0;
+        int64_t calm = -1;
+        int64_t made = -1;
+        for (uint32_t f = 0; f < build->module.count; f++) {
+            const char *wrote = build->module.functions[f]->wrote;
+            if (wrote != NULL && strcmp(wrote, "refused.calm") == 0) {
+                calm = (int64_t)f;
+            } else if (wrote != NULL && strcmp(wrote, "refused.made") == 0) {
+                made = (int64_t)f;
+            }
+        }
+        uint32_t which = UINT32_MAX;
+        if (first_with(&build->module, "store.k", 1, false, "refused.called",
+                       &chunk, &kept)) {
+            which = (uint32_t)(chunk->code[kept + 3] |
+                               (chunk->code[kept + 4] << 8));
+        }
+        if (which >= (chunk == NULL ? 0 : chunk->constant_count) ||
+            chunk->constant_classes[which] != KEST_CONST_FN ||
+            chunk->constants[which].integer != calm || made < 0) {
+            printf("refuse: no `calm` kept in `called`\n");
+            missed++;
+        } else {
+            chunk->constants[which].integer = made;
+            if (refused_saying(build, "K0411",
+                               "calls a function taking 1 and giving 2 as "
+                               "one taking 1 and giving 1")) {
+                refused++;
+            } else {
+                printf("refuse: `made` called as a function giving one slot "
+                       "was held\n");
+                missed++;
+            }
+            chunk->constants[which].integer = calm;
+        }
+    }
+    // And one handed over, which is only its type: `handed` calls `f` with
+    // one slot and takes one back, and the call is written handing over two
+    // and taking back two. The stack ends as deep either way, so only the
+    // type the function was handed over as can tell.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        if (!first_with(&build->module, "call.value", 0, false,
+                        "refused.handed", &chunk, &at) ||
+            chunk->code[at + 1] != 1 || chunk->code[at + 3] != 1) {
+            printf("refuse: no call of `f` in `handed`\n");
+            missed++;
+        } else {
+            chunk->code[at + 1] = 2;
+            chunk->code[at + 3] = 2;
+            if (refused_saying(build, "K0411",
+                               "hands over 2 slot(s) to a function that "
+                               "takes 1")) {
+                refused++;
+            } else {
+                printf("refuse: a function taking one slot handed two was "
+                       "held\n");
+                missed++;
+            }
+            chunk->code[at + 1] = 1;
+            chunk->code[at + 3] = 1;
         }
     }
     if (!refused_with(build, NULL)) {
