@@ -6711,6 +6711,27 @@ if [ -z "$debug_wrong" ]; then
         esac
     done
 fi
+# And a line with a call on it, stepped from both ways: `next` carries on while
+# the machine is deeper than it was, so it goes over `counted` to the line
+# after, and `step` stops in `counted` at its first line. Every step above was
+# from a line with no call on it, where the two cannot be told apart.
+if [ -z "$debug_wrong" ]; then
+    for how in next step; do
+        printf 'break 10\nrun\n%s\nquit\n' "$how" |
+            "$kest" debug "$scratch"/stopping/stopping.kest \
+                >"$scratch"/stopping/"$how"-said 2>&1
+    done
+    case "$(cat "$scratch"/stopping/next-said)" in
+    *"stopped at "*"stopping.kest:10:"*"in main"*"stopped at "*"stopping.kest:13:"*"in main"*) ;;
+    *) debug_wrong="\`next\` from a line with a call on it did not go over the \
+call to the line after" ;;
+    esac
+    case "$(cat "$scratch"/stopping/step-said)" in
+    *"stopped at "*"stopping.kest:10:"*"in main"*"stopped at "*"stopping.kest:2:"*"in counted"*) ;;
+    *) debug_wrong="\`step\` from a line with a call on it did not stop in what \
+it called" ;;
+    esac
+fi
 if [ -n "$debug_wrong" ]; then
     complain "debug: a machine stopped and asked about: $debug_wrong"
     sed 's/^/    /' "$scratch"/stopping/said | head -8
