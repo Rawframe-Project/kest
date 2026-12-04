@@ -1957,7 +1957,7 @@ fi
 # and a set that wrote itself as one it did not equal. Both engines refuse the
 # read with `K0668` in one sentence, and so does the machine for a truth read
 # through an address worked out while running, where it is not told whose
-# memory that is.
+# memory that is, and for a truth a case of an enum carries.
 unmade_said="no truth or set that is no value was read from a lend"
 cat >"$work"/unmade.kest <<'PROGRAM'
 module unmade
@@ -1967,11 +1967,17 @@ flags Mood: u8 {
     Tired
 }
 
+enum Held {
+    Empty
+    Holding(bool)
+}
+
 struct Sense {
     seen: [bool; 2]
     up: bool
     mood: Mood
     maybe: bool?
+    held: Held
 }
 
 fn glanced(senses: [Sense], at: i32) -> i32 {
@@ -2021,6 +2027,9 @@ typedef struct {
     unsigned char mood;
     // What the optional holds, and then whether it holds it.
     unsigned char maybe[2];
+    // Which case, and then what that case carries.
+    int32_t held;
+    unsigned char holding[4];
 } Sense;
 
 // The line of the report with the code in it after reading `senses`, or NULL
@@ -2078,16 +2087,19 @@ int main(int argc, char **argv) {
     // the machine reads without being told whose memory it is. The last is
     // the whole element read at once, so the truth that is no value is one
     // of a run inside the struct and not a field asked for on its own, and
-    // after it an optional holding a truth that says it holds it with 2.
-    const Sense wrong[5] = {{{0, 1}, 2, 1, {0, 0}},
-                            {{0, 1}, 1, 255, {0, 0}},
-                            {{0, 2}, 1, 1, {0, 0}},
-                            {{0, 2}, 1, 1, {0, 0}},
-                            {{0, 1}, 1, 1, {1, 2}}};
-    const char *readers[5] = {"unmade.felt", "unmade.felt", "unmade.glanced",
+    // after it an optional holding a truth that says it holds it with 2,
+    // and a case carrying a truth of 2.
+    const Sense wrong[6] = {{{0, 1}, 2, 1, {0, 0}, 0, {0}},
+                            {{0, 1}, 1, 255, {0, 0}, 0, {0}},
+                            {{0, 2}, 1, 1, {0, 0}, 0, {0}},
+                            {{0, 2}, 1, 1, {0, 0}, 0, {0}},
+                            {{0, 1}, 1, 1, {1, 2}, 0, {0}},
+                            {{0, 1}, 1, 1, {0, 0}, 1, {2}}};
+    const char *readers[6] = {"unmade.felt", "unmade.felt",
+                              "unmade.glanced", "unmade.whole",
                               "unmade.whole", "unmade.whole"};
     int same = 1;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         char *compiled = refused(argv[1], true, readers[i], wrong[i]);
         char *machine = refused(argv[1], false, readers[i], wrong[i]);
         printf("compiled %s", compiled == NULL ? "ran\n" : compiled);
@@ -2115,10 +2127,11 @@ else
     unmaking=$(KEST_LIB=lib/ "$work"/unmade "$work"/unmade.kest 2>&1 </dev/null)
     unmaking_was=$?
     case "$unmaking" in
-    *"compiled "*"\`bool\` here holds 2, which is neither true nor false"*"machine "*"compiled "*"\`Mood\` here holds 255, which has bits it has no names for"*"machine "*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"an optional here says whether it holds something with 2"*"machine "*"an optional here says whether it holds something with 2"*)
+    *"compiled "*"\`bool\` here holds 2, which is neither true nor false"*"machine "*"compiled "*"\`Mood\` here holds 255, which has bits it has no names for"*"machine "*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"an optional here says whether it holds something with 2"*"machine "*"an optional here says whether it holds something with 2"*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*)
         unmade_said="a truth of 2, a set with bits no name covers and an \
 optional that says it holds something with 2 lent, each refused in one \
-sentence by both engines, through an address and in a whole element too"
+sentence by both engines, through an address, in a whole element and in \
+what a case carries too"
         if [ "$unmaking_was" -ne 0 ]; then
             echo "    a truth or a set that is no value was said two ways: \
 $(printf '%s' "$unmaking" | tr '\n' ' ')" >>"$said"
