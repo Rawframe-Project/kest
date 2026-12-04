@@ -115,6 +115,7 @@ static const char *PROGRAM =
     "    let manys: [Many] = array()\n"
     "    io.print(\"{total} {inside(outers, 0, 2)} {many(manys, 0, 1, 2)}\")\n"
     "    io.print(\"{careful(total)} {heaped(total)} {worked(total)}\")\n"
+    "    io.print(\"{guarded(total)}\")\n"
     "    return total % 7\n"
     "}\n"
     "\n"
@@ -148,6 +149,18 @@ static const char *PROGRAM =
     "        let zs: [i32] = array()\n"
     "        push(zs, n)\n"
     "        total = zs[0]\n"
+    "    }\n"
+    "    return total\n"
+    "}\n"
+    "\n"
+    "fn guarded(n: i32) -> i32 {\n"
+    "    let total = 0\n"
+    "    if n > 0 {\n"
+    "        scratch {\n"
+    "            let zs: [i32] = array()\n"
+    "            push(zs, n)\n"
+    "            total = zs[0]\n"
+    "        }\n"
     "    }\n"
     "    return total\n"
     "}\n";
@@ -535,6 +548,52 @@ int main(int argc, char **argv) {
                 missed++;
             }
             memcpy(chunk->code + at, was, 3);
+        }
+    }
+    // Two ways into the middle of a block of working memory: the jump past
+    // `guarded`'s `if` landed just after its `scratch`, so the instruction
+    // there is reached with the block open by one way and not by the other.
+    // Every instruction is what it says it is and the stack is as deep both
+    // ways, so only the walk of the blocks can tell.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t opened = 0;
+        uint32_t jump = UINT32_MAX;
+        uint32_t operand = 0;
+        if (first_with(&build->module, "scratch", 0, false, "refused.guarded",
+                       &chunk, &opened)) {
+            for (uint32_t i = 0; jump == UINT32_MAX && i < opened;
+                 i += kest_op_wide(chunk->code[i])) {
+                for (uint32_t k = 0; k < 5; k++) {
+                    if (kest_instructions[chunk->code[i]].is[k] ==
+                        KEST_OPERAND_FORWARD) {
+                        jump = i;
+                        operand = k;
+                        break;
+                    }
+                }
+            }
+        }
+        if (jump == UINT32_MAX) {
+            printf("refuse: no jump past the block in `guarded`\n");
+            missed++;
+        } else {
+            uint32_t place = jump + 1 + 2 * operand;
+            uint8_t low = chunk->code[place];
+            uint8_t high = chunk->code[place + 1];
+            uint32_t inside = opened + kest_op_wide(chunk->code[opened]) -
+                              (jump + kest_op_wide(chunk->code[jump]));
+            chunk->code[place] = (uint8_t)(inside & 0xFF);
+            chunk->code[place + 1] = (uint8_t)(inside >> 8);
+            if (refused_saying(build, "K0411", "where another way arrives")) {
+                refused++;
+            } else {
+                printf("refuse: a jump into a block of working memory was "
+                       "held\n");
+                missed++;
+            }
+            chunk->code[place] = low;
+            chunk->code[place + 1] = high;
         }
     }
     if (!refused_with(build, NULL)) {
