@@ -6704,6 +6704,45 @@ if [ -z "$debug_wrong" ]; then
     *) debug_wrong="a command past the most a command may be was not refused" ;;
     esac
 fi
+# And everything the conversation says back when asked what it cannot do:
+# `help`, a `break` with no line or a line nothing came from, a step and the
+# frames before anything runs, a word it does not know, a second `run`, a
+# name the body does not have. A float and a truth said as values, and a run
+# that ends in a refusal, which is reported and leaves nothing running.
+if [ -z "$debug_wrong" ]; then
+    cat > "$scratch"/stopping/wording.kest <<'KEST'
+fn halved(x: f64, on: bool) -> f64 {
+    if on {
+        return x / 2.0
+    }
+    return x
+}
+
+fn broken(at: i32) -> i32 {
+    let xs = [1, 2]
+    return xs[at]
+}
+
+fn main() -> i32 {
+    let half = halved(5.0, true)
+    if half != 2.5 {
+        return 1
+    }
+    return broken(7)
+}
+KEST
+    printf '%s\n' help '' break 'break 99' next where locals frobnicate \
+        'break 2' run run locals 'locals nosuch' continue continue where \
+        locals quit >"$scratch"/stopping/wording-asking
+    "$kest" debug "$scratch"/stopping/wording.kest \
+        <"$scratch"/stopping/wording-asking \
+        >"$scratch"/stopping/wording-said 2>&1
+    case "$(cat "$scratch"/stopping/wording-said)" in
+    *"break <line>   stop where that line is run"*"\`break\` wants a line"*"no instruction came from line 99"*"nothing is running: \`run\` first"*"nothing is running"*"nothing is running"*"\`frobnicate\` is not a word here"*"stopped at "*"wording.kest:2:"*"it is already running"*"x "*"slot 0  5"*"on "*"slot 1  true"*"no name here is that"*"K0604"*"the program stopped and did not finish"*"nothing is running: \`run\` first"*"nothing is running"*"nothing is running"*) ;;
+    *) debug_wrong="what the conversation says when asked what it cannot do, \
+or a float, a truth or a refusal, was not said" ;;
+    esac
+fi
 # And a line that is not one: `4x` was line 4, and so was 2^32 + 4, because the
 # number was read as far as it was digits and wrapped where a line number
 # does. Line 4 is the one the breakpoint above stops at, so either would have
