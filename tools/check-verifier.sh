@@ -114,7 +114,7 @@ static const char *PROGRAM =
     "    let outers: [Outer] = array()\n"
     "    let manys: [Many] = array()\n"
     "    io.print(\"{total} {inside(outers, 0, 2)} {many(manys, 0, 1, 2)}\")\n"
-    "    io.print(\"{careful(total)} {heaped(total)}\")\n"
+    "    io.print(\"{careful(total)} {heaped(total)} {worked(total)}\")\n"
     "    return total % 7\n"
     "}\n"
     "\n"
@@ -140,6 +140,16 @@ static const char *PROGRAM =
     "    let ys: [i32] = array()\n"
     "    push(ys, n)\n"
     "    return ys[0]\n"
+    "}\n"
+    "\n"
+    "fn worked(n: i32) -> i32 {\n"
+    "    let total = 0\n"
+    "    scratch {\n"
+    "        let zs: [i32] = array()\n"
+    "        push(zs, n)\n"
+    "        total = zs[0]\n"
+    "    }\n"
+    "    return total\n"
     "}\n";
 
 // Whether the module is held, and if not, whether what was said carries this
@@ -153,6 +163,22 @@ static bool refused_with(KestBuild *build, const char *code) {
     }
     for (uint32_t i = 0; i < said.count; i++) {
         if (strcmp(said.items[i].code, code) == 0) {
+            return !held;
+        }
+    }
+    return false;
+}
+
+// The same, and what was said with that code carries these words.
+static bool refused_saying(KestBuild *build, const char *code,
+                           const char *words) {
+    KestDiags said;
+    kest_diags_init(&said, build->arena);
+    bool held = kest_module_prove(&build->module, build->arena, &said);
+    for (uint32_t i = 0; i < said.count; i++) {
+        if (strcmp(said.items[i].code, code) == 0 &&
+            said.items[i].message != NULL &&
+            strstr(said.items[i].message, words) != NULL) {
             return !held;
         }
     }
@@ -463,6 +489,52 @@ int main(int argc, char **argv) {
             }
             chunk->code[at + 1] = low;
             chunk->code[at + 2] = high;
+        }
+    }
+    // A block of working memory closed where it was opened, and opened where
+    // it was closed: `worked`'s `scratch` written as `unscratch` closes a
+    // block nothing opened, and its `unscratch` written as `scratch` leaves
+    // with one open. Both name one slot and the stack is the same either way,
+    // so only the walk of the blocks can tell. The first is pointed at `n`,
+    // which holds a number, because the slot `scratch` would have written
+    // holds nothing yet and that would be refused first.
+    {
+        uint8_t scratch = 0;
+        uint8_t unscratch = 0;
+        while (scratch < 255 && strcmp(kest_op_name(scratch), "scratch") != 0) {
+            scratch++;
+        }
+        while (unscratch < 255 &&
+               strcmp(kest_op_name(unscratch), "unscratch") != 0) {
+            unscratch++;
+        }
+        const char *swapped[2] = {"scratch", "unscratch"};
+        const uint8_t into[2] = {unscratch, scratch};
+        const char *saying[2] = {"nothing opened", "leaves with"};
+        for (uint32_t s = 0; s < 2; s++) {
+            KestChunk *chunk = NULL;
+            uint32_t at = 0;
+            if (!first_with(&build->module, swapped[s], 0, false,
+                            "refused.worked", &chunk, &at)) {
+                printf("refuse: no `%s` in `worked`\n", swapped[s]);
+                missed++;
+                continue;
+            }
+            uint8_t was[3];
+            memcpy(was, chunk->code + at, 3);
+            chunk->code[at] = into[s];
+            if (s == 0) {
+                chunk->code[at + 1] = 0;
+                chunk->code[at + 2] = 0;
+            }
+            if (refused_saying(build, "K0411", saying[s])) {
+                refused++;
+            } else {
+                printf("refuse: `%s` written as `%s` was held\n", swapped[s],
+                       kest_op_name(into[s]));
+                missed++;
+            }
+            memcpy(chunk->code + at, was, 3);
         }
     }
     if (!refused_with(build, NULL)) {
