@@ -4524,6 +4524,17 @@ K0201|fn main() -> i32 {\n    let v: [i32; "a"] = [1]\n    return v[0]\n}|write 
 K0207|fn main() -> i32 {\n    let s = "a{}b"\n    return len(s)\n}|write what fills it
 K0310|fn main() -> i32 {\n    let a: i32 = 1\n    let b: i32?? = a\n    if let inner = b {\n        if let n = inner {\n            return n\n        }\n    }\n    return 0\n}|a value becomes an optional once
 K0310|fn main() -> i32 {\n    let n = 1\n    room(n, 8)\n    return 0\n}|`room` makes room in an array or a store
+K0310|fn main() -> i32 {\n    let s: store<i32> = store(1.5)\n    return 0\n}|a count is an integer, found `f32`
+K0310|fn main() -> i32 {\n    let t = "abc"\n    let at = "x"\n    let s = slice(t, at, 1)\n    return len(s)\n}|`from` expects `i32`, found `text`
+K0310|fn main() -> i32 {\n    let t = "abc"\n    let at = "x"\n    let s = rest(t, at)\n    return len(s)\n}|`at` expects `i32`, found `text`
+K0310|fn main() -> i32 {\n    let t = "abc"\n    let n = 1\n    if matches(t, 0, n) {\n        return 1\n    }\n    return 0\n}|`needle` expects `text`, found `i32`
+K0310|fn main() -> i32 {\n    let t = "abc"\n    let at = "x"\n    if matches(t, at, "b") {\n        return 1\n    }\n    return 0\n}|`at` expects `i32`, found `text`
+K0314|fn main() -> i32 {\n    let a = true << 1\n    return 0\n}|`<<` does not apply to `bool`
+K0314|fn main() -> i32 {\n    let xs: [i32] = array()\n    let ys: [i32] = array()\n    if xs == ys {\n        return 1\n    }\n    return 0\n}|`==` does not apply to `[i32]`
+K0314|fn main() -> i32 {\n    let a = true % true\n    return 0\n}|`%` does not apply to `bool`
+K0314|fn main() -> i32 {\n    let a = true\n    a += true\n    return 0\n}|`+=` does not apply to `bool`
+K0344|fn main() -> i32 {\n    let b = '\\u{e9}'\n    return i32(b)\n}|a byte literal holds one byte
+K0367|fn each(xs: [i32], body: block(i32)) {\n    for x in xs {\n        body(x)\n    }\n}\n\nfn main() -> i32 {\n    let f = each\n    return 0\n}|`each` takes a block, so it is written into where it is called
 REFUSED
 
 # A `[T; N]` a literal makes too big, which is said at the literal, and what is
