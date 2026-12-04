@@ -8549,6 +8549,72 @@ if [ "$renamed" != "yes" ]; then
     complain "lsp: a rename across files: $renamed"
 fi
 
+# And a rename in a project that does not build. What a file with a mistake in
+# it names cannot be known, so an edit made without it may leave one place
+# naming the old word: the rename is refused, saying why.
+mkdir -p "$scratch"/unbuilt/src
+printf 'project unbuilt\nsource src\n' >"$scratch"/unbuilt/kest.project
+cat >"$scratch"/unbuilt/src/main.kest <<'KEST'
+module main
+
+import shape
+
+fn main() -> i32 {
+    return shape.side(2) - 2
+}
+KEST
+cat >"$scratch"/unbuilt/src/shape.kest <<'KEST'
+module shape
+
+fn side(n: i32) -> i32 {
+    return n
+}
+KEST
+cat >"$scratch"/unbuilt/src/broken.kest <<'KEST'
+module broken
+
+import shape
+
+fn wrong() -> bool {
+    return shape.side(1)
+}
+KEST
+unbuilt=$(python3 - "$kest" "$scratch"/unbuilt/src/main.kest <<'PY'
+import json, os, subprocess, sys
+
+kest, path = sys.argv[1], os.path.abspath(sys.argv[2])
+text = open(path).read()
+uri = "file://" + path
+where = {"textDocument": {"uri": uri},
+         "position": {"line": 5, "character": 18}}
+body = b""
+for one in (
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        {"jsonrpc": "2.0", "method": "textDocument/didOpen",
+         "params": {"textDocument": {"uri": uri, "languageId": "kest",
+                                     "version": 1, "text": text}}},
+        {"jsonrpc": "2.0", "id": 2, "method": "textDocument/rename",
+         "params": dict(where, newName="edge")}):
+    written = json.dumps(one).encode()
+    body += b"Content-Length: %d\r\n\r\n" % len(written) + written
+out = subprocess.run([kest, "lsp"], input=body, capture_output=True).stdout
+heard = {}
+for chunk in out.split(b"Content-Length: ")[1:]:
+    one = json.loads(chunk.split(b"\r\n\r\n", 1)[1])
+    if "id" in one:
+        heard[one["id"]] = one
+error = heard.get(2, {}).get("error", {})
+if error.get("code") != -32803 or "does not build" not in error.get(
+        "message", ""):
+    print("it was answered %s" % json.dumps(heard.get(2)))
+else:
+    print("yes")
+PY
+)
+if [ "$unbuilt" != "yes" ]; then
+    complain "lsp: a rename in a project that does not build: $unbuilt"
+fi
+
 # And two open files, one importing the other, over a module that does not
 # build. Each open file's list is its own build's to send: the one in between
 # is told on its own import line that the module does not build, and a build
