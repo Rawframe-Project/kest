@@ -6855,7 +6855,9 @@ esac
 # loop, the frames and a frame's variables asked for, stepped, carried on to the
 # end, and a file that does not compile launched too. What it holds is what an
 # editor shows: where it stopped, what a body called its slots, what the program
-# wrote, what `main` answered, and a launch that cannot run saying so.
+# wrote, what `main` answered, and a launch that cannot run saying so. And
+# what it answers when asked what it cannot do, where `stepIn` and `stepOut`
+# stop, and a program refused while running, which says why and ends with 1.
 mkdir -p "$scratch"/adapting
 cat > "$scratch"/adapting/walk.kest <<'KEST'
 import std.io
@@ -6882,6 +6884,16 @@ fn main() -> i32 {
     return missing(1)
 }
 KEST
+cat > "$scratch"/adapting/failing.kest <<'KEST'
+fn picked(at: i32) -> i32 {
+    let xs = [1, 2]
+    return xs[at]
+}
+
+fn main() -> i32 {
+    return picked(7)
+}
+KEST
 adapted=$(timeout 300 python3 - "$kest" "$scratch"/adapting <<'PYEOF_DAP'
 import json
 import subprocess
@@ -6891,8 +6903,9 @@ command = sys.argv[1]
 room = sys.argv[2]
 
 
-def session(program, lines):
-    """Everything the adapter said over one launch, in the order it said it."""
+def talk():
+    """An adapter started, everything it says kept in the order it said it,
+    and the ways to ask it something, wait for an answer and leave."""
     adapter = subprocess.Popen([command, "dap"], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE)
     heard = []
@@ -6941,6 +6954,12 @@ def session(program, lines):
 
     ask("initialize", {"adapterID": "kest"})
     until("event", "initialized")
+    return heard, ask, until, leave
+
+
+def session(program, lines):
+    """Everything the adapter said over one launch, in the order it said it."""
+    heard, ask, until, leave = talk()
     ask("launch", {"program": program})
     launched = until("response", "launch")
     if launched is None or not launched["success"]:
@@ -6966,6 +6985,56 @@ def session(program, lines):
     until("event", "terminated")
     leave()
     return heard, frames, held
+
+
+def refused_then_stepped(program):
+    """What the adapter answers before anything is launched -- a step with
+    nothing to move, a launch with nothing named, a command it does not know --
+    and where `stepIn` and `stepOut` stop from `main`'s first line."""
+    heard, ask, until, leave = talk()
+    ask("next", {"threadId": 1})
+    early = until("response", "next")
+    ask("launch", {})
+    unnamed = until("response", "launch")
+    ask("frobnicate")
+    unknown = until("response", "frobnicate")
+    ask("launch", {"program": program})
+    until("response", "launch")
+    ask("setBreakpoints", {"source": {"path": program},
+                           "breakpoints": [{"line": 12}]})
+    until("response", "setBreakpoints")
+    ask("configurationDone")
+    until("event", "stopped")
+    ask("setBreakpoints", {"source": {"path": program}, "breakpoints": []})
+    until("response", "setBreakpoints")
+    # A step that ran the program to its end stopped nowhere, and there is
+    # no frame to ask about.
+    frames = []
+    for verb in ("stepIn", "stepOut"):
+        ask(verb, {"threadId": 1})
+        if until("event", "stopped") is None:
+            break
+        ask("stackTrace", {"threadId": 1})
+        frames.append(until("response", "stackTrace"))
+    leave()
+    frames += [None] * (2 - len(frames))
+    return [early, unnamed, unknown], frames[0], frames[1]
+
+
+def run_to_the_end(program):
+    """Everything the adapter said over a launch with no breakpoint."""
+    heard, ask, until, leave = talk()
+    ask("launch", {"program": program})
+    until("response", "launch")
+    ask("configurationDone")
+    until("event", "terminated")
+    leave()
+    return heard
+
+
+def innermost(frames):
+    listed = (frames or {}).get("body", {}).get("stackFrames") or [{}]
+    return listed[0]
 
 
 wrong = []
@@ -6998,9 +7067,37 @@ console = "".join(one["body"]["output"] for one in heard
                   if one.get("event") == "output")
 if not launch or launch[0]["success"] or "K0306" not in console:
     wrong.append("launched")
-sys.stdout.write(" ".join(wrong))
+answers, inside, outside = refused_then_stepped(room + "/walk.kest")
+said = [one.get("message", "") if one and not one["success"] else None
+        for one in answers]
+if said != ["nothing is running",
+            "`launch` names the program to run as `program`",
+            "this adapter does not do that"]:
+    wrong.append("refused")
+if (innermost(inside).get("line") != 4 or
+        not innermost(inside).get("name", "").startswith("counted") or
+        not innermost(outside).get("name", "").startswith("main")):
+    wrong.append("stepped")
+# A program the machine refuses while running: the editor's console says why,
+# and the program ends with 1 as it does at a terminal.
+heard = run_to_the_end(room + "/failing.kest")
+console = "".join(one["body"]["output"] for one in heard
+                  if one.get("event") == "output")
+ended = [one["body"]["exitCode"] for one in heard
+         if one.get("event") == "exited"]
+if "K0604" not in console or ended != [1]:
+    wrong.append("failed")
+# Said last, so a script that died part of the way through, with nothing
+# written, is not a conversation in which nothing went wrong.
+sys.stdout.write(" ".join(wrong + ["finished"]))
 PYEOF_DAP
 )
+case " $adapted " in
+*" finished "*) ;;
+*)
+    complain "dap: the conversation with the adapter did not run to its end"
+    ;;
+esac
 case " $adapted " in
 *" line "*)
     complain "dap: an editor was not stopped at the line its breakpoint is on"
@@ -7030,6 +7127,24 @@ case " $adapted " in
 *" launched "*)
     complain "dap: a program that does not compile was launched anyway, or \
 said nothing about why"
+    ;;
+esac
+case " $adapted " in
+*" refused "*)
+    complain "dap: a step before a launch, a launch naming nothing or a \
+command it does not know was not answered with why"
+    ;;
+esac
+case " $adapted " in
+*" stepped "*)
+    complain "dap: \`stepIn\` did not stop in what was called, or \`stepOut\` \
+did not stop back in what called it"
+    ;;
+esac
+case " $adapted " in
+*" failed "*)
+    complain "dap: a program refused while running did not say why on the \
+console or did not end with 1"
     ;;
 esac
 # A list in a message cut where a whole character ends. A name is any UTF-8,
