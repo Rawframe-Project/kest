@@ -2408,8 +2408,12 @@ static bool values_equal(const KestType *type, const KestValue *a,
 // goes on writing to after the lend was made, or a copy of one.
 #define NOT_A_TRUTH "`bool` here holds %lld, which is neither true nor false"
 #define NO_NAMES_FOR "`%s` here holds %llu, which has bits it has no names for"
+#define NOT_HELD_OR_NOT                                                        \
+    "an optional here says whether it holds something with %llu, which is "    \
+    "neither nought nor one"
 #define NOT_ITS_HELP                                                           \
-    "a truth is nought or one and a set is the bits it has names for, and "    \
+    "a truth is nought or one, a set is the bits it has names for and an "     \
+    "optional says whether it holds something with nought or one, and "        \
     "memory this machine did not write is the host's to get right"
 
 typedef struct {
@@ -2438,8 +2442,15 @@ static void unmade_in(const KestType *type, const KestValue *slots, uint32_t at,
             *found = (Unmade){type, (uint64_t)slots[at].integer, true};
         }
         return;
+    // And the byte after what it holds, which says whether it holds it: the
+    // same nought or one as a truth, read wherever the value is.
     case KEST_T_OPTIONAL:
         unmade_in(type->element, slots, at, found);
+        if (!found->found && type->element != NULL &&
+            (uint64_t)slots[at + type->element->slots].integer > 1) {
+            *found = (Unmade){
+                type, (uint64_t)slots[at + type->element->slots].integer, true};
+        }
         return;
     case KEST_T_FIXED: {
         uint32_t each = type->element == NULL || type->element->slots == 0
@@ -2500,6 +2511,9 @@ static bool in_a_lend(const KestRuntime *rt, const unsigned char *at) {
         if (unmade.found && unmade.type->tag == KEST_T_BOOL) {                 \
             fail(vmp, frame, instruction, "K0668", NOT_A_TRUTH,                \
                  (long long)unmade.held);                                      \
+        } else if (unmade.found && unmade.type->tag == KEST_T_OPTIONAL) {      \
+            fail(vmp, frame, instruction, "K0668", NOT_HELD_OR_NOT,            \
+                 (unsigned long long)unmade.held);                             \
         } else if (unmade.found) {                                             \
             fail(vmp, frame, instruction, "K0668", NO_NAMES_FOR,               \
                  kest_type_written(unmade.type) != NULL                        \
@@ -11093,6 +11107,17 @@ bool kest_native_unmade(KestRuntime *runtime, uint32_t offset, const char *set,
         said_here(runtime, where_from(runtime), where_asked(runtime, offset),
                   "K0668", NO_NAMES_FOR, set, held);
     }
+    kest_diags_suggest(runtime->diags, NOT_ITS_HELP);
+    return false;
+}
+
+bool kest_native_unheld(KestRuntime *runtime, uint32_t offset,
+                        unsigned long long held) {
+    if (runtime == NULL) {
+        return false;
+    }
+    said_here(runtime, where_from(runtime), where_asked(runtime, offset),
+              "K0668", NOT_HELD_OR_NOT, held);
     kest_diags_suggest(runtime->diags, NOT_ITS_HELP);
     return false;
 }

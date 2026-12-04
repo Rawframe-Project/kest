@@ -976,18 +976,19 @@ static void cases_last(KestMoveStep *steps, uint32_t first, uint32_t end) {
 // when the walk reaches them. NULL for no memory.
 // Whether a value of this type holds a piece whose bytes can spell what the
 // type has no value for, beside a tag, which every read of one looks at: a
-// truth is nought or one in a byte, and a set is the bits it has names for in
-// its width.
+// truth is nought or one in a byte, a set is the bits it has names for in
+// its width, and the byte that says whether an optional holds something is
+// nought or one as a truth is.
 static bool looked_at(const KestType *type) {
     if (type == NULL) {
         return false;
     }
     switch (type->tag) {
     case KEST_T_BOOL:
+    case KEST_T_OPTIONAL:
         return true;
     case KEST_T_FLAGS:
         return type->case_count < type->width;
-    case KEST_T_OPTIONAL:
     case KEST_T_FIXED:
         return looked_at(type->element);
     case KEST_T_STRUCT:

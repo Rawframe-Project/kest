@@ -627,6 +627,19 @@ static void held_to_its_type(Walk *walk, const KestType *type, uint32_t slot,
     }
 }
 
+// And the byte after what an optional holds, which says whether it holds it:
+// nought or one, held to that as a truth is.
+static void held_or_not(Walk *walk, uint32_t slot, uint32_t where) {
+    Where held;
+    at_stack(walk, held, slot);
+    say(walk->c, &walk->into->wrote,
+        "        if ((uint64_t)%s.integer > 1u) {\n"
+        "            return kest_native_unheld(rt, %u,\n"
+        "                (unsigned long long)%s.integer);\n"
+        "        }\n",
+        held, where, held);
+}
+
 // A whole value moved between memory and slots, by walking the type rather
 // than the flat list of pieces a layout carries. The machine has both walks
 // and picks between them -- a run of pieces for anything with no tag in it,
@@ -674,6 +687,9 @@ static uint16_t move_value(Walk *walk, const KestType *type, uint32_t slot,
             move_value(walk, type->element, slot, byte, reading, where);
         move_one(walk, KEST_L_HELD, slot + used,
                  byte + type->element->byte_size, reading);
+        if (reading) {
+            held_or_not(walk, (uint32_t)(slot + used), where);
+        }
         return (uint16_t)(used + 1);
     }
     if (type->tag != KEST_T_ENUM) {
@@ -3507,6 +3523,8 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "                         const char *type, long long tag);\n"
         "bool kest_native_unmade(KestRuntime *runtime, uint32_t offset,\n"
         "                        const char *set, unsigned long long held);\n"
+        "bool kest_native_unheld(KestRuntime *runtime, uint32_t offset,\n"
+        "                        unsigned long long held);\n"
         "const volatile int *kest_native_asking(KestRuntime *runtime);\n"
         "bool kest_call_body(KestRuntime *runtime, uint32_t which,\n"
         "                    KestValue *base, uint16_t handed,\n"

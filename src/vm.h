@@ -324,6 +324,11 @@ bool kest_native_no_case(KestRuntime *runtime, uint32_t offset,
 bool kest_native_unmade(KestRuntime *runtime, uint32_t offset, const char *set,
                         unsigned long long held);
 
+// And an optional whose byte that says whether it holds something is neither
+// nought nor one: `K0668` again, in the machine's words. Answers false.
+bool kest_native_unheld(KestRuntime *runtime, uint32_t offset,
+                        unsigned long long held);
+
 // The word that says whether the host has asked the machine to stop, read by a
 // body written in C every `KEST_TURNS_ASKED` times it goes round a `while`,
 // with a count of its own in between that nothing outside the body can see, so

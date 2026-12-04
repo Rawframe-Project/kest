@@ -660,8 +660,9 @@ bool kest_text(KestRuntime *runtime, const char *bytes, uint32_t length,
 //
 // What the program reads out of the block is held to its type where it is
 // read, because the host may go on writing to it: a tag with no case is
-// `K0651`, and a `bool` that is not nought or one, or a set with a bit none of
-// its names cover, is `K0668`.
+// `K0651`, and a `bool` that is not nought or one, a set with a bit none of
+// its names cover, or the byte after what an optional holds, which says
+// whether it holds it, when that is not nought or one, is `K0668`.
 KestValue kest_borrow(KestRuntime *runtime, void *data, uint32_t length,
                       const char *element, size_t size);
 

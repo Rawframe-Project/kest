@@ -320,6 +320,18 @@ fn seen(ups: [bool]) -> i32 no.alloc no.host deterministic {
     return many
 }
 
+// And an optional read out of a run, whose byte that says whether it holds
+// something is held to nought or one the same way, through a door of its own.
+fn held(maybes: [i32?]) -> i32 no.alloc no.host deterministic {
+    let many = 0
+    for maybe in maybes {
+        if let n = maybe {
+            many += n
+        }
+    }
+    return many
+}
+
 fn main() -> i32 {
     let counts: [i32] = array()
     for i in 0..4 {
