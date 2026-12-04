@@ -118,6 +118,18 @@ static void take_back(Lower *lower) {
     }
 }
 
+// Where the last instruction was written. An instruction that can refuse,
+// taken into the one after it, keeps its own origin: what the pair refuses
+// is said where it was written and not where its follower was, as the two
+// apart say it under `KEST_PLAIN` and in compiled C.
+static KestSpan written_last(const Lower *lower) {
+    KestSpan span = {0, 1};
+    if (lower->chunk->origin_count > 0) {
+        span.offset = lower->chunk->origins[lower->chunk->origin_count - 1];
+    }
+    return span;
+}
+
 // Whether the last thing written was `op` with one operand, nothing pointing
 // between, and what the operand is. A load of one slot and a constant of one
 // value are the two this is asked about: a run of slots cannot be the first
@@ -281,18 +293,20 @@ static void emit_store(Lower *lower, uint16_t slot, uint16_t size,
     uint16_t read_at = 0;
     if (size != 1 && fusing() &&
         index_ll_before(lower, size, &read_from, &read_at, &layout)) {
+        KestSpan read = written_last(lower);
         take_back(lower);
-        emit(lower, KEST_OP_INDEX_TO_LL, origin);
-        emit_u16(lower, layout, origin);
-        emit_u16(lower, slot, origin);
-        emit_u16(lower, read_from, origin);
-        emit_u16(lower, read_at, origin);
+        emit(lower, KEST_OP_INDEX_TO_LL, read);
+        emit_u16(lower, layout, read);
+        emit_u16(lower, slot, read);
+        emit_u16(lower, read_from, read);
+        emit_u16(lower, read_at, read);
         if (size + 2u > lower->chunk->fused_slots) {
             lower->chunk->fused_slots = (uint16_t)(size + 2u);
         }
         return;
     }
     if (size != 1 && fusing() && index_before(lower, size, &layout)) {
+        KestSpan read = written_last(lower);
         take_back(lower);
         // And the run and the index it was read by, where both are locals
         // nothing points between: every `let one = world[at]`.
@@ -300,19 +314,19 @@ static void emit_store(Lower *lower, uint16_t slot, uint16_t size,
         uint16_t at = 0;
         if (two_locals_before(lower, &holds, &at)) {
             take_back(lower);
-            emit(lower, KEST_OP_INDEX_TO_LL, origin);
-            emit_u16(lower, layout, origin);
-            emit_u16(lower, slot, origin);
-            emit_u16(lower, holds, origin);
-            emit_u16(lower, at, origin);
+            emit(lower, KEST_OP_INDEX_TO_LL, read);
+            emit_u16(lower, layout, read);
+            emit_u16(lower, slot, read);
+            emit_u16(lower, holds, read);
+            emit_u16(lower, at, read);
             if (size + 2u > lower->chunk->fused_slots) {
                 lower->chunk->fused_slots = (uint16_t)(size + 2u);
             }
             return;
         }
-        emit(lower, KEST_OP_INDEX_TO, origin);
-        emit_u16(lower, layout, origin);
-        emit_u16(lower, slot, origin);
+        emit(lower, KEST_OP_INDEX_TO, read);
+        emit_u16(lower, layout, read);
+        emit_u16(lower, slot, read);
         if (size > lower->chunk->fused_slots) {
             lower->chunk->fused_slots = size;
         }

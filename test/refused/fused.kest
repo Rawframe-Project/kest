@@ -1,0 +1,21 @@
+// Refused with K0604. Guards against an index read straight into a local
+// being said where the `let` is: fused with the store, the read took the
+// store's origin, and the same program said another column under KEST_PLAIN.
+
+module test.refused.fused
+
+struct Two {
+    a: i32
+    b: i32
+}
+
+fn twos() -> [Two] {
+    return [Two(1, 2)]
+}
+
+fn main() -> i32 {
+    let all = twos()
+    let at = 5
+    let one = all[at]
+    return one.a
+}
