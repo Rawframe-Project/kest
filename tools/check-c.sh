@@ -1971,6 +1971,7 @@ struct Sense {
     seen: [bool; 2]
     up: bool
     mood: Mood
+    maybe: bool?
 }
 
 fn glanced(senses: [Sense], at: i32) -> i32 {
@@ -2018,6 +2019,8 @@ typedef struct {
     unsigned char seen[2];
     unsigned char up;
     unsigned char mood;
+    // What the optional holds, and then whether it holds it.
+    unsigned char maybe[2];
 } Sense;
 
 // The line of the report with the code in it after reading `senses`, or NULL
@@ -2074,15 +2077,17 @@ int main(int argc, char **argv) {
     // The third is read through an address worked out while running, which
     // the machine reads without being told whose memory it is. The last is
     // the whole element read at once, so the truth that is no value is one
-    // of a run inside the struct and not a field asked for on its own.
-    const Sense wrong[4] = {{{0, 1}, 2, 1},
-                            {{0, 1}, 1, 255},
-                            {{0, 2}, 1, 1},
-                            {{0, 2}, 1, 1}};
-    const char *readers[4] = {"unmade.felt", "unmade.felt", "unmade.glanced",
-                              "unmade.whole"};
+    // of a run inside the struct and not a field asked for on its own, and
+    // after it an optional holding a truth that says it holds it with 2.
+    const Sense wrong[5] = {{{0, 1}, 2, 1, {0, 0}},
+                            {{0, 1}, 1, 255, {0, 0}},
+                            {{0, 2}, 1, 1, {0, 0}},
+                            {{0, 2}, 1, 1, {0, 0}},
+                            {{0, 1}, 1, 1, {1, 2}}};
+    const char *readers[5] = {"unmade.felt", "unmade.felt", "unmade.glanced",
+                              "unmade.whole", "unmade.whole"};
     int same = 1;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         char *compiled = refused(argv[1], true, readers[i], wrong[i]);
         char *machine = refused(argv[1], false, readers[i], wrong[i]);
         printf("compiled %s", compiled == NULL ? "ran\n" : compiled);
@@ -2110,10 +2115,10 @@ else
     unmaking=$(KEST_LIB=lib/ "$work"/unmade "$work"/unmade.kest 2>&1 </dev/null)
     unmaking_was=$?
     case "$unmaking" in
-    *"compiled "*"\`bool\` here holds 2, which is neither true nor false"*"machine "*"compiled "*"\`Mood\` here holds 255, which has bits it has no names for"*"machine "*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*)
-        unmade_said="a truth of 2 and a set with bits no name covers lent, \
-each refused in one sentence by both engines, through an address and in a \
-whole element too"
+    *"compiled "*"\`bool\` here holds 2, which is neither true nor false"*"machine "*"compiled "*"\`Mood\` here holds 255, which has bits it has no names for"*"machine "*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"an optional here says whether it holds something with 2"*"machine "*"an optional here says whether it holds something with 2"*)
+        unmade_said="a truth of 2, a set with bits no name covers and an \
+optional that says it holds something with 2 lent, each refused in one \
+sentence by both engines, through an address and in a whole element too"
         if [ "$unmaking_was" -ne 0 ]; then
             echo "    a truth or a set that is no value was said two ways: \
 $(printf '%s' "$unmaking" | tr '\n' ' ')" >>"$said"
