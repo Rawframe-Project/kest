@@ -2,17 +2,36 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
-## [0.10.1](https://github.com/Rawframe-Project/kest/compare/v0.10.0...v0.10.1) (2026-12-05)
+## 0.10.1 (2026-12-05)
 
+This release fixes:
+
+- a held world that crashed or was refused past a piece of text;
+- a resume that answered the wrong call or wrote past a narrow frame;
+- the words of the frame doors' refusals;
+- a type written under the whole of its module.
+
+No host has to change. A program that writes a type under the whole of its module, such as `shop.stock.Crate`, is now refused in every edition, because the documentation never allowed it. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 5`), the edition (2026) and the JSON the command line writes are unchanged.
 
 ### Fixed
 
-* **api:** say a frame's kinds a piece, as the frame doors count them ([#336](https://github.com/Rawframe-Project/kest/issues/336)) ([763d61c](https://github.com/Rawframe-Project/kest/commit/763d61cbda0a4f1b35c4cde7c14ab8d89eeb0282))
-* **api:** say one piece holds where a frame door is told one ([#340](https://github.com/Rawframe-Project/kest/issues/340)) ([e6f9ec7](https://github.com/Rawframe-Project/kest/commit/e6f9ec77741400a035a9723b7b90dfe74d56ae1a))
-* **checker:** refuse a type written under the whole of its module ([#345](https://github.com/Rawframe-Project/kest/issues/345)) ([c60b280](https://github.com/Rawframe-Project/kest/commit/c60b2808a3b0c6a576cf799d25acdb577192d81b))
-* **reload:** read and keep a held world a slot at a time ([#334](https://github.com/Rawframe-Project/kest/issues/334)) ([3979365](https://github.com/Rawframe-Project/kest/commit/3979365dd774cbd6dd6ab715ab3edd092e7283a9))
-* **tools:** take BSD sed and Mach-O nm in the gate's checks ([#342](https://github.com/Rawframe-Project/kest/issues/342)) ([26006ac](https://github.com/Rawframe-Project/kest/commit/26006ac9b09be42679884c1e4faa3162cf05654f))
-* **vm:** resume into the call that stopped, at the width it gives back ([#339](https://github.com/Rawframe-Project/kest/issues/339)) ([5a6d9df](https://github.com/Rawframe-Project/kest/commit/5a6d9df207c9a45293120a07092ca93f5acf7b5f))
+- **A behaviour that contradicted the documentation, fixed in every edition** (`docs/user/editions.md`). A file writes what another module declares through the last part of the module's name, such as `stock.Crate`, and a value written whole was already refused. A type written under the whole of its module, such as `shop.stock.Crate`, was not:
+  - With the module imported, it compiled, and `K0511` said to take the import out.
+  - Without the import, `K0325` said to import `shop`, a module that does not exist.
+
+  It is now refused with `K0301`. The suggestion names the last part to write and, where the module is not imported, the import to write. A program that wrote a type this way writes the last part instead. ([#345](https://github.com/Rawframe-Project/kest/pull/345))
+- **A held world with a piece of text in it was read one slot early past the text.**
+  - `kest_held_run` read the text's length as a run handle, and the host crashed.
+  - The world's memory was kept slot by slot, past the text one slot early. Text the program made and a handle an enum case carries were never kept at all. A collection between calls gave that memory back, and the next `kest_held_call` was refused with `K0636`.
+
+  Every slot of a held world is now kept, and each piece is read where it is. ([#334](https://github.com/Rawframe-Project/kest/pull/334))
+- **`kest_resume` answered for the wrong call, or into too small a frame.**
+  - After a bound function had called back into the program before the stop, it answered what the call back in had answered. It now answers the outer call's.
+  - It copied an answer into a frame narrower than the answer and answered `true`. That frame is now refused with `K0611`, as `kest_call` refuses it, and the machine stays stopped. ([#339](https://github.com/Rawframe-Project/kest/pull/339))
+- **The frame doors' header and refusals said slots where they count pieces.** `kest_frame_fills` and `kest_frame_reads` take one kind for each piece of a layout, and a piece of text is one kind over two slots. `kest.h` said one kind a slot, and the `K0634` refusals called pieces slots. The header and the refusals now say pieces, and a wrong kind is named with the slot its piece starts at: "`i32` in slot 2, piece 1". What a host passes and what is accepted do not change. ([#336](https://github.com/Rawframe-Project/kest/pull/336), [#340](https://github.com/Rawframe-Project/kest/pull/340))
+- **The gate's checks failed on macOS for reasons that had nothing to do with the library.**
+  - They now edit with `sed` in a form BSD's sed reads, and read Mach-O's `nm`.
+  - `wasm` and `ceilings` are skipped where their tools are missing, or where `ulimit -v` limits nothing, unless `CI` is set. ([#342](https://github.com/Rawframe-Project/kest/pull/342))
 
 ## 0.10.0 (2026-12-04)
 
