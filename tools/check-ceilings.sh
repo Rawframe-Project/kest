@@ -30,6 +30,26 @@ if [ ! -x $build_dir/kest ] || [ ! -f $build_dir/libkest.a ]; then
     exit 1
 fi
 
+# Whether `ulimit -v` cuts what a process may map here, asked of the machine
+# rather than of its name: a hundred megabytes written into under a limit of
+# forty has to fail. Linux enforces it; macOS takes the number and enforces
+# nothing, so every rung of the memory ladders below ran there and the summary
+# built on them was a sentence about nothing. In a subshell, so the limit ends
+# with the probe, and every byte written, so the pages are really asked for.
+if (ulimit -v 40000 2>/dev/null
+    exec awk 'BEGIN { s = sprintf("%100000000s", ""); exit length(s) != 100000000 }'
+   ) >/dev/null 2>&1; then
+    echo "ceilings: \`ulimit -v\` is not enforced here: a hundred megabytes" \
+         "were written under a limit of forty, so the memory ladders and the" \
+         "summary built on them cannot be measured"
+    # Skipped on a machine nobody set up for it, and a failure where CI asks
+    # for it: a CI cell that runs this has to be one that can.
+    if [ -z "${CI:-}" ]; then
+        exit 77
+    fi
+    exit 1
+fi
+
 # Inside this run's own scratch rather than beside it: a second `trap ... EXIT`
 # replaces the first rather than adding to it, so a check with two of them
 # takes one of its two rooms away and leaves the other on the machine it ran
