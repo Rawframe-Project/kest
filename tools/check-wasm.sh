@@ -35,6 +35,12 @@ if [ -z "$linker" ] || ! command -v clang >/dev/null 2>&1 ||
         ! command -v node >/dev/null 2>&1; then
     echo "wasm: clang, a WebAssembly linker and node are what this builds" \
          "and runs with, and one of them is not here"
+    # Skipped rather than failed on a machine that was never given them, which
+    # is a Mac or anybody's own: ctest reads 77 as skipped. A CI cell that
+    # asks for this has them installed, so there it is a failure still.
+    if [ -z "${CI:-}" ]; then
+        exit 77
+    fi
     exit 1
 fi
 mkdir -p "$scratch"/objects

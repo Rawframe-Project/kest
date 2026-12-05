@@ -49,6 +49,11 @@ def symbols(path):
     asks_for = set()
     for line in out.splitlines():
         piece = line.split()
+        # Mach-O writes every C name with an underscore in front of it, so on
+        # macOS every name read `_kest_build` and every declaration was said
+        # to be nowhere. The name is what follows it.
+        if sys.platform == "darwin" and piece and piece[-1].startswith("_"):
+            piece[-1] = piece[-1][1:]
         if len(piece) == 3 and piece[1] in "TtDB" and piece[2].startswith("kest_"):
             defines.add(piece[2])
         # A capital is a name the whole program can see and a small letter is
