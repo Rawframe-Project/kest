@@ -3691,9 +3691,10 @@ int main(int argc, char **argv) {
         // And what this host writes back over the frame, which the program
         // reads as whatever it declared: a number written where a piece of
         // text is wanted is a pointer made out of an integer, and the program
-        // reads it before anything can say so. One kind a slot, because an
+        // reads it before anything can say so. One kind a piece, because an
         // answer is a value like any other and a shape answered with is more
-        // than one of them; nought slots where nothing comes back.
+        // than one of them; nought pieces where nothing comes back, and one
+        // for a piece of text, which is two slots.
         uint8_t writes[4];
         uint16_t back;
     } bound[] = {
@@ -4471,7 +4472,7 @@ int main(int argc, char **argv) {
     point_pieces(point);
 
     // What this host looks up, and what it means to put in the frame before it
-    // calls each of them and read back out of it afterwards: one kind a slot,
+    // calls each of them and read back out of it afterwards: one kind a piece,
     // in the order `kest_frame_layout` lays the arguments out. Said here
     // because every call site below fills a frame by hand and a slot holds
     // whatever was written into it -- `kest_call` sees how wide a frame is and
@@ -4994,9 +4995,37 @@ int main(int argc, char **argv) {
         kest_frame_slots(engine.runtime, engine.entry[HOARD]) != 1) {
         return 1;
     }
+    // And a piece of text, which is one kind over two slots. `greets` takes
+    // an `Npc`, its name and then its health: two pieces in three slots. A
+    // host that says a kind a slot is told how many pieces and how many slots,
+    // where it was told it said three of two slots; and one wrong about the
+    // health is told the slot the health is in, which is the third, where it
+    // was told the second, the name's length.
+    const uint8_t text_as_two[3] = {KEST_L_TEXT, KEST_L_TEXT, KEST_L_I32};
+    if (kest_frame_fills(engine.runtime, engine.entry[GREETS], text_as_two,
+                         3)) {
+        fprintf(stderr, "a kind for each slot of a piece of text was agreed "
+                        "to\n");
+        return 1;
+    }
+    if (!said_that(engine.runtime, "K0634",
+                   "takes 3 slots in 2 pieces and this host says what 3 "
+                   "pieces hold")) {
+        return 1;
+    }
+    const uint8_t past_the_name[2] = {KEST_L_TEXT, KEST_L_I64};
+    if (kest_frame_fills(engine.runtime, engine.entry[GREETS], past_the_name,
+                         2)) {
+        fprintf(stderr, "a health said to be an `i64` was agreed to\n");
+        return 1;
+    }
+    if (!said_that(engine.runtime, "K0634", "`i32` in slot 2, piece 1,")) {
+        return 1;
+    }
     printf("a frame said to hold what it does not was refused, and one that "
            "spoke for two of its three slots, and one that spoke for a slot "
-           "of a function that takes none\n");
+           "of a function that takes none, and one that counted a piece of "
+           "text as two kinds\n");
 
     // And a number no `f32` holds, written into a frame rather than answered
     // with. `ranked` takes three of them, and this is the path that does not

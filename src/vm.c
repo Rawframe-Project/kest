@@ -7029,7 +7029,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     return false;
                 }
                 // And what is in them, which the count says nothing about. A
-                // body says what each argument is made of, a piece a slot, and
+                // body says what each argument is made of, a kind a piece, and
                 // that is what a host is held to at a crossing -- a host is
                 // asked and the compiler is trusted, which is the same division
                 // `handed_well` draws from the other side. Turned inward: the
@@ -9074,10 +9074,15 @@ const KestLayout *kest_frame_layout(KestRuntime *runtime, int32_t entry,
     return &runtime->module->layouts[chunk->takes[which]].seen;
 }
 
-// What a host says about a run of slots, against what the program says they
+// What a host says about a run of pieces, against what the program says they
 // are. Filling a frame and reading one back are the same disagreement in the
 // two directions, so they are the same walk: the layouts are the arguments in
 // one and what comes back in the other, and the words are what differ.
+//
+// A kind a piece and not a slot: a piece of text is one kind over two slots.
+// The words said slots and counted pieces, so a host taking text that counted
+// the slots its header told it to was told a number of slots that was the
+// pieces, one short for every piece of text.
 static bool frame_agrees(KestRuntime *runtime, const KestChunk *chunk,
                          const uint16_t *which, uint32_t layouts,
                          const uint8_t *kinds, uint32_t count, const char *said,
@@ -9085,18 +9090,21 @@ static bool frame_agrees(KestRuntime *runtime, const KestChunk *chunk,
     KestSpan nowhere = {0, 0};
     const char *name = chunk->wrote;
 
-    // How many slots there are before what is in them: a host that said too
-    // few has not checked the rest, and telling it about the first slot it did
-    // say would send it looking at the wrong end of its own frame.
+    // How many pieces there are before what is in them: a host that said too
+    // few has not checked the rest, and telling it about the first piece it
+    // did say would send it looking at the wrong end of its own frame.
+    uint32_t pieces = 0;
     uint32_t slots = 0;
     for (uint32_t i = 0; i < layouts; i++) {
-        slots += runtime->module->layouts[which[i]].count;
+        pieces += runtime->module->layouts[which[i]].count;
+        slots += runtime->module->layouts[which[i]].slots;
     }
-    if (count != slots) {
+    if (count != pieces) {
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0634", nowhere,
-                       "`%s` %s %u slot%s and this host says what %u of them "
-                       "hold",
-                       name, said, slots, slots == 1 ? "" : "s", count);
+                       "`%s` %s %u slot%s in %u piece%s and this host says "
+                       "what %u piece%s hold",
+                       name, said, slots, slots == 1 ? "" : "s", pieces,
+                       pieces == 1 ? "" : "s", count, count == 1 ? "" : "s");
         // The door that gives the number this was judged by, which is not
         // `kest_frame_slots`: that one answers how wide a frame has to be,
         // which is the wider of what a function takes and what it gives, and
@@ -9108,17 +9116,22 @@ static bool frame_agrees(KestRuntime *runtime, const KestChunk *chunk,
         return false;
     }
 
+    // Which piece the host's list is at, and which slot of the frame that
+    // piece starts at: the host wrote the frame and finds its mistake there,
+    // so the message names both, and after a piece of text they differ.
     uint32_t at = 0;
+    uint32_t slot = 0;
     for (uint32_t i = 0; i < layouts; i++) {
         const KestLaid *layout = &runtime->module->layouts[which[i]];
         for (uint16_t p = 0; p < layout->count; p++) {
-            if (kinds[at] != layout->pieces[p].kind) {
-                kest_diags_add(
-                    runtime->diags, KEST_SEVERITY_ERROR, "K0634", nowhere,
-                    "`%s` %s `%s` in slot %u and this host says "
-                    "`%s`",
-                    name, said, kest_scalar_name(layout->pieces[p].kind), at,
-                    kest_scalar_name(kinds[at]));
+            uint8_t kind = layout->pieces[p].kind;
+            if (kinds[at] != kind) {
+                kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0634",
+                               nowhere,
+                               "`%s` %s `%s` in slot %u, piece %u, and this "
+                               "host says `%s`",
+                               name, said, kest_scalar_name(kind), slot, at,
+                               kest_scalar_name(kinds[at]));
                 // The words are the caller's and the numbers are none, which
                 // is the one shape a message can have that says nothing about
                 // what to put where.
@@ -9126,6 +9139,7 @@ static bool frame_agrees(KestRuntime *runtime, const KestChunk *chunk,
                 return false;
             }
             at++;
+            slot += kest_slot_of(kind) == KEST_S_TEXT ? 2u : 1u;
         }
     }
     return true;
@@ -9139,19 +9153,19 @@ static const KestChunk *frame_of(KestRuntime *runtime, int32_t entry,
     }
     KestSpan nowhere = {0, 0};
     kest_diags_in(runtime->diags, NULL);
-    // A host that says how many slots it is about to describe and hands
+    // A host that says how many pieces it is about to describe and hands
     // nothing to read them from. This was the sentence below, which is about
     // an index and says nothing about what is wrong here: the index may be a
     // function and often is. It is said every time, because it is about this
     // call rather than about the program.
     if (kinds == NULL && count > 0) {
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0634", nowhere,
-                       "this host says what %u slot%s hold and handed nothing "
-                       "to read them from",
+                       "this host says what %u piece%s hold and handed "
+                       "nothing to read them from",
                        count, count == 1 ? "" : "s");
         kest_diags_suggest(runtime->diags,
-                           "what a frame holds is a kind a slot, and no slots "
-                           "is nought of them");
+                           "what a frame holds is a kind a piece, and no "
+                           "pieces is nought of them");
         return NULL;
     }
     if (entry < 0 || (uint32_t)entry >= runtime->module->count) {
@@ -9191,7 +9205,8 @@ bool kest_frame_fills(KestRuntime *runtime, int32_t entry, const uint8_t *kinds,
     return frame_agrees(runtime, chunk, chunk->takes, chunk->takes_count, kinds,
                         count, "takes",
                         "`kest_frame_layout` says what each argument is made "
-                        "of, a piece a slot");
+                        "of, a kind a piece, and a piece of text is one kind "
+                        "over two slots");
 }
 
 bool kest_frame_reads(KestRuntime *runtime, int32_t entry, const uint8_t *kinds,
@@ -9201,13 +9216,14 @@ bool kest_frame_reads(KestRuntime *runtime, int32_t entry, const uint8_t *kinds,
         return false;
     }
     // A function that gives nothing back has nothing to read, and a host that
-    // says a slot is read out of it is wrong about that rather than about a
+    // says a piece is read out of it is wrong about that rather than about a
     // kind.
     uint16_t gives = chunk->gives;
     return frame_agrees(runtime, chunk, &gives, chunk->returns_value ? 1 : 0,
                         kinds, count, "gives back",
                         "`kest_frame_gives` says what comes back over the "
-                        "frame, a piece a slot");
+                        "frame, a kind a piece, and a piece of text is one "
+                        "kind over two slots");
 }
 
 bool kest_takes_text(KestRuntime *runtime, int32_t entry, KestValue *frame,
