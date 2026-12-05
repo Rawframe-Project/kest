@@ -2381,11 +2381,12 @@ static bool text_as_long_as_it_says(void) {
     return true;
 }
 
-// The two ways a rewind is refused that are about the mark rather than about
-// the machine running: a mark it never handed out, or one already used, and a
-// heap with something lent on it. Each is K0613 in its own words, and a host
-// that ends its lend and asks again is put back. Neither was asked by any
-// host here, and a refusal nobody makes happen is one that can stop being one.
+// The ways a mark or a rewind is refused that are about the marks rather than
+// about the machine running: a mark it never handed out, or one already used,
+// a heap with something lent on it, and a mark past the `KEST_SCRATCH_DEEP` it
+// holds at once. Each is K0613 in its own words, and a host that ends its lend
+// or puts the heap back and asks again is answered. None was asked by any host
+// here, and a refusal nobody makes happen is one that can stop being one.
 static bool rewound_only_to_its_marks(void) {
     static const char program[] = "module rewinding\n"
                                   "\n"
@@ -2422,6 +2423,11 @@ static bool rewound_only_to_its_marks(void) {
         fprintf(stderr, "the heap was put back with a lend on it\n");
         return false;
     }
+    if (kest_scratch_mark(rt) != 0 ||
+        !said_that(rt, "K0613", "cannot be marked while 1 thing is lent")) {
+        fprintf(stderr, "the heap was marked with a lend on it\n");
+        return false;
+    }
     if (!kest_lend_ends(rt, lent) || !kest_scratch_rewind(rt, mark)) {
         kest_report(rt, stderr, KEST_FORM_TEXT);
         fprintf(stderr, "the heap was not put back once the lend ended\n");
@@ -2432,10 +2438,205 @@ static bool rewound_only_to_its_marks(void) {
         fprintf(stderr, "a mark was put back to twice\n");
         return false;
     }
+    uint32_t marks[KEST_SCRATCH_DEEP];
+    for (size_t at = 0; at < KEST_SCRATCH_DEEP; at++) {
+        marks[at] = kest_scratch_mark(rt);
+        if (marks[at] == 0) {
+            kest_report(rt, stderr, KEST_FORM_TEXT);
+            fprintf(stderr, "mark %zu of %d was refused\n", at + 1,
+                    KEST_SCRATCH_DEEP);
+            return false;
+        }
+    }
+    if (kest_scratch_mark(rt) != 0 ||
+        !said_that(rt, "K0613",
+                   "holds 8 marks at once and there is one more")) {
+        fprintf(stderr, "a mark past the ones a machine holds was given\n");
+        return false;
+    }
+    if (!kest_scratch_rewind(rt, marks[0]) || kest_scratch_mark(rt) == 0) {
+        kest_report(rt, stderr, KEST_FORM_TEXT);
+        fprintf(stderr, "the heap put back to its first mark was not marked "
+                        "again\n");
+        return false;
+    }
     kest_runtime_free(rt);
     kest_build_free(build);
-    printf("a rewind to a mark never given, one used, or over a lend was "
-           "refused\n");
+    printf("a rewind to a mark never given, one used, or over a lend, and a "
+           "mark over a lend or past the ones held, were refused\n");
+    return true;
+}
+
+// What a door answers a program with is asked what a host hands a call: a
+// handle there, from this machine, the kind and the type the declaration says,
+// and not a lend the host has taken back; text with an address. A host door
+// answering with any of those wrong was refused at the crossing, and no host
+// here asked those words of it: `answered_with_what_it_gave` asks an address
+// where no handle begins, and the rest were asked only of a call in, which
+// was never handed a lend taken back either.
+typedef struct {
+    KestValue answer;
+} Handing;
+
+static void gate_handed_rows(KestValue *frame, KestRuntime *runtime,
+                             void *context) {
+    (void)runtime;
+    frame[0] = ((const Handing *)context)->answer;
+}
+
+static void gate_handed_word(KestValue *frame, KestRuntime *runtime,
+                             void *context) {
+    (void)runtime;
+    (void)context;
+    frame[0].text = NULL;
+    frame[1].integer = 0;
+}
+
+static bool answered_only_with_its_own(void) {
+    static const char program[] = "module handing\n"
+                                  "\n"
+                                  "struct Row {\n"
+                                  "    n: i32\n"
+                                  "}\n"
+                                  "\n"
+                                  "struct Col {\n"
+                                  "    n: i32\n"
+                                  "}\n"
+                                  "\n"
+                                  "extern fn Gate.rows() -> [Row]\n"
+                                  "\n"
+                                  "extern fn Gate.word() -> text\n"
+                                  "\n"
+                                  "fn counted() -> i32 {\n"
+                                  "    return len(Gate.rows())\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn heard() -> i32 {\n"
+                                  "    return len(Gate.word())\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn taken(rows: [Row]) -> i32 {\n"
+                                  "    return len(rows)\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn columns(cols: [Col]) -> i32 {\n"
+                                  "    return len(cols)\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn kept() -> store<Row> {\n"
+                                  "    let rows: store<Row> = store()\n"
+                                  "    return rows\n"
+                                  "}\n";
+    const KestFile files[] = {{"handing.kest", program, sizeof(program) - 1}};
+    Handing handing = {{0}};
+    KestHost *host = kest_host_new();
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    if (host == NULL || build == NULL ||
+        !kest_host_bind(host, "Gate.rows", gate_handed_rows, &handing) ||
+        !kest_host_bind(host, "Gate.word", gate_handed_word, NULL)) {
+        fprintf(stderr, "the handing program was not built\n");
+        return false;
+    }
+    KestRuntime *rt = kest_start(build, host, NULL);
+    int32_t counted = -1;
+    kest_entry(rt, "counted", &counted);
+    int32_t hears = -1;
+    kest_entry(rt, "heard", &hears);
+    int32_t taken = -1;
+    kest_entry(rt, "taken", &taken);
+    int32_t kept = -1;
+    kest_entry(rt, "kept", &kept);
+    static int32_t rows[2] = {3, 4};
+    static int32_t cols[1] = {5};
+    static int32_t stray[4];
+    KestValue live = kest_borrow(rt, rows, 2, "Row", sizeof rows[0]);
+    KestValue other = kest_borrow(rt, cols, 1, "Col", sizeof cols[0]);
+    if (counted < 0 || hears < 0 || taken < 0 || kept < 0 ||
+        live.object == NULL || other.object == NULL) {
+        kest_report(rt, stderr, KEST_FORM_TEXT);
+        return false;
+    }
+    KestValue frame[2] = {{0}, {0}};
+    struct {
+        void *object;
+        const char *code;
+        const char *why;
+    } wrong[3] = {
+        {NULL, "K0652", "answers with a handle in slot 0 and there is none"},
+        {stray, "K0652",
+         "answers with a handle in slot 0 that did not come from this "
+         "machine"},
+        {other.object, "K0661",
+         "answers in slot 0 with a handle of `handing.Col` where one of "
+         "`handing.Row` was wanted"},
+    };
+    for (int i = 0; i < 3; i++) {
+        handing.answer.object = wrong[i].object;
+        if (kest_call(rt, counted, frame, 2) ||
+            !said_that(rt, wrong[i].code, wrong[i].why)) {
+            fprintf(stderr, "a door's wrong handle was taken (%d)\n", i);
+            return false;
+        }
+    }
+    handing.answer = live;
+    if (!kest_call(rt, counted, frame, 2) || frame[0].integer != 2) {
+        kest_report(rt, stderr, KEST_FORM_TEXT);
+        fprintf(stderr, "a door answering with a lend was not read\n");
+        return false;
+    }
+    if (!kest_call(rt, kept, frame, 2) || frame[0].object == NULL) {
+        kest_report(rt, stderr, KEST_FORM_TEXT);
+        return false;
+    }
+    handing.answer = frame[0];
+    if (kest_call(rt, counted, frame, 2) ||
+        !said_that(rt, "K0652",
+                   "answers with an array in slot 0 and this host wrote a "
+                   "store")) {
+        fprintf(stderr, "a door answering with a store was walked as an "
+                        "array\n");
+        return false;
+    }
+    // Nothing is lent between the lend ending and the two asking, so its
+    // header still says it was lent rather than being the next lend's.
+    if (!kest_lend_ends(rt, live)) {
+        kest_report(rt, stderr, KEST_FORM_TEXT);
+        return false;
+    }
+    handing.answer = live;
+    if (kest_call(rt, counted, frame, 2) ||
+        !said_that(rt, "K0637",
+                   "answers with a handle in slot 0 the host has taken "
+                   "back")) {
+        fprintf(stderr, "a door answering with a lend taken back was read\n");
+        return false;
+    }
+    frame[0] = live;
+    if (kest_call(rt, taken, frame, 2) ||
+        !said_that(rt, "K0637",
+                   "takes a handle in slot 0 and the host has taken this "
+                   "lend back")) {
+        fprintf(stderr, "a lend taken back was handed in and read\n");
+        return false;
+    }
+    if (kest_call(rt, hears, frame, 2) ||
+        !said_that(rt, "K0652",
+                   "answers with text in slot 0 and there is no address "
+                   "there")) {
+        fprintf(stderr, "a door answering with no address was read as "
+                        "text\n");
+        return false;
+    }
+    if (!kest_lend_ends(rt, other)) {
+        kest_report(rt, stderr, KEST_FORM_TEXT);
+        return false;
+    }
+    kest_runtime_free(rt);
+    kest_build_free(build);
+    kest_host_free(host);
+    printf("a door answering with no handle, another's, a store, the wrong "
+           "type, a lend taken back or no address was refused\n");
     return true;
 }
 
@@ -9877,6 +10078,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!rewound_only_to_its_marks()) {
+        return 1;
+    }
+    if (!answered_only_with_its_own()) {
         return 1;
     }
     if (!answered_with_what_it_gave()) {
