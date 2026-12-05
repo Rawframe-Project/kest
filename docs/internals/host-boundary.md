@@ -42,7 +42,7 @@ Every layout has a mark: an FNV-1a fold of its size, alignment, whether it holds
 
 ## The held doors are built from the public ones
 
-`kest_held_*` is written only with doors any host could call (`src/held.c`), because every host that kept a world across frames had written the same few hundred lines: the world in front of every call, every handle in it kept, doors found again after a reload and held to taking what they took, files watched by their marks. A host that wants another protocol writes it the same way.
+`kest_held_*` is written only with doors any host could call (`src/held.c`), because every host that kept a world across frames had written the same few hundred lines: the world in front of every call, every slot of it kept (the handles, text the program made and whatever a case carries), doors found again after a reload and held to taking what they took, files watched by their marks. A host that wants another protocol writes it the same way.
 
 ## Versioning
 
