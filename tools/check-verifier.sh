@@ -177,6 +177,7 @@ static const char *PROGRAM =
     "fn spelled(n: i32) -> i32 {\n"
     "    let bytes: [u8] = array()\n"
     "    push(bytes, u8(65))\n"
+    "    push(bytes, \"hi\")\n"
     "    let words: [i32] = array()\n"
     "    push(words, n)\n"
     "    return len(text(bytes)) + len(words)\n"
@@ -787,6 +788,83 @@ int main(int argc, char **argv) {
             }
             chunk->code[at + 1] = 1;
             chunk->code[at + 3] = 1;
+        }
+    }
+    // And the same function handed over, called handing over what it takes
+    // and taking back two slots where its type gives one. The `add` after it
+    // is written as a `pop.n` of two, so the stack ends as deep as before and
+    // only the type the function was handed over as can tell.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        uint8_t pop_n = 0;
+        while (pop_n < 255 && strcmp(kest_op_name(pop_n), "pop.n") != 0) {
+            pop_n++;
+        }
+        uint32_t after = 0;
+        if (first_with(&build->module, "call.value", 0, false, "refused.handed",
+                       &chunk, &at)) {
+            after = at + kest_op_wide(chunk->code[at]);
+        }
+        if (chunk == NULL || chunk->code[at + 1] != 1 ||
+            chunk->code[at + 3] != 1 || after >= chunk->code_count ||
+            kest_op_wide(chunk->code[after]) != kest_op_wide(pop_n)) {
+            printf("refuse: no call of `f` in `handed` with a step of its "
+                   "width after it\n");
+            missed++;
+        } else {
+            uint8_t was[3] = {chunk->code[after], chunk->code[after + 1],
+                              chunk->code[after + 2]};
+            chunk->code[at + 3] = 2;
+            chunk->code[after] = pop_n;
+            chunk->code[after + 1] = 2;
+            chunk->code[after + 2] = 0;
+            if (refused_saying(build, "K0411",
+                               "takes back 2 slot(s) from a function that "
+                               "gives 1")) {
+                refused++;
+            } else {
+                printf("refuse: a function giving one slot taken back as two "
+                       "was held\n");
+                missed++;
+            }
+            chunk->code[at + 3] = 1;
+            memcpy(&chunk->code[after], was, sizeof was);
+        }
+    }
+    // Text pushed onto an array as its bytes, said to be pushed onto one of
+    // `i32`: `spelled` pushes "hi" onto `bytes`, and the push is rewritten to
+    // name the layout `words` was made with.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t pushed = 0;
+        uint32_t made = 0;
+        uint32_t words = UINT32_MAX;
+        if (first_with(&build->module, "push.text", 0, false, "refused.spelled",
+                       &chunk, &pushed) &&
+            first_with(&build->module, "make.array", 0, false,
+                       "refused.spelled", &chunk, &made)) {
+            words = next_same(chunk, made);
+        }
+        if (words == UINT32_MAX ||
+            (chunk->code[words + 1] == chunk->code[pushed + 1] &&
+             chunk->code[words + 2] == chunk->code[pushed + 2])) {
+            printf("refuse: no text pushed and `words` made in `spelled`\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[pushed + 1];
+            uint8_t high = chunk->code[pushed + 2];
+            chunk->code[pushed + 1] = chunk->code[words + 1];
+            chunk->code[pushed + 2] = chunk->code[words + 2];
+            if (refused_saying(build, "K0411", "which is not bytes")) {
+                refused++;
+            } else {
+                printf("refuse: text pushed onto an array of `i32` was "
+                       "held\n");
+                missed++;
+            }
+            chunk->code[pushed + 1] = low;
+            chunk->code[pushed + 2] = high;
         }
     }
     if (!refused_with(build, NULL)) {
