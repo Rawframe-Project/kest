@@ -2,25 +2,24 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
-## [0.10.0](https://github.com/Rawframe-Project/kest/compare/v0.9.0...v0.10.0) (2026-12-04)
+## 0.10.0 (2026-12-04)
 
+This release fixes three refusals that said too little or said it in the wrong place, and makes reading source and narrow arithmetic faster. No program or host has to change, though a host that lends an optional with a presence byte other than 0 or 1 is now refused where it was not. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 5`), the edition and the JSON the command line writes are unchanged.
 
 ### Added
 
-* **bench:** pin the rivals and run wasm3 beside them ([#304](https://github.com/Rawframe-Project/kest/issues/304)) ([787fceb](https://github.com/Rawframe-Project/kest/commit/787fceb37fc54ba6ea10e5107fb83e6136ed3e20))
-
-
-### Fixed
-
-* **api:** say why options far longer than the library knows are refused ([#298](https://github.com/Rawframe-Project/kest/issues/298)) ([899ef5a](https://github.com/Rawframe-Project/kest/commit/899ef5a4165d8a499eab4b67f6eeb2bb7b9bb3db)), closes [#297](https://github.com/Rawframe-Project/kest/issues/297)
-* **compiler:** say a fused index read where the index is ([#319](https://github.com/Rawframe-Project/kest/issues/319)) ([96fa2a5](https://github.com/Rawframe-Project/kest/commit/96fa2a505d99935d1f96adbeaf463ea85c907c2c))
-* **vm:** refuse a lent optional that says it holds something with 2 ([#317](https://github.com/Rawframe-Project/kest/issues/317)) ([c6fde21](https://github.com/Rawframe-Project/kest/commit/c6fde2195e2bf5097d311029a5b6059cc9696cd0))
-
+- `bench/rivals.sh` fetches Lua 5.4.9, Luau 0.747, wasm3 0.9.0 and wasi-sdk 34.0, checks each against a pinned checksum before anything in it runs, and builds them under `out/rivals`. `bench/compare.sh` runs wasm3 beside Kest, and `bench/cpu.py` measures processor time where `perf` is missing. ([#304](https://github.com/Rawframe-Project/kest/pull/304))
 
 ### Changed
 
-* **lexer:** step past printable bytes before asking what is unseen ([#306](https://github.com/Rawframe-Project/kest/issues/306)) ([1d8296c](https://github.com/Rawframe-Project/kest/commit/1d8296c8b674cf1aa6a48cbebba4435bf20e7a68))
-* **vm:** keep narrowing a number inside the machine's loop ([#308](https://github.com/Rawframe-Project/kest/issues/308)) ([21d8950](https://github.com/Rawframe-Project/kest/commit/21d8950011ab6f753720bb1fed14be1975a63b72))
+- Reading source steps straight past printable ASCII, tabs and line ends instead of looking each byte up. Getting a 107,135-line program to `main` takes 11.7% fewer instructions, and reading it drops from 20.6 ms to 14.3 ms. ([#306](https://github.com/Rawframe-Project/kest/pull/306))
+- Arithmetic on numbers narrower than a slot stays inside the machine's loop. `bench/control` runs 18% faster and `bench/rules` 5%. ([#308](https://github.com/Rawframe-Project/kest/pull/308))
+
+### Fixed
+
+- Build options more than 4096 bytes longer than this library reads made `kest_build`, `kest_build_from` and `kest_held_new` answer NULL with nothing said, even with `errors` set. They are now refused with `K0669` written to the options' `errors`, as options only a little too long already were. ([#298](https://github.com/Rawframe-Project/kest/pull/298))
+- An index past the end, read straight into a local or handed to a call (`let one = all[at]`, `weighed(all[at])`), was reported at the `let` or the call by the default machine, and at the index under `KEST_PLAIN=1`, under `KEST_NOOPT=1` and in compiled C. Every engine now reports it at the index, and so does `K0668` for a lent element read the same way. ([#319](https://github.com/Rawframe-Project/kest/pull/319))
+- A lent optional whose presence byte is neither 0 nor 1 was read as holding its value. Both engines now stop the program with `K0668` where it is read: "an optional here says whether it holds something with 2, which is neither nought nor one". ([#317](https://github.com/Rawframe-Project/kest/pull/317))
 
 ## 0.9.0 (2026-11-29)
 
