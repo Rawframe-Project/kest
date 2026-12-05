@@ -350,8 +350,10 @@ fi
 # every width, floats, a truth, optionals, arrays, a fixed array, a struct, an
 # enum with cases that carry something, and a store, which a program cannot
 # make out of nothing. Over eight seeds every file it writes checks with
-# nothing to say, the ends of the widest numbers and every kind of value are
-# handed over, and the door taking a store is said about rather than called.
+# nothing to say, the ends of the widest and the narrowest numbers and every
+# kind of value are handed over, and the door taking a store is said about
+# rather than called. The narrow ends are matched where they stand in
+# `Engine.wide`, because `255` alone is part of plenty of wider numbers.
 cat >"$scratch"/hostile/kinds.kest <<'KEST'
 module kinds
 
@@ -390,7 +392,8 @@ that does not check"
     fi
     cat "$scratch"/hostile/kinds-$seed.kest >>"$scratch"/hostile/kinds-handed
 done
-for handed in -9223372036854775808 18446744073709551615 -128 255 none true \
+for handed in -9223372036854775808 18446744073709551615 ', -128, ' ', 255)' \
+    none true \
     false '(0.0 / 0.0)' 5.0e-324 1.0e-45 'Engine.many([' 'Engine.fixed([' \
     'Spot(' Thing.Nothing Thing.Some Thing.Named '\u{0}' \
     '`Engine.kept` takes what a program cannot make'; do
