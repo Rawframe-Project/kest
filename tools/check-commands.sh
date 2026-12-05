@@ -4634,6 +4634,34 @@ K0344|fn main() -> i32 {\n    let b = '\\u{e9}'\n    return i32(b)\n}|a byte lit
 K0367|fn each(xs: [i32], body: block(i32)) {\n    for x in xs {\n        body(x)\n    }\n}\n\nfn main() -> i32 {\n    let f = each\n    return 0\n}|`each` takes a block, so it is written into where it is called
 REFUSED
 
+# Arithmetic on what has no order. The four suggestions above are about an
+# order, and `+`, `-`, `*`, `/` and `%` on a struct, a case, a run or a `bool`
+# were told to write one: a comparison function for two `P`, or to walk two
+# arrays and compare them. Each is refused for the operator, and none of them
+# is told about an order.
+while IFS='|' read -r body words; do
+    printf '%b\n' "$body" > "$scratch"/refused/unordered.kest
+    refused=$("$kest" check "$scratch"/refused/unordered.kest 2>&1 </dev/null)
+    case "$refused" in
+    *"orders as fields"* | *"a place in a line"* | *"compare what they hold"* | \
+        *"not an order"*)
+        complain "check: arithmetic was told about an order: \
+\`$(printf '%s\n' "$refused" | grep -m1 '\^ ')\`"
+        ;;
+    *"K0314"*"$words"*) ;;
+    *)
+        complain "check: arithmetic on what has no order said \
+\`$(printf '%s' "$refused" | grep '^error' | head -1)\`"
+        ;;
+    esac
+done <<'UNORDERED'
+struct P {\n    x: i32\n}\n\nfn main() -> i32 {\n    let a = P(1)\n    let b = P(2)\n    let c = a + b\n    return c.x\n}|`+` does not apply to `P`
+fn main() -> i32 {\n    let v = vec2(1.0, 2.0) % vec2(1.0, 1.0)\n    return i32(v.x)\n}|`%` does not apply to `vec2`
+enum Door {\n    Shut\n    Open\n}\n\nfn main() -> i32 {\n    let c = Door.Shut - Door.Open\n    return 0\n}|`-` does not apply to `Door`
+fn main() -> i32 {\n    let a: [i32] = array()\n    let b: [i32] = array()\n    let c = a * b\n    return len(c)\n}|`*` does not apply to `[i32]`
+fn main() -> i32 {\n    let c = true / false\n    return 0\n}|`/` does not apply to `bool`
+UNORDERED
+
 # A `[T; N]` a literal makes too big, which is said at the literal, and what is
 # said after it is said about the same file. The element is the literal's when
 # the one written is not known, so two of 32768 bytes are 65536; it was sized
