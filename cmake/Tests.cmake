@@ -63,3 +63,6 @@ endif()
 # WebAssembly builds its own module from the sources with clang and wasi-libc,
 # so every gate asks it, as the Makefile's did; KEST_WASM is the playground.
 kest_check(wasm gate ${KEST_SH} tools/check-wasm.sh)
+# Skipped where what they need is not on this machine and CI is not set: the
+# WebAssembly tools for wasm, an enforced `ulimit -v` for ceilings.
+set_tests_properties(wasm ceilings PROPERTIES SKIP_RETURN_CODE 77)

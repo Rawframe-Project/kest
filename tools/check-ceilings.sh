@@ -30,6 +30,26 @@ if [ ! -x $build_dir/kest ] || [ ! -f $build_dir/libkest.a ]; then
     exit 1
 fi
 
+# Whether `ulimit -v` cuts what a process may map here, asked of the machine
+# rather than of its name: a hundred megabytes written into under a limit of
+# forty has to fail. Linux enforces it; macOS takes the number and enforces
+# nothing, so every rung of the memory ladders below ran there and the summary
+# built on them was a sentence about nothing. In a subshell, so the limit ends
+# with the probe, and every byte written, so the pages are really asked for.
+if (ulimit -v 40000 2>/dev/null
+    exec awk 'BEGIN { s = sprintf("%100000000s", ""); exit length(s) != 100000000 }'
+   ) >/dev/null 2>&1; then
+    echo "ceilings: \`ulimit -v\` is not enforced here: a hundred megabytes" \
+         "were written under a limit of forty, so the memory ladders and the" \
+         "summary built on them cannot be measured"
+    # Skipped on a machine nobody set up for it, and a failure where CI asks
+    # for it: a CI cell that runs this has to be one that can.
+    if [ -z "${CI:-}" ]; then
+        exit 77
+    fi
+    exit 1
+fi
+
 # Inside this run's own scratch rather than beside it: a second `trap ... EXIT`
 # replaces the first rather than adding to it, so a check with two of them
 # takes one of its two rooms away and leaves the other on the machine it ran
@@ -39,9 +59,9 @@ mkdir "$work"
 # What nothing writes into is the same bytes under another name where the
 # machine allows a name to be that, and a copy where it does not. What a build
 # writes into is copied whatever the machine allows, because a compiler opens
-# its output and cuts it short. The number below is lowered with `sed -i`,
-# which writes a new file and moves it over the old name rather than opening
-# that name, so the tree's own is left as it is either way.
+# its output and cuts it short. The number below is lowered into a new file
+# moved over the old name rather than written into that name, so the tree's
+# own is left as it is either way.
 for what in src include lib examples tools bench cmake CMakeLists.txt; do
     cp -al "$what" "$work" 2>/dev/null || cp -a "$what" "$work" || exit 1
 done
@@ -58,7 +78,10 @@ lower() {
              "moved and the refusal under it is one nothing reaches"
         exit 1
     fi
-    sed -i "s/$2/$3/" "$work/$1"
+    # Not `sed -i`: GNU's takes no suffix and BSD's insists on one, so on
+    # macOS the script became the suffix and no ceiling was lowered at all.
+    sed "s/$2/$3/" "$work/$1" >"$work/$1.lowered" &&
+        mv "$work/$1.lowered" "$work/$1"
 }
 
 lower src/vm.c '#define MAX_COUNTED INT32_MAX' '#define MAX_COUNTED 100'
@@ -2501,9 +2524,8 @@ C
             printf 'module %s\n\nfn main() -> i32 {\n    return %s\n}\n' \
                 $one $answer >"$scratch"/own/project/tests/$one.kest
         done
-        cp "$scratch"/own/project/tests/t1.kest \
-           "$scratch"/own/project/src/main.kest
-        sed -i 's/^module t1$/module main/' "$scratch"/own/project/src/main.kest
+        sed 's/^module t1$/module main/' "$scratch"/own/project/tests/t1.kest \
+            >"$scratch"/own/project/src/main.kest
         own_walk() {
             # $1 is the size refused, the rest the command, run in the project.
             refuse_size=$1

@@ -41,6 +41,13 @@ mkdir "$runs"
 failed=0
 say() { printf '%-34s %s\n' "$1" "$2"; }
 complain() { say "$1" "$2"; failed=1; }
+# A file edited where it stands, in the one form both seds take. GNU's `-i`
+# takes no suffix and BSD's insists on one, so a script handed to BSD's became
+# the suffix and the file was left as it was: on macOS every promise below was
+# written nowhere. A new file moved over the old name, which is what `-i` does.
+rewrite() {
+    sed "$1" "$2" >"$2.rewritten" && mv "$2.rewritten" "$2"
+}
 
 sources=$(find examples lib -name '*.kest' | sort)
 count=$(printf '%s\n' "$sources" | grep -c .)
@@ -2022,7 +2029,7 @@ for promise in no.alloc no.host deterministic; do
     rm -rf "$promised"
     cp -r lib "$promised"
     for one in "$promised"/std/*.kest; do
-        sed -i "/$promise/! s/^\(fn [^{]*\) {\$/\1 $promise {/" "$one"
+        rewrite "/$promise/!s/^\(fn [^{]*\) {\$/\1 $promise {/" "$one"
     done
     # Until it stops finding any. A body that reaches the heap only through
     # something else is not refused while that something else promises too, so
@@ -2046,12 +2053,15 @@ for promise in no.alloc no.host deterministic; do
         printf '%s\n' "$said" |
             sed -n 's/.*`\([A-Za-z0-9_.]*\)` promises.*/\1/p' |
             sed 's/.*\.//' | sort -u > "$scratch"/refused-names
+        # The name ends where its parameters or its type parameters begin,
+        # which is what GNU's `\b` stood for and BSD's sed does not have.
         while read -r one; do
             [ -n "$one" ] || continue
-            sed -i "s/^\(fn $one\b[^{]*\) $promise \(.*\)\$/\1 \2/" \
-                "$promised"/std/*.kest
-            sed -i "s/^\(fn $one\b[^{]*\) $promise {\$/\1 {/" \
-                "$promised"/std/*.kest
+            for file in "$promised"/std/*.kest; do
+                rewrite "s/^\(fn $one[(<][^{]*\) $promise \(.*\)\$/\1 \2/" \
+                    "$file"
+                rewrite "s/^\(fn $one[(<][^{]*\) $promise {\$/\1 {/" "$file"
+            done
         done < "$scratch"/refused-names
     done
     without=$(cat lib/std/*.kest | grep '^fn ' | grep -vc "$promise" || true)
@@ -2079,9 +2089,13 @@ $((without - refused)) could promise it and do not"
     rm -rf "$scratch"/side
     mkdir "$scratch"/side
     cp -r examples "$scratch"/side/examples
+    # One name at a time, because an alternation is GNU's `\|` in a basic
+    # expression and BSD's sed reads it as two characters.
     for one in $(find "$scratch"/side/examples -name '*.kest' | sort); do
-        sed -i "/$promise/! s/^\(fn \(main\|onEvent\|onEvents\)[( ][^{]*\) \
-{\$/\1 $promise {/" "$one"
+        for door in main onEvent onEvents; do
+            rewrite "/$promise/!s/^\(fn $door[( ][^{]*\) {\$/\1 $promise {/" \
+                "$one"
+        done
     done
     # Each file's own doors refused and not those of a file it imports: a
     # program that imports another example is checked with it, and that
@@ -3073,8 +3087,13 @@ for edit in \
     rest_of=${edit#*|}
     doing=${rest_of%%|*}
     wanted=${rest_of##*|}
-    cp examples/engine.kest "$scratch"/reloading/after.kest
-    sed -i "$doing" "$scratch"/reloading/after.kest 2>/dev/null
+    # A new line in a replacement is written `\n` above, which GNU's sed reads
+    # as one and BSD's as an `n`; a backslash before a real new line is one
+    # to both.
+    doing=$(printf '%s' "$doing" | sed 's/\\n/\\\
+/g')
+    sed "$doing" examples/engine.kest >"$scratch"/reloading/after.kest \
+        2>/dev/null
     said=$($build_dir/examples/engine examples/engine.kest \
         "$scratch"/reloading/after.kest 2>&1)
     status=$?

@@ -28,6 +28,13 @@ if [ "$code" -eq 0 ]; then
     printf '%-14s %s\n' "$what" "$last"
     exit 0
 fi
+# Skipped, which a check says with 77 where what it needs is not on this
+# machine, and says why; a test that takes 77 as skipped reads it as that.
+if [ "$code" -eq 77 ] && [ -n "$out" ]; then
+    echo "$what: skipped"
+    printf '%s\n' "$out" | sed 's/^/    /'
+    exit 77
+fi
 if [ -z "$out" ]; then
     echo "$what: refused and said nothing about why"
 else
