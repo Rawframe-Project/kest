@@ -109,12 +109,23 @@ static KestValue *frame_of(KestHeld *held, uint32_t wide) {
     return held->frame;
 }
 
-// Every handle of a world said to the machine that made it.
+// How many slots of the world a piece is. A piece is one slot, except text,
+// which is one piece and two slots: where its bytes are and how many. Reading
+// the world a slot a piece read every piece after a piece of text one slot
+// early, its length as a handle.
+static uint32_t slots_of_piece(const KestPiece *piece) {
+    return kest_slot_of(piece->kind) == KEST_S_TEXT ? 2u : 1u;
+}
+
+// Every slot of a world said to the machine that made it. Not only the pieces
+// that are handles: text the program made is the machine's memory too, and so
+// is a handle a case carries, which a layout says only is a payload. A slot
+// that is no address of the machine's keeps nothing, so asking about every one
+// keeps what the world stands on, as a walk of the slots would.
 static bool keep_world(KestRuntime *runtime, const KestLayout *shape,
                        const KestValue *world) {
-    for (uint16_t i = 0; i < shape->count; i++) {
-        if (kest_slot_of(shape->pieces[i].kind) == KEST_S_WORD &&
-            !kest_keeps(runtime, world[i])) {
+    for (uint16_t slot = 0; slot < shape->slots; slot++) {
+        if (!kest_keeps(runtime, world[slot])) {
             return false;
         }
     }
@@ -345,13 +356,15 @@ const void *kest_held_run(KestHeld *held, const char *piece, uint32_t *count,
     if (held == NULL || piece == NULL || held->shape == NULL) {
         return NULL;
     }
-    for (uint16_t i = 0; i < held->shape->count; i++) {
+    uint32_t slot = 0;
+    for (uint16_t i = 0; i < held->shape->count;
+         slot += slots_of_piece(&held->shape->pieces[i]), i++) {
         const char *name = held->shape->pieces[i].name;
         if (name == NULL || strcmp(name, piece) != 0 ||
             kest_slot_of(held->shape->pieces[i].kind) != KEST_S_WORD) {
             continue;
         }
-        const KestRun *run = run_of(held->world[i]);
+        const KestRun *run = run_of(held->world[slot]);
         if (run == NULL) {
             return NULL;
         }

@@ -1,0 +1,42 @@
+// Guards against a held world read and kept a slot a piece. Text is one piece
+// and two slots, so `kest_held_run` read the run after it one slot early, its
+// length as an address, and the held door kept neither the text nor the handle
+// a case carries: one collection between two calls gave the world's memory
+// back. `examples/embed.c` holds this world across a collection; here the
+// program checks its own answer.
+
+module test.regress.titled
+
+enum Carried {
+    Empty
+    Full([i32])
+}
+
+struct Titled {
+    name: text
+    carried: Carried
+    cells: [u8]
+}
+
+fn titled(many: i32) -> Titled {
+    let cells: [u8] = array(many, u8(0))
+    for i in 0..many {
+        cells[i] = u8(i + 1)
+    }
+    return Titled("world {many}", Carried.Full(array(many, 7)), cells)
+}
+
+fn readTitled(world: Titled) -> i32 {
+    let carried = match world.carried {
+        Empty -> 0
+        Full(xs) -> xs[len(xs) - 1]
+    }
+    return len(world.name) + carried + i32(world.cells[0])
+}
+
+fn main() -> i32 {
+    if readTitled(titled(5)) != 15 {
+        return 1
+    }
+    return 0
+}

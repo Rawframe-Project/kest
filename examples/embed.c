@@ -3052,6 +3052,42 @@ static bool numbers_it_could_not_make(void) {
     return true;
 }
 
+// A world with text in front of its runs and a handle a case carries, held
+// across a collection. The held door read the world a slot a piece: the run
+// after the text was read one slot early, its length as an address, and
+// neither the text nor what the case carries was kept, so a collection between
+// two calls gave the world's memory back and the next call was refused.
+static bool held_past_its_text(void) {
+    KestHost *host = kest_host_new();
+    KestHeld *held = host == NULL
+                         ? NULL
+                         : kest_held_new("test/regress/titled.kest", host,
+                                         KEST_BUILD_OPTIONS(.errors = stderr));
+    KestValue many = {.integer = 5};
+    KestValue before = {0};
+    KestValue after = {0};
+    uint32_t cells = 0;
+    uint16_t stride = 0;
+    bool held_up = held != NULL && kest_held_begin(held, "titled", &many, 1) &&
+                   kest_held_call(held, "readTitled", NULL, 0, &before) &&
+                   kest_collect(kest_held_runtime(held)) &&
+                   kest_held_call(held, "readTitled", NULL, 0, &after);
+    const uint8_t *read =
+        held_up ? kest_held_run(held, "cells", &cells, &stride) : NULL;
+    bool right = read != NULL && cells == 5 && stride == 1 && read[0] == 1 &&
+                 before.integer == 15 && after.integer == 15;
+    kest_held_free(held);
+    kest_host_free(host);
+    if (!right) {
+        fprintf(stderr,
+                "a held world with text in front of its runs did not "
+                "outlast a collection: %lld then %lld, %u cells\n",
+                (long long)before.integer, (long long)after.integer, cells);
+        return false;
+    }
+    return true;
+}
+
 static bool held_across_a_reload(void) {
     KestHost *host = kest_host_new();
     KestHeld *held = host == NULL
@@ -9807,6 +9843,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!held_across_a_reload()) {
+        return 1;
+    }
+    if (!held_past_its_text()) {
         return 1;
     }
     if (!reload_refused_where_it_said()) {
