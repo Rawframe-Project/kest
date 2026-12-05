@@ -2,6 +2,13 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.10.2](https://github.com/Rawframe-Project/kest/compare/v0.10.1...v0.10.2) (2026-12-05)
+
+
+### Fixed
+
+* **checker:** give the order suggestions only to a comparison ([#348](https://github.com/Rawframe-Project/kest/issues/348)) ([4783c53](https://github.com/Rawframe-Project/kest/commit/4783c5332f9980f371f4dd6d7862ee49f0860843))
+
 ## 0.10.1 (2026-12-05)
 
 This release fixes:
