@@ -1440,6 +1440,14 @@ bool kest_stopped_in(const KestRuntime *runtime, int32_t *entry);
 // A resume is the rest of the call that stopped, so it answers the same way:
 // `frame` and `room` are where what comes back is written, the same frame the
 // call was made with. NULL for a host that does not want it.
+//
+// The call is the one the host made, and a call back in from a bound function
+// while it ran is not it: what comes back is the outer call's answer. `room`
+// is held to that answer's width the way `kest_call` holds `slots` to it: a
+// frame narrower than what comes back is refused with `K0611` before anything
+// runs, and the machine is still stopped where it was. That is the one false
+// after which `kest_stopped` is true without having stopped again, and the
+// report says so.
 bool kest_resume(KestRuntime *runtime, KestValue *frame, uint32_t room);
 
 // The bytes a body was compiled to, and how many, so a debugger can write a

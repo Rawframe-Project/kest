@@ -888,6 +888,10 @@ struct KestRuntime {
     // stopped and carried on can hand back what came out of it: the copy out
     // is at the end of `kest_call` and a resume does not go through there.
     KestValue *called_floor;
+    // And which function that call is, for how wide what comes back is: a
+    // resume is handed a frame of its own and is held to the width the call
+    // was held to, before the rest of it runs.
+    const KestChunk *called;
     // Written by a host that may not be this thread and read by the machine.
     // An `_Atomic int` and nothing weaker: `volatile sig_atomic_t` says the
     // compiler will not cache it and says nothing at all about what another
@@ -7962,6 +7966,25 @@ bool kest_resume(KestRuntime *runtime, KestValue *frame, uint32_t room) {
     if (runtime == NULL || runtime->stopped_at == NULL) {
         return false;
     }
+    // What comes back is as wide as it was when the call was made, and a
+    // frame narrower than that is refused before the rest runs, as
+    // `kest_call` refuses one. Copying what fitted handed a host the address
+    // of a piece of text without its length, or nothing at all, and answered
+    // true. The machine is still stopped where it was, so the host carries on
+    // with a frame that holds the answer.
+    const KestChunk *called = runtime->called;
+    if (frame != NULL && called != NULL && room < called->result_slots) {
+        KestSpan nowhere = {0, 0};
+        kest_diags_in(runtime->diags, NULL);
+        kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0611", nowhere,
+                       "`%s` gives %u slot%s back and this frame holds %u",
+                       called->wrote, called->result_slots,
+                       called->result_slots == 1 ? "" : "s", room);
+        kest_diags_suggest(runtime->diags,
+                           "`kest_frame_slots` says how wide it has to be, "
+                           "and NULL is a host that does not want it");
+        return false;
+    }
     uint16_t returned = 0;
     KestValue *floor = runtime->called_floor;
     if (!execute(runtime, -1, 0, &returned)) {
@@ -9641,8 +9664,21 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
     }
 
     uint16_t returned = 0;
+    // A call in from a bound function is a call inside the one running, and
+    // the outer one may stop after it has come back: what a resume copies out
+    // then is the outer call's answer, at the outer call's floor. Put back
+    // once this call is over. Left at this one's, a resume handed back
+    // whatever the call in had answered, and said it had worked.
+    KestValue *outer_floor = runtime->called_floor;
+    const KestChunk *outer_called = runtime->called;
     runtime->called_floor = floor;
-    if (!execute(runtime, index, chunk->param_slots, &returned)) {
+    runtime->called = chunk;
+    bool went = execute(runtime, index, chunk->param_slots, &returned);
+    if (runtime->stopped_at == NULL) {
+        runtime->called_floor = outer_floor;
+        runtime->called = outer_called;
+    }
+    if (!went) {
         return false;
     }
     if (returned > 0) {

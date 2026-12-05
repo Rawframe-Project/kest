@@ -40,6 +40,8 @@ A breakpoint is written into the bytecode: the debugger replaces the first byte 
 
 A stopped machine is mid-call and standing on its heap, so the doors that would take the heap away or move its ceiling (`kest_collect`, `kest_heap_reset`, `kest_scratch_mark`, `kest_scratch_rewind`, `kest_heap_allow`) refuse while it is stopped, as they do inside a call.
 
+`kest_resume` is the rest of that call and copies its answer out of where the call put its arguments, which the machine keeps beside the function called. A call back in from a door keeps its own while it runs and puts the outer call's back when it ends, so a call that stops after a door called back in still answers its own answer. The frame a resume is handed is held to the answer's width as `kest_call`'s is: a narrower one is refused with `K0611` before anything runs, and the machine stays stopped.
+
 ## Counting
 
 `kest_count` turns on per-function call counts for a machine (`kest profile` uses it); a machine nobody asked pays one pointer test. There is no per-instruction count in a release build, because that test at the top of the loop measured at a third of the machine. The checking build counts every instruction and, with `KEST_DEEP=1`, reports the counts and how many questions the machine asked itself, which is how instruction counts in this documentation were taken.
