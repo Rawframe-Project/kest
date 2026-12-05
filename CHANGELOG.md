@@ -2,6 +2,15 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.10.1](https://github.com/Rawframe-Project/kest/compare/v0.10.0...v0.10.1) (2026-12-05)
+
+
+### Fixed
+
+* **api:** say a frame's kinds a piece, as the frame doors count them ([#336](https://github.com/Rawframe-Project/kest/issues/336)) ([763d61c](https://github.com/Rawframe-Project/kest/commit/763d61cbda0a4f1b35c4cde7c14ab8d89eeb0282))
+* **reload:** read and keep a held world a slot at a time ([#334](https://github.com/Rawframe-Project/kest/issues/334)) ([3979365](https://github.com/Rawframe-Project/kest/commit/3979365dd774cbd6dd6ab715ab3edd092e7283a9))
+* **vm:** resume into the call that stopped, at the width it gives back ([#339](https://github.com/Rawframe-Project/kest/issues/339)) ([5a6d9df](https://github.com/Rawframe-Project/kest/commit/5a6d9df207c9a45293120a07092ca93f5acf7b5f))
+
 ## 0.10.0 (2026-12-04)
 
 This release fixes three refusals that said too little or said it in the wrong place, and makes reading source and narrow arithmetic faster. No program or host has to change, though a host that lends an optional with a presence byte other than 0 or 1 is now refused where it was not. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 5`), the edition and the JSON the command line writes are unchanged.
