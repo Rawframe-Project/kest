@@ -5058,6 +5058,17 @@ int main(int argc, char **argv) {
     if (!said_that(engine.runtime, "K0634", "`i32` in slot 2, piece 1,")) {
         return 1;
     }
+    // And one piece said for two, where the words are about one of a thing:
+    // one piece holds, and it said "1 piece hold".
+    if (kest_frame_fills(engine.runtime, engine.entry[GREETS], past_the_name,
+                         1)) {
+        fprintf(stderr, "a name said without its health was agreed to\n");
+        return 1;
+    }
+    if (!said_that(engine.runtime, "K0634",
+                   "this host says what 1 piece holds")) {
+        return 1;
+    }
     printf("a frame said to hold what it does not was refused, and one that "
            "spoke for two of its three slots, and one that spoke for a slot "
            "of a function that takes none, and one that counted a piece of "

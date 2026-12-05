@@ -9125,9 +9125,10 @@ static bool frame_agrees(KestRuntime *runtime, const KestChunk *chunk,
     if (count != pieces) {
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0634", nowhere,
                        "`%s` %s %u slot%s in %u piece%s and this host says "
-                       "what %u piece%s hold",
+                       "what %u %s",
                        name, said, slots, slots == 1 ? "" : "s", pieces,
-                       pieces == 1 ? "" : "s", count, count == 1 ? "" : "s");
+                       pieces == 1 ? "" : "s", count,
+                       count == 1 ? "piece holds" : "pieces hold");
         // The door that gives the number this was judged by, which is not
         // `kest_frame_slots`: that one answers how wide a frame has to be,
         // which is the wider of what a function takes and what it gives, and
@@ -9183,9 +9184,10 @@ static const KestChunk *frame_of(KestRuntime *runtime, int32_t entry,
     // call rather than about the program.
     if (kinds == NULL && count > 0) {
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0634", nowhere,
-                       "this host says what %u piece%s hold and handed "
-                       "nothing to read them from",
-                       count, count == 1 ? "" : "s");
+                       "this host says what %u %s and handed nothing to "
+                       "read %s from",
+                       count, count == 1 ? "piece holds" : "pieces hold",
+                       count == 1 ? "it" : "them");
         kest_diags_suggest(runtime->diags,
                            "what a frame holds is a kind a piece, and no "
                            "pieces is nought of them");
