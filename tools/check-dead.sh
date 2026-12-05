@@ -54,13 +54,15 @@ def symbols(path):
         # to be nowhere. The name is what follows it.
         if sys.platform == "darwin" and piece and piece[-1].startswith("_"):
             piece[-1] = piece[-1][1:]
-        if len(piece) == 3 and piece[1] in "TtDB" and piece[2].startswith("kest_"):
+        # Data Mach-O keeps in a section of its own, which a constant table
+        # is there, reads `S` where ELF reads `D`.
+        if len(piece) == 3 and piece[1] in "TtDBS" and piece[2].startswith("kest_"):
             defines.add(piece[2])
         # A capital is a name the whole program can see and a small letter is
         # one only this object can. What a header declares has to be the first
         # kind, and a name only one object can see wearing the prefix of the
         # first kind is an internal function written as a public one.
-        if len(piece) == 3 and piece[1] in "tdb" and piece[2].startswith("kest_"):
+        if len(piece) == 3 and piece[1] in "tdbs" and piece[2].startswith("kest_"):
             own.add(piece[2])
         if len(piece) == 2 and piece[0] == "U" and piece[1].startswith("kest_"):
             asks_for.add(piece[1])
