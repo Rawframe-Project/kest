@@ -4256,7 +4256,10 @@ static bool is_comparison(KestTokenKind op) {
 }
 
 // Numbers have an order and so does text, by its bytes, and only the
-// comparisons use text's.
+// comparisons use text's. `/` and `%` go together, which is the rule the whole
+// numbers already keep, and a float keeps it too: `kest_left_over` answers for
+// every pair C has an answer for, and for the pair it has none for the answer
+// is what is not a number rather than a program that stops.
 static bool applies(const KestProgram *program, const KestType *type,
                     KestTokenKind op) {
     if (type == NULL) {
@@ -4482,28 +4485,31 @@ static KestType *check_binary(Checker *checker, KestExpr *expr,
         // one way and there is nothing for a program to decide; which
         // of them comes first is a choice, and there are as many orders as
         // fields. So this does not offer a default -- it says the choice is
-        // there and what shape the answer takes.
+        // there and what shape the answer takes. Only for a comparison: the
+        // four below are about an order, and arithmetic on a struct, a case,
+        // a run or a `bool` was told to write one.
         bool told = left != NULL &&
                     applies(checker->program, left->element, op) &&
                     say_if_let(checker, left, NULL);
+        bool order = is_comparison(op);
         if (told) {
             // An optional said the one thing there is to say about one.
-        } else if (left != NULL && left->tag == KEST_T_STRUCT) {
+        } else if (order && left != NULL && left->tag == KEST_T_STRUCT) {
             suggest(checker,
                     "there are as many orders as fields, so write the one you "
                     "mean: `fn(%s, %s) -> bool`, handed to what sorts",
                     type_name(checker, left), type_name(checker, left));
-        } else if (left != NULL && left->tag == KEST_T_ENUM) {
+        } else if (order && left != NULL && left->tag == KEST_T_ENUM) {
             kest_diags_suggest(checker->program->diags,
                                "a case is a name rather than a place in a "
                                "line; `match` on it, or carry the number you "
                                "mean");
-        } else if (left != NULL &&
+        } else if (order && left != NULL &&
                    (left->tag == KEST_T_ARRAY || left->tag == KEST_T_FIXED ||
                     left->tag == KEST_T_STORE)) {
             kest_diags_suggest(checker->program->diags,
                                "walk them and compare what they hold");
-        } else if (left != NULL && left->tag == KEST_T_BOOL) {
+        } else if (order && left != NULL && left->tag == KEST_T_BOOL) {
             kest_diags_suggest(checker->program->diags,
                                "one of two is not an order; `!a && b` is the "
                                "one somebody usually means");
@@ -4519,19 +4525,6 @@ static KestType *check_binary(Checker *checker, KestExpr *expr,
                                "`text.join` joins a run of them");
         }
         return logical ? builtin(checker, "bool") : error_type(checker);
-    }
-    // `/` and `%` go together, which is the rule the whole numbers already
-    // keep. A float keeps it too: `kest_left_over` answers for every pair C
-    // has an answer for, and for the pair it has none for the answer is what
-    // is not a number rather than a program that stops.
-    if (op == KEST_TOK_PERCENT && !is_error(left) && left->tag != KEST_T_INT &&
-        left->tag != KEST_T_FLOAT) {
-        report(checker, expr->span, "K0314", "`%%` does not apply to `%s`",
-               type_name(checker, left));
-        if (left->element != NULL && left->element->tag == KEST_T_INT) {
-            say_if_let(checker, left, NULL);
-        }
-        return error_type(checker);
     }
 
     return logical ? builtin(checker, "bool") : left;
