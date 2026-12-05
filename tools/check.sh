@@ -1732,6 +1732,141 @@ holding"
 fi
 rm -f "$stopped" "$stopped".c "$stopped".kest
 
+# And what a resume hands back, which is what the call that stopped would have.
+# Where the call put its arguments was kept for the copy out and written by
+# every call in, so a bound function that called back into the program left it
+# at its own call: the outer call stopped after that had come back, carried on,
+# and answered with what the call in had answered. And a frame narrower than
+# the answer was written as far as it went and answered true, where
+# `kest_call` refuses it. The host below stops `work` after a call back in has
+# come back, asks to carry on into no room, and then into the frame.
+resumed="$scratch"/resumed
+cat > "$resumed".kest <<'KEST'
+module resuming
+
+extern fn Host.poke(n: i32) -> i32
+
+// What the host calls back into while `work` is running.
+fn tripled(n: i32) -> i32 no.alloc {
+    return n * 3
+}
+
+// A remainder can stop a program, so this is called rather than carried into
+// `work`, and the breakpoint at its start stops `work` after the call back in
+// has come back.
+fn after(n: i32) -> i32 no.alloc {
+    return n % 7 + 1
+}
+
+fn work(n: i32) -> i32 {
+    let poked = Host.poke(n)
+    return after(poked) * 100 + poked
+}
+KEST
+cat > "$resumed".c <<'EOF'
+#include <stdio.h>
+#include <string.h>
+#include "kest.h"
+
+static int32_t tripled = -1;
+
+static void poke(KestValue *frame, KestRuntime *runtime, void *context) {
+    (void)context;
+    KestValue in[2] = {{0}};
+    in[0].integer = frame[0].integer;
+    frame[0].integer = kest_call(runtime, tripled, in, 2) ? in[0].integer : -1;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) {
+        return 2;
+    }
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
+    KestHost *host = kest_host_new();
+    if (build == NULL || host == NULL ||
+        !kest_host_bind(host, "Host.poke", poke, NULL)) {
+        return 2;
+    }
+    KestRuntime *runtime = kest_start(build, host, NULL);
+    if (runtime == NULL) {
+        kest_build_report(build, stderr, KEST_FORM_TEXT);
+        return 3;
+    }
+    int32_t work = -1;
+    int32_t after = -1;
+    kest_entry(runtime, "work", &work);
+    kest_entry(runtime, "tripled", &tripled);
+    kest_entry(runtime, "after", &after);
+    uint32_t many = 0;
+    uint8_t *code = kest_code_of(runtime, after, &many);
+    if (work < 0 || tripled < 0 || code == NULL || many == 0) {
+        fprintf(stderr, "there is nothing to put a breakpoint in\n");
+        return 4;
+    }
+    uint8_t was = code[0];
+    code[0] = kest_break_byte();
+    KestValue frame[4] = {{0}};
+    frame[0].integer = 5;
+    if (kest_call(runtime, work, frame, 4) || !kest_stopped(runtime, NULL)) {
+        fprintf(stderr, "a machine did not stop after a call back in\n");
+        return 5;
+    }
+    code[0] = was;
+    if (kest_resume(runtime, frame, 0) || !kest_stopped(runtime, NULL)) {
+        fprintf(stderr, "a resume into no room carried on\n");
+        return 6;
+    }
+    char said[512] = {0};
+    FILE *told = tmpfile();
+    if (told == NULL) {
+        return 7;
+    }
+    kest_report(runtime, told, KEST_FORM_TEXT);
+    rewind(told);
+    size_t got = fread(said, 1, sizeof(said) - 1, told);
+    said[got] = '\0';
+    fclose(told);
+    if (strstr(said, "K0611") == NULL ||
+        strstr(said, "gives 1 slot back and this frame holds 0") == NULL) {
+        fprintf(stderr, "a resume into no room said: %s\n", said);
+        return 8;
+    }
+    if (!kest_resume(runtime, frame, 4) || frame[0].integer != 215) {
+        kest_report(runtime, stderr, KEST_FORM_TEXT);
+        fprintf(stderr, "a call that stopped after a call back in answered "
+                        "%lld, and the call it made is 215\n",
+                (long long)frame[0].integer);
+        return 9;
+    }
+    printf("a call that stopped after a call back in was refused a resume "
+           "into no room and stayed stopped, and carried on to answer %lld\n",
+           (long long)frame[0].integer);
+    if (!kest_runtime_free(runtime) || !kest_build_free(build)) {
+        fprintf(stderr, "what was stopped could not be given back\n");
+        return 10;
+    }
+    kest_host_free(host);
+    return 0;
+}
+EOF
+if ! ${CC:-cc} -std=c11 -Wall -Wextra -Werror -Iinclude -o "$resumed" "$resumed".c \
+        $build_dir/libkest.a -lm 2>"$scratch"/check-why; then
+    complain "resumed" "the host that resumes a call after a call back in \
+does not build"
+    sed 's/^/    /' "$scratch"/check-why | head -3
+elif ! said=$("$resumed" "$resumed".kest 2>&1); then
+    complain "resumed" "a resume after a call back in: $said"
+elif [ "${said#*carried on to answer 215}" = "$said" ]; then
+    complain "resumed" "a resume did not answer what the call that stopped \
+would have"
+    printf '%s\n' "$said" | sed 's/^/    /' | head -3
+else
+    say "resumed" "a resume answers what the call that stopped would have: \
+the outer call's answer after a bound function called back in, and a frame \
+too narrow for it refused before anything runs, the machine still stopped"
+fi
+rm -f "$resumed" "$resumed".c "$resumed".kest
+
 # What a world costs when it is worked on rather than grown, which is the
 # question a persistent-world language has to answer. `examples/churn.kest` is
 # one round written six ways over a world whose live set never changes: a new
