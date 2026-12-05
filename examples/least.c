@@ -71,7 +71,8 @@ static void write_it(KestValue *frame, KestRuntime *runtime, void *context) {
 // comparisons, and what is in the row is what the program is asked about before
 // anything is bound.
 //
-// What each argument is made of is in the row as well, a kind a slot. Two
+// What each argument is made of is in the row as well, a kind a piece: a slot,
+// except a piece of text, which is one kind over two slots. Two
 // numbers are not enough: `Host.write(value: i32)` takes one and gives nothing,
 // the same as the one this host wrote, and the function under it would read a
 // number as a pointer. A host whose arguments are its own structs has a run of
@@ -80,7 +81,7 @@ typedef struct {
     const char *name;
     KestNative function;
     const uint8_t *kinds;
-    uint32_t slots;
+    uint32_t pieces;
     bool gives;
 } Provided;
 
@@ -92,7 +93,7 @@ static const Provided provided[] = {
 };
 
 // Whether what the program says crosses at this name is what the host wrote
-// down: as many arguments, as many slots in them, each slot the kind the row
+// down: as many arguments, as many pieces in them, each piece the kind the row
 // says, and an answer where the row expects one. Asked of the build, because a
 // host binds before there is a machine.
 static bool crosses_as_written(const KestBuild *build, uint32_t at,
@@ -100,21 +101,21 @@ static bool crosses_as_written(const KestBuild *build, uint32_t at,
     if ((kest_extern_gives(build, at) != NULL) != ours->gives) {
         return false;
     }
-    uint32_t slots = 0;
+    uint32_t pieces = 0;
     for (uint32_t which = 0; which < kest_extern_takes(build, at); which++) {
         const KestLayout *layout = kest_extern_layout(build, at, which);
         if (layout == NULL) {
             return false;
         }
         for (uint16_t piece = 0; piece < layout->count; piece++) {
-            if (slots >= ours->slots ||
-                layout->pieces[piece].kind != ours->kinds[slots]) {
+            if (pieces >= ours->pieces ||
+                layout->pieces[piece].kind != ours->kinds[pieces]) {
                 return false;
             }
-            slots++;
+            pieces++;
         }
     }
-    return slots == ours->slots;
+    return pieces == ours->pieces;
 }
 
 int main(int argc, char **argv) {

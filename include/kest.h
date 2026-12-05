@@ -977,19 +977,23 @@ const KestLayout *kest_frame_gives(KestRuntime *runtime, int32_t entry);
 // could get in. What a host writes it narrows the way the program would.
 //
 // What this host is about to write, said back to the program before it writes
-// it: one kind a slot, in the order the arguments are laid out, which is the
-// order `kest_frame_layout` gives them in. A frame of the right width with the
-// wrong things in it is the mistake this is for -- `kest_call` can see how wide
-// a frame is and not what a host meant to put in it.
+// it: one kind a piece, in the order the arguments are laid out, which is the
+// order `kest_frame_layout` gives them and their pieces in. A frame of the
+// right width with the wrong things in it is the mistake this is for --
+// `kest_call` can see how wide a frame is and not what a host meant to put in
+// it.
 //
-// `count` has to be every slot the arguments take: saying what some of them
-// hold is not checking the rest, and a host that stops short is told so rather
-// than told nothing.
+// `count` has to be every piece the arguments are made of: saying what some of
+// them hold is not checking the rest, and a host that stops short is told so
+// rather than told nothing.
 //
 // The kinds are the ones a layout is made of, and a slot holds what a piece of
-// that type holds: a struct of three `f32` is three slots of `KEST_L_F32`,
-// each read as a `double` in the slot, which is what the layout said and this
-// says again where a host can be wrong about it.
+// that type holds: a struct of three `f32` is three pieces of `KEST_L_F32` in
+// three slots, each read as a `double` in the slot, which is what the layout
+// said and this says again where a host can be wrong about it. A piece is a
+// slot except a piece of text, which is one `KEST_L_TEXT` over the two slots
+// `kest_text` writes, so `count` is the pieces of each layout and not its
+// `slots`.
 //
 // True when they agree. False when they do not, and when there is nothing at
 // `entry`; both say why into `kest_report`.
@@ -998,13 +1002,13 @@ bool kest_frame_fills(KestRuntime *runtime, int32_t entry, const uint8_t *kinds,
 
 // And what this host is about to read back out of one, which is the same
 // mistake in the other direction: a slot holding a float read as a number of
-// the host's own is a number nobody wrote. One kind a slot again, over what
+// the host's own is a number nobody wrote. One kind a piece again, over what
 // the function gives back, which is nothing at all for one that gives nothing.
 //
-// `count` has to be every slot it gives back, the same as above and for the
-// other reason: a host reading more slots than came back reads the slot above
-// the answer, which is the machine's and not the answer's. The width and what
-// is in it are two questions, and this asks both.
+// `count` has to be every piece it gives back, the same as above and for the
+// other reason: a host reading more than came back reads the slot above the
+// answer, which is the machine's and not the answer's. The width and what is
+// in it are two questions, and this asks both.
 //
 // True when they agree, and false in the same three ways.
 bool kest_frame_reads(KestRuntime *runtime, int32_t entry, const uint8_t *kinds,
