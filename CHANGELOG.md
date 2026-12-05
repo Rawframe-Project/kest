@@ -2,6 +2,18 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## 0.10.2 (2026-12-05)
+
+This release corrects the suggestion under five kinds of `K0314` refusal, and updates the actions that check and publish the project. No program or host has to change. What is refused and every code stay as they were. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 5`), the edition (2026) and the JSON the command line writes are unchanged.
+
+### Changed
+
+- The release workflow runs on `actions/create-github-app-token` 3.4.0 and `anchore/sbom-action` 0.24.4. CodeQL and Scorecard run on `github/codeql-action` 4.39.4 and `ossf/scorecard-action` 2.6.0. ([#307](https://github.com/Rawframe-Project/kest/pull/307))
+
+### Fixed
+
+- **Arithmetic was given a suggestion written for an order.** `+`, `-`, `*`, `/` and `%` on a struct, an enum, an array or a `bool` are refused with `K0314`, as before. So is `%` on a vector. The suggestion under the refusal was the one written for an order: write a comparison function for two of the struct, or walk two arrays and compare what they hold. The order suggestions now go only with `<`, `<=`, `>` and `>=`, and arithmetic on those types is refused with no suggestion. ([#348](https://github.com/Rawframe-Project/kest/pull/348))
+
 ## 0.10.1 (2026-12-05)
 
 This release fixes:
