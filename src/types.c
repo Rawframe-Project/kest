@@ -2332,6 +2332,36 @@ static KestType *resolve_named(KestProgram *program, const KestTypeRef *ref) {
                            "with no `->`");
         return error_type(program);
     }
+    // Written under more of its module than the last part. The table holds a
+    // type under the whole of its name, so the last place a lookup asks found
+    // it; but a file writes the last part, `stock.Crate`, as a value is
+    // written, and a value written whole is not reached at all. A type was,
+    // and a file that did not import its module was told to import the word
+    // before the first dot, which is nobody's module.
+    size_t dots = 0;
+    for (size_t at = 0; type != NULL && at < length; at++) {
+        dots += name[at] == '.';
+    }
+    if (dots > 1 && type->name != NULL) {
+        const char *last = strrchr(type->name, '.');
+        size_t module = last == NULL ? 0 : (size_t)(last - type->name);
+        bool imported = kest_import_by_path(program, type->name, module);
+        kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0301", ref->name,
+                       "unknown type `%.*s`", (int)length, name);
+        if (imported) {
+            kest_diags_suggest(program->diags,
+                               "a file writes the last part of a module's "
+                               "name: `%s`",
+                               kest_written_as(program, type->name));
+        } else {
+            kest_diags_suggest(program->diags,
+                               "a file writes the last part of a module's "
+                               "name: `%s`, with `import %.*s`",
+                               kest_written_as(program, type->name),
+                               (int)module, type->name);
+        }
+        return error_type(program);
+    }
     if (type != NULL) {
         kest_program_type_used(program, ref->name, type);
         kest_import_reached(program, name, length);

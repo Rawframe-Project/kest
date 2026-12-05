@@ -1516,6 +1516,44 @@ case "$("$kest" check "$crossing/selling.kest" 2>&1 </dev/null)" in
 *) complain "a function reached through a value's type from a module this \
 file did not import was called anyway" ;;
 esac
+# A type written under the whole of a module with a dot in its name, where a
+# file writes the last part as it does for a value. Not imported, the file was
+# told to import `shop`, which is nobody's module; imported, it compiled and was
+# told to take the import out.
+printf 'import shop.till\n\nfn count(c: shop.stock.Crate) -> i32 {\n    return c.count\n}\n\nfn main() -> i32 {\n    return count(till.opening()) - 3\n}\n' \
+    > "$crossing/counting.kest"
+counting=$("$kest" check "$crossing/counting.kest" 2>&1 </dev/null)
+case "$counting" in
+*"K0325"* | *"import \`shop\`"*)
+    complain "a type written under the whole of its module named a module \
+nobody has"
+    printf '%s\n' "$counting" | sed 's/^/    /' | head -4
+    ;;
+*"K0301"*"unknown type \`shop.stock.Crate\`"*"the last part of a module's \
+name: \`stock.Crate\`, with \`import shop.stock\`"*) ;;
+*)
+    complain "a type written under the whole of a module this file did not \
+import was not refused with the last part and the import to write"
+    printf '%s\n' "$counting" | sed 's/^/    /' | head -4
+    ;;
+esac
+printf 'import shop.stock\nimport shop.till\n\nfn count(c: shop.stock.Crate) -> i32 {\n    return c.count\n}\n\nfn main() -> i32 {\n    return count(till.opening()) - 3\n}\n' \
+    > "$crossing/counted.kest"
+counted=$("$kest" check "$crossing/counted.kest" 2>&1 </dev/null)
+case "$counted" in
+*K0511*)
+    complain "a file that wrote a type under its whole module was told to \
+take out the import it came through"
+    printf '%s\n' "$counted" | sed 's/^/    /' | head -4
+    ;;
+*"K0301"*"unknown type \`shop.stock.Crate\`"*"the last part of a module's \
+name: \`stock.Crate\`"*) ;;
+*)
+    complain "a type written under the whole of a module this file imported \
+was not refused with the last part to write"
+    printf '%s\n' "$counted" | sed 's/^/    /' | head -4
+    ;;
+esac
 misspelt=$("$kest" check "$crossing/misspelt.kest" 2>&1 </dev/null)
 case "$misspelt" in
 *K0511*)

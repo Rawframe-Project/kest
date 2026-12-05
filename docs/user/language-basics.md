@@ -18,7 +18,7 @@ How a Kest file is laid out, its names, numbers, operators and control flow. [Da
 
 A file that starts with `module` is a module, and its name is its path: `module game.map` is `game/map.kest`, relative to the root the first file was found in or to a project's `source` directories. A file with no `module` line is a program to run and cannot be imported.
 
-What another module declares is always written through the last part of its name, including after `import`: `map.Tile`, `map.load(...)`. There is no `use`, no bare import and no wildcard, so every name says where it came from.
+What another module declares is always written through the last part of its name, including after `import`: `map.Tile`, `map.load(...)`. Written whole, `game.map.Tile` names nothing, for a type as for a value. There is no `use`, no bare import and no wildcard, so every name says where it came from.
 
 ```kest
 module shop
