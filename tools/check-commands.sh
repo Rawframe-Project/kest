@@ -4359,6 +4359,7 @@ K0202|what\n|expected a declaration
 K0204|fn main() -> i32 {\n    let a = \n    return 0\n}|expected an expression
 K0205|fn main() -> i32 {\n    1 = 2\n    return 0\n}|cannot be assigned to
 K0208|enum Door {\n    Shut\n    Open(i32)\n}\n\nfn main() -> i32 {\n    let d = Door.Shut\n    match d {\n        Shut -> 0\n        Open(w) {\n            return w\n        }\n    }\n    return 0\n}|every arm gives a value
+K0208|fn main() -> i32 {\n    let v = if true -> 1 else {\n        print("x")\n    }\n    return 0\n}|every arm gives a value or none does
 K0211|fn firstOf<T>(a: T, b: T) -> T {\n    return a\n}\n\nfn main() -> i32 {\n    return firstOf<i32>(1, 2)\n}|is not given its types
 K0212|flags State {\n    Moving\n}\n\nfn main() -> i32 {\n    return 0\n}|says how wide it is
 K0213|fn main() -> i32 {\n    if (1 < 3) {\n        return 0\n    }\n    return 1\n}|without brackets round the whole of it
@@ -4505,6 +4506,8 @@ K0356|fn note(n: i32) {\n}\n\nfn main() -> i32 {\n    let a = [note(1)]\n    ret
 K0357|fn f() -> void {\n}\n\nfn main() -> i32 {\n    f()\n    return 0\n}|`void` is not a type this language writes
 K0345|enum D {\n    A\n    B\n}\n\nfn main() -> i32 {\n    let d = D.A\n    let a = match d {\n        A { 1 }\n        B { 2 }\n    }\n    return a\n}|this `match` gives nothing, and every arm ends in a value
 K0302|fn main() -> i32 {\n    let r: ref<i32, i32> = 0\n    return 0\n}|`ref` takes 1 type, and 2 are written here
+K0304|struct A {\n    x: i32\n}\n\nstruct A {\n    y: i32\n}\n\nfn main() -> i32 {\n    return 0\n}|`A` is already declared
+K0304|enum E {\n    One\n}\n\nenum E {\n    Two\n}\n\nfn main() -> i32 {\n    return 0\n}|`E` is already declared
 K0303|enum D {\n    A\n    A\n}\n\nfn main() -> i32 {\n    let d = D.A\n    return 0\n}|case `A` is declared twice in `D`
 K0303|flags S: u8 {\n    A\n    A\n}\n\nfn main() -> i32 {\n    let s = S.A\n    return 0\n}|flag `A` is declared twice in `S`
 K0307|struct E {\n}\n\nfn main() -> i32 {\n    let e = E()\n    return e.x\n}|`E` has no field `x`
