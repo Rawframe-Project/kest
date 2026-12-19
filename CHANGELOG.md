@@ -4,25 +4,55 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.11.0](https://github.com/Rawframe-Project/kest/compare/v0.10.3...v0.11.0) (2026-12-19)
 
+This release adds contracts and makes a whole number that does not fit stop the program. **That is a breaking change:** a program that relied on whole numbers wrapping now stops where it used to carry on, and has to say it means to wrap through the new `std.wrapping`. Two functions of the standard library also give a different answer to a program that never stops: `random.between` over a span past the top of an `i32`, and the `bytes` readers given a count past 2^31 - 1 (see Fixed). A replay that calls either that way differs. `KEST_PROFILE_VERSION` moves from 5 to 6 (`kest-det 6`), because what a deterministic program observes changed. `KEST_ABI_VERSION` (5), the JSON schema (4) and the edition (2026) are unchanged, so a host built against 0.10 keeps working without a change.
 
 ### ⚠ BREAKING CHANGES
 
-* **compiler:** integer overflow, `INT_MIN / -1`, a narrowing conversion that does not fit, and a shift count at or past the width now stop the program (`K0671` and `K0604`), and a constant that does any of these is refused (`K0504`). A program that relied on wrapping writes it with `std.wrapping`: `wrapping.add(x, 1)`, `wrapping.toU8(i64(n))`. `KEST_PROFILE_VERSION` moves from 5 to 6 (`kest-det 6`). `KEST_ABI_VERSION`, the JSON schema and the edition do not move.
+- **A whole number that does not fit stops the program** (`K0671`, "this does not fit in `T`"), in the machine and in C alike. This covers:
+  - `+`, `-`, `*` and unary `-` past either end of the type;
+  - `MIN / -1`;
+  - a conversion to a type that cannot hold the number: `u8(300)`, `u64(-1)`, a `u64` past the top of an `i64`.
+
+  A shift count at or past the width of its type, or below nought, stops it too (`K0604`), for `<<` and `>>` alike; the bits a shift moves out are still dropped. `MIN % -1` is 0, since that fits. A constant that does any of this is refused where it is written (`K0504`). A program that means to wrap says so: `wrapping.add(x, 1)`, `wrapping.toU8(i64(n))`. ([#371](https://github.com/Rawframe-Project/kest/pull/371))
 
 ### Added
 
-* **compiler:** hold a function to requires and ensures conditions ([#367](https://github.com/Rawframe-Project/kest/issues/367)) ([d27c9f9](https://github.com/Rawframe-Project/kest/commit/d27c9f9dbb8e5c2f26f8bd17b9ec68e7ae00485f))
-* **compiler:** stop a program whose whole number does not fit ([#371](https://github.com/Rawframe-Project/kest/issues/371)) ([10a50c4](https://github.com/Rawframe-Project/kest/commit/10a50c40a2057ebd3aa8f6fe474689a3c7147f76))
-
-
-### Fixed
-
-* **fmt:** keep the brackets around a unary operator's operand ([#370](https://github.com/Rawframe-Project/kest/issues/370)) ([447c9f7](https://github.com/Rawframe-Project/kest/commit/447c9f74351244523620739cb5498acf5931e821))
-
+- **`requires` and `ensures` on functions**, asked on every call in both engines. A condition that does not hold stops the program with `K0670` at the condition, with the call beneath it. A contract only reads: whatever it reaches keeps `no.alloc`, `no.host` and `deterministic` (`K0403`), and it may not write into what it was handed (`K0404`). New codes: `K0218`, `K0219`, `K0403`, `K0404` and `K0670`. ([#367](https://github.com/Rawframe-Project/kest/pull/367))
+- **`std.wrapping`**, written in Kest and keeping every promise. It has `add`, `sub`, `mul`, `neg`, `div`, `shl` and `shr` for all eight whole-number types, and `toI8` … `toU64` from an `i64`, a `u64` or an `i32`. `examples/wrapped.kest` runs every one of them. ([#371](https://github.com/Rawframe-Project/kest/pull/371))
 
 ### Changed
 
-* **std:** read fdlibm's high word without a call into std.wrapping ([#372](https://github.com/Rawframe-Project/kest/issues/372)) ([5c1764f](https://github.com/Rawframe-Project/kest/commit/5c1764f601ec5463772b85044d529937a3e90f31))
+- **`std.fdlibm` reads a double's high word without a call into `std.wrapping`**, with the same bits. Through C this takes back most of what overflow checks cost the library's mathematics: `bench/determinism/sim` runs 34% fewer instructions than it did with #371 alone, and `bench/luau/trig` 19% fewer. The C backend also marks the doors that say a program stopped as cold. ([#372](https://github.com/Rawframe-Project/kest/pull/372))
+
+### Fixed
+
+- **`random.between(s, from, to)` returned `from` every time when `to - from` was past the top of an `i32`**, for example `between(s, -2000000000, 2000000000)`. The span wrapped negative and `below` answered 0. The span is now worked out in 64 bits, and the call returns a number spread across the range. ([#371](https://github.com/Rawframe-Project/kest/pull/371))
+- **The `bytes` readers moved backwards on a count past 2^31 - 1.** `readBytes`, `readI32s`, `readF32s` and `readText` wrapped such a count negative, moved the reader back without marking it short, and returned an empty run. They now mark the reader short. ([#371](https://github.com/Rawframe-Project/kest/pull/371))
+- **`kest fmt` dropped the brackets around a unary operator's operand**, so `-(a + b)` was written as `-a + b`, which is a different program. `check-fmt.sh` now formats hundreds of generated bracketed expressions and holds each to the same tree. ([#370](https://github.com/Rawframe-Project/kest/pull/370))
+
+### What overflow checks still cost
+
+Instructions run at this release (5c1764f6) against main just before #371 (447c9f74). The machine column is `KEST_DEEP=1 out/dev/kest-debug run <file>`; the C column is callgrind's count for `kest emit --c <file>` built with `cc -O2` against the same tree's `libkest.a`. Each tree runs its own binaries over its own library, and `bench/micro.kest` is #371's in both, since the old one overflows.
+
+| program | machine | through C |
+| --- | ---: | ---: |
+| `bench/determinism/sim` | +8.7% | +24.7% |
+| `bench/control` | unchanged | +23.7% |
+| `bench/rules` | +7.2% | +21.6% |
+| `bench/luau/life` | unchanged | +18.2% |
+| `bench/luau/trig` | unchanged | +17.1% |
+| `bench/agents` | +5.7% | +5.2% |
+| `bench/graph` | unchanged | +1.6% |
+| `bench/micro` | −7.3% | +1.0% |
+| `bench/luau/qsort` | +0.4% | +0.9% |
+| `bench/words`, `luau/matrixmult`, `frame`, `kernel` | unchanged | +0.2% or less |
+| `bench/luau/pcmmix` | −1.8% | −33.2% |
+
+In the machine, almost all of it is small bodies that are now called instead of written into their caller, because they hold a check. Through C, it is the checks themselves.
+
+Two changes follow:
+- **Carried faults.** A body that can stop the program can be carried into its caller, and a stop inside it is said the way the call would have said it. Measured on its branch, the machine runs `bench/agents` in 137.6M instructions and `bench/rules` in 93.5M, below the 140.9M and 94.5M before #371.
+- **Range analysis.** A check that can be proved never to fail is dropped, in both engines. It is aimed at the C numbers above and at the comparisons with Luau in #300–#302.
 
 ## 0.10.3 (2026-12-19)
 
