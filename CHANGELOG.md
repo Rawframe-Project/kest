@@ -2,6 +2,28 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.11.0](https://github.com/Rawframe-Project/kest/compare/v0.10.3...v0.11.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* **compiler:** integer overflow, `INT_MIN / -1`, a narrowing conversion that does not fit, and a shift count at or past the width now stop the program (`K0671` and `K0604`), and a constant that does any of these is refused (`K0504`). A program that relied on wrapping writes it with `std.wrapping`: `wrapping.add(x, 1)`, `wrapping.toU8(i64(n))`. `KEST_PROFILE_VERSION` moves from 5 to 6 (`kest-det 6`). `KEST_ABI_VERSION`, the JSON schema and the edition do not move.
+
+### Added
+
+* **compiler:** hold a function to requires and ensures conditions ([#367](https://github.com/Rawframe-Project/kest/issues/367)) ([d27c9f9](https://github.com/Rawframe-Project/kest/commit/d27c9f9dbb8e5c2f26f8bd17b9ec68e7ae00485f))
+* **compiler:** stop a program whose whole number does not fit ([#371](https://github.com/Rawframe-Project/kest/issues/371)) ([10a50c4](https://github.com/Rawframe-Project/kest/commit/10a50c40a2057ebd3aa8f6fe474689a3c7147f76))
+
+
+### Fixed
+
+* **fmt:** keep the brackets around a unary operator's operand ([#370](https://github.com/Rawframe-Project/kest/issues/370)) ([447c9f7](https://github.com/Rawframe-Project/kest/commit/447c9f74351244523620739cb5498acf5931e821))
+
+
+### Changed
+
+* **std:** read fdlibm's high word without a call into std.wrapping ([#372](https://github.com/Rawframe-Project/kest/issues/372)) ([5c1764f](https://github.com/Rawframe-Project/kest/commit/5c1764f601ec5463772b85044d529937a3e90f31))
+
 ## 0.10.3 (2026-12-19)
 
 This release brings the project's own checks back to passing, and updates the actions that check and publish the project. No program or host has to change. The language, what is refused and every code stay as they were. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 5`), the edition (2026) and the JSON the command line writes are unchanged.
