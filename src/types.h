@@ -762,13 +762,25 @@ uint64_t kest_mix(uint64_t bits);
 // to twelve when this stopped being a call. `inline` alone is a suggestion
 // the compiler declines inside the machine's loop, which is the one place it
 // matters, so where it can be told it is.
+//
+// And an `i32`, the width a whole number is unless it says otherwise, is asked
+// about before the switch and told to the compiler as the likely one: left in
+// the switch, every `i32` a program narrowed went through a table of jumps,
+// an indirect branch of its own beside the one that reached the instruction.
+// Out of it, an `i32` add checks in a compare and a sign extension, which was
+// a tenth of the instructions `bench/control.kest` runs.
 #if defined(__GNUC__)
 #define KEST_NARROW_INLINE __attribute__((always_inline))
+#define KEST_LIKELY(test) __builtin_expect(!!(test), 1)
 #else
 #define KEST_NARROW_INLINE
+#define KEST_LIKELY(test) (test)
 #endif
 static inline KEST_NARROW_INLINE int64_t kest_narrow_to(uint16_t scalar,
                                                         int64_t value) {
+    if (KEST_LIKELY(scalar == KEST_L_I32)) {
+        return (int32_t)value;
+    }
     switch (scalar) {
     case KEST_L_I8:
         return (int8_t)value;
@@ -822,6 +834,9 @@ static inline KEST_NARROW_INLINE int64_t kest_scalar_bits(uint16_t scalar) {
 // clear, as does an `i64` from a `u64`.
 static inline KEST_NARROW_INLINE bool kest_narrow_fits(uint16_t scalar,
                                                        int64_t value) {
+    if (KEST_LIKELY(scalar == KEST_L_I32)) {
+        return (int32_t)value == value;
+    }
     if ((scalar & KEST_NARROW_FROM_U64) != 0) {
         if (value < 0) {
             return false;
@@ -855,6 +870,13 @@ static inline KEST_NARROW_INLINE bool kest_arith_fits(uint16_t scalar,
                                                       int64_t *out) {
     uint64_t ua = (uint64_t)a;
     uint64_t ub = (uint64_t)b;
+    if (KEST_LIKELY(scalar == KEST_L_I32)) {
+        uint64_t whole = arith == KEST_ARITH_ADD   ? ua + ub
+                         : arith == KEST_ARITH_SUB ? ua - ub
+                                                   : ua * ub;
+        *out = (int32_t)(int64_t)whole;
+        return *out == (int64_t)whole;
+    }
     switch (scalar) {
     case KEST_L_I64:
 #if defined(__GNUC__)
