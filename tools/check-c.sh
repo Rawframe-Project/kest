@@ -2185,9 +2185,9 @@ against the C this wrote:"
         continue
     fi
     runpast_compiled=$(KEST_LIB=lib/ "$work"/runpast "$work"/runpast.kest \
-                           2>&1 </dev/null | grep '^error')
+                           2>&1 >/dev/null </dev/null)
     runpast_machine=$(KEST_LIB=lib/ $build_dir/kest run "$work"/runpast.kest \
-                          2>&1 </dev/null | grep '^error')
+                          2>&1 >/dev/null </dev/null)
     case "$runpast_compiled" in
     *"K0604"*"index 3 is outside 3 of them"*)
         if [ "$runpast_compiled" = "$runpast_machine" ]; then
@@ -2240,9 +2240,9 @@ this wrote:"
         continue
     fi
     broken_compiled=$(KEST_LIB=lib/ "$work"/broken "$work"/broken.kest \
-                          2>&1 </dev/null | grep '^error')
+                          2>&1 >/dev/null </dev/null)
     broken_machine=$(KEST_LIB=lib/ $build_dir/kest run "$work"/broken.kest \
-                         2>&1 </dev/null | grep '^error')
+                         2>&1 >/dev/null </dev/null)
     case "$broken_compiled" in
     *"K0670"*"\`$broken_kind\` does not hold"*)
         if [ "$broken_compiled" = "$broken_machine" ]; then
@@ -2268,7 +2268,11 @@ fi
 # And every way a whole number overflows, in a body compiled to C, with the
 # fusions on, with them off and with the optimiser off: each stops where the
 # arithmetic is written, in the machine's words, and the words name the type
-# and not the instruction, so they cannot change with what was fused.
+# and not the instruction, so they cannot change with what was fused. The
+# whole of what is said is compared, the calls under the stop included: most
+# of these bodies are small enough for the machine to carry into `main`, and
+# a stop inside a carried body still says the call it stands for, in C too.
+# The last stops two calls deep, inside a body carried into the one between.
 overflow_said="no overflow was refused in C"
 overflow_ways=0
 overflow_cases=0
@@ -2289,12 +2293,12 @@ against the C this wrote:"
         continue
     fi
     overflow_compiled=$(KEST_LIB=lib/ "$work"/overflow "$work"/overflow.kest \
-                            2>&1 </dev/null | grep '^error')
+                            2>&1 >/dev/null </dev/null)
     overflow_alike=1
     for overflow_switch in KEST_UNSET KEST_PLAIN KEST_NOOPT; do
         overflow_machine=$(env "$overflow_switch=1" KEST_LIB=lib/ \
                                $build_dir/kest run "$work"/overflow.kest \
-                               2>&1 </dev/null | grep '^error')
+                               2>&1 >/dev/null </dev/null)
         if [ "$overflow_compiled" != "$overflow_machine" ]; then
             echo "    an overflow was said \`$overflow_compiled\` in C and \
 \`$overflow_machine\` by the machine under $overflow_switch" >>"$said"
@@ -2331,6 +2335,7 @@ K0671]: this does not fit in `i8`@fn f(a: i8, b: i8) -> i8 {\n    let s = a\n   
 K0671]: this does not fit in `i32`@fn f(a: u64) -> i32 {\n    return i32(a)\n}\n\nfn main() -> i32 {\n    return f(18446744073709551615)\n}
 K0671]: this does not fit in `u64`@fn f(a: i64) -> u64 {\n    return u64(a)\n}\n\nfn main() -> i32 {\n    return i32(f(-1) % u64(7))\n}
 K0671]: this does not fit in `i64`@fn f(a: u64) -> i64 {\n    return i64(a)\n}\n\nfn main() -> i32 {\n    return i32(f(9223372036854775808) % 7)\n}
+K0671]: this does not fit in `i32`@fn plus(kind: i32) -> i32 {\n    return 1000 + kind\n}\n\nfn outer(x: i32) -> i32 {\n    return plus(x) + 1\n}\n\nfn main() -> i32 {\n    return outer(2147483000)\n}
 K0604]: a shift of 32 is past the width of `i32`@fn f(x: i32, by: i32) -> i32 {\n    return x << by\n}\n\nfn main() -> i32 {\n    return f(1, 32)\n}
 K0604]: a shift of 64 is past the width of `u64`@fn f(x: u64, by: u64) -> u64 {\n    return x >> by\n}\n\nfn main() -> i32 {\n    return i32(f(1, 64))\n}
 CASES
@@ -2377,9 +2382,9 @@ C this wrote:"
         continue
     fi
     runsof_compiled=$(KEST_LIB=lib/ "$work"/runsof "$work"/runsof.kest \
-                          2>&1 </dev/null | grep '^error')
+                          2>&1 >/dev/null </dev/null)
     runsof_machine=$(KEST_LIB=lib/ $build_dir/kest run "$work"/runsof.kest \
-                         2>&1 </dev/null | grep '^error')
+                         2>&1 >/dev/null </dev/null)
     case "$runsof_compiled" in
     *"K0604"*"index 3 is outside 3 of them"*)
         if [ "$runsof_compiled" = "$runsof_machine" ]; then
@@ -2704,6 +2709,75 @@ if $cc -fsanitize=undefined,address -fno-sanitize-recover=undefined \
         "$work"/probe 2>/dev/null; then
     sanitisers="-fsanitize=undefined,address -fno-sanitize-recover=undefined"
 fi
+# And a body that can stop, holding a call of the sine, reached from a frame
+# at exactly the depth calls may nest to. The machine answers the sine in one
+# instruction and C calls it, so a body like this one is not carried: carried,
+# C gave it a frame that is not counted, and the sine's own frame then went
+# past the last there is. It is built against the sanitised library where
+# there is one, whose arena keeps a poisoned gap after the frames. C stops
+# where the machine does, with its words and at its place; the note under
+# them, which says how the frames were sized, is worked out from each
+# engine's own bodies and is not asked here.
+deepest_said="no body holding a sine was run from the deepest frame in C"
+deepest_depth=$(sed -n 's/^#define KEST_CALL_DEPTH \([0-9]*\).*/\1/p' \
+                    include/kest.h)
+deepest_lib=$build_dir/libkest.a
+deepest_flags=""
+if [ -n "$sanitisers" ] && [ -f $build_dir/libkest-checked.a ]; then
+    deepest_lib=$build_dir/libkest-checked.a
+    deepest_flags=$sanitisers
+fi
+cat >"$work"/deepest.kest <<PROGRAM
+module deepest
+
+import std.math
+
+fn wave(x: f64, n: i32) -> f64 {
+    return math.sin(x) + f64(n + 1)
+}
+
+fn down(n: i32, x: f64) -> f64 {
+    if n == 0 {
+        return wave(x, n)
+    }
+    return down(n - 1, x)
+}
+
+fn main() -> i32 {
+    if down($((deepest_depth - 2)), 0.5) > 0.0 {
+        return 0
+    }
+    return 1
+}
+PROGRAM
+# shellcheck disable=SC2086 # the sanitisers are several flags
+if ! $build_dir/kest emit --c "$work"/deepest.kest \
+        >"$work"/deepest.c 2>"$work"/why ||
+        ! $cc -O1 $deepest_flags -Iinclude -o "$work"/deepest \
+            "$work"/deepest.c "$deepest_lib" -lm 2>>"$work"/why; then
+    {
+        echo "    a body holding a sine will not build against the C this \
+wrote:"
+        sed 's/^/        /' "$work"/why | head -5
+    } >>"$said"
+    wrong=$((wrong + 1))
+else
+    deepest_compiled=$(KEST_LIB=lib/ "$work"/deepest "$work"/deepest.kest \
+                           2>&1 >/dev/null </dev/null | head -2)
+    deepest_machine=$(KEST_LIB=lib/ $build_dir/kest run "$work"/deepest.kest \
+                          2>&1 >/dev/null </dev/null | head -2)
+    if [ "$deepest_compiled" = "$deepest_machine" ]; then
+        deepest_said="a body holding a sine run from the deepest frame, said \
+in C as the machine says it"
+    else
+        echo "    a body holding a sine, run from the deepest frame, said \
+otherwise in C than the machine says it:" >>"$said"
+        printf '%s\n' "$deepest_compiled" | head -4 | sed 's/^/        /' \
+            >>"$said"
+        wrong=$((wrong + 1))
+    fi
+fi
+
 # One program of the tree run both ways, in a room of its own so eight run at
 # once; what it found is written the way the first sweep writes it.
 runs_both_ways() {
@@ -3126,7 +3200,7 @@ own run both ways for the same answer and the same words, $walked of those \
 again walking the heap before every allocation with $not_walked left out for \
 growing worlds, $sanitised again under the sanitisers, $fused_said, \
 $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
-$runsof_said, $broken_said, $overflow_said, $reserved_said, \
+$runsof_said, $broken_said, $overflow_said, $deepest_said, $reserved_said, \
 $wants_a_host that ask the host for what a file this wrote does not provide, \
 $refused_walked allocation(s) of a host without its door refused in turn, \
 and $shaped_said"

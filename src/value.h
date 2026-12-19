@@ -502,6 +502,16 @@ typedef struct {
 typedef bool (*KestNativeBody)(KestRuntime *runtime, KestValue *frame,
                                uint16_t *gave);
 
+// A body carried to its call that can stop the program, as the body it was
+// written into holds it: the code from `from` up to `to` is the function
+// `callee`, standing for a call written at source offset `at`.
+typedef struct {
+    uint32_t from;
+    uint32_t to;
+    uint32_t at;
+    uint16_t callee;
+} KestCarriedRange;
+
 typedef struct {
     const char *name;
     // The same name as it was written, which is the name without what tells
@@ -599,6 +609,13 @@ typedef struct {
     uint16_t *carried;
     uint16_t carried_count;
     uint16_t carried_room;
+    // And where in this body's code each one that can stop the program was
+    // written, so that a stop inside it is said the way the call would have
+    // said it: from the body it was written in, with the call it stands for
+    // as one more place on the way in.
+    KestCarriedRange *stopping;
+    uint16_t stopping_count;
+    uint16_t stopping_room;
     // Whether anything in this program ever names this function as a value.
     // A call through a value enters one of these and nothing else, so it is
     // what a walk that meets one has to look at -- and a program that names

@@ -9655,6 +9655,83 @@ end inside it"
     sed 's/^/    /' "$scratch"/appends-why | head -4
 fi
 
+# A body carried to its call can stop the program, and what it says is what
+# the call would have said: the same words, the same place in the carried
+# body, and the call as a place on the way in -- so a program prints the same
+# thing whether its bodies were carried or called, which `KEST_PLAIN` asks by
+# carrying nothing. The second program carries `plus` into `outer`, which can
+# then stop two calls deep from one body, so `outer` itself is called rather
+# than carried and says both. Each is held to having carried what it is here
+# to carry, or it would be asking nothing.
+mkdir -p "$scratch"/carrying
+cat > "$scratch"/carrying/carried.kest <<'KEST'
+module carried
+
+fn plus(kind: i32) -> i32 {
+    return 1000 + kind
+}
+
+fn twice(x: i32) -> i32 {
+    return x * 2
+}
+
+fn main() -> i32 {
+    let total = 0
+    for i in 0..3 {
+        total += plus(i)
+    }
+    total += twice(1073741824)
+    return total
+}
+KEST
+cat > "$scratch"/carrying/deeper.kest <<'KEST'
+module deeper
+
+fn plus(kind: i32) -> i32 {
+    return 1000 + kind
+}
+
+fn outer(x: i32) -> i32 {
+    return plus(x) + 1
+}
+
+fn main() -> i32 {
+    return outer(2147483000)
+}
+KEST
+carried_said=0
+for one in carried deeper; do
+    file="$scratch"/carrying/$one.kest
+    "$kest" run "$file" >/dev/null 2>"$scratch"/carrying/$one.carried </dev/null
+    KEST_PLAIN=1 "$kest" run "$file" >/dev/null 2>"$scratch"/carrying/$one.called \
+        </dev/null
+    calls=$("$kest" emit "$file" 2>/dev/null | grep -c "call .*$one\.plus" ||
+        true)
+    if [ "$calls" -ne 0 ]; then
+        complain "run: \`$one.plus\` was called $calls time(s) where it can be \
+carried, so a stop inside a carried body was not asked"
+    elif ! grep -q "K0671" "$scratch"/carrying/$one.carried; then
+        complain "run: a stop inside a carried body said \
+\`$(head -1 "$scratch"/carrying/$one.carried)\`"
+    elif ! cmp -s "$scratch"/carrying/$one.carried \
+            "$scratch"/carrying/$one.called; then
+        complain "run: a stop inside a carried body is said otherwise than \
+the call it stands for says it"
+        diff "$scratch"/carrying/$one.called "$scratch"/carrying/$one.carried |
+            sed 's/^/    /' | head -8
+    else
+        carried_said=$((carried_said + 1))
+    fi
+done
+if ! grep -q "was called here" "$scratch"/carrying/deeper.carried 2>/dev/null ||
+   [ "$(grep -c "was called here" "$scratch"/carrying/deeper.carried)" -ne 2 ]; then
+    complain "run: a stop two calls deep, one of them carried, did not name \
+both calls"
+fi
+rm -rf "$scratch"/carrying
+seen_said="$seen_said, and a stop inside a body carried to its call said as \
+the call says it in $carried_said program(s)"
+
 rm -f "$scratch"/cmd-err
 if [ $failed -eq 0 ]; then
     echo "every command does something on $# file(s), and $seen_said"
