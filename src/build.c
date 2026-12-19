@@ -153,17 +153,17 @@ static bool write_body(void *reading, const KestIrBody *body) {
 static void say_what_the_optimizer_found(const KestIrBody *body,
                                          const KestIrFound *found) {
     if (found->slot_copies == 0 && found->reloads == 0 &&
-        found->materialized == 0) {
+        found->materialized == 0 && found->checks == 0) {
         return;
     }
     fprintf(stderr,
             "ir %s ops %u copies %u/%u took %u reloads %u/%u slots %u "
-            "dead %u/%u made %u/%u\n",
+            "dead %u/%u made %u/%u proved %u/%u\n",
             body->symbol == NULL ? "(no name)" : body->symbol, found->ops,
             found->hot_copies, found->slot_copies, found->copies_taken,
             found->hot_reloads, found->reloads, found->reloaded_slots,
             found->hot_dead, found->dead_writes, found->hot_materialized,
-            found->materialized);
+            found->materialized, found->proved, found->checks);
 }
 
 bool kest_build_emit(KestBuild *build) {
@@ -213,6 +213,7 @@ bool kest_build_emit(KestBuild *build) {
         }
     }
     kest_ir_program_init(&ir, bodies, write_body, &both);
+    ir.proves = both.c != NULL;
     ir.now = build->now;
     ir.now_context = build->now_context;
     // What the optimizer found, said per body, when somebody asks. It is a

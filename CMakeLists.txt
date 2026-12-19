@@ -291,7 +291,8 @@ if(KEST_FUZZ)
   target_compile_options(kest_cover PRIVATE -Wall -Wextra -O1 -g
                          -fsanitize=fuzzer-no-link,address,undefined)
   add_executable(fuzz-cover tools/fuzz-cover.c $<TARGET_OBJECTS:kest_cover>)
-  target_include_directories(fuzz-cover PRIVATE ${PROJECT_SOURCE_DIR}/include)
+  target_include_directories(fuzz-cover PRIVATE ${PROJECT_SOURCE_DIR}/include
+                             ${PROJECT_SOURCE_DIR}/src)
   target_compile_options(fuzz-cover PRIVATE -Wall -Wextra -O1 -g
                          -fsanitize=fuzzer,address,undefined)
   target_link_options(fuzz-cover PRIVATE -fsanitize=fuzzer,address,undefined)

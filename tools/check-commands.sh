@@ -9732,6 +9732,61 @@ rm -rf "$scratch"/carrying
 seen_said="$seen_said, and a stop inside a body carried to its call said as \
 the call says it in $carried_said program(s)"
 
+# Arithmetic written straight into the local it was read from is one
+# instruction, `add.k.self` for `i = i + 1` and `sub.k.self` for `i -= 1`,
+# and a stop in it is said where the arithmetic is, as the two apart say it:
+# the fused one said the column of the `i` being written, so the same program
+# stopped at two places with `KEST_PLAIN` and without. Each is held to having
+# fused, or it would be asking nothing.
+mkdir -p "$scratch"/fused
+cat > "$scratch"/fused/up.kest <<'KEST'
+module up
+
+fn main() -> i32 {
+    let i = 2147483600
+    while i > 0 {
+        i = i + 1
+    }
+    return i
+}
+KEST
+cat > "$scratch"/fused/down.kest <<'KEST'
+module down
+
+fn main() -> i32 {
+    let i = -2147483600
+    while i < 0 {
+        i -= 1
+    }
+    return i
+}
+KEST
+fused_said=0
+for one in up:add down:sub; do
+    name=${one%%:*}
+    file="$scratch"/fused/$name.kest
+    "$kest" run "$file" >/dev/null 2>"$scratch"/fused/$name.fused </dev/null
+    KEST_PLAIN=1 "$kest" run "$file" >/dev/null 2>"$scratch"/fused/$name.plain \
+        </dev/null
+    if ! "$kest" emit "$file" 2>/dev/null | grep -q "${one#*:}\.k\.self"; then
+        complain "run: \`$name\` wrote no \`${one#*:}.k.self\`, so a stop in \
+arithmetic fused into its store was not asked"
+    elif ! grep -q "K0671" "$scratch"/fused/$name.fused; then
+        complain "run: a stop in arithmetic fused into its store said \
+\`$(head -1 "$scratch"/fused/$name.fused)\`"
+    elif ! cmp -s "$scratch"/fused/$name.fused "$scratch"/fused/$name.plain; then
+        complain "run: a stop in arithmetic fused into its store is said \
+otherwise than the two apart say it"
+        diff "$scratch"/fused/$name.plain "$scratch"/fused/$name.fused |
+            sed 's/^/    /' | head -8
+    else
+        fused_said=$((fused_said + 1))
+    fi
+done
+rm -rf "$scratch"/fused
+seen_said="$seen_said, a stop in arithmetic fused into its store said where \
+the two apart say it in $fused_said program(s)"
+
 rm -f "$scratch"/cmd-err
 if [ $failed -eq 0 ]; then
     echo "every command does something on $# file(s), and $seen_said"
