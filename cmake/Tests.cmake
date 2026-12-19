@@ -47,7 +47,7 @@ kest_check(lends gate ${KEST_SH} tools/check-lends.sh)
 kest_check(verifier gate ${KEST_SH} tools/check-verifier.sh)
 kest_check(work gate ${KEST_SH} tools/check-work.sh)
 kest_check(formatting gate ${KEST_SH} -c
-           "tools/check-fmt.sh ${kest_sources} ${kest_instruments}")
+           "tools/check-fmt.sh ${kest_sources} ${kest_instruments} ${kest_workloads}")
 kest_check(commands gate ${KEST_SH} -c "tools/check-commands.sh ${kest_sources}")
 kest_check(backend gate ${KEST_SH} -c
            "tools/check-c.sh ${kest_sources} ${kest_workloads}")
