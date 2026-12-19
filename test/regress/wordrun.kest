@@ -1,0 +1,89 @@
+// Guards against a value that is one run of words, copied between memory and
+// slots without its walk, losing or moving a word: every kind of piece that
+// is a word is in one here, read out of an array and a store and written back.
+
+module test.regress.wordrun
+
+struct Pair {
+    a: f64
+    b: i64
+}
+
+struct Mark {
+    n: i32
+}
+
+struct Wide {
+    x: f64
+    count: i64
+    bits: u64
+    name: text
+    inner: Pair
+    at: ref<Mark>
+}
+
+// The one beside it that walks: an `i32` is not a word.
+struct Narrow {
+    n: i32
+    x: f64
+}
+
+fn moved(things: [Wide]) -> i32 {
+    for i in 0..len(things) {
+        let one = things[i]
+        one.x += 0.5
+        one.count += 1
+        one.bits = one.bits * 2
+        one.inner.b += one.count
+        things[i] = one
+    }
+    return len(things)
+}
+
+fn main() -> i32 {
+    let marks: store<Mark> = store(4)
+    let first = add(marks, Mark(7))
+    let second = add(marks, Mark(9))
+    let things: [Wide] = []
+    push(things, Wide(1.0, 10, 3, "one", Pair(0.25, 100), first))
+    push(things, Wide(2.0, 20, 5, "two", Pair(0.5, 200), second))
+    if moved(things) != 2 || moved(things) != 2 {
+        return 1
+    }
+    let one = things[0]
+    if one.x != 2.0 || one.count != 12 || one.bits != 12 {
+        return 2
+    }
+    if one.name != "one" || one.inner.a != 0.25 || one.inner.b != 123 {
+        return 3
+    }
+    let two = things[1]
+    if two.name != "two" || two.bits != 20 || two.inner.b != 243 {
+        return 4
+    }
+    if let mark = get(marks, two.at) {
+        if mark.n != 9 {
+            return 5
+        }
+    } else {
+        return 6
+    }
+    let held: store<Wide> = store(2)
+    let place = add(held, things[1])
+    if let back = get(held, place) {
+        if back.name != "two" || back.count != 22 || back.x != 3.0 {
+            return 7
+        }
+    } else {
+        return 8
+    }
+    let narrow: [Narrow] = []
+    push(narrow, Narrow(4, 1.5))
+    let n = narrow[0]
+    n.x += n.x
+    narrow[0] = n
+    if narrow[0].n != 4 || narrow[0].x != 3.0 {
+        return 9
+    }
+    return 0
+}
