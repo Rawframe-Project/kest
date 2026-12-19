@@ -117,7 +117,7 @@ static const char *PROGRAM =
     "    io.print(\"{careful(total)} {heaped(total)} {worked(total)}\")\n"
     "    io.print(\"{guarded(total)} {stores(total)} {spelled(total)}\")\n"
     "    io.print(\"{called(total)} {handed(calm, total)}\")\n"
-    "    io.print(\"{wide(shaped())} {weighed(xs, 0)}\")\n"
+    "    io.print(\"{wide(shaped())} {weighed(xs, 0)} {kept(total)}\")\n"
     "    return total % 7\n"
     "}\n"
     "\n"
@@ -204,6 +204,28 @@ static const char *PROGRAM =
     "        return 1\n"
     "    }\n"
     "    return 0\n"
+    "}\n"
+    "\n"
+    "fn kept(n: i32) -> i32 {\n"
+    "    let outer: [[i32]] = array()\n"
+    "    let early: [i32] = array()\n"
+    "    let total = 0\n"
+    "    scratch {\n"
+    "        let inner: [[i32]] = array()\n"
+    "        let made: [i32] = array()\n"
+    "        push(made, n)\n"
+    "        push(inner, early)\n"
+    "        push(inner, made)\n"
+    "        stash(inner, made)\n"
+    "        total = len(inner)\n"
+    "    }\n"
+    "    push(outer, early)\n"
+    "    return total + len(outer)\n"
+    "}\n"
+    "\n"
+    "fn stash(xs: [[i32]], x: [i32]) {\n"
+    "    push(xs, x)\n"
+    "    push(xs, x)\n"
     "}\n";
 
 // Whether the module is held, and if not, whether what was said carries this
@@ -976,6 +998,79 @@ int main(int argc, char **argv) {
                 missed++;
             }
             memcpy(&chunk->code[at + 1], was, 6);
+        }
+    }
+    // What a block of working memory made, kept in or handed beside
+    // something made outside it. `kept` makes `outer` and `early` outside
+    // its `scratch` block and `inner` and `made` inside, and pushes `early`
+    // into `inner` and hands `inner` and `made` to `stash`. Each is rewritten
+    // to read `outer` and `made` instead: `outer` outlives the block, so
+    // keeping `made` in it would keep what the block is about to reuse.
+    {
+        KestChunk *chunk = NULL;
+        for (uint32_t f = 0; f < build->module.count; f++) {
+            const char *wrote = build->module.functions[f]->wrote;
+            if (wrote != NULL && strcmp(wrote, "refused.kept") == 0) {
+                chunk = build->module.functions[f];
+            }
+        }
+        uint8_t load2 = 0;
+        while (load2 < 255 && strcmp(kest_op_name(load2), "load2") != 0) {
+            load2++;
+        }
+        // Where each array is kept: the slot each `make.array` is stored to,
+        // in the order they are made.
+        uint32_t kept_at[4] = {0};
+        uint32_t made_count = 0;
+        uint32_t into = UINT32_MAX;
+        uint32_t handing = UINT32_MAX;
+        for (uint32_t i = 0; chunk != NULL && i < chunk->code_count;
+             i += kest_op_wide(chunk->code[i])) {
+            const char *name = kest_op_name(chunk->code[i]);
+            uint32_t next = i + kest_op_wide(chunk->code[i]);
+            if (strcmp(name, "make.array") == 0 && made_count < 4 &&
+                next < chunk->code_count &&
+                strcmp(kest_op_name(chunk->code[next]), "store") == 0) {
+                kept_at[made_count++] = chunk->code[next + 1];
+            } else if (made_count == 4 && strcmp(name, "load2") == 0 &&
+                       chunk->code[i + 1] == kept_at[2] && into == UINT32_MAX) {
+                into = i;
+            } else if (next < chunk->code_count &&
+                       strcmp(kest_op_name(chunk->code[next]), "call") == 0 &&
+                       kest_op_wide(chunk->code[i]) == kest_op_wide(load2)) {
+                handing = i;
+            }
+        }
+        if (into == UINT32_MAX || handing == UINT32_MAX) {
+            printf("refuse: `kept` does not push into `inner` and hand it "
+                   "on as it was written\n");
+            missed++;
+        } else {
+            const char *saying[2] = {
+                "keeps what a block of working memory 1 deep made in "
+                "something made 0 deep",
+                "hands a call what a block of working memory 1 deep made "
+                "beside something made 0 deep",
+            };
+            uint32_t sites[2] = {into, handing};
+            for (uint32_t s = 0; s < 2; s++) {
+                uint8_t was[5];
+                memcpy(was, &chunk->code[sites[s]], 5);
+                chunk->code[sites[s]] = load2;
+                chunk->code[sites[s] + 1] = (uint8_t)kept_at[0];
+                chunk->code[sites[s] + 2] = 0;
+                chunk->code[sites[s] + 3] = (uint8_t)kept_at[3];
+                chunk->code[sites[s] + 4] = 0;
+                if (refused_saying(build, "K0411", saying[s])) {
+                    refused++;
+                } else {
+                    printf("refuse: `kept` %s was held\n",
+                           s == 0 ? "keeping `made` in `outer`"
+                                  : "handing `made` beside `outer`");
+                    missed++;
+                }
+                memcpy(&chunk->code[sites[s]], was, 5);
+            }
         }
     }
     if (!refused_with(build, NULL)) {
