@@ -671,6 +671,92 @@ int main(int argc, char **argv) {
             chunk->code[place + 1] = high;
         }
     }
+    // Two ways into one instruction with the stack two different depths,
+    // which is the walk of the depth's own refusal and the one place it
+    // compares a way it took with one it took before. First `main`'s loop
+    // sent back two instructions further than its top, past the `load.n` of
+    // its body, so it arrives where its body is two deeper than it is.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t loop = 0;
+        if (!first_with(&build->module, "loop", 0, false, "refused.main",
+                        &chunk, &loop)) {
+            printf("refuse: no loop in `main`\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[loop + 1];
+            uint8_t high = chunk->code[loop + 2];
+            uint32_t wide = kest_op_wide(chunk->code[loop]);
+            uint32_t top = loop + wide - kest_chunk_u16(chunk, loop + 1);
+            uint32_t past = top + kest_op_wide(chunk->code[top]);
+            past += kest_op_wide(chunk->code[past]);
+            uint32_t back = loop + wide - past;
+            chunk->code[loop + 1] = (uint8_t)(back & 0xFF);
+            chunk->code[loop + 2] = (uint8_t)(back >> 8);
+            char words[64];
+            snprintf(words, sizeof words, "`loop` at %u arrives at %u with",
+                     loop, past);
+            if (refused_saying(build, "K0410", words) &&
+                refused_saying(build, "K0410", "where another way arrives")) {
+                refused++;
+            } else {
+                printf("refuse: a loop landing inside its own body was "
+                       "held\n");
+                missed++;
+            }
+            chunk->code[loop + 1] = low;
+            chunk->code[loop + 2] = high;
+        }
+    }
+    // And the other way round: `guarded`'s jump past its `if` sent to the
+    // second of the two constants inside, which the way through reaches with
+    // the first one on the stack and the jump with nothing.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t opened = 0;
+        uint32_t jump = UINT32_MAX;
+        uint32_t operand = 0;
+        if (first_with(&build->module, "scratch", 0, false, "refused.guarded",
+                       &chunk, &opened)) {
+            for (uint32_t i = 0; jump == UINT32_MAX && i < opened;
+                 i += kest_op_wide(chunk->code[i])) {
+                for (uint32_t k = 0; k < 5; k++) {
+                    if (kest_instructions[chunk->code[i]].is[k] ==
+                        KEST_OPERAND_FORWARD) {
+                        jump = i;
+                        operand = k;
+                        break;
+                    }
+                }
+            }
+        }
+        if (jump == UINT32_MAX) {
+            printf("refuse: no jump past the block in `guarded`\n");
+            missed++;
+        } else {
+            uint32_t place = jump + 1 + 2 * operand;
+            uint8_t low = chunk->code[place];
+            uint8_t high = chunk->code[place + 1];
+            uint32_t first = opened + kest_op_wide(chunk->code[opened]);
+            uint32_t second = first + kest_op_wide(chunk->code[first]);
+            uint32_t ahead = second - (jump + kest_op_wide(chunk->code[jump]));
+            chunk->code[place] = (uint8_t)(ahead & 0xFF);
+            chunk->code[place + 1] = (uint8_t)(ahead >> 8);
+            char words[64];
+            snprintf(words, sizeof words, "`%s` at %u arrives at %u with",
+                     kest_op_name(chunk->code[first]), first, second);
+            if (refused_saying(build, "K0410", words) &&
+                refused_saying(build, "K0410", "where another way arrives")) {
+                refused++;
+            } else {
+                printf("refuse: a jump landing between two constants was "
+                       "held\n");
+                missed++;
+            }
+            chunk->code[place] = low;
+            chunk->code[place + 1] = high;
+        }
+    }
     // A store made as one of what another store holds: `stores` makes a
     // store of `Pair` and one of `i32`, and the first is written as made of
     // the second's layout. Adding a `Pair` to it then writes two slots into
@@ -1037,7 +1123,10 @@ int main(int argc, char **argv) {
                 into = i;
             } else if (next < chunk->code_count &&
                        strcmp(kest_op_name(chunk->code[next]), "call") == 0 &&
+                       strcmp(name, "load.n") == 0 &&
                        kest_op_wide(chunk->code[i]) == kest_op_wide(load2)) {
+                // The two slots of `inner` and `made`, read as one run and
+                // written as one `load2` of two places, which is as wide.
                 handing = i;
             }
         }
