@@ -2,6 +2,22 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## 0.10.3 (2026-12-19)
+
+This release brings the project's own checks back to passing, and updates the actions that check and publish the project. No program or host has to change. The language, what is refused and every code stay as they were. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 5`), the edition (2026) and the JSON the command line writes are unchanged.
+
+### Changed
+
+- **Actions updated:**
+  - the organization's shared workflows and the docs check, from 0.0.57 to 0.0.68;
+  - CodeQL, which runs on `github/codeql-action` 4.39.5.
+
+  ([#352](https://github.com/Rawframe-Project/kest/pull/352))
+
+### Fixed
+
+- **The Windows package check failed on the current runner image.** The windows-2025 runner image stopped carrying `unzip`. Because of that, the check that unpacks the Windows package and runs what is inside it failed on every run from 2026-12-15. The check now unpacks the package with Windows' own `tar`. The package itself is unchanged. ([#364](https://github.com/Rawframe-Project/kest/pull/364))
+
 ## 0.10.2 (2026-12-05)
 
 This release corrects the suggestion under five kinds of `K0314` refusal, and updates the actions that check and publish the project. No program or host has to change. What is refused and every code stay as they were. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 5`), the edition (2026) and the JSON the command line writes are unchanged.
