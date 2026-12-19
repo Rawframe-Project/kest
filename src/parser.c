@@ -454,6 +454,12 @@ static void end_statement(Parser *parser) {
     recover_statement(parser);
 }
 
+// Just past the token read last: where a block that was just read ends.
+static uint32_t past_last(const Parser *parser) {
+    KestSpan last = parser->tokens[parser->position - 1].span;
+    return last.offset + last.length;
+}
+
 static KestSpan span_between(KestSpan from, KestSpan to) {
     KestSpan span = {from.offset, to.offset + to.length - from.offset};
     return span;
@@ -1064,6 +1070,7 @@ static KestExpr *parse_match(Parser *parser) {
             if (!parse_block(parser, &arm->body)) {
                 return NULL;
             }
+            arm->body_ends = past_last(parser);
         } else if (parser->tokens[parser->position - 1].kind ==
                    KEST_TOK_ARROW) {
             gives = true;
@@ -1076,6 +1083,7 @@ static KestExpr *parse_match(Parser *parser) {
             if (!parse_block(parser, &arm->body)) {
                 return NULL;
             }
+            arm->body_ends = past_last(parser);
         }
         list_push(parser, &arms, arm);
         end_statement(parser);
@@ -1178,6 +1186,7 @@ static KestExpr *parse_if(Parser *parser) {
         if (!parse_block(parser, &branch.then_body)) {
             return NULL;
         }
+        branch.then_ends = past_last(parser);
     }
 
     // An `if` that gives a value is one expression and may be written over two

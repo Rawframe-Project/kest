@@ -87,9 +87,14 @@ def read(path):
         # was alone on its line belongs no later than where it already was.
         # Earlier than that is allowed and happens: a thing the author wrote
         # over several lines is printed on one, and a comment from inside it
-        # comes out above the whole.
+        # comes out above the whole. A line that is `} else` is the head of
+        # the arm the `else` opens, and what trails it is about that arm.
+        opens_arm = (trails and tokens[first]["text"] == "}"
+                     and first + 1 < len(tokens)
+                     and tokens[first + 1]["text"] == "else")
         out.append({"text": one["text"].rstrip(), "above": above,
-                    "belongs": first if trails else above})
+                    "belongs": first if trails and not opens_arm
+                    else above})
     return [t["text"] for t in tokens], out
 
 
@@ -354,6 +359,131 @@ else
 fi
 rm -f "$commented" "$scratch"/fmt-commented-1
 
+# A comment written in one arm of an `if` chain or a `match` stays in that
+# arm. Moving one earlier is allowed by the walk above, because a thing printed
+# on one line lifts what was inside it; but an arm is printed as the block it
+# was written as, and a comment at the head of an `else if`, after `} else {`
+# or inside a later arm of a `match` that came out in the arm before it read
+# as a comment about that arm. Said by the `{` each comment is inside, counted
+# in tokens, which the formatter does not change; a comment on the line of a
+# lone `}` is about the block that brace ends, and is counted inside it.
+chained="$scratch"/fmt-chained.kest
+cat > "$chained" <<'EOF'
+module chained
+
+fn pick(a: i32) -> i32 {
+    if a > 10 {
+        // the head of the first arm
+        let b = a - 10
+        // after the first statement of the first arm
+        return b
+    } else if a > 5 {
+        // the head of the second arm
+        return 2
+        // the end of the second arm
+    } else if a > 2 {
+        if a == 4 {
+            // inside an arm inside an arm
+            return 4
+        } else {
+            // the head of the inner else
+            return 3
+        }
+    } else if a > 1 { // on the line of the fourth arm
+        return 5
+    } else { // on the line of the last arm
+        // the head of the last arm
+        return 1
+    } // on the brace that ends the chain
+}
+
+enum Shape {
+    Dot
+    Line(i32)
+    Box(i32, i32)
+}
+
+fn area(s: Shape) -> i32 {
+    match s {
+        Dot {
+            // inside the first arm
+            return 0
+        } // on the brace of the first arm
+        // above the second arm
+        Line(n) {
+            // inside the second arm
+            return n
+        }
+        Box(w, h) {
+            return w * h
+            // the end of the last arm
+        }
+    }
+}
+
+fn main() -> i32 {
+    let picked = pick(12) + pick(7) + pick(4) + pick(3) + pick(2) + pick(0)
+    let dot = area(Shape.Dot)
+    let measured = dot + area(Shape.Line(3)) + area(Shape.Box(2, 4))
+    return picked - 17 + measured - 11
+}
+EOF
+if ! "$kest" fmt "$chained" > "$scratch"/fmt-chained-1 2>/dev/null; then
+    echo "the file with arms in it does not format"
+    failed=1
+else
+    if ! "$kest" run "$scratch"/fmt-chained-1 >/dev/null 2>&1 </dev/null; then
+        echo "the file with arms in it stopped running once formatted"
+        failed=1
+    fi
+    python3 - "$kest" "$chained" "$scratch"/fmt-chained-1 <<'INSIDE' || failed=1
+import json
+import subprocess
+import sys
+
+kest, was_path, now_path = sys.argv[1], sys.argv[2], sys.argv[3]
+
+
+# For each comment, which `{` it is inside: the place of that brace among the
+# tokens, which is the same in both files when the tokens are.
+def inside(path):
+    ran = subprocess.run([kest, "lex", path, "--json"], capture_output=True,
+                         text=True, stdin=subprocess.DEVNULL)
+    said = json.loads(ran.stdout)
+    tokens = [one for one in said["tokens"] if one["kind"] != "end of line"]
+    out = []
+    for one in said["comments"]:
+        at = (one["line"], one["column"])
+        before = [token for token in tokens
+                  if (token["line"], token["column"]) < at]
+        if [token["text"] for token in before
+                if token["line"] == one["line"]] == ["}"]:
+            before = before[:-1]
+        open_at = []
+        for k, token in enumerate(before):
+            if token["text"] == "{":
+                open_at.append(k)
+            elif token["text"] == "}" and open_at:
+                open_at.pop()
+        out.append((one["text"].rstrip(), open_at[-1] if open_at else -1))
+    return out
+
+
+was = inside(was_path)
+now = inside(now_path)
+if len(was) != len(now):
+    print("%u comment(s) in arms became %u" % (len(was), len(now)))
+    sys.exit(1)
+failed = 0
+for before, after in zip(was, now):
+    if before != after:
+        print("a comment left the arm it was written in: %s" % before[0][:44])
+        failed = 1
+sys.exit(failed)
+INSIDE
+fi
+rm -f "$chained" "$scratch"/fmt-chained-1
+
 # A comment in every place a file offers, found rather than thought of. The
 # file with comments in it above is written by hand, and what decides whether
 # a place is on it is whoever last thought of one -- which is how a comment
@@ -506,7 +636,11 @@ def read(path):
                       if t["line"] == c["line"]), None)
         trails = any(t["line"] == c["line"] and t["column"] < c["column"]
                      for t in tokens)
-        out.append({"above": above, "belongs": first if trails else above})
+        opens_arm = (trails and tokens[first]["text"] == "}"
+                     and first + 1 < len(tokens)
+                     and tokens[first + 1]["text"] == "else")
+        out.append({"above": above,
+                    "belongs": first if trails and not opens_arm else above})
     return [t["text"] for t in tokens], out
 
 
