@@ -117,6 +117,7 @@ static const char *PROGRAM =
     "    io.print(\"{careful(total)} {heaped(total)} {worked(total)}\")\n"
     "    io.print(\"{guarded(total)} {stores(total)} {spelled(total)}\")\n"
     "    io.print(\"{called(total)} {handed(calm, total)}\")\n"
+    "    io.print(\"{wide(shaped())}\")\n"
     "    return total % 7\n"
     "}\n"
     "\n"
@@ -190,6 +191,10 @@ static const char *PROGRAM =
     "\n"
     "fn handed(f: fn(i32) -> i32, n: i32) -> i32 {\n"
     "    return n + f(n)\n"
+    "}\n"
+    "\n"
+    "fn shaped() -> Shape {\n"
+    "    return Shape.Box(2, 3)\n"
     "}\n";
 
 // Whether the module is held, and if not, whether what was said carries this
@@ -865,6 +870,40 @@ int main(int argc, char **argv) {
             }
             chunk->code[pushed + 1] = low;
             chunk->code[pushed + 2] = high;
+        }
+    }
+    // A case an enum has not got. `shaped` gives `Shape.Box(2, 3)`, whose
+    // tag is the constant 1, and the constant is rewritten to 7: `Shape` has
+    // two cases, so what is given is not a `Shape`.
+    {
+        KestChunk *chunk = NULL;
+        for (uint32_t f = 0; f < build->module.count; f++) {
+            const char *wrote = build->module.functions[f]->wrote;
+            if (wrote != NULL && strcmp(wrote, "refused.shaped") == 0) {
+                chunk = build->module.functions[f];
+            }
+        }
+        uint32_t tag = UINT32_MAX;
+        for (uint32_t k = 0; chunk != NULL && k < chunk->constant_count; k++) {
+            if (chunk->constant_classes[k] == KEST_CONST_INT &&
+                chunk->constants[k].integer == 1) {
+                tag = k;
+            }
+        }
+        if (tag == UINT32_MAX) {
+            printf("refuse: no tag of 1 in `shaped`\n");
+            missed++;
+        } else {
+            chunk->constants[tag].integer = 7;
+            if (refused_saying(build, "K0411",
+                               "makes a value of an enum with case 7, which it "
+                               "has not got")) {
+                refused++;
+            } else {
+                printf("refuse: a `Shape` of case 7 was held\n");
+                missed++;
+            }
+            chunk->constants[tag].integer = 1;
         }
     }
     if (!refused_with(build, NULL)) {
