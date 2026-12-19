@@ -4,7 +4,7 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.11.2](https://github.com/Rawframe-Project/kest/compare/v0.11.1...v0.11.2) (2026-12-19)
 
-This release takes back part of what overflow checks cost a program compiled to C, and fixes where `kest fmt` puts a comment written in an arm. What a program prints and answers, and the words of every diagnostic, are the same as in 0.11.1, in both engines. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes (schema 4) are unchanged.
+This release takes back part of what overflow checks cost a program compiled to C, and fixes where `kest fmt` puts a comment written in an arm. What a program prints and answers, and the words of every diagnostic, are the same as in 0.11.1, in both engines. One place a diagnostic points moves: the column the machine names for a stop in arithmetic fused into its store, as described under Fixed. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes (schema 4) are unchanged.
 
 ### Changed
 
@@ -41,7 +41,7 @@ This release takes back part of what overflow checks cost a program compiled to 
 ### Fixed
 
 - **`kest fmt` keeps every comment in the arm it was written in.** The first block of an `if` chain took every comment of the arms after it, and so did the first block arm of a `match`. That included a comment at the head of an `else`, one written after `} else {`, and one inside a later arm's body. They came out in the arm before, reading as being about it. Each block now closes at the line of its own `}`. A comment written after `} else {` belongs to the arm the `else` opens. A file whose arms hold comments formats differently, so run `kest fmt -w` on it once. ([#378](https://github.com/Rawframe-Project/kest/pull/378), fixes [#373](https://github.com/Rawframe-Project/kest/issues/373))
-- **A stop in arithmetic fused into its store is said at the arithmetic.** For `i = i + 1` that stops, the machine said column 9, the local being written. `KEST_PLAIN` and C said column 13, the `+`. All three now say 13. A host reading a report's column for such a stop sees the corrected one. ([#377](https://github.com/Rawframe-Project/kest/pull/377))
+- **A stop in arithmetic fused into its store is said at the arithmetic.** For an indented `i = i + 1` that stops, the machine said column 9, the local being written. `KEST_PLAIN` and C said column 13, where `i + 1` begins. All three now say 13. A host reading a report's column for such a stop sees the corrected one. ([#377](https://github.com/Rawframe-Project/kest/pull/377))
 
 ## [0.11.1](https://github.com/Rawframe-Project/kest/compare/v0.11.0...v0.11.1) (2026-12-19)
 
