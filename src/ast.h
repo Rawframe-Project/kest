@@ -170,6 +170,10 @@ struct KestBranch {
     KestExpr *condition;
     KestExpr *then_value;
     KestBlock then_body;
+    // Just past the `}` that ends `then_body`, which is where `fmt` closes
+    // it: closed at the end of the whole chain, it took every comment written
+    // in the arms after it. Nought for an `if` that gives a value.
+    uint32_t then_ends;
     KestExpr *else_value;
     KestBlock else_body;
     // An `else if`, which is another `if`.

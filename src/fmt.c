@@ -644,6 +644,11 @@ static void print_expr(Printer *printer, const KestExpr *expr, int outer) {
         if (branch->then_value != NULL) {
             put(printer, " -> ");
             print_expr(printer, branch->then_value, 0);
+        } else if (branch->has_else) {
+            // Closed at the line of its own brace: a comment on a line after
+            // it is inside the arm the `else` opens, and the end of the whole
+            // chain took those up into this one.
+            print_block(printer, &branch->then_body, branch->then_ends);
         } else {
             print_block(printer, &branch->then_body, after);
         }

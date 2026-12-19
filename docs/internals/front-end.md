@@ -28,7 +28,7 @@ Lists are read into a fixed buffer of 16 on the C stack and copied into the aren
 [`src/fmt.c`](../../src/fmt.c) prints from the tree, not from the tokens, because only the tree can tell `ref<Npc>` from `a < b`. It returns the text rather than writing it, so the caller can leave a file alone when it is already in form.
 
 - A file that does not parse is never formatted: writing back half a program would delete the other half.
-- Comments are kept above what they precede, at its indent. A comment at the end of a line, or inside something printed as one line, moves above that thing. A comment inside a hole is refused by the lexer, because the hole's code is reformatted and there is nowhere to put it back.
+- Comments are kept above what they precede, at its indent. A comment at the end of a line, or inside something printed as one line, moves above that thing. A comment stays in the block it was written in: each arm of an `if` chain is closed at the line of its own `}`, so a comment below that line belongs to the arm the `else` opens. A comment inside a hole is refused by the lexer, because the hole's code is reformatted and there is nowhere to put it back.
 - String contents and number spellings are kept as written, except code inside holes.
 - A list that does not fit in 80 columns goes one item to a line, all or none; a chain of operators breaks the same way, after each operator. A name or a string longer than the line stays long, and the rest of the line is still arranged.
 - Brackets are kept only where removing them changes what binds to what. The formatter asks the parser's precedence table (`kest_binary_precedence`) rather than keeping its own, because a formatter that disagreed about `|` and `+` would drop brackets that matter.

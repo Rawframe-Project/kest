@@ -1178,6 +1178,8 @@ static KestExpr *parse_if(Parser *parser) {
         if (!parse_block(parser, &branch.then_body)) {
             return NULL;
         }
+        KestSpan brace = parser->tokens[parser->position - 1].span;
+        branch.then_ends = brace.offset + brace.length;
     }
 
     // An `if` that gives a value is one expression and may be written over two

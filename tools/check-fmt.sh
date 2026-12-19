@@ -354,6 +354,97 @@ else
 fi
 rm -f "$commented" "$scratch"/fmt-commented-1
 
+# A comment written in one arm of an `if` chain stays in that arm. Moving one
+# earlier is allowed by the walk above, because a thing printed on one line
+# lifts what was inside it; but an arm is printed as the block it was written
+# as, and a comment at the head of an `else if` that came out above the
+# `} else if` read as a comment about the arm before it. Said by the `{` each
+# comment is inside, counted in tokens, which the formatter does not change.
+chained="$scratch"/fmt-chained.kest
+cat > "$chained" <<'EOF'
+module chained
+
+fn pick(a: i32) -> i32 {
+    if a > 10 {
+        // the head of the first arm
+        let b = a - 10
+        // after the first statement of the first arm
+        return b
+    } else if a > 5 {
+        // the head of the second arm
+        return 2
+        // the end of the second arm
+    } else if a > 2 {
+        if a == 4 {
+            // inside an arm inside an arm
+            return 4
+        } else {
+            // the head of the inner else
+            return 3
+        }
+    } else {
+        // the head of the last arm
+        return 1
+    }
+}
+
+fn main() -> i32 {
+    return pick(12) + pick(7) + pick(4) + pick(3) + pick(0) - 12
+}
+EOF
+if ! "$kest" fmt "$chained" > "$scratch"/fmt-chained-1 2>/dev/null; then
+    echo "the file with an if chain in it does not format"
+    failed=1
+else
+    if ! "$kest" run "$scratch"/fmt-chained-1 >/dev/null 2>&1 </dev/null; then
+        echo "the file with an if chain in it stopped running once formatted"
+        failed=1
+    fi
+    python3 - "$kest" "$chained" "$scratch"/fmt-chained-1 <<'INSIDE' || failed=1
+import json
+import subprocess
+import sys
+
+kest, was_path, now_path = sys.argv[1], sys.argv[2], sys.argv[3]
+
+
+# For each comment, which `{` it is inside: the place of that brace among the
+# tokens, which is the same in both files when the tokens are.
+def inside(path):
+    ran = subprocess.run([kest, "lex", path, "--json"], capture_output=True,
+                         text=True, stdin=subprocess.DEVNULL)
+    said = json.loads(ran.stdout)
+    tokens = [one for one in said["tokens"] if one["kind"] != "end of line"]
+    out = []
+    for one in said["comments"]:
+        at = (one["line"], one["column"])
+        open_at = []
+        for k, token in enumerate(tokens):
+            if (token["line"], token["column"]) > at:
+                break
+            if token["text"] == "{":
+                open_at.append(k)
+            elif token["text"] == "}" and open_at:
+                open_at.pop()
+        out.append((one["text"].rstrip(), open_at[-1] if open_at else -1))
+    return out
+
+
+was = inside(was_path)
+now = inside(now_path)
+if len(was) != len(now):
+    print("%u comment(s) in an if chain became %u" % (len(was), len(now)))
+    sys.exit(1)
+failed = 0
+for before, after in zip(was, now):
+    if before != after:
+        print("a comment left the arm it was written in: %s" % before[0][:44])
+        failed = 1
+sys.exit(failed)
+INSIDE
+fi
+rm -f "$chained" "$scratch"/fmt-chained-1
+
 # A comment in every place a file offers, found rather than thought of. The
 # file with comments in it above is written by hand, and what decides whether
 # a place is on it is whoever last thought of one -- which is how a comment
