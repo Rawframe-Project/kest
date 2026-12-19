@@ -4,15 +4,44 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.11.2](https://github.com/Rawframe-Project/kest/compare/v0.11.1...v0.11.2) (2026-12-19)
 
-
-### Fixed
-
-* **fmt:** keep every comment in the arm it was written in ([#378](https://github.com/Rawframe-Project/kest/issues/378)) ([aaa6077](https://github.com/Rawframe-Project/kest/commit/aaa60771d85ec26c1b4ba2d008617802b949c7d9))
-
+This release takes back part of what overflow checks cost a program compiled to C, and fixes where `kest fmt` puts a comment written in an arm. What a program prints and answers, and the words of every diagnostic, are the same as in 0.11.1, in both engines. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes (schema 4) are unchanged.
 
 ### Changed
 
-* **compiler:** drop proved overflow checks from C with a range walk ([#377](https://github.com/Rawframe-Project/kest/issues/377)) ([fb321d0](https://github.com/Rawframe-Project/kest/commit/fb321d05c2ce0c31937108e890c623b850d32278))
+- **C leaves out the overflow checks it can prove never fail.** When the compiler writes C, a range walk runs over each function first. It learns from walk counts and their limits, comparisons on the way, remainders, masks and shifts, lengths, and what a function compiled earlier gives back. Where it proves that a `+`, `-`, `*`, unary `-`, narrowing conversion, divisor or shift count cannot go wrong, C asks nothing about it.
+  - The machine is unchanged. It still asks every question, so its instruction counts are what they were.
+  - **A wrong proof never causes undefined behaviour.** It gives a wrong number in C and nothing worse. Every element still checks its index. What C writes for a proved operation stays defined whatever the numbers are: a proved shift's count is masked to 63, and a proved division or remainder treats a divisor of nought as one and takes minus one apart, so it can trap on neither.
+  - The walk is held to the machine in the gate and the fuzzer. Every program is compiled to C with it and with `KEST_NOOPT`, and both must answer and stop exactly as the machine does. A case per kind of proof sits at the edge, proved and one step past it.
+  - `kest run` and `kest emit` cost what they did. `kest emit --c` costs up to 9.6% more to compile (a 20,000-line program).
+
+  Instructions run by the generated C, against the last build before 0.11.0's overflow checks (447c9f74) and 0.11.1. "Left" is how much of what the checks still cost in 0.11.1 is left in 0.11.2, where they cost more than 1%:
+
+  | program | before the checks | 0.11.1 | 0.11.2 | vs 0.11.1 | left |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | **gcc 14** | | | | | |
+  | `bench/control` | 108,820,462 | 134,352,826 | 119,352,252 | −11.2% | 41% |
+  | `bench/determinism/sim` | 224,261,313 | 276,441,031 | 257,891,374 | −6.7% | 64% |
+  | `bench/luau/trig` | 218,030,636 | 244,708,661 | 234,097,813 | −4.3% | 60% |
+  | `bench/rules` | 518,873,871 | 593,020,767 | 585,436,728 | −1.3% | 90% |
+  | `bench/luau/life` | 203,727,813 | 240,785,311 | 237,561,359 | −1.3% | 91% |
+  | `bench/luau/pcmmix` | 90,915,089 | 60,757,076 | 59,473,594 | −2.1% | |
+  | **clang 20** | | | | | |
+  | `bench/control` | 104,684,715 | 116,478,442 | 121,478,497 | +4.3% | 142% |
+  | `bench/determinism/sim` | 231,982,526 | 276,609,157 | 276,034,046 | −0.2% | 99% |
+  | `bench/luau/trig` | 221,513,768 | 231,693,029 | 231,675,188 | −0.0% | 100% |
+  | `bench/rules` | 518,656,808 | 602,070,593 | 582,783,024 | −3.2% | 77% |
+  | `bench/luau/life` | 203,792,491 | 222,965,672 | 222,849,606 | −0.1% | 99% |
+  | `bench/luau/pcmmix` | 96,232,475 | 65,989,635 | 58,890,764 | −10.8% | |
+  | `bench/graph` | 35,010,162 | 28,710,878 | 27,722,524 | −3.4% | |
+
+  The rest move by less than 1.2%, either way. Most of the checks' cost is still there in most programs. The questions left are about numbers the walk cannot bound: running sums, values read from elements and from fields.
+
+  One program got slower: `bench/control` under clang, by 4.3%. With a proved cut to `i32` left out, clang does the `%` that follows in 64 bits. Writing proved `i32` arithmetic in `int32_t` is the follow-up. ([#377](https://github.com/Rawframe-Project/kest/pull/377))
+
+### Fixed
+
+- **`kest fmt` keeps every comment in the arm it was written in.** The first block of an `if` chain took every comment of the arms after it, and so did the first block arm of a `match`. That included a comment at the head of an `else`, one written after `} else {`, and one inside a later arm's body. They came out in the arm before, reading as being about it. Each block now closes at the line of its own `}`. A comment written after `} else {` belongs to the arm the `else` opens. A file whose arms hold comments formats differently, so run `kest fmt -w` on it once. ([#378](https://github.com/Rawframe-Project/kest/pull/378), fixes [#373](https://github.com/Rawframe-Project/kest/issues/373))
+- **A stop in arithmetic fused into its store is said at the arithmetic.** For `i = i + 1` that stops, the machine said column 9, the local being written. `KEST_PLAIN` and C said column 13, the `+`. All three now say 13. A host reading a report's column for such a stop sees the corrected one. ([#377](https://github.com/Rawframe-Project/kest/pull/377))
 
 ## [0.11.1](https://github.com/Rawframe-Project/kest/compare/v0.11.0...v0.11.1) (2026-12-19)
 
