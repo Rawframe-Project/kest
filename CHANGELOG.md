@@ -4,12 +4,14 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.11.1](https://github.com/Rawframe-Project/kest/compare/v0.11.0...v0.11.1) (2026-12-19)
 
-This release takes back what overflow checks cost the machine in 0.11.0, and part of what they cost through C. No program or host has to change: what a program prints, and every diagnostic, is the same as in 0.11.0, in both engines. There is one difference at the edge of the call depth, described under Changed. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes are unchanged.
+This release takes back what overflow checks cost the machine in 0.11.0, and part of what they cost through C. What a program prints, and the words of every diagnostic, are the same as in 0.11.0, in both engines. The exception is a program that runs at the edge of how deep calls may nest or how much stack there is: where it stops with `K0602` can move, both ways, as described under Changed. A host that sets those limits tightly, like `examples/embed.c`'s 4096 slots, should check a recursive program against them again. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes are unchanged.
 
 ### Changed
 
 - **Small functions whose arithmetic can stop the program are written into their callers again.** In 0.11.0, a function holding a checked `+`, `-`, `*`, unary `-` or narrowing conversion was always called, because a stop inside it would have been reported without the call. Such a function is now carried into its caller, as small functions were before 0.11.0. A stop inside it is said exactly as the call would have said it, with "`f` was called here".
-  - Because a carried function takes no frame, a program that stopped with `K0602` only because such a call was made from the deepest frame allowed now runs on, as it did in 0.10.
+  - Both limits are where they were in 0.10, and either can move a `K0602` relative to 0.11.0:
+    - **Call depth.** A carried function takes no frame. A program that stopped with `K0602` ("calls nest more than N deep") only because such a call was made from the deepest frame allowed now runs on.
+    - **Stack.** A carried function's slots join its caller's frame. A recursion that carries one at every level takes more stack than in 0.11.0, so `K0602` ("this call wants more than the N slots of stack there are") can now come where 0.11.0 ran on. That is most likely under a host's own stack limit.
   - A carried function that can stop and calls `sin` or `cos` is still called, because C makes that call where the machine answers it in place.
 
   Instructions run in the machine, against 0.11.0:
