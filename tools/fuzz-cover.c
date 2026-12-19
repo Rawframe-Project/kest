@@ -9,7 +9,8 @@
 // Built with clang's libFuzzer and the sanitisers (the `fuzz-cover` target of
 // the `linux-clang` preset), and run as `out/linux-clang/tools/fuzz-cover
 // corpus/ -max_total_time=...`: what a finding is is the input it writes,
-// which is a file a reader runs `kest` on.
+// which is a file a reader runs `kest` on, or `kest emit --c` for an input of
+// even length.
 //
 // Every input is compiled with a ceiling on its bytes and its work and run with
 // a ceiling on its heap and its fuel, which is what a host compiling what it
@@ -23,6 +24,9 @@
 #include <unistd.h>
 
 #include "kest.h"
+
+#include "build.h"
+#include "emitc.h"
 
 // Where each input is written for the build to read. One file a process, so
 // fuzzers run side by side do not read each other's.
@@ -69,6 +73,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                                   .work = 20000000));
     if (build == NULL) {
         return 0;
+    }
+    // Half the inputs, by their length so that one input is always taken the
+    // same way, are written as C too. That is the one build that walks the
+    // ranges a body's arithmetic keeps to, since the machine asks every
+    // question itself, and the other half keep all their room for the run.
+    if (size % 2 == 0) {
+        static const KestCWriter WRITES_C = {kest_emitc_new, kest_emitc_body,
+                                             kest_emitc_done, kest_emitc_drop};
+        kest_build_writes_c(build, &WRITES_C);
     }
     KestLimits bounded = {sizeof(KestLimits), 4096, 64, (size_t)8 << 20,
                           200000};

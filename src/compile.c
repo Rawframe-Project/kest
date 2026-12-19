@@ -6290,9 +6290,10 @@ static uint32_t unit_index(const KestUnits *units, const KestUnitInfo *unit) {
 // Starting a body, and finishing one. Everything a body keeps is set here
 // rather than left over from the last one: slots are reused between functions,
 // and a field nobody wrote is a field holding what the function before it had.
-static bool open_body(Compiler *compiler, KestChunk *chunk,
+static bool open_body(Compiler *compiler, KestChunk *chunk, uint32_t function,
                       const KestType *signature) {
     KestIrBody *body = kest_ir_body_begin(compiler->ir);
+    body->function = function;
     body->symbol = chunk->name;
     body->source = chunk->source;
     body->declared = chunk->declared;
@@ -6669,6 +6670,9 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
     // every copy of a generic. What comes out of this is what a backend reads,
     // and the walk below writes no instruction at all.
     uint32_t index = 0;
+    if (!kest_ir_program_functions(ir, module->count)) {
+        return false;
+    }
     for (uint32_t u = 0; u < units->count; u++) {
         kest_program_in(program, &units->items[u]);
         kest_diags_in(program->diags, program->source);
@@ -6688,8 +6692,8 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
 
             KestSymbol *symbol =
                 kest_symbol_at(program, program->source, decl->name);
-            KestChunk *chunk = module->functions[index++];
-            if (!open_body(&compiler, chunk,
+            KestChunk *chunk = module->functions[index];
+            if (!open_body(&compiler, chunk, index++,
                            symbol == NULL ? NULL : symbol->type)) {
                 return false;
             }
@@ -6731,9 +6735,11 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
         kest_bind_types(program, made->names, made->bindings, made->count);
 
         const KestDecl *decl = instance->decl;
-        if (!open_body(&compiler, module->functions[index++], instance->type)) {
+        if (!open_body(&compiler, module->functions[index], index,
+                       instance->type)) {
             return false;
         }
+        index++;
         compiler.unit = unit_index(units, instance->unit);
 
         for (uint32_t p = 0; p < decl->function.param_count; p++) {

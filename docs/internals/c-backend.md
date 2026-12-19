@@ -22,6 +22,8 @@ A body that holds something the backend has no C for is named in the file with t
 
 **Every operand is a named place**, so where a value sits must be the same along every path into an operation. A body whose paths leave different amounts on the stack is refused rather than guessed about. The one exception is the unreachable edge after the last arm of an exhaustive `match`, which is written as a stop.
 
+**Questions proved away.** Where the range walk marked an operation `proved` (see [the compiler](compiler.md)), the question C would ask of it is left out: a cut that always fits is no cut, a 64-bit sum that never overflows is a plain sum, and a divisor or a shift count proved fine is used as it is. The machine asks all of them still, so a program that would stop in one engine stops in the other only if the proof was wrong, which `check-c.sh` looks for at the edge of every kind of proof.
+
 **Floating point.** A multiply and an add stay two roundings. The file sets `#pragma STDC FP_CONTRACT OFF` for clang and `#pragma GCC optimize ("fp-contract=off")` for GCC; MSVC does not contract by default. Clang told `-ffp-contract=fast` ignores the pragma, and is the one build that answers other bits from `deterministic` code.
 
 **Moving values.** Moving a value between memory and slots is written as a walk of the type at compile time, which a C compiler turns into individual loads and stores and sees through a tag `switch`. The machine instead loops over a layout's pieces for every element, which was a third of one benchmark's time.

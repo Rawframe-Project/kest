@@ -1859,9 +1859,9 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         at_stack(walk, third, base + 1);
         // A whole number as wide as a slot has no cut after it, so its
         // arithmetic asks whether it overflowed, through the helpers at the
-        // top of the file.
+        // top of the file -- unless the range walk proved it never does.
         if (op->type != NULL && op->type->tag == KEST_T_INT &&
-            op->type->width == 64 &&
+            op->type->width == 64 && !op->proved &&
             (op->kind == KEST_IR_ADD || op->kind == KEST_IR_SUB ||
              op->kind == KEST_IR_MUL)) {
             say(c, out,
@@ -1903,6 +1903,19 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             say(c, out, "    %s.real = %skest_left_over(%s.real, %s.real);\n",
                 first, kest_is_narrow(op->type) ? "(double)(float)" : "",
                 second, third);
+            break;
+        }
+        // Proved by the range walk: a divisor that is never nought and
+        // never the minus one under the least `i64`.
+        if (op->proved) {
+            if (kest_is_unsigned(op->type)) {
+                say(c, out, "    ");
+                say(c, out, binary_c(op->kind, op->type), first, second, third);
+                say(c, out, "\n");
+            } else {
+                say(c, out, "    %s.integer = %s.integer %s %s.integer;\n",
+                    first, second, op->kind == KEST_IR_DIV ? "/" : "%", third);
+            }
             break;
         }
         // Dividing by nought stops the program where the machine stops it,
@@ -1955,7 +1968,7 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         // whether it overflowed: the least `i64` negated is itself, and
         // every `u64` but nought has no negative to be.
         if (op->type != NULL && op->type->tag == KEST_T_INT &&
-            op->type->width == 64) {
+            op->type->width == 64 && !op->proved) {
             say(c, out,
                 "    if (!kest_fits_sub_%s(0, %s.integer, &%s.integer)) {\n"
                 "        return kest_native_stopped(rt, %u, \"K0671\",\n"
@@ -1981,29 +1994,34 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         // The machine says how far it was asked to shift, in those words,
         // and so does this: two engines that refuse the same program with
         // two sentences are two languages, and what holds them to one is a
-        // check that reads both.
-        say(c, out, "    if (%s.integer < 0) {\n", third);
-        say(c, out,
-            "        char said[64];\n"
-            "        snprintf(said, sizeof said, \"a shift of %%lld is not "
-            "a count\",\n"
-            "                 (long long)%s.integer);\n"
-            "        return kest_native_stopped(rt, %u, \"K0604\", said);\n"
-            "    }\n",
-            third, op->span.offset);
-        // And a count as wide as the type or wider, which the machine
-        // refuses with the same words.
-        uint16_t scalar = kest_scalar_of(op->type);
-        say(c, out, "    if (%s.integer >= %lld) {\n", third,
-            (long long)kest_scalar_bits(scalar));
-        say(c, out,
-            "        char said[96];\n"
-            "        snprintf(said, sizeof said, \"a shift of %%lld is past "
-            "the width of `%s`\",\n"
-            "                 (long long)%s.integer);\n"
-            "        return kest_native_stopped(rt, %u, \"K0604\", said);\n"
-            "    }\n",
-            kest_scalar_name((uint8_t)scalar), third, op->span.offset);
+        // check that reads both. Neither is written where the range walk
+        // proved the count is one.
+        if (!op->proved) {
+            say(c, out, "    if (%s.integer < 0) {\n", third);
+            say(c, out,
+                "        char said[64];\n"
+                "        snprintf(said, sizeof said, \"a shift of %%lld is "
+                "not a count\",\n"
+                "                 (long long)%s.integer);\n"
+                "        return kest_native_stopped(rt, %u, \"K0604\", "
+                "said);\n"
+                "    }\n",
+                third, op->span.offset);
+            // And a count as wide as the type or wider, which the machine
+            // refuses with the same words.
+            uint16_t scalar = kest_scalar_of(op->type);
+            say(c, out, "    if (%s.integer >= %lld) {\n", third,
+                (long long)kest_scalar_bits(scalar));
+            say(c, out,
+                "        char said[96];\n"
+                "        snprintf(said, sizeof said, \"a shift of %%lld is "
+                "past the width of `%s`\",\n"
+                "                 (long long)%s.integer);\n"
+                "        return kest_native_stopped(rt, %u, \"K0604\", "
+                "said);\n"
+                "    }\n",
+                kest_scalar_name((uint8_t)scalar), third, op->span.offset);
+        }
         if (op->kind == KEST_IR_SHL) {
             say(c, out,
                 "    %s.integer = (int64_t)((uint64_t)%s.integer << "
@@ -2030,6 +2048,12 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         }
         at_stack(walk, first, base);
         at_stack(walk, second, base);
+        // A checking cut the range walk proved the number always fits is
+        // no cut at all: written as one anyway, as a hint to the C compiler,
+        // it cost more than it gave under gcc and as much under clang.
+        if (op->imm[1] == 0 && op->proved) {
+            break;
+        }
         uint16_t scalar = (uint16_t)(op->imm[0] & ~KEST_NARROW_FROM_U64);
         if (scalar != op->imm[0]) {
             how = narrow_c(scalar);

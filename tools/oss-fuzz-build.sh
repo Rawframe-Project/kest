@@ -22,7 +22,7 @@ for source in src/*.c; do
     $CC -std=c11 $CFLAGS -Iinclude -c -o "$object" "$source"
 done
 # shellcheck disable=SC2086
-$CC -std=c11 $CFLAGS $LIB_FUZZING_ENGINE -Iinclude -o "$OUT/kest_source" \
+$CC -std=c11 $CFLAGS $LIB_FUZZING_ENGINE -Iinclude -Isrc -o "$OUT/kest_source" \
     tools/fuzz-cover.c out/oss-fuzz-objects/*.o -lm
 rm -rf "$OUT/lib"
 mkdir -p "$OUT/lib"

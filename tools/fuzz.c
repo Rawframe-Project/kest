@@ -13,6 +13,7 @@
 // read past the end of something with whatever was next and this is the one
 // place here where what comes next is chosen by a stranger.
 #include <ctype.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1471,6 +1472,387 @@ static int fuzz_manifest(uint64_t seed, unsigned long many, const char *where) {
     return 0;
 }
 
+// The edges of every whole number, for the target that writes programs about
+// them. What the range walk proves is that a number stays inside a width, so
+// a wrong proof shows only where a number reaches the end of one: these are
+// written as the least and the most of a width and a step either side, and
+// the small numbers a remainder, a mask or a shift is made of. A negative is
+// written as a number taken from nought and the least of a signed width as
+// one less than that, because a literal is a positive number until it is
+// negated, and the positive half of the least of a width is past its most.
+typedef struct {
+    const char *name;
+    unsigned bits;
+    bool is_signed;
+} EdgeWidth;
+
+static const EdgeWidth EDGE_WIDTHS[] = {
+    {"i8", 8, true},    {"u8", 8, false},   {"i16", 16, true},
+    {"u16", 16, false}, {"i32", 32, true},  {"u32", 32, false},
+    {"i64", 64, true},  {"u64", 64, false},
+};
+
+typedef struct {
+    char *text;
+    size_t used;
+    size_t room;
+    uint64_t *state;
+    const EdgeWidth *width;
+    bool in_a_loop;
+} EdgeWriting;
+
+static void edge_put(EdgeWriting *w, const char *format, ...) {
+    if (w->used >= w->room) {
+        return;
+    }
+    va_list list;
+    va_start(list, format);
+    int wrote = vsnprintf(w->text + w->used, w->room - w->used, format, list);
+    va_end(list);
+    if (wrote > 0) {
+        w->used += (size_t)wrote;
+        if (w->used >= w->room) {
+            w->used = w->room - 1;
+        }
+    }
+}
+
+static uint64_t edge_pick(EdgeWriting *w, uint64_t many) {
+    return next_number(w->state) % many;
+}
+
+static uint64_t edge_most(const EdgeWidth *width) {
+    if (width->bits == 64) {
+        return width->is_signed ? (uint64_t)INT64_MAX : UINT64_MAX;
+    }
+    return width->is_signed ? (1ull << (width->bits - 1)) - 1
+                            : (1ull << width->bits) - 1;
+}
+
+// A number written as its size and a sign, the least of a signed width as one
+// less than the negative of its most.
+static void edge_written(EdgeWriting *w, bool negative, uint64_t size) {
+    if (!negative || size == 0) {
+        edge_put(w, "%llu", (unsigned long long)size);
+    } else if (size > edge_most(w->width)) {
+        edge_put(w, "(-%llu - 1)", (unsigned long long)(size - 1));
+    } else {
+        edge_put(w, "(-%llu)", (unsigned long long)size);
+    }
+}
+
+// What a walk counts over: a few turns at the top of the width, at the bottom
+// of a signed one, from nought to a mask of `y`, or near `x`. Never more than
+// a few, so what has no fuel to run out of -- the C -- ends as soon as the
+// machine does.
+static void edge_walked(EdgeWriting *w) {
+    uint64_t most = edge_most(w->width);
+    uint64_t end = edge_pick(w, 3);
+    uint64_t turns = edge_pick(w, 7);
+    switch (edge_pick(w, 4)) {
+    case 0:
+        edge_written(w, false, most - end - turns);
+        edge_put(w, "..");
+        edge_written(w, false, most - end);
+        return;
+    case 1:
+        if (w->width->is_signed) {
+            edge_written(w, true, most + 1 - end);
+            edge_put(w, "..");
+            edge_written(w, true, most + 1 - end - turns);
+            return;
+        }
+        edge_put(w, "0..");
+        edge_written(w, false, turns);
+        return;
+    case 2:
+        edge_put(w, "0..(y & 7)");
+        return;
+    default:
+        edge_put(w, "x..((x | 7) - (x & 7) + (y & 3))");
+        return;
+    }
+}
+
+// One number of the width near one of its edges, written so it reads as that
+// width wherever it stands.
+static void edge_number(EdgeWriting *w) {
+    const EdgeWidth *width = w->width;
+    uint64_t most = edge_most(width);
+    uint64_t step = edge_pick(w, 3);
+    switch (edge_pick(w, 9)) {
+    case 0:
+    case 1:
+        // The most, and a step or two under it.
+        edge_written(w, false, most - step);
+        return;
+    case 2:
+        // The least, and a step or two over it.
+        edge_written(w, width->is_signed,
+                     width->is_signed ? most + 1 - step : step);
+        return;
+    case 3:
+        // Half way, where a doubling meets the top.
+        edge_written(w, false, most / 2 + step);
+        return;
+    case 4:
+        // A count a shift can take, and one it cannot.
+        edge_written(w, false, width->bits - 1 + (step == 2 ? 1u : 0u));
+        return;
+    case 5:
+        edge_written(w, width->is_signed, step + 1);
+        return;
+    default: {
+        static const unsigned SMALL[] = {0, 1, 2, 3, 5, 7, 8, 15, 16, 100};
+        edge_written(w, false,
+                     SMALL[edge_pick(w, sizeof SMALL / sizeof SMALL[0])]);
+        return;
+    }
+    }
+}
+
+static void edge_expression(EdgeWriting *w, int depth);
+
+static void edge_leaf(EdgeWriting *w) {
+    switch (edge_pick(w, w->in_a_loop ? 5 : 4)) {
+    case 0:
+        edge_put(w, "x");
+        return;
+    case 1:
+        edge_put(w, "y");
+        return;
+    case 4:
+        edge_put(w, "i");
+        return;
+    default:
+        edge_number(w);
+        return;
+    }
+}
+
+// An expression of the width, built out of the shapes the range walk learns
+// from -- a remainder, a mask, a shift by a number written down -- and the
+// arithmetic it asks about, nested a few deep.
+static void edge_expression(EdgeWriting *w, int depth) {
+    if (depth <= 0 || edge_pick(w, 4) == 0) {
+        edge_leaf(w);
+        return;
+    }
+    static const char *const BINARY[] = {"+", "-", "*", "/",  "%",
+                                         "&", "|", "^", "<<", ">>"};
+    switch (edge_pick(w, 6)) {
+    case 0:
+        edge_put(w, "(");
+        edge_expression(w, depth - 1);
+        edge_put(w, " %% ");
+        edge_number(w);
+        edge_put(w, ")");
+        return;
+    case 1:
+        edge_put(w, "(");
+        edge_expression(w, depth - 1);
+        edge_put(w, " & ");
+        edge_number(w);
+        edge_put(w, ")");
+        return;
+    case 2:
+        edge_put(w, "(");
+        edge_expression(w, depth - 1);
+        edge_put(w, edge_pick(w, 2) == 0 ? " >> " : " << ");
+        edge_put(w, "(");
+        edge_expression(w, depth - 1);
+        edge_put(w, " & %u)", w->width->bits - 1);
+        edge_put(w, ")");
+        return;
+    case 3:
+        if (w->width->is_signed) {
+            edge_put(w, "(-");
+            edge_expression(w, depth - 1);
+            edge_put(w, ")");
+            return;
+        }
+        edge_leaf(w);
+        return;
+    default: {
+        const char *op = BINARY[edge_pick(w, sizeof BINARY / sizeof BINARY[0])];
+        edge_put(w, "(");
+        edge_expression(w, depth - 1);
+        edge_put(w, " %s ", op);
+        edge_expression(w, depth - 1);
+        edge_put(w, ")");
+        return;
+    }
+    }
+}
+
+static void edge_compared(EdgeWriting *w, const char *name) {
+    static const char *const ORDER[] = {"<", "<=", ">", ">=", "==", "!="};
+    edge_put(w, "%s %s ", name, ORDER[edge_pick(w, 6)]);
+    if (edge_pick(w, 4) == 0) {
+        edge_put(w, name[0] == 'x' ? "y" : "x");
+    } else {
+        edge_number(w);
+    }
+}
+
+// A program about one width: a function of two numbers whose body is one of
+// the shapes a range is learnt in -- a comparison on the way, a walk's count,
+// a loop's own comparison -- and a `main` that calls it at the edges and
+// writes what it answered. Every loop is held to a few turns by a count of
+// its own, so what the machine answers it answers soon.
+static size_t edge_program(uint64_t *state, char *text, size_t room) {
+    EdgeWriting w = {text, 0, room, state, NULL, false};
+    w.width =
+        &EDGE_WIDTHS[edge_pick(&w, sizeof EDGE_WIDTHS / sizeof EDGE_WIDTHS[0])];
+    const char *t = w.width->name;
+    edge_put(&w, "module edges\n\nimport std.io\n\n");
+    edge_put(&w, "fn f(x: %s, y: %s) -> %s {\n", t, t, t);
+    int depth = (int)edge_pick(&w, 4) + 1;
+    switch (edge_pick(&w, 4)) {
+    case 0:
+        edge_put(&w, "    return ");
+        edge_expression(&w, depth);
+        edge_put(&w, "\n");
+        break;
+    case 1:
+        edge_put(&w, "    if ");
+        edge_compared(&w, "x");
+        edge_put(&w, " {\n        return ");
+        edge_expression(&w, depth);
+        edge_put(&w, "\n    }\n    return ");
+        edge_expression(&w, depth);
+        edge_put(&w, "\n");
+        break;
+    case 2:
+        edge_put(&w, "    let t: %s = 0\n    let i: %s = x\n", t, t);
+        edge_put(&w, "    let turns = 0\n    while ");
+        edge_compared(&w, "i");
+        edge_put(&w, " && turns < 6 {\n        t = ");
+        w.in_a_loop = true;
+        edge_expression(&w, depth);
+        w.in_a_loop = false;
+        edge_put(&w, "\n        i = i %s 1\n        turns += 1\n    }\n",
+                 edge_pick(&w, 2) == 0 ? "+" : "-");
+        edge_put(&w, "    return t\n");
+        break;
+    default:
+        edge_put(&w, "    let t: %s = 0\n    for i in ", t);
+        edge_walked(&w);
+        edge_put(&w, " {\n        t = ");
+        w.in_a_loop = true;
+        edge_expression(&w, depth);
+        w.in_a_loop = false;
+        edge_put(&w, "\n    }\n    return t\n");
+        break;
+    }
+    edge_put(&w, "}\n\nfn main() -> i32 {\n");
+    for (int call = 0; call < 6; call++) {
+        edge_put(&w, "    io.print(\"{f(");
+        edge_number(&w);
+        edge_put(&w, ", ");
+        edge_number(&w);
+        edge_put(&w, ")}\")\n");
+    }
+    edge_put(&w, "    return 0\n}\n");
+    return w.used;
+}
+
+// What an `edges` program writes, folded into the round's answer rather than
+// printed: it is what the machine said, and the other two ways of compiling
+// it have to say the same.
+static void written_into(KestValue *frame, KestRuntime *runtime,
+                         void *context) {
+    (void)runtime;
+    uint64_t *folded = context;
+    uint32_t length = 0;
+    const char *bytes = kest_text_bytes(frame, &length);
+    for (uint32_t i = 0; bytes != NULL && i < length; i++) {
+        *folded = (*folded ^ (unsigned char)bytes[i]) * 1099511628211ull;
+    }
+}
+
+// Programs about the edges of whole numbers, written whole rather than broken:
+// each one compiles, so each one reaches the range walk, the C backend and the
+// machine. Here they are run by the machine, and what they wrote and answered
+// is folded the way `source` folds, for the same differential: with the
+// lowering's fusions off and with the optimizer off, the fold is the same.
+// What the range walk changes is the C this writes, which needs a compiler
+// this does not have; `where` naming a directory, ending in a slash, keeps
+// every program there for `tools/check-c.sh` to build twice and hold to this.
+static int fuzz_edges(uint64_t seed, unsigned long many, const char *where) {
+    size_t where_length = strlen(where);
+    bool keeping = where_length > 0 && where[where_length - 1] == '/';
+    uint64_t folded = 1469598103934665603ull;
+    KestHost *host = kest_host_new();
+    if (host == NULL ||
+        !kest_host_bind(host, "Io.write", written_into, &folded)) {
+        fprintf(stderr, "fuzz: no host to start a machine with\n");
+        kest_host_free(host);
+        return 1;
+    }
+    unsigned long refused = 0;
+    unsigned long compiled = 0;
+    char path[4096];
+    for (unsigned long round = 0; round < many; round++) {
+        uint64_t state = (seed << 24) + round + 1;
+        static char program[1 << 14];
+        size_t used = edge_program(&state, program, sizeof program);
+        if (keeping) {
+            snprintf(path, sizeof path, "%sedge-%lu.kest", where, round);
+        } else {
+            snprintf(path, sizeof path, "%s", where);
+        }
+        FILE *file = fopen(path, "wb");
+        if (file == NULL) {
+            fprintf(stderr, "fuzz: `%s` could not be written\n", path);
+            kest_host_free(host);
+            return 1;
+        }
+        fwrite(program, 1, used, file);
+        fclose(file);
+
+        KestBuild *build =
+            kest_build(path, KEST_BUILD_OPTIONS(.library = TREE_LIBRARY));
+        if (build == NULL) {
+            refused++;
+            folded = (folded ^ 1u) * 1099511628211ull;
+            continue;
+        }
+        KestLimits bounded = {sizeof(KestLimits), 4096, 64, 4 * 1024 * 1024,
+                              200000};
+        KestRuntime *runtime =
+            kest_start(build, host, KEST_START_OPTIONS(.limits = &bounded));
+        if (runtime == NULL) {
+            refused++;
+            folded = (folded ^ 2u) * 1099511628211ull;
+        } else {
+            compiled++;
+            int32_t at = -1;
+            kest_entry(runtime, "main", &at);
+            uint64_t said = 3;
+            if (at >= 0) {
+                KestValue frame[8] = {{0}};
+                bool ran = kest_call(runtime, at, frame,
+                                     sizeof(frame) / sizeof(frame[0]));
+                said = ran ? (uint64_t)frame[0].integer * 2 + 1 : 0;
+            }
+            folded = (folded ^ said) * 1099511628211ull;
+            kest_runtime_free(runtime);
+        }
+        kest_build_free(build);
+    }
+    kest_host_free(host);
+    if (!keeping) {
+        remove(where);
+    }
+    printf("fuzz: %lu edge program(s) from seed %llu: %lu refused, %lu "
+           "compiled, none of them stopped this, and what they answered "
+           "folds to %llu\n",
+           many, (unsigned long long)seed, refused, compiled,
+           (unsigned long long)folded);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     uint64_t seed = argc > 1 ? strtoull(argv[1], NULL, 10) : 1;
     unsigned long many = argc > 2 ? strtoul(argv[2], NULL, 10) : 200;
@@ -1507,10 +1889,13 @@ int main(int argc, char **argv) {
     if (strcmp(what, "manifest") == 0) {
         return fuzz_manifest(seed, many, where);
     }
+    if (strcmp(what, "edges") == 0) {
+        return fuzz_edges(seed, many, where);
+    }
     fprintf(stderr,
             "fuzz: `%s` is not a boundary this puts anything through; they "
-            "are source, handles, lends, refs, text, migrate, chunks, fmt and "
-            "manifest\n",
+            "are source, handles, lends, refs, text, migrate, chunks, fmt, "
+            "manifest and edges\n",
             what);
     return 2;
 }
