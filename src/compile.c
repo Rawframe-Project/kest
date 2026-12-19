@@ -2148,8 +2148,7 @@ static void hold_contracts(Compiler *compiler, const KestDecl *decl,
                            bool ensures) {
     KestContracts contracts = kest_contracts(decl);
     uint32_t from = ensures ? contracts.requires_count : 0;
-    uint32_t to = ensures ? contracts.count
-                          : contracts.requires_count;
+    uint32_t to = ensures ? contracts.count : contracts.requires_count;
     for (uint32_t c = from; c < to; c++) {
         const KestExpr *condition = contracts.items[c];
         Exits held = {NULL, 0, 0};
@@ -2166,8 +2165,7 @@ static void hold_contracts(Compiler *compiler, const KestDecl *decl,
 // The same for an `ensures` with what the body gives back on top of the
 // stack, which it reads as `result` and leaves where it was.
 static void hold_ensures(Compiler *compiler, const KestDecl *decl,
-                         const KestType *gives, uint16_t size,
-                         KestSpan span) {
+                         const KestType *gives, uint16_t size, KestSpan span) {
     if (size == 0) {
         hold_contracts(compiler, decl, true);
         return;
@@ -6419,10 +6417,9 @@ static bool close_body(Compiler *compiler, const KestDecl *decl,
     // What a caller has to hand over is asked before anything else, a body
     // that resumes included: every call is a call.
     hold_contracts(compiler, decl, false);
-    compiler->ensured = kest_contracts(decl).count >
-                                kest_contracts(decl).requires_count
-                            ? decl
-                            : NULL;
+    compiler->ensured =
+        kest_contracts(decl).count > kest_contracts(decl).requires_count ? decl
+                                                                         : NULL;
     if (compiler->resuming != NULL) {
         resume_where_waiting(compiler, block);
     }
@@ -6717,7 +6714,8 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
                               ? instance->type->params[p]
                               : NULL);
         }
-        bool went = close_body(&compiler, decl, &decl->function.body, decl->name);
+        bool went =
+            close_body(&compiler, decl, &decl->function.body, decl->name);
         kest_unbind_types(program);
         if (!went) {
             return false;

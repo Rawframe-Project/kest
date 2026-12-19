@@ -1041,10 +1041,8 @@ static void print_signature(Printer *printer, const KestDecl *decl) {
     for (uint32_t c = 0; c < held.count; c++) {
         put_char(printer, '\n');
         indent(printer);
-        put(printer,
-            c < held.requires_count ? "requires " : "ensures ");
-        print_condition(printer, held.items[c],
-                        c + 1 == held.count ? 2 : 0);
+        put(printer, c < held.requires_count ? "requires " : "ensures ");
+        print_condition(printer, held.items[c], c + 1 == held.count ? 2 : 0);
     }
     printer->depth--;
 }

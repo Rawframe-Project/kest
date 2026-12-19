@@ -4414,6 +4414,9 @@ K0312|fn f(n: i32) -> i32 requires n {\n    return n\n}\n\nfn main() -> i32 {\n 
 K0306|fn f(n: i32) ensures result > 0 {\n    return\n}\n\nfn main() -> i32 {\n    f(1)\n    return 0\n}|unknown name `result`
 K0403|fn heavy(n: i32) -> bool {\n    let xs: [i32] = array()\n    push(xs, n)\n    return len(xs) > 0\n}\n\nfn f(n: i32) -> i32 requires heavy(n) {\n    return n\n}\n\nfn main() -> i32 {\n    return f(1) - 1\n}|this allocates, and a contract of `f` keeps `no.alloc`
 K0403|fn apply(f: fn(i32) -> bool, n: i32) -> i32 requires f(n) {\n    return n\n}\n\nfn positive(n: i32) -> bool {\n    return n > 0\n}\n\nfn main() -> i32 {\n    return apply(positive, 1) - 1\n}|write the promise into the shape: `fn(i32) -> bool no.alloc`
+K0404|fn f(xs: [i32]) -> i32 requires fit(xs, 7) {\n    return len(xs)\n}\n\nfn main() -> i32 {\n    let xs: [i32] = array()\n    room(xs, 1)\n    return f(xs) - 1\n}|this writes into what it was handed, and a contract of `f` changes nothing
+K0404|fn mark(xs: [i32]) -> bool {\n    xs[0] = 1\n    return true\n}\n\nfn f(xs: [i32]) -> i32 requires mark(xs) {\n    return xs[0]\n}\n\nfn main() -> i32 {\n    let xs = [0]\n    return f(xs) - 1\n}|this writes into what the caller holds too
+K0404|fn apply(f: fn(i32) -> bool no.alloc no.host deterministic, n: i32) -> i32 requires f(n) {\n    return n\n}\n\nfn positive(n: i32) -> bool no.alloc no.host deterministic {\n    return n > 0\n}\n\nfn main() -> i32 {\n    return apply(positive, 1) - 1\n}|nothing says what it writes
 K0214|fn main() -> i32 {\n    let n = 5\n    n %= 2\n    return n\n}|is not one of the four this language has
 K0303|struct P {\n    x: i32\n    x: i32\n}\n\nfn main() -> i32 {\n    return 0\n}|declared twice
 K0305|fn f(a: i32, a: i32) -> i32 {\n    return a\n}\n\nfn main() -> i32 {\n    return f(1, 2)\n}|declared twice

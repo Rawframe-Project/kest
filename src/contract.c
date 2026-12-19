@@ -68,6 +68,12 @@ typedef struct {
     // as, one more than its place in the program's list, or nought.
     bool contracts;
     uint32_t copy;
+    // Where this body first writes into something it was handed rather than
+    // made, which the walk records whichever promise it is about: only a
+    // contract is held to it, and the walks after the first read the graph
+    // the first built rather than the bodies.
+    KestSpan wrote;
+    const char *wrote_why;
 } Function;
 
 typedef struct {
@@ -82,9 +88,10 @@ typedef struct {
     // because a body that breaks one and keeps the other has one thing wrong
     // with it and a reader wants that one.
     // Which promise this walk is about: nought for `no.alloc`, one for
-    // `no.host`, two for `deterministic`. The graph is the same graph for all
-    // three -- the calls a body makes are the calls a body makes -- and what
-    // differs is what counts as reaching.
+    // `no.host`, two for `deterministic`, three for writing nothing it was
+    // handed, which nothing promises and every contract keeps. The graph is
+    // the same graph for all four -- the calls a body makes are the calls a
+    // body makes -- and what differs is what counts as reaching.
     int about;
     // Whether what is being read is a generic declaration rather than a copy
     // of one. A declaration has no types until a copy gives it some, so what a
@@ -104,6 +111,8 @@ typedef struct {
 
 // One place a body is written down as reaching the heap, so the first and the
 // rest are kept by the same rule and nothing has to remember which it is.
+static void breaks(Function *function, KestSpan span, const char *why);
+
 static void reaches(Graph *graph, Function *function, KestSpan span,
                     const char *why) {
     // Nothing a body writes reaches the host. The only way out of a program is
@@ -115,6 +124,44 @@ static void reaches(Graph *graph, Function *function, KestSpan span,
     if (graph->about != 0) {
         return;
     }
+    breaks(function, span, why);
+}
+
+// One place a body writes into what it was handed: a handle's element, what
+// a reference names, or a builtin that changes what it is given.
+static void writes(Graph *graph, Function *function, KestSpan span,
+                   const char *why) {
+    if (function->wrote.length == 0) {
+        function->wrote = span;
+        function->wrote_why = why;
+    }
+    if (graph->about == 3) {
+        breaks(function, span, why);
+    }
+}
+
+// Whether a place written to is reached through a handle, which is what the
+// caller holds too. A name is this body's own and so is a field of a value
+// or one of a run laid out where it stands; an element of an array or a
+// store, and what a reference names, are not.
+static bool through_handle(const KestExpr *place) {
+    switch (place->kind) {
+    case KEST_EXPR_NAME:
+        return false;
+    case KEST_EXPR_FIELD:
+        return place->field.object->type == NULL ||
+               place->field.object->type->tag == KEST_T_REF ||
+               through_handle(place->field.object);
+    case KEST_EXPR_INDEX:
+        return place->index.object->type == NULL ||
+               place->index.object->type->tag != KEST_T_FIXED ||
+               through_handle(place->index.object);
+    default:
+        return true;
+    }
+}
+
+static void breaks(Function *function, KestSpan span, const char *why) {
     function->allocates = true;
     if (function->site.length == 0) {
         function->site = span;
@@ -279,6 +326,16 @@ static void record_call(Graph *graph, Function *caller, uint32_t callee,
 // the value promises it, and otherwise the first place the body reaches.
 static void judge_through(Graph *graph, Function *function,
                           const Through *through) {
+    // No shape says what a body writes, so a call through one is a call
+    // that may write anything it is handed.
+    if (graph->about == 3) {
+        if (function->site.length == 0) {
+            function->site = through->span;
+            function->shape = through->shape;
+        }
+        function->allocates = true;
+        return;
+    }
     if (graph->about == 2   ? through->deterministic
         : graph->about == 1 ? through->no_host
                             : through->no_alloc) {
@@ -369,6 +426,22 @@ static void walk_expr(Graph *graph, Function *function, const KestExpr *expr) {
         // it named do not, which is what makes a frame step able to walk an
         // object graph inside a promise.
         int32_t index = find_called(graph, callee);
+        // The builtins that change what they are given and grow nothing.
+        // The ones that grow it reach the heap, which is said first.
+        if (callee->kind == KEST_EXPR_NAME && index < 0) {
+            static const char *const CHANGES[] = {"clear", "fit", "pop",
+                                                  "remove", "set"};
+            const char *text = span_text(graph, callee->span);
+            for (uint32_t i = 0; i < sizeof(CHANGES) / sizeof(CHANGES[0]);
+                 i++) {
+                if (kest_word_same(CHANGES[i], text, callee->span.length)) {
+                    writes(graph, function, expr->span,
+                           "this changes what it is given, which the caller "
+                           "holds too");
+                    break;
+                }
+            }
+        }
         if (graph->about == 0 && callee->kind == KEST_EXPR_NAME && index < 0) {
             const char *text = span_text(graph, callee->span);
             // Every name the language answers to on its own, each with what it
@@ -508,6 +581,11 @@ static void walk_stmt(Graph *graph, Function *function, const KestStmt *stmt) {
         walk_expr(graph, function, stmt->let.value);
         break;
     case KEST_STMT_ASSIGN:
+        if (stmt->assign.target != NULL &&
+            through_handle(stmt->assign.target)) {
+            writes(graph, function, stmt->span,
+                   "this writes into what the caller holds too");
+        }
         walk_expr(graph, function, stmt->assign.target);
         walk_expr(graph, function, stmt->assign.value);
         break;
@@ -662,8 +740,7 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
     for (uint32_t u = 0; u < units->count; u++) {
         for (uint32_t i = 0; i < units->items[u].unit.count; i++) {
             const KestDecl *decl = units->items[u].unit.items[i];
-            if (decl->kind == KEST_DECL_FN &&
-                kest_contracts(decl).count > 0) {
+            if (decl->kind == KEST_DECL_FN && kest_contracts(decl).count > 0) {
                 graph.count++;
             }
         }
@@ -711,16 +788,18 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
             }
             function->name = symbol->type->symbol;
             function->display = symbol->name;
-            function->promises = about == 2   ? decl->function.deterministic
+            function->promises = about == 3   ? false
+                                 : about == 2 ? decl->function.deterministic
                                  : about == 1 ? decl->function.no_host
                                               : decl->function.no_alloc;
             function->is_extern = decl->function.is_extern;
             // A foreign body is not here to be read, so its promise is the only
             // thing there is to go on -- and about the host there is nothing to
             // go on either way: a function the host provides is the host,
-            // whatever it says about the heap.
-            function->allocates =
-                function->is_extern && (about == 1 || !function->promises);
+            // whatever it says about the heap. What it writes is the host's
+            // too, and `no.host` has already said so.
+            function->allocates = function->is_extern && about != 3 &&
+                                  (about == 1 || !function->promises);
             function->site = NO_SITE;
         }
     }
@@ -739,12 +818,14 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
         function->decl = instance->decl;
         function->name = instance->symbol;
         function->display = instance->symbol;
-        function->promises = about == 2 ? instance->decl->function.deterministic
+        function->promises = about == 3 ? false
+                             : about == 2
+                                 ? instance->decl->function.deterministic
                              : about == 1 ? instance->decl->function.no_host
                                           : instance->decl->function.no_alloc;
         function->is_extern = instance->decl->function.is_extern;
-        function->allocates =
-            function->is_extern && (about == 1 || !function->promises);
+        function->allocates = function->is_extern && about != 3 &&
+                              (about == 1 || !function->promises);
         function->site = NO_SITE;
         function->unit = 0;
         for (uint32_t u = 0; u < units->count; u++) {
@@ -776,6 +857,11 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
         function->copy = i >= first_copy ? i - first_copy + 1 : 0;
     }
     graph.count = next;
+    // Only a contract is held to writing nothing it was handed, so a program
+    // with none has nothing to prove about it.
+    if (about == 3 && first_contracts == next) {
+        return true;
+    }
 
     // Every node is made and named by here, which is where the table can be
     // built: a name is what a call is looked up by, and nothing is added
@@ -790,6 +876,11 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
             function->callees = was->callees;
             function->calls = was->calls;
             function->call_count = was->call_count;
+            function->wrote = was->wrote;
+            function->wrote_why = was->wrote_why;
+            if (about == 3 && was->wrote.length > 0) {
+                breaks(function, was->wrote, was->wrote_why);
+            }
             for (uint32_t t = 0; t < was->through_count; t++) {
                 judge_through(&graph, function, &was->throughs[t]);
             }
@@ -818,7 +909,8 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
             }
             for (uint32_t c = 0; c < kest_contracts(function->decl).count;
                  c++) {
-                walk_expr(&graph, function, kest_contracts(function->decl).items[c]);
+                walk_expr(&graph, function,
+                          kest_contracts(function->decl).items[c]);
             }
         } else if (i >= first_copy) {
             kest_retype_instance(program, &program->instances[i - first_copy]);
@@ -867,7 +959,7 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
             written->function.reaches_heap = true;
         } else if (about == 1) {
             written->function.reaches_host = true;
-        } else {
+        } else if (about == 2) {
             written->function.not_deterministic = true;
         }
     }
@@ -892,13 +984,40 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
         if (!trace(&graph, i, &path)) {
             path.site = function->decl->name;
         }
-        const char *promise = about == 2   ? "deterministic"
+        const char *promise = about == 3   ? "writes nothing"
+                              : about == 2 ? "deterministic"
                               : about == 1 ? "no.host"
                                            : "no.alloc";
         kest_program_in(program, &units->items[path.unit]);
         kest_diags_in(program->diags, program->source);
 
-        if (function->contracts) {
+        if (function->contracts && about == 3) {
+            // Not a promise anybody writes, so said in its own words: a
+            // contract is asked on every call, and one that changed what it
+            // reads would make the function it holds do something else.
+            if (path.shape != NULL) {
+                kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0404",
+                               path.site,
+                               "this calls through a value, and nothing says "
+                               "what it writes, which a contract of `%s` "
+                               "must not",
+                               function->display);
+                kest_diags_suggest(program->diags,
+                                   "call a function by its name, whose body "
+                                   "can be read");
+            } else {
+                kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0404",
+                               path.site,
+                               "this writes into what it was handed, and a "
+                               "contract of `%s` changes nothing",
+                               function->display);
+                kest_diags_suggest(program->diags, "%s",
+                                   path.why != NULL
+                                       ? path.why
+                                       : "a contract reads what the body is "
+                                         "handed and gives back");
+            }
+        } else if (function->contracts) {
             // A contract reads; it changes nothing, so it keeps all three
             // promises whatever the body it is written on promises.
             const char *does = path.shape != NULL ? "calls through a value "
@@ -1035,5 +1154,8 @@ bool kest_check_contracts(KestProgram *program, const KestUnits *units) {
     bool held = prove_promise(program, units, 0, &walked, NULL);
     const Graph *first = held ? &walked : NULL;
     bool crossing = prove_promise(program, units, 1, &other, first);
-    return prove_promise(program, units, 2, &other, first) && crossing && held;
+    bool outside = prove_promise(program, units, 2, &other, first);
+    // And what only a contract is held to, read off the same graph.
+    return prove_promise(program, units, 3, &other, first) && outside &&
+           crossing && held;
 }

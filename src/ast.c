@@ -533,9 +533,7 @@ static void print_decl(const KestDecl *decl, const KestSource *source,
         KestContracts held = kest_contracts(decl);
         for (uint32_t c = 0; c < held.count; c++) {
             indent(out, 1);
-            fputs(c < held.requires_count ? "(requires "
-                                                    : "(ensures ",
-                  out);
+            fputs(c < held.requires_count ? "(requires " : "(ensures ", out);
             print_expr(held.items[c], source, 1, out);
             fputs(")\n", out);
         }

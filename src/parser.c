@@ -2250,9 +2250,8 @@ static KestDecl *parse_function(Parser *parser, KestSpan start,
         list_push(parser, &requires, ensures.items[i]);
     }
     if (requires.count > 0) {
-        KestContracts *contracts =
-            kest_arena_alloc(parser->arena, sizeof *contracts,
-                             _Alignof(KestContracts));
+        KestContracts *contracts = kest_arena_alloc(
+            parser->arena, sizeof *contracts, _Alignof(KestContracts));
         if (contracts == NULL) {
             parser->out_of_memory = true;
         } else {

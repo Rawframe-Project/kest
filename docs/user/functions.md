@@ -88,7 +88,10 @@ The rules:
 - Each condition is a `bool` (`K0312`).
 - A parameter named `result` cannot sit beside an `ensures`, which would not know which one it reads (`K0318`).
 - An `extern` has no body here, so it has no contracts (`K0218`).
-- A contract only reads. Whatever it calls has to keep `no.alloc`, `no.host` and `deterministic`, whether or not the function makes those promises (`K0403`); a call through a function value needs them written into its type. So a condition cannot change what it holds the function to, and a deterministic program asks it with the same answer on every platform.
+- A contract only reads. Whatever it calls has to keep `no.alloc`, `no.host` and `deterministic`, whether or not the function makes those promises (`K0403`); a call through a function value needs them written into its type.
+- Nothing it reaches may write into what it was handed (`K0404`). That covers an element of an array or a store, what a reference names, and `fit`, `pop`, `remove`, `clear` and `set`. A body it calls may still change its own copy of a struct or of a run laid out where it stands. A call through a function value is refused, because nothing in its type says what it writes.
+
+So asking a condition changes nothing about what the function does, and a deterministic program asks it with the same answer on every platform.
 
 ## One name, several functions
 

@@ -189,13 +189,11 @@ static KestSpan written_part(const KestSource *source, const KestDecl *decl) {
         uint32_t from = 0;
         KestContracts held = kest_contracts(decl);
         if (held.count > 0) {
-            KestSpan last =
-                held.items[held.count - 1]
-                    ->span;
+            KestSpan last = held.items[held.count - 1]->span;
             from = last.offset + last.length - span.offset;
         }
-        const char *body =
-            from < span.length ? memchr(text + from, '{', span.length - from)
+        const char *body = from < span.length
+                               ? memchr(text + from, '{', span.length - from)
                                : NULL;
         if (body != NULL) {
             span.length = (uint32_t)(body - text);

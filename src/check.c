@@ -6274,8 +6274,7 @@ static void check_contracts(Checker *checker, const KestDecl *decl,
     uint32_t before = checker->local_count;
     const KestType *gives = signature->result;
     if (gives != NULL && gives->tag != KEST_T_VOID) {
-        KestSpan first = held.items[held.requires_count]
-                             ->span;
+        KestSpan first = held.items[held.requires_count]->span;
         const Local *taken = find_local(checker, "result", 6);
         if (taken != NULL) {
             report(checker, taken->span, "K0318",
