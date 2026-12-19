@@ -2185,9 +2185,9 @@ against the C this wrote:"
         continue
     fi
     runpast_compiled=$(KEST_LIB=lib/ "$work"/runpast "$work"/runpast.kest \
-                           2>&1 </dev/null | grep '^error')
+                           2>&1 >/dev/null </dev/null)
     runpast_machine=$(KEST_LIB=lib/ $build_dir/kest run "$work"/runpast.kest \
-                          2>&1 </dev/null | grep '^error')
+                          2>&1 >/dev/null </dev/null)
     case "$runpast_compiled" in
     *"K0604"*"index 3 is outside 3 of them"*)
         if [ "$runpast_compiled" = "$runpast_machine" ]; then
@@ -2240,9 +2240,9 @@ this wrote:"
         continue
     fi
     broken_compiled=$(KEST_LIB=lib/ "$work"/broken "$work"/broken.kest \
-                          2>&1 </dev/null | grep '^error')
+                          2>&1 >/dev/null </dev/null)
     broken_machine=$(KEST_LIB=lib/ $build_dir/kest run "$work"/broken.kest \
-                         2>&1 </dev/null | grep '^error')
+                         2>&1 >/dev/null </dev/null)
     case "$broken_compiled" in
     *"K0670"*"\`$broken_kind\` does not hold"*)
         if [ "$broken_compiled" = "$broken_machine" ]; then
@@ -2268,7 +2268,11 @@ fi
 # And every way a whole number overflows, in a body compiled to C, with the
 # fusions on, with them off and with the optimiser off: each stops where the
 # arithmetic is written, in the machine's words, and the words name the type
-# and not the instruction, so they cannot change with what was fused.
+# and not the instruction, so they cannot change with what was fused. The
+# whole of what is said is compared, the calls under the stop included: most
+# of these bodies are small enough for the machine to carry into `main`, and
+# a stop inside a carried body still says the call it stands for, in C too.
+# The last stops two calls deep, inside a body carried into the one between.
 overflow_said="no overflow was refused in C"
 overflow_ways=0
 overflow_cases=0
@@ -2289,12 +2293,12 @@ against the C this wrote:"
         continue
     fi
     overflow_compiled=$(KEST_LIB=lib/ "$work"/overflow "$work"/overflow.kest \
-                            2>&1 </dev/null | grep '^error')
+                            2>&1 >/dev/null </dev/null)
     overflow_alike=1
     for overflow_switch in KEST_UNSET KEST_PLAIN KEST_NOOPT; do
         overflow_machine=$(env "$overflow_switch=1" KEST_LIB=lib/ \
                                $build_dir/kest run "$work"/overflow.kest \
-                               2>&1 </dev/null | grep '^error')
+                               2>&1 >/dev/null </dev/null)
         if [ "$overflow_compiled" != "$overflow_machine" ]; then
             echo "    an overflow was said \`$overflow_compiled\` in C and \
 \`$overflow_machine\` by the machine under $overflow_switch" >>"$said"
@@ -2331,6 +2335,7 @@ K0671]: this does not fit in `i8`@fn f(a: i8, b: i8) -> i8 {\n    let s = a\n   
 K0671]: this does not fit in `i32`@fn f(a: u64) -> i32 {\n    return i32(a)\n}\n\nfn main() -> i32 {\n    return f(18446744073709551615)\n}
 K0671]: this does not fit in `u64`@fn f(a: i64) -> u64 {\n    return u64(a)\n}\n\nfn main() -> i32 {\n    return i32(f(-1) % u64(7))\n}
 K0671]: this does not fit in `i64`@fn f(a: u64) -> i64 {\n    return i64(a)\n}\n\nfn main() -> i32 {\n    return i32(f(9223372036854775808) % 7)\n}
+K0671]: this does not fit in `i32`@fn plus(kind: i32) -> i32 {\n    return 1000 + kind\n}\n\nfn outer(x: i32) -> i32 {\n    return plus(x) + 1\n}\n\nfn main() -> i32 {\n    return outer(2147483000)\n}
 K0604]: a shift of 32 is past the width of `i32`@fn f(x: i32, by: i32) -> i32 {\n    return x << by\n}\n\nfn main() -> i32 {\n    return f(1, 32)\n}
 K0604]: a shift of 64 is past the width of `u64`@fn f(x: u64, by: u64) -> u64 {\n    return x >> by\n}\n\nfn main() -> i32 {\n    return i32(f(1, 64))\n}
 CASES
@@ -2377,9 +2382,9 @@ C this wrote:"
         continue
     fi
     runsof_compiled=$(KEST_LIB=lib/ "$work"/runsof "$work"/runsof.kest \
-                          2>&1 </dev/null | grep '^error')
+                          2>&1 >/dev/null </dev/null)
     runsof_machine=$(KEST_LIB=lib/ $build_dir/kest run "$work"/runsof.kest \
-                         2>&1 </dev/null | grep '^error')
+                         2>&1 >/dev/null </dev/null)
     case "$runsof_compiled" in
     *"K0604"*"index 3 is outside 3 of them"*)
         if [ "$runsof_compiled" = "$runsof_machine" ]; then

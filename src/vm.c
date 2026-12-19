@@ -7628,7 +7628,11 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
                           ? wants_slots
                           : limits->stack_slots;
     rt->stack = KEST_ARENA_ARRAY(own, KestValue, rt->stack_slots);
-    rt->frames = KEST_ARENA_ARRAY(own, Frame, rt->call_depth);
+    // One frame more than calls may nest: a body compiled to C that the
+    // machine carries, and that can stop the program, stands in a frame of its
+    // own on top so that a stop says the call, and the machine gives it none,
+    // so it is not counted. It calls nothing, so it is only ever one.
+    rt->frames = KEST_ARENA_ARRAY(own, Frame, (size_t)rt->call_depth + 1u);
     rt->natives = KEST_ARENA_ARRAY(own, KestNative, module->extern_count + 1);
     rt->contexts = KEST_ARENA_ARRAY(own, void *, module->extern_count + 1);
     rt->said_extern = KEST_ARENA_ARRAY(own, uint8_t, module->extern_count + 1);
@@ -9847,12 +9851,17 @@ static bool stopped_saying(KestRuntime *rt, uint32_t where, const char *code,
 // two there are: the tag at the front of a header, and the one other thing it
 // can be that a program is told about by name. It is the door's half of what
 // `HOLD` does for an instruction.
-static void *the_handle(KestRuntime *rt, KestValue handle, uint32_t what,
-                        const char *called, uint32_t where) {
-    void *at = handle.object;
-    if (KEST_HANDLE_IS(at, what)) {
-        return at;
-    }
+//
+// The test is written into every door that asks it and what is said when it
+// fails is not. Left to itself, the compiler made that choice differently
+// whenever anything else in this file changed size: a call out to the test on
+// every `get` of a store was 13 per cent of `bench/graph` through C, and
+// whether it was there moved with code that never runs on that path.
+#if defined(__GNUC__)
+__attribute__((cold, noinline))
+#endif
+static void *not_the_handle(KestRuntime *rt, void *at, const char *called,
+                            uint32_t where) {
     if (KEST_HANDLE_IS(at, KEST_WAS_LENT)) {
         kest_native_stopped(rt, where, "K0637",
                             "the host has taken this lend back");
@@ -9860,6 +9869,18 @@ static void *the_handle(KestRuntime *rt, KestValue handle, uint32_t what,
     }
     stopped_saying(rt, where, "K0612", "this is not %s", called);
     return NULL;
+}
+
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+static inline void *the_handle(KestRuntime *rt, KestValue handle, uint32_t what,
+                               const char *called, uint32_t where) {
+    void *at = handle.object;
+    if (KEST_HANDLE_IS(at, what)) {
+        return at;
+    }
+    return not_the_handle(rt, at, called, where);
 }
 
 unsigned char *kest_elem_at(KestRuntime *runtime, KestValue handle,

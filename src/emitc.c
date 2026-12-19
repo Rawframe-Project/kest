@@ -289,6 +289,23 @@ static bool carried_here(const Walk *walk, uint32_t which) {
     return false;
 }
 
+// Whether a body carried into this one holds something that can stop the
+// program, which the machine keeps a range for, so that the stop is said with
+// the call it stands for.
+static bool carried_stops(const Walk *walk, uint32_t which) {
+    const KestModule *module = walk->c->module;
+    uint32_t caller = (uint32_t)(walk->into - walk->c->bodies);
+    const KestChunk *chunk = module == NULL || caller >= module->count
+                                 ? NULL
+                                 : module->functions[caller];
+    for (uint16_t i = 0; chunk != NULL && i < chunk->stopping_count; i++) {
+        if (chunk->stopping[i].callee == which) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void cannot(Walk *walk, const char *why) {
     if (walk->why == NULL) {
         walk->why = why;
@@ -2847,13 +2864,16 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         // it had to see.
         Where needs;
         snprintf(needs, sizeof(Where), "KN_%u", which);
-        if (carried_here(walk, which)) {
+        bool carried = carried_here(walk, which);
+        if (carried) {
             c->bodies[which].carried_in = true;
+        }
+        if (carried && !carried_stops(walk, which)) {
             // A body the machine carries into this one rather than calling it
             // is given no frame there, so it is given none here: nothing in
-            // one can stop the program, so there is nothing a frame would be
-            // asked for, and two engines that count frames differently are
-            // two numbers a host is told to find.
+            // this one can stop the program, so there is nothing a frame
+            // would be asked for, and two engines that count frames
+            // differently are two numbers a host is told to find.
             say(c, out,
                 "    {\n        KV *stands = %s;\n"
                 "        if (stands + %s > led.limit) {\n"
@@ -2876,14 +2896,25 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
                 "        }\n    }\n");
             break;
         }
+        // One that can stop is given a frame, which is what says the call
+        // when it does, as the machine's range for it says it. It is not
+        // counted against how deep calls may nest, because the machine gives
+        // it no frame: the frames have room for one more, and a carried body
+        // calls nothing, so one is all it can take.
         say(c, out,
             "    {\n        uint32_t was = *led.many;\n"
             "        if (was > 0) {\n"
             "            led.calls[was - 1].said_at = %u;\n"
-            "        }\n"
-            "        if (was == led.most) {\n"
-            "            return kest_native_crowded(rt, %u, %u, true);\n"
-            "        }\n"
+            "        }\n",
+            op->span.offset);
+        if (!carried) {
+            say(c, out,
+                "        if (was == led.most) {\n"
+                "            return kest_native_crowded(rt, %u, %u, true);\n"
+                "        }\n",
+                which, op->span.offset);
+        }
+        say(c, out,
             "        KV *stands = %s;\n"
             "        if (stands + %s > led.limit) {\n"
             "            return kest_native_crowded(rt, %u, %u, false);\n"
@@ -2896,8 +2927,7 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             "        if (stands + %s > *led.reached) {\n"
             "            *led.reached = stands + %s;\n"
             "        }\n",
-            op->span.offset, which, op->span.offset, handed, needs, which,
-            op->span.offset, which, needs, needs);
+            handed, needs, which, op->span.offset, which, needs, needs);
         leave_arguments(walk, out, which, base, reads);
         say(c, out, "        bool went = kf_%u(rt, stands, %s%s KC_%u(", which,
             leaves > 0 ? "&" : "", leaves > 0 ? first : "NULL", which);
