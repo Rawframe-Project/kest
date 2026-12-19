@@ -571,6 +571,18 @@ static void unpack(KestValue *out, const KestLaid *layout,
                    from + layout->pieces[0].offset);
         return;
     }
+    // And a value that is one run of words, a struct of numbers most often,
+    // is copied rather than walked: the call, the loop over steps and the
+    // switch on their kinds were half of what `bench/kernel.kest` ran, for a
+    // copy of four words each way. A word at a time, as the walk copies a
+    // run: one copy of them all timed the same, and is the wide read of
+    // slots written one at a time that `READ_RUN` says was once slower.
+    if (layout->words > 0) {
+        for (uint16_t k = 0; k < layout->words; k++) {
+            memcpy(&out[k], from + k * 8u, 8);
+        }
+        return;
+    }
     const KestMoving *walk = layout->walk;
     walk_in(out, walk, 0, walk->count, from, told);
 }
@@ -580,6 +592,12 @@ static void pack(unsigned char *to, const KestLaid *layout,
     if (layout->count == 1 && !layout->tagged) {
         write_piece(to + layout->pieces[0].offset, layout->pieces[0].kind,
                     from);
+        return;
+    }
+    if (layout->words > 0) {
+        for (uint16_t k = 0; k < layout->words; k++) {
+            memcpy(to + k * 8u, &from[k], 8);
+        }
         return;
     }
     const KestMoving *walk = layout->walk;

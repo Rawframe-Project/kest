@@ -1540,6 +1540,11 @@ LEFT_OUT = {
                                  "pieces the mark already folds and is a "
                                  "thing about reading a value rather than "
                                  "part of one",
+    ("KestLaid", "words"): "whether moving a value is a copy of words "
+                             "rather than a walk, which is read off the walk "
+                             "and so off the type the mark already folds, "
+                             "and is a thing about moving a value rather "
+                             "than part of one",
     ("KestChunk", "native"): "which engine runs this body, which is a thing "
                              "about how a program was built rather than part "
                              "of what it means: the same program with a body "
