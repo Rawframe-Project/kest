@@ -930,7 +930,9 @@ int main(int argc, char **argv) {
             uint8_t high = chunk->code[at + 2];
             chunk->code[at + 1] = 2;
             chunk->code[at + 2] = 0;
-            if (refused_saying(build, "K0411", "has no such field there")) {
+            if (refused_saying(build, "K0411",
+                               "into an element that has no such field "
+                               "there")) {
                 refused++;
             } else {
                 printf("refuse: a field read from the middle of another was "
