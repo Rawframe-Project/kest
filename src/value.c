@@ -1110,6 +1110,13 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
     if (layout->walk == NULL) {
         return -1;
     }
+    const KestMoving *moving = layout->walk;
+    const KestMoveStep *first = moving->steps;
+    layout->words = !layout->tagged && moving->count == 1 &&
+                            first->kind == (KEST_MOVE_RUN | KEST_L_WORD) &&
+                            first->slot == 0 && first->byte == 0
+                        ? first->many
+                        : 0;
     layout->size = type == NULL || type->byte_size == 0 ? 8 : type->byte_size;
     layout->align =
         type == NULL || type->byte_align == 0 ? 8 : type->byte_align;

@@ -752,6 +752,11 @@ typedef struct {
     // takes, so moving one is a walk of that rather than of its type or of its
     // pieces.
     const void *walk;
+    // How many words of eight bytes a value is when its walk is one run of
+    // them, from its first byte into its first slot and with no tag: then
+    // moving one is a copy of that many words and no walk at all. Nought for
+    // every other value.
+    uint16_t words;
 } KestLaid;
 
 _Static_assert(offsetof(KestLaid, seen) == 0 &&
