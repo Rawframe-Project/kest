@@ -2745,8 +2745,22 @@ static KestSpan where_asked(const KestRuntime *rt, uint32_t where) {
 // instruction. A body the host's compiler compiled has no instruction to point
 // at and does have the source offset the resolved form carried, so it comes in
 // here and is reported exactly where the machine would have reported it.
+static void said_within(Vm *vm, const KestSource *source, KestSpan span,
+                        const KestCarriedRange *carried, const char *code,
+                        const char *format, va_list args);
+
 static void said_at(Vm *vm, const KestSource *source, KestSpan span,
                     const char *code, const char *format, va_list args) {
+    said_within(vm, source, span, NULL, code, format, args);
+}
+
+// The same, said from inside a body carried into the innermost frame rather
+// than called from it, which is one more place on the way in: the carried
+// body stands where its frame would have, and the call it stands for is
+// where the frame under it called.
+static void said_within(Vm *vm, const KestSource *source, KestSpan span,
+                        const KestCarriedRange *carried, const char *code,
+                        const char *format, va_list args) {
     kest_diags_in(vm->diags, source);
     kest_diags_addv(vm->diags, KEST_SEVERITY_ERROR, code, span, format, args);
 
@@ -2758,13 +2772,20 @@ static void said_at(Vm *vm, const KestSource *source, KestSpan span,
     // Eight is what a diagnostic holds; a run of calls deeper than that says
     // how many were left out, because a number is what a reader of a deep one
     // wants and the middle of it is not.
-    uint32_t depth = vm->frame_count;
+    uint32_t depth = vm->frame_count + (carried != NULL ? 1u : 0u);
     uint32_t shown =
         depth > KEST_MOST_PLACES + 1 ? KEST_MOST_PLACES : depth - 1;
     for (uint32_t i = 1; i <= shown && i < depth; i++) {
         const Frame *caller = &vm->frames[i - 1];
         const KestChunk *chunk = caller->chunk;
         if (chunk == NULL || chunk->origins == NULL) {
+            continue;
+        }
+        if (i == vm->frame_count) {
+            KestSpan call = {carried->at, 1};
+            const char *written = vm->module->functions[carried->callee]->wrote;
+            kest_diags_note(vm->diags, chunk->source, call,
+                            "`%s` was called here", written);
             continue;
         }
         // A frame a compiled body made has no instruction to point at and
@@ -2802,12 +2823,34 @@ static void said_here(Vm *vm, const KestSource *source, KestSpan span,
     va_end(args);
 }
 
+// The body carried into this frame's code that the instruction at `offset`
+// is in, where that body can stop the program, or NULL.
+static const KestCarriedRange *carried_at(const Vm *vm, const Frame *frame,
+                                          uint32_t offset) {
+    const KestChunk *chunk = frame->chunk;
+    if (vm->frame_count == 0 || frame != &vm->frames[vm->frame_count - 1] ||
+        chunk == NULL) {
+        return NULL;
+    }
+    for (uint16_t i = 0; i < chunk->stopping_count; i++) {
+        const KestCarriedRange *range = &chunk->stopping[i];
+        if (offset >= range->from && offset < range->to &&
+            range->callee < vm->module->count &&
+            vm->module->functions[range->callee] != NULL) {
+            return range;
+        }
+    }
+    return NULL;
+}
+
 static void failv(Vm *vm, const Frame *frame, const uint8_t *instruction,
                   const char *code, const char *format, va_list args) {
     // The file the instruction came from was set when it was compiled, and
-    // the machine does not change it.
-    said_at(vm, frame->chunk->source, where_it_is(frame, instruction), code,
-            format, args);
+    // the machine does not change it. A body carried here came from the same
+    // file, which is the one thing that lets it be carried.
+    uint32_t offset = (uint32_t)(instruction - frame->chunk->code);
+    said_within(vm, frame->chunk->source, where_it_is(frame, instruction),
+                carried_at(vm, frame, offset), code, format, args);
 }
 
 static void fail(Vm *vm, const Frame *frame, const uint8_t *instruction,

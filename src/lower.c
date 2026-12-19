@@ -890,14 +890,20 @@ static bool local_and_constant_before(const Lower *lower, uint16_t *slot,
 // inside it land where they landed. What `rules` measured by writing three of
 // them out by hand was 8.8 per cent.
 //
-// What a carried body may hold is what cannot be refused, loop or call:
-// arithmetic that cannot overflow, comparisons, constants, locals and jumps
-// forward: a whole number cut to its width can, and is not one of them.
-// Nothing in one can stop the program, so no refusal is ever said from inside
-// a body that is not standing in a frame of its own, and nothing in one
-// spends a step of a budget, so what a budget bounds is what it bounded less
-// the calls. Everything else is the kind of operand a call site cannot know
-// how to move, and a body with one in it is called as it always was.
+// What a carried body may hold is what cannot loop or call: arithmetic,
+// comparisons, constants, locals and jumps forward. Nothing in one spends a
+// step of a budget, so what a budget bounds is what it bounded less the
+// calls. Everything else is the kind of operand a call site cannot know how
+// to move, and a body with one in it is called as it always was.
+//
+// Some of it can stop the program: a whole number that does not fit where
+// it is cut. Where one of those is carried, the body it is written into
+// keeps where, and a stop inside it is said the way the call would have said
+// it -- in the carried body's own words and place, with the call as one more
+// place on the way in -- so what a program prints does not depend on whether
+// a body was carried. `rules` and `agents` call five small bodies that work
+// a number out of a case's payload, and calling rather than carrying them
+// was eight per cent of what each runs.
 // A distance is how far forward a jump lands, counted from the end of the
 // jump, which is the one number the carrying can change: what a body ends
 // with is left out of it.
@@ -909,6 +915,21 @@ static const struct {
 } CARRIED[] = {
     {KEST_OP_CONST, {A_CONSTANT}},
     {KEST_OP_WRAP, {A_NUMBER}},
+    {KEST_OP_NARROW, {A_NUMBER}},
+    {KEST_OP_ADD_I_NARROW, {A_NUMBER}},
+    {KEST_OP_SUB_I_NARROW, {A_NUMBER}},
+    {KEST_OP_MUL_I_NARROW, {A_NUMBER}},
+    {KEST_OP_NEG_I_NARROW, {A_NUMBER}},
+    {KEST_OP_ADD_I_NARROW_TO, {A_NUMBER, A_SLOT}},
+    {KEST_OP_SUB_I_NARROW_TO, {A_NUMBER, A_SLOT}},
+    {KEST_OP_ADD_I_NARROW_C, {A_NUMBER, A_CONSTANT}},
+    {KEST_OP_SUB_I_NARROW_C, {A_NUMBER, A_CONSTANT}},
+    {KEST_OP_MUL_I_NARROW_C, {A_NUMBER, A_CONSTANT}},
+    {KEST_OP_ADD_I_NARROW_K, {A_NUMBER, A_SLOT, A_CONSTANT}},
+    {KEST_OP_SUB_I_NARROW_K, {A_NUMBER, A_SLOT, A_CONSTANT}},
+    {KEST_OP_MUL_I_NARROW_K, {A_NUMBER, A_SLOT, A_CONSTANT}},
+    {KEST_OP_ADD_K_SELF, {A_NUMBER, A_SLOT, A_CONSTANT}},
+    {KEST_OP_SUB_K_SELF, {A_NUMBER, A_SLOT, A_CONSTANT}},
     {KEST_OP_CONST_RUN, {A_CONSTANT, A_NUMBER}},
     {KEST_OP_LOAD, {A_SLOT}},
     {KEST_OP_STORE, {A_SLOT}},
@@ -1029,6 +1050,25 @@ static const struct {
     {KEST_OP_RETURN, {A_DISTANCE}},
 };
 
+// Which of those can stop the program: every one that cuts a whole number
+// and asks whether it fit.
+static const uint8_t STOPS[] = {
+    KEST_OP_NARROW,          KEST_OP_ADD_I_NARROW,   KEST_OP_SUB_I_NARROW,
+    KEST_OP_MUL_I_NARROW,    KEST_OP_NEG_I_NARROW,   KEST_OP_ADD_I_NARROW_TO,
+    KEST_OP_SUB_I_NARROW_TO, KEST_OP_ADD_I_NARROW_C, KEST_OP_SUB_I_NARROW_C,
+    KEST_OP_MUL_I_NARROW_C,  KEST_OP_ADD_I_NARROW_K, KEST_OP_SUB_I_NARROW_K,
+    KEST_OP_MUL_I_NARROW_K,  KEST_OP_ADD_K_SELF,     KEST_OP_SUB_K_SELF,
+};
+
+static bool stops(uint8_t op) {
+    for (size_t i = 0; i < sizeof STOPS / sizeof STOPS[0]; i++) {
+        if (STOPS[i] == op) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // The operands of one of those, or NULL for an instruction a body carrying it
 // could not be moved with.
 static const Operand *carried_operands(const Lower *lower, uint8_t op) {
@@ -1083,6 +1123,12 @@ static bool may_carry(const Lower *lower, uint16_t index) {
     if (callee == NULL || callee->native != NULL || callee->code_count == 0 ||
         callee->code_count > MOST_CARRIED ||
         callee->source != lower->chunk->source || callee->origin_count == 0) {
+        return false;
+    }
+    // Nor one that something which can stop the program was carried into:
+    // a stop there would be two calls deep in a body that stands for one,
+    // and what is kept says one.
+    if (callee->stopping_count > 0) {
         return false;
     }
     // Nor one whose values would take this body's past what an instruction
@@ -1263,6 +1309,37 @@ static bool puts_one_slot(const KestIrBody *body, uint32_t at, uint16_t *slot) {
     return true;
 }
 
+// Where a carried body that can stop the program was written into this one.
+static void keep_stopping(Lower *lower, uint32_t from, uint16_t index,
+                          KestSpan call) {
+    KestChunk *into = lower->chunk;
+    if (into->stopping_count == into->stopping_room) {
+        if (into->stopping_room == UINT16_MAX) {
+            lower->out_of_memory = true;
+            return;
+        }
+        uint32_t wanted =
+            into->stopping_room == 0 ? 4u : into->stopping_room * 2u;
+        uint16_t room = wanted > UINT16_MAX ? UINT16_MAX : (uint16_t)wanted;
+        KestCarriedRange *grown =
+            KEST_ARENA_ARRAY(lower->module->arena, KestCarriedRange, room);
+        if (grown == NULL) {
+            lower->out_of_memory = true;
+            return;
+        }
+        for (uint16_t i = 0; i < into->stopping_count; i++) {
+            grown[i] = into->stopping[i];
+        }
+        into->stopping = grown;
+        into->stopping_room = room;
+    }
+    KestCarriedRange *kept = &into->stopping[into->stopping_count++];
+    kept->from = from;
+    kept->to = into->code_count;
+    kept->at = call.offset;
+    kept->callee = index;
+}
+
 // The function at `index`, written where it is called. The arguments are on
 // the stack where the call would have handed them over, so they are stored
 // into the slots the body calls its parameters, and the body runs above the
@@ -1373,6 +1450,8 @@ static void carry(Lower *lower, uint16_t index, uint16_t argument_slots,
         at += wide;
     }
     uint32_t moved_end = written;
+    uint32_t began = lower->chunk->code_count;
+    bool stopping = false;
     uint32_t which = 0;
     for (uint32_t at = 0; at < end; which++) {
         uint8_t op = callee->code[at];
@@ -1404,6 +1483,7 @@ static void carry(Lower *lower, uint16_t index, uint16_t argument_slots,
             at += wide;
             continue;
         }
+        stopping = stopping || stops(op);
         emit(lower, op, where);
         uint32_t read = at + 1;
         for (int o = 0; o < 3 && operands[o] != NO_OPERAND; o++) {
@@ -1426,8 +1506,12 @@ static void carry(Lower *lower, uint16_t index, uint16_t argument_slots,
         at += wide;
     }
     // Nothing written after the carried body may be taken back into it: its
-    // end is where every one of its returns lands.
+    // end is where every one of its returns lands. So where it ends is
+    // where it ends, and a stop from anywhere in it is a stop in it.
     lower->pointed_at = lower->chunk->code_count;
+    if (stopping) {
+        keep_stopping(lower, began, index, span);
+    }
     uint16_t taken = (uint16_t)(callee->slot_count - aliased);
     if (taken > lower->carried_slots) {
         lower->carried_slots = taken;

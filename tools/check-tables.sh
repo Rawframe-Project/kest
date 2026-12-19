@@ -1515,6 +1515,12 @@ LEFT_OUT = {
                               "carries its instructions",
     ("KestChunk", "carried_count"): "how many of those there are",
     ("KestChunk", "carried_room"): "room rather than what is in it",
+    ("KestChunk", "stopping"): "where a stop inside a carried body is said, "
+                               "which is where it was written and the call "
+                               "it stands for: what is said, as the origins "
+                               "are, and not what runs",
+    ("KestChunk", "stopping_count"): "how many of those there are",
+    ("KestChunk", "stopping_room"): "room rather than what is in it",
     ("KestModule", "carrying_off"): "whether small bodies are carried to where "
                                     "they are called, which is how a program "
                                     "was written down rather than what it "
