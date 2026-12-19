@@ -2,6 +2,33 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.11.1](https://github.com/Rawframe-Project/kest/compare/v0.11.0...v0.11.1) (2026-12-19)
+
+This release takes back what overflow checks cost the machine in 0.11.0, and part of what they cost through C. What a program prints, and the words of every diagnostic, are the same as in 0.11.0, in both engines. The exception is a program that runs at the edge of how deep calls may nest or how much stack there is: where it stops with `K0602` can move, both ways, as described under Changed. A host that fixes those limits itself, rather than taking the slots and frames a build measures, should check a recursive program against them again. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes are unchanged.
+
+### Changed
+
+- **Small functions whose arithmetic can stop the program are written into their callers again.** In 0.11.0, a function holding a checked `+`, `-`, `*`, unary `-` or narrowing conversion was always called, because a stop inside it would have been reported without the call. Such a function is now carried into its caller, as small functions were before 0.11.0. A stop inside it is said exactly as the call would have said it, with "`f` was called here".
+  - Both limits are where they were in 0.10, and either can move a `K0602` relative to 0.11.0:
+    - **Call depth.** A carried function takes no frame. A program that stopped with `K0602` ("calls nest more than N deep") only because such a call was made from the deepest frame allowed now runs on.
+    - **Stack.** A carried function's slots join its caller's frame. A recursion that carries one at every level takes more stack than in 0.11.0, so `K0602` ("this call wants more than the N slots of stack there are") can now come where 0.11.0 ran on. That is most likely under a host's own stack limit.
+  - A carried function that can stop and calls `sin` or `cos` is still called, because C makes that call where the machine answers it in place.
+
+  Instructions run in the machine, against 0.11.0:
+
+  | program | 0.11.0 | 0.11.1 | |
+  | --- | ---: | ---: | ---: |
+  | `bench/agents` | 149,031,551 | 137,550,207 | −7.7% |
+  | `bench/rules` | 101,289,919 | 93,549,024 | −7.6% |
+  | `bench/determinism/sim` | 68,240,743 | 66,540,743 | −2.5% |
+  | `bench/micro` | 159,847 | 155,847 | −2.5% |
+
+  `bench/agents` and `bench/rules` are now below where they were before 0.11.0 (140,949,550 and 94,478,028). The calls they make are back to 0.10's.
+
+  Through C, the type test every store and array door makes is now always inlined, where the compiler used to decide that build by build. `bench/agents` runs 9.6% fewer instructions than in 0.11.0, `bench/graph` 8.7%, `bench/rules` 4.6% and `bench/luau/trig` 4.4%. The rest are lower or within 0.3%, except `bench/luau/qsort` at +0.9%, which is in the door for a call through a function value, compiled differently in this build. ([#374](https://github.com/Rawframe-Project/kest/pull/374))
+
+Range analysis, which drops a check that can be proved never to fail, follows in a later release.
+
 ## [0.11.0](https://github.com/Rawframe-Project/kest/compare/v0.10.3...v0.11.0) (2026-12-19)
 
 This release adds contracts and makes a whole number that does not fit stop the program. **That is a breaking change:** a program that relied on whole numbers wrapping now stops where it used to carry on, and has to say it means to wrap through the new `std.wrapping`. Two functions of the standard library also give a different answer to a program that never stops: `random.between` over a span past the top of an `i32`, and the `bytes` readers given a count past 2^31 - 1 (see Fixed). A replay that calls either that way differs. `KEST_PROFILE_VERSION` moves from 5 to 6 (`kest-det 6`), because what a deterministic program observes changed. `KEST_ABI_VERSION` (5), the JSON schema (4) and the edition (2026) are unchanged, so a host built against 0.10 keeps working without a change.
