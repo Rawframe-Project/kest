@@ -16,7 +16,7 @@ kest 0.0.1, abi 5, json 4, profile kest-det 6, edition 2026
 
 ## What a program is promised
 
-These promises hold from 1.0.0 on. Before it, a release may change what a program means within an edition, as one did when a whole number that leaves its width came to stop the program rather than wrap; such a change is a breaking change, named as one in the changelog with what to write instead.
+These promises hold from 1.0.0 on. Before it, a release may change what a program means within an edition; such a change is a breaking change, named as one in the changelog with what to write instead.
 
 **A program is read in the edition it names.** A project names its edition with an `edition` line in `kest.project`, and a project that names none is read in `2026`, the first. A change that would stop a program compiling, or make it mean something else, is only made in a new edition, and a later compiler reads a program in the edition it names the way it was read before.
 

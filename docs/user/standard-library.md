@@ -88,7 +88,7 @@ fn main() -> i32 {
 
 **`std.hash`.** `hash(x)` covers a whole value. To hash some fields of a struct, fold them: `hash.join(hash.join(hash.start, hash(item.id)), hash(item.price))`. Folding with `std.hash` makes two programs that fold the same fields agree.
 
-**`std.wrapping`.** What the operators do when a program means the answer to wrap: a hash, a generator, a checksum, or reading a number's bits. Each answer is the true one cut to the width in two's complement, which is what C's unsigned arithmetic gives, and every function comes for each of the eight whole-number types and keeps every promise. A conversion takes an `i64` or a `u64`; a narrower number widens into one of those without losing anything, so `wrapping.toU8(i64(x))` cuts any whole number to a byte, and `wrapping.toU64(i64(-1))` is 18446744073709551615. `shl` and `shr` take the count less as many widths as it takes to be below one.
+**`std.wrapping`.** What the operators do when a program means the answer to wrap: a hash, a generator, a checksum, or reading a number's bits. Each answer is the true one cut to the width in two's complement, which is what C's unsigned arithmetic gives, and every function comes for each of the eight whole-number types and keeps every promise. A conversion takes an `i64`, a `u64` or an `i32`; a narrower number widens into one of those without losing anything, so `wrapping.toU8(i64(x))` cuts any whole number to a byte, and `wrapping.toU64(i64(-1))` is 18446744073709551615. `shl` and `shr` take the count less as many widths as it takes to be below one.
 
 ```kest
 module checksum

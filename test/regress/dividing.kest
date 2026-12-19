@@ -1,4 +1,7 @@
-// Guards against a signed division left one past the top of its width.
+// Guards against a signed division left one past the top of its width. The
+// least number over minus one is that division, and it now stops the program,
+// which `tools/check-c.sh` holds `/=` to at `i32` and `i8` in every engine;
+// what is left here is the answer one inside the edge, cut or not.
 
 module test.regress.dividing
 

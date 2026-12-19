@@ -2326,6 +2326,8 @@ K0671]: this does not fit in `u64`@fn f(a: u64, b: u64) -> u64 {\n    return a +
 K0671]: this does not fit in `i64`@fn f(a: i64) -> i64 {\n    return -a\n}\n\nfn main() -> i32 {\n    return i32(f(-9223372036854775807 - 1) % 7)\n}
 K0671]: this does not fit in `i64`@fn f(a: i64, b: i64) -> i64 {\n    return a / b\n}\n\nfn main() -> i32 {\n    return i32(f(-9223372036854775807 - 1, -1) % 7)\n}
 K0671]: this does not fit in `i32`@fn f(a: i32, b: i32) -> i32 {\n    return a / b\n}\n\nfn main() -> i32 {\n    return f(-2147483647 - 1, -1)\n}
+K0671]: this does not fit in `i32`@fn f(a: i32, b: i32) -> i32 {\n    let s = a\n    s /= b\n    return s\n}\n\nfn main() -> i32 {\n    return f(-2147483647 - 1, -1)\n}
+K0671]: this does not fit in `i8`@fn f(a: i8, b: i8) -> i8 {\n    let s = a\n    s /= b\n    return s\n}\n\nfn main() -> i32 {\n    return i32(f(i8(-127) - 1, i8(-1)))\n}
 K0671]: this does not fit in `i32`@fn f(a: u64) -> i32 {\n    return i32(a)\n}\n\nfn main() -> i32 {\n    return f(18446744073709551615)\n}
 K0671]: this does not fit in `u64`@fn f(a: i64) -> u64 {\n    return u64(a)\n}\n\nfn main() -> i32 {\n    return i32(f(-1) % u64(7))\n}
 K0671]: this does not fit in `i64`@fn f(a: u64) -> i64 {\n    return i64(a)\n}\n\nfn main() -> i32 {\n    return i32(f(9223372036854775808) % 7)\n}
