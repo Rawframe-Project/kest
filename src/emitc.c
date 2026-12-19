@@ -1906,15 +1906,29 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             break;
         }
         // Proved by the range walk: a divisor that is never nought and
-        // never the minus one under the least `i64`.
+        // never the minus one under the least `i64`. Nothing is asked, and
+        // the division is still written so that neither can trap: a proof
+        // that was wrong is a wrong number, never undefined behaviour. Nought
+        // divides as one and minus one is taken apart, which a C compiler
+        // folds away for a divisor written as a number.
         if (op->proved) {
             if (kest_is_unsigned(op->type)) {
-                say(c, out, "    ");
-                say(c, out, binary_c(op->kind, op->type), first, second, third);
-                say(c, out, "\n");
+                say(c, out,
+                    "    %s.integer = (int64_t)((uint64_t)%s.integer %s "
+                    "((uint64_t)%s.integer + (uint64_t)(%s.integer == 0)));\n",
+                    first, second, op->kind == KEST_IR_DIV ? "/" : "%", third,
+                    third);
+            } else if (op->kind == KEST_IR_DIV) {
+                say(c, out,
+                    "    %s.integer = %s.integer == -1 ? (int64_t)(0 - "
+                    "(uint64_t)%s.integer) : %s.integer / (%s.integer + "
+                    "(%s.integer == 0));\n",
+                    first, third, second, second, third, third);
             } else {
-                say(c, out, "    %s.integer = %s.integer %s %s.integer;\n",
-                    first, second, op->kind == KEST_IR_DIV ? "/" : "%", third);
+                say(c, out,
+                    "    %s.integer = %s.integer == -1 ? 0 : %s.integer %% "
+                    "(%s.integer + (%s.integer == 0));\n",
+                    first, third, second, third, third);
             }
             break;
         }
@@ -2022,22 +2036,26 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
                 "    }\n",
                 kest_scalar_name((uint8_t)scalar), third, op->span.offset);
         }
+        // A count the walk proved is masked to the width of a slot, which
+        // the shift is done in: the same count where the proof holds, and a
+        // defined shift where it did not, never undefined behaviour.
+        const char *mask = op->proved ? " & 63" : "";
         if (op->kind == KEST_IR_SHL) {
             say(c, out,
                 "    %s.integer = (int64_t)((uint64_t)%s.integer << "
-                "%s.integer);\n",
-                first, second, third);
+                "(%s.integer%s));\n",
+                first, second, third, mask);
             break;
         }
         if (kest_is_unsigned(op->type)) {
             say(c, out,
                 "    %s.integer = (int64_t)((uint64_t)%s.integer >> "
-                "%s.integer);\n",
-                first, second, third);
+                "(%s.integer%s));\n",
+                first, second, third, mask);
             break;
         }
-        say(c, out, "    %s.integer = %s.integer >> %s.integer;\n", first,
-            second, third);
+        say(c, out, "    %s.integer = %s.integer >> (%s.integer%s);\n", first,
+            second, third, mask);
         break;
     }
     case KEST_IR_NARROW: {

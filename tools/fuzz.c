@@ -1499,6 +1499,9 @@ typedef struct {
     uint64_t *state;
     const EdgeWidth *width;
     bool in_a_loop;
+    // The walk crosses the middle of the width, where what doubles its count
+    // is what overflows.
+    bool crossing;
 } EdgeWriting;
 
 static void edge_put(EdgeWriting *w, const char *format, ...) {
@@ -1549,7 +1552,7 @@ static void edge_walked(EdgeWriting *w) {
     uint64_t most = edge_most(w->width);
     uint64_t end = edge_pick(w, 3);
     uint64_t turns = edge_pick(w, 7);
-    switch (edge_pick(w, 4)) {
+    switch (edge_pick(w, 5)) {
     case 0:
         edge_written(w, false, most - end - turns);
         edge_put(w, "..");
@@ -1568,6 +1571,22 @@ static void edge_walked(EdgeWriting *w) {
     case 2:
         edge_put(w, "0..(y & 7)");
         return;
+    case 3: {
+        // From a step or three under the middle of the width to a few past
+        // it, a limit the walk cannot bound: for a `u64`, a count that
+        // crosses into the half that reads below nought as an `i64`, where
+        // a step the walk took to stop at the top of an `i64` once proved
+        // `i + i`. Both ends lean on `y` for their width, since a number
+        // written by itself at the start of a walk reads as an `i32`.
+        uint64_t from = most / 2 - end;
+        edge_put(w, "((y & 0) + ");
+        edge_written(w, false, from);
+        edge_put(w, ")..((y & 3) + ");
+        edge_written(w, false, from + 1 + turns % 4);
+        edge_put(w, ")");
+        w->crossing = true;
+        return;
+    }
     default:
         edge_put(w, "x..((x | 7) - (x & 7) + (y & 3))");
         return;
@@ -1701,7 +1720,7 @@ static void edge_compared(EdgeWriting *w, const char *name) {
 // writes what it answered. Every loop is held to a few turns by a count of
 // its own, so what the machine answers it answers soon.
 static size_t edge_program(uint64_t *state, char *text, size_t room) {
-    EdgeWriting w = {text, 0, room, state, NULL, false};
+    EdgeWriting w = {text, 0, room, state, NULL, false, false};
     w.width =
         &EDGE_WIDTHS[edge_pick(&w, sizeof EDGE_WIDTHS / sizeof EDGE_WIDTHS[0])];
     const char *t = w.width->name;
@@ -1739,6 +1758,9 @@ static size_t edge_program(uint64_t *state, char *text, size_t room) {
         edge_put(&w, "    let t: %s = 0\n    for i in ", t);
         edge_walked(&w);
         edge_put(&w, " {\n        t = ");
+        if (w.crossing && edge_pick(&w, 2) == 0) {
+            edge_put(&w, "(i + i) ^ ");
+        }
         w.in_a_loop = true;
         edge_expression(&w, depth);
         w.in_a_loop = false;

@@ -2272,12 +2272,21 @@ static void range_round(Ranges *r, bool widen, KestIrBody *marking,
                 break;
             }
             // The count is below its limit whenever a walk steps it, so one
-            // more is never past the top of what it counts in.
+            // more is never past the top of what it counts in, which for
+            // every count but a `u64` is at or below the top of an `i64`. A
+            // `u64` one goes on past it, to where its reading as an `i64` is
+            // below nought, so one that might get there is anything.
             Range *counted = &r->now[count];
-            counted->lo =
-                counted->lo == INT64_MAX ? INT64_MAX : counted->lo + 1;
-            counted->hi =
-                counted->hi == INT64_MAX ? INT64_MAX : counted->hi + 1;
+            if (!whole_type(op->type) ||
+                (wide_unsigned(op->type) &&
+                 (counted->lo < 0 || counted->hi == INT64_MAX))) {
+                *counted = ANY_NUMBER;
+            } else {
+                counted->lo =
+                    counted->lo == INT64_MAX ? INT64_MAX : counted->lo + 1;
+                counted->hi =
+                    counted->hi == INT64_MAX ? INT64_MAX : counted->hi + 1;
+            }
             Range bound = limit == UINT16_MAX ? ANY_NUMBER : r->now[limit];
             bool known = whole_type(op->type) &&
                          (op->type->is_signed ||
@@ -2412,9 +2421,11 @@ static bool worth_walking(const KestIrBody *body) {
 // Only the C backend reads it, and the machine asks every question anyway:
 // what the verifier proves of bytecode is that it stays inside its memory,
 // and a number answered wrongly is a wrong number rather than a read past an
-// end. What holds the walk to being right is the gate and the fuzzer, which
-// run every program compiled to C with the walk and with `KEST_NOOPT` and
-// require the same answers and the same faults of both.
+// end. Nor is it undefined behaviour in C: what the backend writes for a
+// proved division or shift is defined whatever the numbers turn out to be.
+// What holds the walk to being right is the gate and the fuzzer, which run
+// every program compiled to C with the walk and with `KEST_NOOPT` and require
+// the same answers and the same faults of both.
 //
 // A forward walk to a fixed point: rounds going up, a loop head widened to
 // the end of the line once it has grown, then one round coming down from

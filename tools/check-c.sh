@@ -2354,7 +2354,9 @@ fi
 # asks every question -- writes and answers, word for word. A wrong proof is
 # a check C left out, and here it is an answer where the machine stopped.
 # `KEST_IRSAY` says how many of `f`'s questions were proved, so a walk that
-# grew weaker is caught as well as one that grew wrong.
+# grew weaker is caught as well as one that grew wrong. One more count: a
+# `u64` one from under the top of an `i64` to a limit the walk cannot bound,
+# which steps past it on the third turn, where `i + i` once came out proved.
 edges_said="no proof of the range walk was held to the machine"
 edges_ways=0
 edges_cases=0
@@ -2404,6 +2406,7 @@ the machine" >>"$said"
         wrong=$((wrong + 1))
     fi
 done <<'EDGES'
+1/2@counter@fn f(b: u64) -> u64 {\n    let t: u64 = 0\n    for i in ((b & 0) + 9223372036854775806)..b {\n        t = i + i\n    }\n    return t\n}\n\nfn main() -> i32 {\n    io.print("{f(9223372036854775809)}")\n    return 0\n}
 1/1@counter@fn f(a: i32, b: i32) -> i32 {\n    let t: i32 = 0\n    for i in a..b {\n        t = i + 1\n    }\n    return t\n}\n\nfn main() -> i32 {\n    io.print("{f(2147483645, 2147483647)}")\n    return 0\n}
 0/1@counter@fn f(a: i32, b: i32) -> i32 {\n    let t: i32 = 0\n    for i in a..b {\n        t = i + 2\n    }\n    return t\n}\n\nfn main() -> i32 {\n    io.print("{f(2147483645, 2147483647)}")\n    return 0\n}
 1/1@comparison@fn f(x: i64) -> i64 {\n    let i = x\n    while i < 100 {\n        i = i + 1\n    }\n    return i\n}\n\nfn main() -> i32 {\n    io.print("{f(97)}")\n    return 0\n}
