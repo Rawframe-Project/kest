@@ -2709,6 +2709,75 @@ if $cc -fsanitize=undefined,address -fno-sanitize-recover=undefined \
         "$work"/probe 2>/dev/null; then
     sanitisers="-fsanitize=undefined,address -fno-sanitize-recover=undefined"
 fi
+# And a body that can stop, holding a call of the sine, reached from a frame
+# at exactly the depth calls may nest to. The machine answers the sine in one
+# instruction and C calls it, so a body like this one is not carried: carried,
+# C gave it a frame that is not counted, and the sine's own frame then went
+# past the last there is. It is built against the sanitised library where
+# there is one, whose arena keeps a poisoned gap after the frames. C stops
+# where the machine does, with its words and at its place; the note under
+# them, which says how the frames were sized, is worked out from each
+# engine's own bodies and is not asked here.
+deepest_said="no body holding a sine was run from the deepest frame in C"
+deepest_depth=$(sed -n 's/^#define KEST_CALL_DEPTH \([0-9]*\).*/\1/p' \
+                    include/kest.h)
+deepest_lib=$build_dir/libkest.a
+deepest_flags=""
+if [ -n "$sanitisers" ] && [ -f $build_dir/libkest-checked.a ]; then
+    deepest_lib=$build_dir/libkest-checked.a
+    deepest_flags=$sanitisers
+fi
+cat >"$work"/deepest.kest <<PROGRAM
+module deepest
+
+import std.math
+
+fn wave(x: f64, n: i32) -> f64 {
+    return math.sin(x) + f64(n + 1)
+}
+
+fn down(n: i32, x: f64) -> f64 {
+    if n == 0 {
+        return wave(x, n)
+    }
+    return down(n - 1, x)
+}
+
+fn main() -> i32 {
+    if down($((deepest_depth - 2)), 0.5) > 0.0 {
+        return 0
+    }
+    return 1
+}
+PROGRAM
+# shellcheck disable=SC2086 # the sanitisers are several flags
+if ! $build_dir/kest emit --c "$work"/deepest.kest \
+        >"$work"/deepest.c 2>"$work"/why ||
+        ! $cc -O1 $deepest_flags -Iinclude -o "$work"/deepest \
+            "$work"/deepest.c "$deepest_lib" -lm 2>>"$work"/why; then
+    {
+        echo "    a body holding a sine will not build against the C this \
+wrote:"
+        sed 's/^/        /' "$work"/why | head -5
+    } >>"$said"
+    wrong=$((wrong + 1))
+else
+    deepest_compiled=$(KEST_LIB=lib/ "$work"/deepest "$work"/deepest.kest \
+                           2>&1 >/dev/null </dev/null | head -2)
+    deepest_machine=$(KEST_LIB=lib/ $build_dir/kest run "$work"/deepest.kest \
+                          2>&1 >/dev/null </dev/null | head -2)
+    if [ "$deepest_compiled" = "$deepest_machine" ]; then
+        deepest_said="a body holding a sine run from the deepest frame, said \
+in C as the machine says it"
+    else
+        echo "    a body holding a sine, run from the deepest frame, said \
+otherwise in C than the machine says it:" >>"$said"
+        printf '%s\n' "$deepest_compiled" | head -4 | sed 's/^/        /' \
+            >>"$said"
+        wrong=$((wrong + 1))
+    fi
+fi
+
 # One program of the tree run both ways, in a room of its own so eight run at
 # once; what it found is written the way the first sweep writes it.
 runs_both_ways() {
@@ -3131,7 +3200,7 @@ own run both ways for the same answer and the same words, $walked of those \
 again walking the heap before every allocation with $not_walked left out for \
 growing worlds, $sanitised again under the sanitisers, $fused_said, \
 $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
-$runsof_said, $broken_said, $overflow_said, $reserved_said, \
+$runsof_said, $broken_said, $overflow_said, $deepest_said, $reserved_said, \
 $wants_a_host that ask the host for what a file this wrote does not provide, \
 $refused_walked allocation(s) of a host without its door refused in turn, \
 and $shaped_said"

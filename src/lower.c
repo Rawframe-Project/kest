@@ -1060,14 +1060,21 @@ static const uint8_t STOPS[] = {
     KEST_OP_MUL_I_NARROW_K,  KEST_OP_ADD_K_SELF,     KEST_OP_SUB_K_SELF,
 };
 
-static bool stops(uint8_t op) {
-    for (size_t i = 0; i < sizeof STOPS / sizeof STOPS[0]; i++) {
-        if (STOPS[i] == op) {
+static bool among(const uint8_t *ops, size_t count, uint8_t op) {
+    for (size_t i = 0; i < count; i++) {
+        if (ops[i] == op) {
             return true;
         }
     }
     return false;
 }
+
+// Which of those answer here a call that C still makes, because C writes a
+// body from the call as it was written: `answered_here` writes each for a
+// call of the sine or the cosine. A carried body that can stop is given a
+// frame in C that is not counted against how deep calls may nest, on the
+// grounds that it calls nothing; one holding these calls something there.
+static const uint8_t CALLS_IN_C[] = {KEST_OP_SIN_F, KEST_OP_COS_F};
 
 // The operands of one of those, or NULL for an instruction a body carrying it
 // could not be moved with.
@@ -1096,7 +1103,8 @@ static uint16_t operand_at(const uint8_t *code, uint32_t at);
 // a call inside it and a hundred instructions of the library's walked a step
 // at a time; the machine answers the same bits in one. Off with the other
 // fusions, and for a build that is going to be profiled, which counts calls
-// as they were written.
+// as they were written. Every instruction this writes is in `CALLS_IN_C`,
+// because C makes the call it answers.
 static uint8_t answered_here(const Lower *lower, uint16_t index) {
     if (!fusing() || lower->module->carrying_off ||
         index >= lower->module->count) {
@@ -1146,11 +1154,16 @@ static bool may_carry(const Lower *lower, uint16_t index) {
             UINT16_MAX) {
         return false;
     }
+    bool can_stop = false;
+    bool calls_there = false;
     for (uint32_t at = 0; at < callee->code_count;) {
         const Operand *operands = carried_operands(lower, callee->code[at]);
         if (operands == NULL) {
             return false;
         }
+        can_stop = can_stop || among(STOPS, sizeof STOPS, callee->code[at]);
+        calls_there = calls_there ||
+                      among(CALLS_IN_C, sizeof CALLS_IN_C, callee->code[at]);
         // And the row held to the instruction's own width, so that a row
         // written wrong is a body called as it always was rather than one
         // carried a byte out: `f2i` was written with no operand the first
@@ -1163,6 +1176,12 @@ static bool may_carry(const Lower *lower, uint16_t index) {
             return false;
         }
         at += said;
+    }
+    // Nor one that can stop and calls something in C: its frame there, which
+    // nothing counts, would be one more under that call than the count
+    // allows for, and the call's own frame would land past the last there is.
+    if (can_stop && calls_there) {
+        return false;
     }
     // And every jump in it landing where an instruction starts. A carried
     // body is laid out again before it is written, and where a jump
@@ -1483,7 +1502,7 @@ static void carry(Lower *lower, uint16_t index, uint16_t argument_slots,
             at += wide;
             continue;
         }
-        stopping = stopping || stops(op);
+        stopping = stopping || among(STOPS, sizeof STOPS, op);
         emit(lower, op, where);
         uint32_t read = at + 1;
         for (int o = 0; o < 3 && operands[o] != NO_OPERAND; o++) {
