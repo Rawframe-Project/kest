@@ -1556,7 +1556,8 @@ int kest_binary_precedence(KestTokenKind kind) {
     case KEST_TOK_STAR:
     case KEST_TOK_SLASH:
     case KEST_TOK_PERCENT:
-        return 10;
+        // The tightest of them, and still looser than a unary operator.
+        return KEST_UNARY_PRECEDENCE - 1;
     default:
         return 0;
     }

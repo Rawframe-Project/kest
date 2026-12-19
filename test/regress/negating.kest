@@ -1,0 +1,29 @@
+// Guards against the formatter writing `-(a + b)` as `-a + b`, which is
+// another number: a unary operator held its operand only as tightly as `^`.
+
+module test.regress.negating
+
+fn apart(a: i32, b: i32) -> i32 {
+    return -(a + b)
+}
+
+fn cleared(a: i32, b: i32) -> i32 {
+    return ~(a & b)
+}
+
+fn shifted(a: i32) -> i32 {
+    return -(a << 2)
+}
+
+fn main() -> i32 {
+    if apart(2, 3) != 0 - 5 {
+        return 300
+    }
+    if cleared(6, 3) != 0 - 3 {
+        return 301
+    }
+    if shifted(3) != 0 - 12 || -(2 * 3) != 0 - 6 {
+        return 302
+    }
+    return 0
+}

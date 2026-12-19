@@ -503,7 +503,7 @@ static void print_expr(Printer *printer, const KestExpr *expr, int outer) {
         break;
     case KEST_EXPR_UNARY:
         print_operator(printer, expr->unary.op);
-        print_operand(printer, expr->unary.operand, 6);
+        print_operand(printer, expr->unary.operand, KEST_UNARY_PRECEDENCE);
         break;
     case KEST_EXPR_BINARY: {
         int level = precedence_of(expr->binary.op);
