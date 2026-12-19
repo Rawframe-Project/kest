@@ -4,7 +4,7 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.11.1](https://github.com/Rawframe-Project/kest/compare/v0.11.0...v0.11.1) (2026-12-19)
 
-This release takes back what overflow checks cost the machine in 0.11.0, and part of what they cost through C. What a program prints, and the words of every diagnostic, are the same as in 0.11.0, in both engines. The exception is a program that runs at the edge of how deep calls may nest or how much stack there is: where it stops with `K0602` can move, both ways, as described under Changed. A host that sets those limits tightly, like `examples/embed.c`'s 4096 slots, should check a recursive program against them again. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes are unchanged.
+This release takes back what overflow checks cost the machine in 0.11.0, and part of what they cost through C. What a program prints, and the words of every diagnostic, are the same as in 0.11.0, in both engines. The exception is a program that runs at the edge of how deep calls may nest or how much stack there is: where it stops with `K0602` can move, both ways, as described under Changed. A host that fixes those limits itself, rather than taking the slots and frames a build measures, should check a recursive program against them again. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes are unchanged.
 
 ### Changed
 
