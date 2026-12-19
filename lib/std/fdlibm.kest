@@ -1,5 +1,7 @@
 module std.fdlibm
 
+import std.wrapping
+
 // The sine, the cosine, where two numbers point and one number to the power of
 // another, in `f64`, which `std.math` hands its own on to in both widths. They
 // are written in Kest rather than declared, so that they are in the
@@ -25,7 +27,7 @@ module std.fdlibm
 // How fdlibm reads a double: its high thirty-two bits with their sign, which
 // is where the exponent and the top of the fraction are, and its low ones.
 fn highWord(value: f64) -> i32 no.alloc no.host deterministic {
-    return i32(bits(value) >> 32)
+    return wrapping.toI32(bits(value) >> 32)
 }
 
 fn lowWord(value: f64) -> u32 no.alloc no.host deterministic {
@@ -39,7 +41,7 @@ fn lowCleared(value: f64) -> f64 no.alloc no.host deterministic {
 }
 
 fn withHighWord(value: f64, word: i32) -> f64 no.alloc no.host deterministic {
-    return float(u64(u32(word)) << 32 | bits(value) & u64(0xFFFFFFFF))
+    return float(wrapping.toU64(i64(word)) << 32 | bits(value) & u64(0xFFFFFFFF))
 }
 
 // The other sign, nought included: `0.0 - value` is nought with no sign when
@@ -468,7 +470,7 @@ fn pow(x: f64, y: f64) -> f64 no.alloc no.host deterministic {
             return s * HUGE * HUGE
         }
     } else if j & 0x7fffffff >= 0x4090cc00 {
-        if j != i32(u32(0xc090cc00)) || i != u32(0) {
+        if j != wrapping.toI32(u64(0xc090cc00)) || i != u32(0) {
             return s * TINY * TINY
         }
         if pl <= z - ph {
@@ -497,7 +499,7 @@ fn pow(x: f64, y: f64) -> f64 no.alloc no.host deterministic {
     let t1b = zz - tt * (P1 + tt * (P2 + tt * (P3 + tt * (P4 + tt * P5))))
     let r = zz * t1b / (t1b - 2.0) - (w + zz * w)
     zz = 1.0 - (r - zz)
-    let jj = highWord(zz) + i32(u32(n) << u32(20))
+    let jj = wrapping.add(highWord(zz), n << 20)
     if jj >> 20 > 0 {
         return s * withHighWord(zz, jj)
     }

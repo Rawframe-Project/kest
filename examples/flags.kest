@@ -141,9 +141,9 @@ fn main() -> i32 {
     if State(u8(9)) != State.Moving | State.Armed {
         return 13
     }
-    // A left shift wraps at the declared width the way every other
-    // arithmetic does.
-    if u8(1) << 8 != 0 {
+    // A left shift moves bits out of the declared width, and they are gone,
+    // which is what a shift means rather than an arithmetic that overflowed.
+    if u8(3) << 7 != 128 {
         return 9
     }
     // A signed shift right keeps the sign; an unsigned one does not.
@@ -154,18 +154,18 @@ fn main() -> i32 {
     if u8(240) >> 4 != 15 {
         return 11
     }
-    // A count at or past the width is where C stops having an answer and this
-    // language has one: everything is shifted out, and what is left is what
-    // the sign says. Nought going up, and all of the sign coming down.
+    // A count one below the width is the furthest a shift goes, and C has
+    // no answer past it, so this language stops there: what is left is the
+    // top bit going up, and all of the sign coming down.
     let one: i64 = 1
-    if one << 64 != 0 || one << 100 != 0 {
+    if one << 63 != 0 - 9223372036854775807 - 1 || one << 62 < 0 {
         return 15
     }
     let under: i64 = 0 - 8
-    if under >> 64 != 0 - 1 || under >> 100 != 0 - 1 {
+    if under >> 63 != 0 - 1 || under >> 3 != 0 - 1 {
         return 16
     }
-    if one >> 64 != 0 {
+    if one >> 63 != 0 {
         return 17
     }
 

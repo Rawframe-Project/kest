@@ -62,7 +62,10 @@ fn between(s: Source, from: i32, to: i32) -> i32 no.alloc no.host deterministic 
     if to <= from {
         return from
     }
-    return from + below(s, to - from)
+    // Worked out wide: the distance between two `i32` can be past the top of
+    // one, and where it lands between them cannot.
+    let span = i64(to) - i64(from)
+    return i32(i64(from) + i64(s.state % u64(span)))
 }
 
 // Between nought and one, as a fraction. The top bits are used because they

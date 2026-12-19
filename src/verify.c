@@ -2276,8 +2276,10 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_NE_F:
         return simply(w, "nn", "n");
     case KEST_OP_NEG_I:
+    case KEST_OP_NEG_I_NARROW:
     case KEST_OP_NOT_I:
     case KEST_OP_NARROW:
+    case KEST_OP_WRAP:
     case KEST_OP_I2F:
     case KEST_OP_U2F:
     case KEST_OP_F2I:

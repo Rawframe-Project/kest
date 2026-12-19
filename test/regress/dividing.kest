@@ -5,10 +5,10 @@ module test.regress.dividing
 fn main() -> i32 {
     let least: i32 = i32(0 - 2147483647) - 1
     let minus: i32 = 0 - 1
-    let shrinking = least
+    let shrinking = least + 1
     shrinking /= minus
-    if shrinking < 0 {
-        return 0
+    if shrinking != 2147483647 {
+        return 300
     }
-    return 300
+    return 0
 }

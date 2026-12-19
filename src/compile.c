@@ -917,10 +917,11 @@ static bool every_value_fits(const KestType *from, const KestType *to) {
     return to->is_signed && from->width <= to->width;
 }
 
-// A result wider than its type is not the answer the type describes, so it is
-// cut back. Sixty-four bits is the slot, so nothing is cut there. Whether the
-// arithmetic before it takes it into itself is the backend's question and is
-// asked there.
+// A result wider than its type is not the answer the type describes, so the
+// program stops there: it overflowed. Sixty-four bits is the slot, so nothing
+// is cut there, and arithmetic that wide asks the question itself. Whether
+// the arithmetic before it takes it into itself is the backend's question and
+// is asked there.
 static void ir_narrow(Compiler *compiler, const KestType *type, KestSpan span) {
     if (type == NULL || type->width == 64 ||
         (type->tag != KEST_T_INT && type->tag != KEST_T_FLAGS)) {
@@ -928,6 +929,17 @@ static void ir_narrow(Compiler *compiler, const KestType *type, KestSpan span) {
     }
     uint32_t at = ir_emit(compiler, KEST_IR_NARROW, type, 1, type, 1, span);
     ir_carries(compiler, at, kest_scalar_of(type), 0, 0);
+}
+
+// The same cut where what is past the width is meant to go: the bits a `<<`
+// moves out, and `~` of a number narrower than a slot.
+static void ir_wrap(Compiler *compiler, const KestType *type, KestSpan span) {
+    if (type == NULL || type->width == 64 ||
+        (type->tag != KEST_T_INT && type->tag != KEST_T_FLAGS)) {
+        return;
+    }
+    uint32_t at = ir_emit(compiler, KEST_IR_NARROW, type, 1, type, 1, span);
+    ir_carries(compiler, at, kest_scalar_of(type), 1, 0);
 }
 
 // Copies the content of a string, resolving escapes. The span is the
@@ -2430,7 +2442,7 @@ static void compile_binary(Compiler *compiler, const KestExpr *expr) {
         break;
     case KEST_TOK_LTLT:
         ir_emit(compiler, KEST_IR_SHL, operand, 2, operand, 1, span);
-        ir_narrow(compiler, operand, span);
+        ir_wrap(compiler, operand, span);
         break;
     case KEST_TOK_GTGT:
         // What shifts in on the right is the sign when there is one, and
@@ -2797,7 +2809,23 @@ static void compile_conversion(Compiler *compiler, const KestExpr *expr,
             // A `bool` is already nought or one, and an integer only has to
             // be cut to the width it is going into -- and not even that where
             // that width already holds every value it has.
-            if (!every_value_fits(from, to)) {
+            // A `u64` past the top of an `i64` has its top bit set, which
+            // read as written is a negative number, and so is asked of
+            // before the width is; and at sixty-four bits, where nothing is
+            // cut, a negative number into a `u64` is the one that does not
+            // fit.
+            bool from_u64 = from->tag == KEST_T_INT && !from->is_signed &&
+                            from->width == 64;
+            bool signed_into_u64 = from->tag == KEST_T_INT && from->is_signed &&
+                                   !to->is_signed && to->width == 64;
+            if ((from_u64 && to->is_signed) || signed_into_u64) {
+                uint32_t at =
+                    ir_emit(compiler, KEST_IR_NARROW, to, 1, to, 1, expr->span);
+                ir_carries(compiler, at,
+                           (uint16_t)(kest_scalar_of(to) |
+                                      (from_u64 ? KEST_NARROW_FROM_U64 : 0u)),
+                           0, 0);
+            } else if (!every_value_fits(from, to)) {
                 ir_narrow(compiler, to, expr->span);
             }
         }
@@ -3627,7 +3655,7 @@ static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
                     expr->span);
             // `~0` is every bit of the width it is declared at, so a `u8` one
             // is 255 rather than the slot's -1.
-            ir_narrow(compiler, expr->type, expr->span);
+            ir_wrap(compiler, expr->type, expr->span);
         } else {
             ir_emit(compiler, KEST_IR_NEG, expr->type, 1, expr->type, 1,
                     expr->span);

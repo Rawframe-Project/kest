@@ -3,9 +3,10 @@
 module test.regress.giving
 
 import std.text
+import std.wrapping
 
 fn narrowed() -> i8 {
-    return i8(len(text.repeat("a", 300)))
+    return wrapping.toI8(i64(len(text.repeat("a", 300))))
 }
 
 fn main() -> i32 {

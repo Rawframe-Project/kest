@@ -100,7 +100,7 @@ answered 0
 methods 3
 answered 0
 == examples/numbers.kest
-every width wraps at its own end, and -126 is one of them
+every width stops at its own end, and 127 is one of them
 answered 0
 == examples/ordering.kest
 seven lengths sorted four ways over four spreads, eight tables filled, emptied by thirds and compacted, and four thousand numbers written and read back
@@ -170,4 +170,7 @@ by vowels: smith herald guard cook
 answered 0
 == examples/world.kest
 3 enemies, 0 standing, average height 1.8333334
+answered 0
+== examples/wrapped.kest
+every width wraps where it is asked to, and only there
 answered 0
