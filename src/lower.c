@@ -2123,6 +2123,10 @@ static void lower_op(Lower *lower, uint32_t index, const KestIrOp *op) {
         emit(lower, KEST_OP_RETURN, span);
         emit_u16(lower, op->imm[0], span);
         return;
+    case KEST_IR_BROKEN:
+        emit(lower, KEST_OP_BROKEN, span);
+        emit_u16(lower, op->imm[0], span);
+        return;
 
     case KEST_IR_OP_COUNT:
         break;

@@ -1551,6 +1551,7 @@ static bool in_memory(const Walk *walk, const KestIrOp *op) {
     case KEST_IR_ASK:
     case KEST_IR_NEXT:
     case KEST_IR_GIVE:
+    case KEST_IR_BROKEN:
         return false;
     // Two runs of slots and two pieces of text are weighed by the library,
     // which is handed where they are.
@@ -2951,6 +2952,15 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         say(c, out, "    return true;\n");
         break;
     }
+    case KEST_IR_BROKEN:
+        // In the machine's words, so a contract broken in compiled code
+        // reads as one broken in the instructions.
+        say(c, out,
+            "    return kest_native_stopped(rt, %u, \"K0670\",\n"
+            "        \"%s does not hold\");\n",
+            op->span.offset,
+            op->imm[0] == 0 ? "a `requires`" : "an `ensures`");
+        break;
     default:
         // Everything else: the heap, text, stores, the host, working memory,
         // and every place that is not a run of the frame. A `default` here is

@@ -22,6 +22,7 @@ Every place a value lives is written as what reaches it (a local's slots, a fiel
 - **Generic copies** are compiled from one body per set of types, and `emit --json` counts the copies and their bytes.
 - **Functions that take blocks** are compiled into each call site, and the block into each place it is called.
 - **Small range walks are written out.** A `for` over a range between two numbers written where it stands, of four turns or fewer, with a small body that does not assign to the count, is compiled as the body once per turn with the count as a constant in each. `for way in 0..4` over four neighbours costs no backward jumps and no fuel.
+- **Contracts are asked where they hold.** Every `requires` is a branch at the start of the body, and of each place a function that takes a block is written out, that jumps past a `broken` when the condition holds. Every `ensures` is asked after the `defer`s at each `return`, with `result` bound to a slot holding what is given back, at each `wait`, with `result` bound to what it resumes from, and where a body that gives nothing ends. `broken` stops the program with `K0670`, at the condition.
 - **A walk's name is the count** when nothing in the body assigns to it, which saves a copy per turn; when something does, the walk keeps its own count and the write only lasts the turn.
 
 ## Lowering
@@ -38,7 +39,7 @@ Every place a value lives is written as what reaches it (a local's slots, a fiel
 
 [`src/value.c`](../../src/value.c) holds one table of every instruction: its name, its operands and widths, what it takes from and gives to the operand stack, and whether it reaches the heap or the host. The verifier, the disassembler (`kest emit`), the second promise proof and the machine all read it, and `check-tables.sh` holds the names to the opcode enum in `value.h`. An instruction added without saying whether it allocates stops the build, because the proof asks the table and a missing answer is an error.
 
-There are 226 instructions. Operands are one or two bytes; jumps carry a two-byte forward distance, which is the 65535-byte limit. Each chunk keeps, beside every byte of code, four bytes saying where in the source it came from, which is what a runtime error's line and caret are read from.
+There are 227 instructions. Operands are one or two bytes; jumps carry a two-byte forward distance, which is the 65535-byte limit. Each chunk keeps, beside every byte of code, four bytes saying where in the source it came from, which is what a runtime error's line and caret are read from.
 
 ## Measuring the compiler
 

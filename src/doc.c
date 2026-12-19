@@ -184,7 +184,19 @@ static KestSpan written_part(const KestSource *source, const KestDecl *decl) {
     KestSpan span = decl->span;
     const char *text = kest_span_text(source, span);
     if (decl->kind == KEST_DECL_FN && !decl->function.is_extern) {
-        const char *body = memchr(text, '{', span.length);
+        // Past the last contract, which is a condition and may hold braces
+        // of its own: an `if` that gives a value has two.
+        uint32_t from = 0;
+        KestContracts held = kest_contracts(decl);
+        if (held.count > 0) {
+            KestSpan last =
+                held.items[held.count - 1]
+                    ->span;
+            from = last.offset + last.length - span.offset;
+        }
+        const char *body =
+            from < span.length ? memchr(text + from, '{', span.length - from)
+                               : NULL;
         if (body != NULL) {
             span.length = (uint32_t)(body - text);
         }

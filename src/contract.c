@@ -61,6 +61,13 @@ typedef struct {
     bool promises;
     bool is_extern;
     bool visiting;
+    // A node standing for a body's contracts rather than its body: a contract
+    // keeps all three promises whatever its function promises, because a
+    // check that changed anything would make a program mean something else
+    // for having been checked. `copy` is the copy of a generic it was typed
+    // as, one more than its place in the program's list, or nought.
+    bool contracts;
+    uint32_t copy;
 } Function;
 
 typedef struct {
@@ -650,6 +657,22 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
     // reaching nothing at all. That is how `check` accepted what `emit`
     // refused, and blamed the compiler for a mistake in the program.
     graph.count += program->instance_count;
+    // And one more for each body with contracts, after all of those, so the
+    // place of a copy in the list is still the place of its instance.
+    for (uint32_t u = 0; u < units->count; u++) {
+        for (uint32_t i = 0; i < units->items[u].unit.count; i++) {
+            const KestDecl *decl = units->items[u].unit.items[i];
+            if (decl->kind == KEST_DECL_FN &&
+                kest_contracts(decl).count > 0) {
+                graph.count++;
+            }
+        }
+    }
+    for (uint32_t i = 0; i < program->instance_count; i++) {
+        if (kest_contracts(program->instances[i].decl).count > 0) {
+            graph.count++;
+        }
+    }
     if (graph.count == 0) {
         return true;
     }
@@ -732,6 +755,28 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
         }
     }
 
+    // The contracts, one node for each body that has any, made from the
+    // nodes above so a copy's contracts are typed as that copy. A node with
+    // no name is one no call can reach.
+    uint32_t first_contracts = next;
+    for (uint32_t i = 0; i < first_contracts; i++) {
+        const Function *of = &graph.functions[i];
+        if (kest_contracts(of->decl).count == 0 || of->is_extern) {
+            continue;
+        }
+        Function *function = &graph.functions[next++];
+        memset(function, 0, sizeof *function);
+        function->decl = of->decl;
+        function->name = "";
+        function->display = of->display;
+        function->promises = true;
+        function->site = NO_SITE;
+        function->unit = of->unit;
+        function->contracts = true;
+        function->copy = i >= first_copy ? i - first_copy + 1 : 0;
+    }
+    graph.count = next;
+
     // Every node is made and named by here, which is where the table can be
     // built: a name is what a call is looked up by, and nothing is added
     // after.
@@ -760,14 +805,25 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
         // second is settled per copy. Without it a promise on a generic that
         // nothing instantiates was proved against nothing at all.
         graph.a_template =
-            i < first_copy && function->decl->type_param_count > 0;
+            function->contracts
+                ? function->copy == 0 && function->decl->type_param_count > 0
+                : i < first_copy && function->decl->type_param_count > 0;
         kest_program_in(program, &units->items[function->unit]);
         // The tree is typed for this copy before it is read, which is the
         // whole of what makes the answer that copy's own.
-        if (i >= first_copy) {
+        if (function->contracts) {
+            if (function->copy > 0) {
+                kest_retype_instance(program,
+                                     &program->instances[function->copy - 1]);
+            }
+            for (uint32_t c = 0; c < kest_contracts(function->decl).count;
+                 c++) {
+                walk_expr(&graph, function, kest_contracts(function->decl).items[c]);
+            }
+        } else if (i >= first_copy) {
             kest_retype_instance(program, &program->instances[i - first_copy]);
         }
-        if (!function->is_extern) {
+        if (!function->is_extern && !function->contracts) {
             walk_block(&graph, function, &function->decl->function.body);
         }
         if (graph.out_of_memory) {
@@ -802,7 +858,8 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
     // what runs.
     for (uint32_t i = 0; i < graph.count; i++) {
         Function *function = &graph.functions[i];
-        if (function->decl == NULL || !function->allocates) {
+        if (function->decl == NULL || !function->allocates ||
+            function->contracts) {
             continue;
         }
         KestDecl *written = (KestDecl *)function->decl;
@@ -841,7 +898,31 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
         kest_program_in(program, &units->items[path.unit]);
         kest_diags_in(program->diags, program->source);
 
-        if (path.shape != NULL) {
+        if (function->contracts) {
+            // A contract reads; it changes nothing, so it keeps all three
+            // promises whatever the body it is written on promises.
+            const char *does = path.shape != NULL ? "calls through a value "
+                                                    "nothing promises about"
+                               : about == 2 ? "reaches outside the simulation "
+                                              "profile"
+                               : about == 1 ? "calls the host"
+                                            : "allocates";
+            kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0403",
+                           path.site,
+                           "this %s, and a contract of `%s` keeps `%s`", does,
+                           function->display, promise);
+            if (path.shape != NULL) {
+                kest_diags_suggest(program->diags,
+                                   "write the promise into the shape: `%s %s`",
+                                   path.shape, promise);
+            } else {
+                kest_diags_suggest(program->diags,
+                                   "a contract reads what the body is handed "
+                                   "and gives back, and changes nothing: it "
+                                   "keeps `no.alloc`, `no.host` and "
+                                   "`deterministic`");
+            }
+        } else if (path.shape != NULL) {
             // Not that it allocates: that nothing says it does not. The fix
             // is in the shape the value is written as, which is where a
             // promise about a body nobody can see has to live.
@@ -912,9 +993,12 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
         // The promise first, then the calls under it in the order they are
         // made, so the chain reads forwards from the thing that was promised
         // to the thing that breaks it.
-        kest_diags_note(program->diags, &units->items[function->unit].source,
-                        function->decl->name, "`%s` promises it here",
-                        function->display);
+        if (!function->contracts) {
+            kest_diags_note(program->diags,
+                            &units->items[function->unit].source,
+                            function->decl->name, "`%s` promises it here",
+                            function->display);
+        }
         uint32_t hops = path.ends_in_extern ? path.count - 1 : path.count;
         // One note is the promise, so the rest of the room is the path. A
         // chain longer than that is shown from the promise down, and the last

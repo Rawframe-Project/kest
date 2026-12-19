@@ -37,6 +37,13 @@ static const KestCapabilityName CAPABILITIES[KEST_CAPABILITY_COUNT] = {
     {"orders", KEST_WANTS_ORDERS},
 };
 
+KestContracts kest_contracts(const KestDecl *decl) {
+    if (decl->function.contracts == NULL) {
+        return (KestContracts){NULL, 0, 0};
+    }
+    return *decl->function.contracts;
+}
+
 const KestCapabilityName *kest_capability(uint32_t at) {
     return at < KEST_CAPABILITY_COUNT ? &CAPABILITIES[at] : &CAPABILITIES[0];
 }
@@ -521,6 +528,15 @@ static void print_decl(const KestDecl *decl, const KestSource *source,
             indent(out, 1);
             fputs("(result ", out);
             print_type(decl->function.result, source, out);
+            fputs(")\n", out);
+        }
+        KestContracts held = kest_contracts(decl);
+        for (uint32_t c = 0; c < held.count; c++) {
+            indent(out, 1);
+            fputs(c < held.requires_count ? "(requires "
+                                                    : "(ensures ",
+                  out);
+            print_expr(held.items[c], source, 1, out);
             fputs(")\n", out);
         }
         if (!decl->function.is_extern) {

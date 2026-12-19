@@ -27,6 +27,8 @@
 
 **Field walks.** `for name, value in fields(x)` is checked once per field, each with a tree of its own re-parsed from the source (`kest_parse_block_again`) so each copy can record its own types, and each refusal carries the field it was for.
 
+**Contracts.** Each `requires` is checked as a `bool` condition over the parameters. Each `ensures` is checked with one more name, `result`, of the function's result type, which a parameter of that name would hide (`K0318`).
+
 **Resumable bodies.** `resumes p.f` and `wait` are checked here: the parameter is taken and given back, the field is an enum of the program's, no local is in reach of a `wait`, no case is waited at twice, and none of the excluded constructs (`for`, `defer`, an open `scratch`) surround one (`K0368`).
 
 **`scratch` escape.** A value made inside a `scratch` block may not be returned, stored in an outer name or container, or handed to a call beside something older that could keep it (`K0507`). Growing anything older than the block is refused, and a call inside the block that is handed something older must promise `no.alloc`. A `defer` that could grow something older is refused, since it runs before the block's memory goes back.
@@ -47,4 +49,5 @@
 - **The path.** A refusal walks from the promise down to the body that breaks it, as deep as the graph goes, and names every call on the way.
 - **`deterministic`** refuses any reach outside the profile, which is a call to a door that is not itself declared `deterministic`.
 - **The second proof.** After compiling, the verifier proves the same three promises again over the emitted instructions, using the machine's own table of what each instruction does. If the two proofs disagree, it is reported as a fault in the compiler.
+- **Contracts keep all three.** A function's `requires` and `ensures` are a node of the graph of their own, beside the function's, with the function's copy retyped for each copy of a generic. That node keeps `no.alloc`, `no.host` and `deterministic` whatever the function promises, and a contract that breaks one is `K0403`. A contract is asked on every call, so one that grew the heap, called the host or read past the profile would change what the function it holds does.
 - **What was proved anyway.** The walk runs for every function, promised or not, and `check --cost` and `check --json` (`proved`) report what each function reaches and which promises it could make.

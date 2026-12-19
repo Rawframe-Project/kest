@@ -2211,6 +2211,60 @@ if [ "$runpast_ways" -eq 2 ]; then
 end, refused in C with the machine's line"
 fi
 
+# And a contract that does not hold, of each kind, in a body compiled to C:
+# both stop where the contract is written, in the machine's words.
+broken_said="no broken contract was refused in C"
+broken_ways=0
+for broken_kind in requires ensures; do
+    cat >"$work"/broken.kest <<PROGRAM
+module broken
+
+fn half(n: i32) -> i32 $broken_kind n % 2 == 0 {
+    return n / 2
+}
+
+fn main() -> i32 {
+    return half(5)
+}
+PROGRAM
+    if ! $build_dir/kest emit --c "$work"/broken.kest \
+            >"$work"/broken.c 2>"$work"/why ||
+            ! $cc -O1 -Iinclude -o "$work"/broken "$work"/broken.c \
+                $build_dir/libkest.a -lm 2>>"$work"/why; then
+        {
+            echo "    a broken \`$broken_kind\` will not build against the C \
+this wrote:"
+            sed 's/^/        /' "$work"/why | head -5
+        } >>"$said"
+        wrong=$((wrong + 1))
+        continue
+    fi
+    broken_compiled=$(KEST_LIB=lib/ "$work"/broken "$work"/broken.kest \
+                          2>&1 </dev/null | grep '^error')
+    broken_machine=$(KEST_LIB=lib/ $build_dir/kest run "$work"/broken.kest \
+                         2>&1 </dev/null | grep '^error')
+    case "$broken_compiled" in
+    *"K0670"*"\`$broken_kind\` does not hold"*)
+        if [ "$broken_compiled" = "$broken_machine" ]; then
+            broken_ways=$((broken_ways + 1))
+        else
+            echo "    a broken \`$broken_kind\` was said \`$broken_compiled\` \
+in C and \`$broken_machine\` by the machine" >>"$said"
+            wrong=$((wrong + 1))
+        fi
+        ;;
+    *)
+        echo "    a broken \`$broken_kind\` said \
+\`${broken_compiled:-nothing}\` in C" >>"$said"
+        wrong=$((wrong + 1))
+        ;;
+    esac
+done
+if [ "$broken_ways" -eq 2 ]; then
+    broken_said="a broken \`requires\` and \`ensures\` refused in C with the \
+machine's line"
+fi
+
 # And one of a run of runs written with its second index past its run, in a
 # local and inside an element. The runs are reached as one run, which the
 # index still fits, so only each index's own check refuses it: without it,
@@ -2998,7 +3052,7 @@ own run both ways for the same answer and the same words, $walked of those \
 again walking the heap before every allocation with $not_walked left out for \
 growing worlds, $sanitised again under the sanitisers, $fused_said, \
 $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
-$runsof_said, $reserved_said, \
+$runsof_said, $broken_said, $reserved_said, \
 $wants_a_host that ask the host for what a file this wrote does not provide, \
 $refused_walked allocation(s) of a host without its door refused in turn, \
 and $shaped_said"

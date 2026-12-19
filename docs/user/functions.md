@@ -1,10 +1,11 @@
 # Functions
 
-Overloading, calling a function on a value, generics, function values, blocks, bodies that wait between frames, and walking a struct's fields.
+Contracts, overloading, calling a function on a value, generics, function values, blocks, bodies that wait between frames, and walking a struct's fields.
 
 ## Contents
 
 - [Declaring a function](#declaring-a-function)
+- [Contracts](#contracts)
 - [One name, several functions](#one-name-several-functions)
 - [`x.f(a)`](#xfa)
 - [Generics](#generics)
@@ -34,6 +35,60 @@ fn shout(n: Npc) {
 ```
 
 A function that gives nothing has no `->`; there is no `void` to write. Parameters and the result are always typed, and bodies infer the rest. [Promises](promises.md) such as `no.alloc` go after the result. Parameters are values (a struct parameter is a copy) and handles (an array parameter is the caller's array); see [Data](data.md#values-and-handles).
+
+## Contracts
+
+A function can hold what it is handed and what it gives back to a condition. Write `requires` for what a caller has to hand it, and `ensures` for what the body has to give back. Each goes after the promises, before the body. In an `ensures`, `result` names what the body gives.
+
+```kest
+module heal
+
+import std.io
+
+struct Health {
+    hp: i32
+    max: i32
+}
+
+fn healed(h: Health, by: i32) -> Health
+    requires by >= 0
+    requires h.hp <= h.max
+    ensures result.hp <= result.max {
+    let hp = h.hp + by
+    if hp > h.max {
+        return Health(h.max, h.max)
+    }
+    return Health(hp, h.max)
+}
+
+fn main() -> i32 {
+    let h = healed(Health(5, 10), 9)
+    io.print("{h.hp} of {h.max}")
+    return 0
+}
+```
+
+```text
+10 of 10
+```
+
+The conditions are asked on every call, by the machine and in code compiled to C alike. Every `requires` is asked before the body starts. Every `ensures` is asked at each `return`, at each `wait` of a body that waits, and where a body that gives nothing runs off its end. A condition that does not hold stops the program with `K0670`, at the condition, with the call that broke it beneath:
+
+```
+error[K0670]: a `requires` does not hold
+  --> heal.kest:12:14
+   |
+12 |     requires by >= 0
+   |              ^
+```
+
+The rules:
+
+- Every `requires` is written before every `ensures` (`K0219`).
+- Each condition is a `bool` (`K0312`).
+- A parameter named `result` cannot sit beside an `ensures`, which would not know which one it reads (`K0318`).
+- An `extern` has no body here, so it has no contracts (`K0218`).
+- A contract only reads. Whatever it calls has to keep `no.alloc`, `no.host` and `deterministic`, whether or not the function makes those promises (`K0403`); a call through a function value needs them written into its type. So a condition cannot change what it holds the function to, and a deterministic program asks it with the same answer on every platform.
 
 ## One name, several functions
 

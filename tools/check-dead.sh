@@ -640,9 +640,16 @@ for path in sorted(glob.glob('examples/*.kest')):
 # instruction nothing runs and an instruction nothing runs *and nobody
 # noticed* look the same from outside.
 WRITTEN_BY_A_DEBUGGER = {"stop"}
+# `broken` is run only where a contract does not hold, which is a program
+# stopping, and every example answers 0. `check-commands.sh` stops one at
+# each kind of contract in the machine, and `check-c.sh` in C, and both hold
+# the line it says.
+RUN_BY_A_BROKEN_CONTRACT = {"broken"}
 
 for name in instructions:
     if name in WRITTEN_BY_A_DEBUGGER:
+        continue
+    if name in RUN_BY_A_BROKEN_CONTRACT and name in emitted:
         continue
     if name not in emitted:
         print("src/value.h: nothing emits `%s`, so no example has run it"
@@ -691,7 +698,11 @@ for name in sorted(held - set(kinds)):
 # Written down rather than worked out, so that a member added wider than the
 # widest here has to say so. The numbers are meant to go stale the day one
 # legitimately does.
-WIDEST_NODE = {"expression": 48, "statement": 48, "declaration": 88}
+#
+# A declaration went from eighty-eight to ninety-six with one pointer, to a
+# function's contracts, held apart because three fields of them here would
+# have made it a hundred and four.
+WIDEST_NODE = {"expression": 48, "statement": 48, "declaration": 96}
 
 node_said = subprocess.run([os.path.join(BUILD_DIR, 'kest'), 'parse', 'examples/words.kest', '--json'],
                            capture_output=True, text=True,
