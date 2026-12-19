@@ -335,6 +335,10 @@ static void emit_store(Lower *lower, uint16_t slot, uint16_t size,
     uint16_t kind = 0;
     uint8_t made = size != 1 || !fusing() ? 0 : arithmetic_before(lower, &kind);
     if (made != 0) {
+        // Said where the arithmetic is written rather than where the store
+        // is, because the arithmetic is the half that can stop: `i = i + 1`
+        // fused said the column of `i` and unfused the column of `i + 1`.
+        KestSpan sum = written_last(lower);
         take_back(lower);
         // And the local and the constant it was made of, when the local is
         // the one being written: `x += k` as one instruction.
@@ -350,10 +354,10 @@ static void emit_store(Lower *lower, uint16_t slot, uint16_t size,
             emit(lower,
                  made == KEST_OP_ADD_I_NARROW_TO ? KEST_OP_ADD_K_SELF
                                                  : KEST_OP_SUB_K_SELF,
-                 origin);
-            emit_u16(lower, kind, origin);
-            emit_u16(lower, slot, origin);
-            emit_u16(lower, which, origin);
+                 sum);
+            emit_u16(lower, kind, sum);
+            emit_u16(lower, slot, sum);
+            emit_u16(lower, which, sum);
             return;
         }
         // And a float sum of two locals nothing points between, read where
@@ -368,18 +372,18 @@ static void emit_store(Lower *lower, uint16_t slot, uint16_t size,
             take_back(lower);
             emit(lower,
                  made == KEST_OP_ADD_F_TO ? KEST_OP_ADD_F_LL : KEST_OP_SUB_F_LL,
-                 origin);
-            emit_u16(lower, slot, origin);
-            emit_u16(lower, first, origin);
-            emit_u16(lower, second, origin);
+                 sum);
+            emit_u16(lower, slot, sum);
+            emit_u16(lower, first, sum);
+            emit_u16(lower, second, sum);
             return;
         }
-        emit(lower, made, origin);
+        emit(lower, made, sum);
         if (made == KEST_OP_ADD_I_NARROW_TO ||
             made == KEST_OP_SUB_I_NARROW_TO) {
-            emit_u16(lower, kind, origin);
+            emit_u16(lower, kind, sum);
         }
-        emit_u16(lower, slot, origin);
+        emit_u16(lower, slot, sum);
         return;
     }
     // A local moved by a constant and written back where it was read: made as
@@ -398,11 +402,12 @@ static void emit_store(Lower *lower, uint16_t slot, uint16_t size,
             uint8_t self = lower->last_op == KEST_OP_ADD_I_NARROW_K
                                ? KEST_OP_ADD_K_SELF
                                : KEST_OP_SUB_K_SELF;
+            KestSpan sum = written_last(lower);
             take_back(lower);
-            emit(lower, self, origin);
-            emit_u16(lower, cut_to, origin);
-            emit_u16(lower, slot, origin);
-            emit_u16(lower, which, origin);
+            emit(lower, self, sum);
+            emit_u16(lower, cut_to, sum);
+            emit_u16(lower, slot, sum);
+            emit_u16(lower, which, sum);
             return;
         }
     }
