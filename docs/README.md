@@ -5,6 +5,7 @@
 - [Getting started](user/getting-started.md): building, the first program, running and checking it.
 - [Language basics](user/language-basics.md): files, names, numbers, operators and control flow.
 - [Data](user/data.md): structs, arrays, stores and references, enums, flags, optionals and vectors.
+- [Failures](user/failures.md): the three shapes an expected failure takes, and the answers a caller must look at.
 - [Text](user/text.md): strings, building text, walking it, and where Unicode stops.
 - [Functions](user/functions.md): overloading, generics, function values, blocks and bodies that wait.
 - [Promises](user/promises.md): `no.alloc`, `no.host` and `deterministic`, and how the compiler proves them.

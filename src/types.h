@@ -185,6 +185,12 @@ struct KestType {
     // STRUCT only: one of the language's own `vec2`, `vec3` and `vec4`, which
     // have operators a struct a program declares has not.
     bool vector;
+    // FN only: `-> bool fails`. Not a part of what the function is as a value
+    // -- two types apart only in this are one type -- because it says how a
+    // call's answer is read and not what the call does.
+    bool fails;
+    // ENUM only: `enum E failure`, and every copy of a shape marked so.
+    bool failure;
 };
 
 typedef struct KestInstance KestInstance;

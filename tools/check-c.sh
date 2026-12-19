@@ -1183,7 +1183,7 @@ fn main() -> i32 {
     let total = 0
     for at in 0..len(xs) {
         total += xs[at]
-        pop(xs)
+        let _ = pop(xs)
     }
     return total % 251
 }
@@ -1208,7 +1208,7 @@ cat >"$work"/programs/throughvalue.kest <<'PROGRAM'
 module throughvalue
 
 fn dropLast(xs: [i32]) {
-    pop(xs)
+    let _ = pop(xs)
 }
 
 fn main() -> i32 {
@@ -2592,7 +2592,7 @@ module hostwalk
 extern fn Host.shorten(xs: [i32])
 
 fn dropLast(xs: [i32]) {
-    pop(xs)
+    let _ = pop(xs)
 }
 
 fn main() -> i32 {

@@ -1,0 +1,49 @@
+// Guards against `let _` naming what it throws away, or throwing away the call
+// with it: the call has to run, and `_` can be written again in one scope.
+
+module test.regress.discard
+
+struct Pair {
+    a: i32
+    b: text
+}
+
+fn counted(seen: [i32], v: i32) -> i32? {
+    push(seen, v)
+    if v > 1 {
+        return v
+    }
+    return none
+}
+
+fn paired(seen: [i32], n: i32) -> Pair {
+    push(seen, n)
+    return Pair(n, "pair")
+}
+
+fn main() -> i32 {
+    let seen: [i32] = []
+    let _ = counted(seen, 1)
+    let _ = counted(seen, 2)
+    let _ = paired(seen, 3)
+    let _: text = "thrown away"
+    let _ = [counted(seen, 4), counted(seen, 5)]
+    if len(seen) != 5 {
+        return 1
+    }
+    let total = 0
+    for v in seen {
+        total += v
+    }
+    if total != 15 {
+        return 2
+    }
+    if let kept = counted(seen, 6) {
+        if kept != 6 || len(seen) != 6 {
+            return 3
+        }
+    } else {
+        return 4
+    }
+    return 0
+}

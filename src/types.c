@@ -2749,6 +2749,7 @@ KestType *kest_struct_of(KestProgram *program, KestType *shape, KestType **args,
     made->decl = shape->decl;
     made->unit = shape->unit;
     made->shape = shape;
+    made->failure = shape->failure;
     made->type_args =
         KEST_ARENA_ARRAY(program->arena, KestType *, count == 0 ? 1 : count);
     if (made->type_args == NULL) {
@@ -4284,6 +4285,7 @@ static bool declare_cased(KestProgram *program, const KestUnit *unit,
         type->span = decl->name;
         type->declared_in = program->source;
         type->unit = program->unit;
+        type->failure = wanted == KEST_DECL_ENUM && decl->choice.failure;
 
         // An enum that takes types is not a type but the shape of one, the
         // same as a struct that does: `Answer<i32>` is a type and `Answer` on
@@ -4603,6 +4605,7 @@ KestType *kest_substitute(KestProgram *program, KestType *type,
                   type->no_alloc, type->no_host, type->deterministic);
         if (made != NULL) {
             made->block = type->block;
+            made->fails = type->fails;
         }
         return made;
     }
@@ -5034,6 +5037,23 @@ static bool declare_functions(KestProgram *program, const KestUnit *unit) {
         type->no_host = decl->function.no_host;
         type->deterministic = decl->function.deterministic;
         type->is_foreign = decl->function.is_extern;
+        type->fails = decl->function.fails;
+        // Only a `bool` can be told apart this way: an optional and an enum
+        // marked `failure` say whether it worked already, and anything else
+        // says nothing about it.
+        if (decl->function.fails && type->result != NULL &&
+            type->result->tag != KEST_T_BOOL &&
+            type->result->tag != KEST_T_ERROR) {
+            kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0371",
+                           decl->name,
+                           "`fails` marks a `bool` saying whether the call "
+                           "worked, and this gives back `%s`",
+                           kest_type_name(program->arena, type->result));
+            kest_diags_suggest(program->diags,
+                               "an optional or an enum marked `failure` says "
+                               "whether it worked without it: leave `fails` "
+                               "off");
+        }
 
         // An extern function with a receiver is named for the host type it
         // belongs to, so `Clock.now` and `Timer.now` can both exist.
@@ -5671,10 +5691,10 @@ bool kest_program_dump(const KestProgram *program, KestArena *arena,
         }
         if (type->tag == KEST_T_ENUM) {
             said++;
-            fprintf(out, "enum %s  %u slot%s, %u byte%s aligned %u\n",
-                    type->name, type->slots, type->slots == 1 ? "" : "s",
-                    type->byte_size, type->byte_size == 1 ? "" : "s",
-                    type->byte_align);
+            fprintf(out, "enum %s%s  %u slot%s, %u byte%s aligned %u\n",
+                    type->name, type->failure ? " failure" : "", type->slots,
+                    type->slots == 1 ? "" : "s", type->byte_size,
+                    type->byte_size == 1 ? "" : "s", type->byte_align);
             for (uint32_t c = 0; c < type->case_count; c++) {
                 fprintf(out, "  %u %s", c, type->cases[c].name);
                 for (uint32_t p = 0; p < type->cases[c].payload_count; p++) {
@@ -5760,9 +5780,9 @@ bool kest_program_dump(const KestProgram *program, KestArena *arena,
         // Written the way the file writes it: a function that gives nothing
         // back has no arrow, so this has none either.
         bool gives = type->result != NULL && type->result->tag != KEST_T_VOID;
-        fprintf(out, ")%s%s%s%s%s\n", gives ? " -> " : "",
+        fprintf(out, ")%s%s%s%s%s%s\n", gives ? " -> " : "",
                 gives ? listed_name(&whole, arena, type->result) : "",
-                type->no_alloc ? " no.alloc" : "",
+                type->fails ? " fails" : "", type->no_alloc ? " no.alloc" : "",
                 type->no_host ? " no.host" : "",
                 type->deterministic ? " deterministic" : "");
     }
@@ -6006,6 +6026,7 @@ bool kest_program_dump_json(const KestProgram *program, KestArena *arena,
             continue;
         }
         if (type->tag == KEST_T_ENUM) {
+            fprintf(out, ",\"failure\":%s", type->failure ? "true" : "false");
             // What a case carries and where each piece of it sits, which is
             // what a host laying one out beside its own needs.
             fputs(",\"cases\":[", out);
@@ -6093,9 +6114,10 @@ bool kest_program_dump_json(const KestProgram *program, KestArena *arena,
         fputs("],\"gives\":", out);
         kest_json_text(listed_name(&whole, arena, symbol->type->result), out);
         fprintf(out,
-                ",\"noAlloc\":%s,\"noHost\":%s,"
+                ",\"fails\":%s,\"noAlloc\":%s,\"noHost\":%s,"
                 "\"deterministic\":%s,\"foreign\":%s,"
                 "\"named\":%s",
+                symbol->type->fails ? "true" : "false",
                 symbol->type->no_alloc ? "true" : "false",
                 symbol->type->no_host ? "true" : "false",
                 symbol->type->deterministic ? "true" : "false",
@@ -6166,6 +6188,12 @@ bool kest_program_dump_json(const KestProgram *program, KestArena *arena,
                             symbol->type->deterministic ? 'd' : '-',
                             symbol->type->is_foreign ? 'f' : '-'};
         stands_for = kest_mark_bytes(stands_for, promised, sizeof(promised));
+        // `fails` changes what a caller dropping the answer is told, so it is
+        // part of this; folded in only where it is written, so a function
+        // without it stands for what it stood for before there was one.
+        if (symbol->type->fails) {
+            stands_for = kest_mark_bytes(stands_for, "fails", 5);
+        }
         fprintf(out, ",\"signature\":\"%016llx\"",
                 (unsigned long long)stands_for);
         write_where(symbol->source, symbol->span, out);

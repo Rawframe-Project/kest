@@ -522,6 +522,50 @@ static bool is_error(const KestType *type) {
     return type == NULL || type->tag == KEST_T_ERROR;
 }
 
+// Whether a `let` is `let _`, which throws its value away rather than naming
+// it.
+static bool let_discards(Checker *checker, const KestStmt *stmt) {
+    return stmt->let.name.length == 1 &&
+           span_text(checker, stmt->let.name)[0] == '_';
+}
+
+// A call whose answer says whether it worked, written as a statement on its
+// own, which is the commonest way a failure goes unseen: an optional, an enum
+// marked `failure`, or a `bool` from a function marked `fails` or from `fit`.
+// Only those, because most of what a call gives back is a thing worth
+// ignoring and a plain `bool` is mostly an answer to a question. Refused
+// rather than warned about, because a warning is what a failure going unseen
+// already looked like.
+static void dropped_failure(Checker *checker, const KestExpr *value,
+                            const KestType *made) {
+    if (value == NULL || value->kind != KEST_EXPR_CALL || is_error(made)) {
+        return;
+    }
+    const KestType *callee = value->call.callee->type;
+    if (made->tag == KEST_T_OPTIONAL) {
+        report(checker, value->span, "K0370",
+               "this gives back `%s` and nothing looks at whether it is "
+               "`none`",
+               type_name(checker, made));
+        suggest(checker, "look with `if let` or `!= none`, or write `let _ = ` "
+                         "in front to drop it on purpose");
+    } else if (made->tag == KEST_T_ENUM && made->failure) {
+        report(checker, value->span, "K0370",
+               "this gives back `%s`, which says whether it worked, and "
+               "nothing looks at it",
+               type_name(checker, made));
+        suggest(checker, "look with `match`, or write `let _ = ` in front to "
+                         "drop it on purpose");
+    } else if (made->tag == KEST_T_BOOL &&
+               (value->fails || (callee != NULL && callee->tag == KEST_T_FN &&
+                                 callee->fails))) {
+        report(checker, value->span, "K0370",
+               "this gives back whether it worked, and nothing looks at it");
+        suggest(checker, "look with `if`, or write `let _ = ` in front to "
+                         "drop it on purpose");
+    }
+}
+
 // What `+`, `-`, `*` or `/` between these two gives when one of them is a
 // vector, and NULL when it gives nothing: a vector and one of its own width,
 // a component at a time, or a vector and an `f32` on either side of `*` and
@@ -1781,6 +1825,9 @@ static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
     // The same append with the growth taken out, which is what a body under a
     // promise can do: it answers whether it fitted rather than making room.
     if (is_builtin(checker, expr, name, "fit")) {
+        // It answers whether it fitted, which is the answer most often
+        // dropped of all.
+        expr->fails = true;
         // The name itself, so what this body did to it can be read where the
         // scope ends.
         if (expr->call.arg_count > 0 &&
@@ -5594,6 +5641,12 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
         if (declared == NULL && value != NULL && value->tag == KEST_T_VOID) {
             value = error_type(checker);
         }
+        // `let _ = f()` throws the value away on purpose: it names nothing,
+        // so it can be written twice in one scope, nothing is told it was
+        // not read, and a reading of `_` finds no name.
+        if (let_discards(checker, stmt)) {
+            break;
+        }
         declare_local(checker, stmt->let.name,
                       declared != NULL ? declared : value);
         if (checker->local_count > 0) {
@@ -5766,6 +5819,9 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
             kest_diags_suggest(checker->program->diags,
                                "give it a name with `let`, return it, or "
                                "write the call that does something");
+        }
+        if (stmt->kind == KEST_STMT_EXPR && !stmt->passed_over) {
+            dropped_failure(checker, stmt->value, made);
         }
         break;
     }

@@ -243,10 +243,13 @@ fn born(w: World, many: i32) -> World {
 fn tally(w: World) -> i32 no.alloc no.host {
     let hungry = w.hungry
     clear(hungry)
+    // Room for the settlers the world began with. Those born since can
+    // outnumber it, and once one does not fit no later one will, so the
+    // tally is of the first that fitted.
     for who in w.settlers {
         if let settler = get(w.settlers, who) {
-            if settler.hunger > 5 {
-                fit(hungry, settler.hunger)
+            if settler.hunger > 5 && !fit(hungry, settler.hunger) {
+                break
             }
         }
     }
@@ -257,12 +260,17 @@ fn tally(w: World) -> i32 no.alloc no.host {
     }
     let said = w.said
     clear(said)
-    text.fitting(said, "day ")
-    text.fittingNumber(said, w.day)
-    text.fitting(said, ": ")
-    text.fittingNumber(said, len(hungry))
-    text.fitting(said, " hungry, worst ")
-    text.fittingNumber(said, worst)
+    // A line that did not fit whole is not written at all, rather than cut
+    // where the room ran out and counted as if it were the line.
+    let whole = text.fitting(said, "day ") &&
+        text.fittingNumber(said, w.day) &&
+        text.fitting(said, ": ") &&
+        text.fittingNumber(said, len(hungry)) &&
+        text.fitting(said, " hungry, worst ") &&
+        text.fittingNumber(said, worst)
+    if !whole {
+        clear(said)
+    }
     return len(said)
 }
 

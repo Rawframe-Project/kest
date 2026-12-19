@@ -227,7 +227,7 @@ A `defer` takes a call and nothing else, and the call sees the names as they are
 
 A program that divides a whole number by zero, reads past the end of an array or runs out of its budget stops there with an error naming the line and the calls that led to it. That is a fault, not an exception: nothing catches it, and no `defer` runs. The host is told the call failed, and the program's state is whatever the fault left; nothing is rolled back. [Embedding Kest](embedding.md#when-a-call-fails) covers what a host does about it.
 
-For an expected failure, a function answers with a value instead. [Data](data.md#saying-that-something-failed) lists the three shapes.
+For an expected failure, a function answers with a value instead. [Failures](failures.md) lists the three shapes.
 
 ## Keywords
 
@@ -237,4 +237,4 @@ false   fn      for       if      import  in      let
 match   module  none      return  struct  true    while
 ```
 
-`flags`, `scratch`, `own`, `compares`, `orders`, `resumes`, `wait` and `block` mean something only where they stand (a declaration, a block, a field, a type parameter, a signature) and are ordinary names everywhere else. `type` is not reserved.
+`flags`, `scratch`, `own`, `compares`, `orders`, `resumes`, `wait`, `block`, `failure` and `fails` mean something only where they stand (a declaration, a block, a field, a type parameter, a signature) and are ordinary names everywhere else. `type` is not reserved.

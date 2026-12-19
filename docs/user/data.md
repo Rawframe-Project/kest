@@ -12,7 +12,6 @@ Structs, fixed runs, arrays, stores and references, enums, sets of flags, option
 - [Enums and `match`](#enums-and-match)
 - [Flags](#flags)
 - [Optionals](#optionals)
-- [Saying that something failed](#saying-that-something-failed)
 - [Vectors](#vectors)
 - [What compares, hashes and prints](#what-compares-hashes-and-prints)
 - [Containers and the heap](#containers-and-the-heap)
@@ -325,16 +324,6 @@ not there
 ```
 
 `if let` and `while let` bind a name and nothing else: there are no patterns. An optional of an optional is two questions that stay apart, and a value becomes an optional only once, so `1` does not fit where an `i32??` is wanted.
-
-## Saying that something failed
-
-There are no exceptions and no built-in result type. A function that can fail picks one of three shapes, by what the caller can do about it:
-
-- **`T?`** when there is nothing to say beyond "there is none": `get`, `find`, `os.read`, `text.number`.
-- **`bool`** when the caller only needs to know whether it worked: `fit`, `table.fit`.
-- **An enum** when the caller handles different reasons differently. An enum may take types, `enum Answer<T> { Held(T) Trouble(text) }`, and `match` makes the caller answer every case.
-
-None of them stops the program. A fault is reserved for what the machine cannot make sense of.
 
 ## Vectors
 

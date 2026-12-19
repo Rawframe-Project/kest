@@ -1040,6 +1040,9 @@ static void print_signature(Printer *printer, const KestDecl *decl) {
         put(printer, " -> ");
         print_type(printer, decl->function.result);
     }
+    if (decl->function.fails) {
+        put(printer, " fails");
+    }
     KestSpan resumed;
     KestSpan resumed_field;
     if (kest_resumes_spans(printer->source, decl, &resumed, &resumed_field)) {
@@ -1188,6 +1191,9 @@ static void print_decl(Printer *printer, const KestDecl *decl,
         put(printer, "enum ");
         print_span(printer, decl->name);
         print_type_params(printer, decl);
+        if (decl->choice.failure) {
+            put(printer, " failure");
+        }
         put(printer, " {\n");
         printer->depth++;
         printer->previous_line = 0;

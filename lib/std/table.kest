@@ -286,7 +286,7 @@ fn set<K: compares, V>(t: Table<K, V>, key: K, value: V) no.host deterministic {
 // A value that is not equal to itself is refused the way `set` refuses one,
 // because a key that cannot be found again is a key this cannot write to
 // either.
-fn fit<K: compares, V>(t: Table<K, V>, key: K, value: V) -> bool no.alloc no.host deterministic {
+fn fit<K: compares, V>(t: Table<K, V>, key: K, value: V) -> bool fails no.alloc no.host deterministic {
     if key != key {
         return false
     }
