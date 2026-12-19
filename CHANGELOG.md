@@ -2,6 +2,18 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.11.2](https://github.com/Rawframe-Project/kest/compare/v0.11.1...v0.11.2) (2026-12-19)
+
+
+### Fixed
+
+* **fmt:** keep every comment in the arm it was written in ([#378](https://github.com/Rawframe-Project/kest/issues/378)) ([aaa6077](https://github.com/Rawframe-Project/kest/commit/aaa60771d85ec26c1b4ba2d008617802b949c7d9))
+
+
+### Changed
+
+* **compiler:** drop proved overflow checks from C with a range walk ([#377](https://github.com/Rawframe-Project/kest/issues/377)) ([fb321d0](https://github.com/Rawframe-Project/kest/commit/fb321d05c2ce0c31937108e890c623b850d32278))
+
 ## [0.11.1](https://github.com/Rawframe-Project/kest/compare/v0.11.0...v0.11.1) (2026-12-19)
 
 This release takes back what overflow checks cost the machine in 0.11.0, and part of what they cost through C. What a program prints, and the words of every diagnostic, are the same as in 0.11.0, in both engines. The exception is a program that runs at the edge of how deep calls may nest or how much stack there is: where it stops with `K0602` can move, both ways, as described under Changed. A host that fixes those limits itself, rather than taking the slots and frames a build measures, should check a recursive program against them again. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes are unchanged.
