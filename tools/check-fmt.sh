@@ -1330,7 +1330,7 @@ rm -f "$scratch"/tree-one.kest "$scratch"/tree-other.kest
 # way of reaching into a value, nested -- and the formatted file has to parse
 # to the tree the bracketed one did. The seed is fixed, so a failure is the
 # same failure on every run.
-bracketed=$(python3 - "$kest" "$scratch" <<'BRACKETS'
+kept_brackets=$(python3 - "$kest" "$scratch" <<'BRACKETS'
 import random
 import subprocess
 import sys
@@ -1406,6 +1406,6 @@ BRACKETS
 rm -f "$scratch"/bracketed.kest "$scratch"/bracketed-out.kest
 
 if [ $failed -eq 0 ]; then
-    echo "$# file(s) are in the one form, and are what the one form of the same file written badly is, which is faithful, keeps what was said, names what it would rewrite, refuses what it cannot read, and rests on a tree that tells $pairs pair(s) of programs apart and that $bracketed bracketed expression(s) keep, with a comment tried in each of $everywhere place(s) a file that uses every keyword and every kind of declaration offers"
+    echo "$# file(s) are in the one form, and are what the one form of the same file written badly is, which is faithful, keeps what was said, names what it would rewrite, refuses what it cannot read, and rests on a tree that tells $pairs pair(s) of programs apart and that $kept_brackets bracketed expression(s) keep, with a comment tried in each of $everywhere place(s) a file that uses every keyword and every kind of declaration offers"
 fi
 exit $failed
