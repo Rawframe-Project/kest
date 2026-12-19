@@ -431,9 +431,13 @@ static bool takes_what_follows(const KestExpr *expr) {
 }
 
 static void print_operand(Printer *printer, const KestExpr *expr, int limit) {
-    bool needs = expr != NULL && ((expr->kind == KEST_EXPR_BINARY &&
-                                   precedence_of(expr->binary.op) < limit) ||
-                                  takes_what_follows(expr));
+    int holds = 0;
+    if (expr != NULL && expr->kind == KEST_EXPR_BINARY) {
+        holds = precedence_of(expr->binary.op);
+    } else if (expr != NULL && expr->kind == KEST_EXPR_UNARY) {
+        holds = KEST_UNARY_PRECEDENCE;
+    }
+    bool needs = (holds != 0 && holds < limit) || takes_what_follows(expr);
     if (needs) {
         put_char(printer, '(');
     }
@@ -503,7 +507,7 @@ static void print_expr(Printer *printer, const KestExpr *expr, int outer) {
         break;
     case KEST_EXPR_UNARY:
         print_operator(printer, expr->unary.op);
-        print_operand(printer, expr->unary.operand, 6);
+        print_operand(printer, expr->unary.operand, KEST_UNARY_PRECEDENCE);
         break;
     case KEST_EXPR_BINARY: {
         int level = precedence_of(expr->binary.op);
@@ -590,19 +594,19 @@ static void print_expr(Printer *printer, const KestExpr *expr, int outer) {
     }
     case KEST_EXPR_CALL: {
         bool broken = !fits(printer, expr, expr->call.arg_count);
-        print_operand(printer, expr->call.callee, 6);
+        print_operand(printer, expr->call.callee, KEST_POSTFIX_PRECEDENCE);
         put_char(printer, '(');
         print_items(printer, expr->call.args, expr->call.arg_count, broken);
         put_char(printer, ')');
         break;
     }
     case KEST_EXPR_FIELD:
-        print_operand(printer, expr->field.object, 6);
+        print_operand(printer, expr->field.object, KEST_POSTFIX_PRECEDENCE);
         put_char(printer, '.');
         print_span(printer, expr->field.name);
         break;
     case KEST_EXPR_INDEX:
-        print_operand(printer, expr->index.object, 6);
+        print_operand(printer, expr->index.object, KEST_POSTFIX_PRECEDENCE);
         put_char(printer, '[');
         print_expr(printer, expr->index.index, 0);
         put_char(printer, ']');

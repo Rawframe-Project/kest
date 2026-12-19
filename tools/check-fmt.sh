@@ -1322,7 +1322,90 @@ TREES
 ) || failed=1
 rm -f "$scratch"/tree-one.kest "$scratch"/tree-other.kest
 
+# And what a bracket holds together. Every file in the tree is already in the
+# one form, so none of them is a bracket the formatter might drop: a unary
+# operator over a sum, and the object of a call over a sum or a negation, lost
+# their brackets for as long as nothing here wrote one. So expressions are
+# written bracketed everywhere a bracket could matter -- every operator, every
+# way of reaching into a value, nested -- and the formatted file has to parse
+# to the tree the bracketed one did. The seed is fixed, so a failure is the
+# same failure on every run.
+kept_brackets=$(python3 - "$kest" "$scratch" <<'BRACKETS'
+import random
+import subprocess
+import sys
+
+kest, scratch = sys.argv[1], sys.argv[2]
+rng = random.Random(370)
+BINARY = ["||", "&&", "==", "!=", "<", "<=", ">", ">=", "|", "^", "&", "<<",
+          ">>", "+", "-", "*", "/", "%"]
+
+
+def expr(depth):
+    if depth == 0 or rng.random() < 0.2:
+        return rng.choice(["a", "b", "c", "1", "2", "true"])
+    kind = rng.randrange(8)
+    if kind == 0:
+        return "%s(%s)" % (rng.choice("-!~"), expr(depth - 1))
+    if kind == 1:
+        return "(%s).next()" % expr(depth - 1)
+    if kind == 2:
+        return "(%s).x" % expr(depth - 1)
+    if kind == 3:
+        return "(%s)[%s]" % (expr(depth - 1), expr(depth - 1))
+    if kind == 4:
+        # A condition in brackets round the whole of it is refused, so it is
+        # a name: what is asked of the arms is what follows them.
+        return "(if %s -> %s else -> %s)" % (rng.choice("abc"),
+                                            expr(depth - 1), expr(depth - 1))
+    return "(%s) %s (%s)" % (expr(depth - 1), rng.choice(BINARY),
+                             expr(depth - 1))
+
+
+COUNT = 300
+lines = ["module bracketed", ""]
+for i in range(COUNT):
+    lines += ["fn f%d(a: i32, b: i32, c: i32) -> i32 {" % i,
+              "    return %s" % expr(4), "}", ""]
+written = scratch + "/bracketed.kest"
+formatted = scratch + "/bracketed-out.kest"
+open(written, "w").write("\n".join(lines))
+
+
+def tree(path):
+    ran = subprocess.run([kest, "parse", path], capture_output=True,
+                         text=True, stdin=subprocess.DEVNULL)
+    return ran.returncode, ran.stdout
+
+
+was = tree(written)
+ran = subprocess.run([kest, "fmt", written], capture_output=True, text=True,
+                     stdin=subprocess.DEVNULL)
+open(formatted, "w").write(ran.stdout)
+now = tree(formatted)
+if was[0] != 0:
+    print("the bracketed expressions do not parse", file=sys.stderr)
+    sys.exit(1)
+if ran.returncode != 0:
+    told = ran.stderr.strip().splitlines()
+    print("fmt refused the bracketed expressions: %s"
+          % (told[0][:120] if told else "saying nothing"), file=sys.stderr)
+    sys.exit(1)
+if now != was:
+    for one, other in zip(was[1].splitlines(), now[1].splitlines()):
+        if one != other:
+            print("a bracketed expression formatted to another tree:\n"
+                  "    was %s\n    now %s" % (one.strip()[:120],
+                                             other.strip()[:120]),
+                  file=sys.stderr)
+            break
+    sys.exit(1)
+print(COUNT)
+BRACKETS
+) || failed=1
+rm -f "$scratch"/bracketed.kest "$scratch"/bracketed-out.kest
+
 if [ $failed -eq 0 ]; then
-    echo "$# file(s) are in the one form, and are what the one form of the same file written badly is, which is faithful, keeps what was said, names what it would rewrite, refuses what it cannot read, and rests on a tree that tells $pairs pair(s) of programs apart, with a comment tried in each of $everywhere place(s) a file that uses every keyword and every kind of declaration offers"
+    echo "$# file(s) are in the one form, and are what the one form of the same file written badly is, which is faithful, keeps what was said, names what it would rewrite, refuses what it cannot read, and rests on a tree that tells $pairs pair(s) of programs apart and that $kept_brackets bracketed expression(s) keep, with a comment tried in each of $everywhere place(s) a file that uses every keyword and every kind of declaration offers"
 fi
 exit $failed
