@@ -117,7 +117,7 @@ static const char *PROGRAM =
     "    io.print(\"{careful(total)} {heaped(total)} {worked(total)}\")\n"
     "    io.print(\"{guarded(total)} {stores(total)} {spelled(total)}\")\n"
     "    io.print(\"{called(total)} {handed(calm, total)}\")\n"
-    "    io.print(\"{wide(shaped())}\")\n"
+    "    io.print(\"{wide(shaped())} {weighed(xs, 0)}\")\n"
     "    return total % 7\n"
     "}\n"
     "\n"
@@ -195,6 +195,15 @@ static const char *PROGRAM =
     "\n"
     "fn shaped() -> Shape {\n"
     "    return Shape.Box(2, 3)\n"
+    "}\n"
+    "\n"
+    "fn weighed(pairs: [Pair], k: i32) -> i32 {\n"
+    "    let ns: [i32] = array()\n"
+    "    push(ns, len(pairs))\n"
+    "    if ns[k] < 5 {\n"
+    "        return 1\n"
+    "    }\n"
+    "    return 0\n"
     "}\n";
 
 // Whether the module is held, and if not, whether what was said carries this
@@ -904,6 +913,69 @@ int main(int argc, char **argv) {
                 missed++;
             }
             chunk->constants[tag].integer = 1;
+        }
+    }
+    // A field read from the middle of another. The first `elem.at` is
+    // `xs[1].b`, the `i32` 4 bytes into a `Pair`; 2 bytes in is the middle of
+    // `a`, where no field starts.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        if (!first_with(&build->module, "elem.at", 0, false, NULL, &chunk,
+                        &at)) {
+            printf("refuse: no `elem.at` in the program\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[at + 1];
+            uint8_t high = chunk->code[at + 2];
+            chunk->code[at + 1] = 2;
+            chunk->code[at + 2] = 0;
+            if (refused_saying(build, "K0411",
+                               "into an element that has no such field "
+                               "there")) {
+                refused++;
+            } else {
+                printf("refuse: a field read from the middle of another was "
+                       "held\n");
+                missed++;
+            }
+            chunk->code[at + 1] = low;
+            chunk->code[at + 2] = high;
+        }
+    }
+    // An element weighed as a number when it is not one. `weighed` weighs
+    // `ns[k]`, an `i32`, against 5; the element is rewritten to be read from
+    // `pairs` as the `Pair` it is there, which is two numbers and not one.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        KestChunk *made = NULL;
+        uint32_t making = 0;
+        if (!first_with(&build->module, "jump.false.lt.e", 0, false,
+                        "refused.weighed", &chunk, &at) ||
+            !first_with(&build->module, "make.array", 0, false, "refused.main",
+                        &made, &making)) {
+            printf("refuse: no element weighed in `weighed`, or no `[Pair]` "
+                   "made in `main`\n");
+            missed++;
+        } else {
+            // `pairs` is the first slot, and the first array `main` makes is
+            // `xs`, of `Pair`s.
+            uint8_t was[6];
+            memcpy(was, &chunk->code[at + 1], 6);
+            chunk->code[at + 1] = 0;
+            chunk->code[at + 2] = 0;
+            chunk->code[at + 5] = made->code[making + 1];
+            chunk->code[at + 6] = made->code[making + 2];
+            if (refused_saying(build, "K0411",
+                               "weighs an element of a layout that is not a "
+                               "number")) {
+                refused++;
+            } else {
+                printf("refuse: a `Pair` weighed as a number was held\n");
+                missed++;
+            }
+            memcpy(&chunk->code[at + 1], was, 6);
         }
     }
     if (!refused_with(build, NULL)) {
