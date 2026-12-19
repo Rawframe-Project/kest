@@ -2,6 +2,13 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.10.3](https://github.com/Rawframe-Project/kest/compare/v0.10.2...v0.10.3) (2026-12-19)
+
+
+### Fixed
+
+* **build:** unpack the Windows package with Windows' own tar ([#364](https://github.com/Rawframe-Project/kest/issues/364)) ([5aafc6b](https://github.com/Rawframe-Project/kest/commit/5aafc6b616e98e1c2217ab14ba69a0c5927a2d73))
+
 ## 0.10.2 (2026-12-05)
 
 This release corrects the suggestion under five kinds of `K0314` refusal, and updates the actions that check and publish the project. No program or host has to change. What is refused and every code stay as they were. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 5`), the edition (2026) and the JSON the command line writes are unchanged.
