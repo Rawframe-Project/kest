@@ -86,11 +86,12 @@ done
 say library "$resolved file(s) resolve"
 
 # The one form. A file that is not in it is a file the next command reads
-# differently from the one that wrote it. The same four trees the whole gate
+# differently from the one that wrote it. The same five trees the whole gate
 # reads, and found the same way: this said `examples/*.kest lib/std/*.kest
 # tools/*.kest` and a task file out of form went unseen here and stopped a gate
-# thirty minutes later, which is the opposite of what a fast gate is for.
-if ! $build_dir/kest fmt --check $(find examples lib test tools -name '*.kest' | sort) \
+# thirty minutes later, which is the opposite of what a fast gate is for; and
+# it left out `bench`, where a file out of form went unseen for two releases.
+if ! $build_dir/kest fmt --check $(find bench examples lib test tools -name '*.kest' | sort) \
         >"$scratch"/formed 2>&1 </dev/null; then
     say formatting "these are not in the one form:"
     cat "$scratch"/formed
