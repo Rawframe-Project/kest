@@ -2,6 +2,19 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.11.3](https://github.com/Rawframe-Project/kest/compare/v0.11.2...v0.11.3) (2026-12-19)
+
+
+### Fixed
+
+* **bench:** keep the benchmarks in the one form, and check that they are ([#380](https://github.com/Rawframe-Project/kest/issues/380)) ([5789e2c](https://github.com/Rawframe-Project/kest/commit/5789e2c5debc0dec6860c9dfd6cfb3f03156c830))
+
+
+### Changed
+
+* **vm:** check an i32 narrowing without a table of jumps ([#383](https://github.com/Rawframe-Project/kest/issues/383)) ([48eab2c](https://github.com/Rawframe-Project/kest/commit/48eab2c8774e8cbfbfa86f6fae28ad8894ed74b5))
+* **vm:** copy a value that is one run of words without its walk ([#384](https://github.com/Rawframe-Project/kest/issues/384)) ([024fff8](https://github.com/Rawframe-Project/kest/commit/024fff87dee4cbd3d705f8d967f151c82fef2668))
+
 ## [0.11.2](https://github.com/Rawframe-Project/kest/compare/v0.11.1...v0.11.2) (2026-12-19)
 
 This release takes back part of what overflow checks cost a program compiled to C, and fixes where `kest fmt` puts a comment written in an arm. What a program prints and answers, and the words of every diagnostic, are the same as in 0.11.1, in both engines. One place a diagnostic points moves: the column the machine names for a stop in arithmetic fused into its store, as described under Fixed. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes (schema 4) are unchanged.
