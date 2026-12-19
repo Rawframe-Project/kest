@@ -1,5 +1,7 @@
 // Guards against the formatter writing `-(a + b)` as `-a + b`, which is
 // another number: a unary operator held its operand only as tightly as `^`.
+// And against `(a + b).next()` written as `a + b.next()` and `(-a).next()` as
+// `-a.next()`: a call, a field and an index held what they are of no tighter.
 
 module test.regress.negating
 
@@ -9,6 +11,18 @@ fn apart(a: i32, b: i32) -> i32 {
 
 fn cleared(a: i32, b: i32) -> i32 {
     return ~(a & b)
+}
+
+fn next(n: i32) -> i32 {
+    return n + 1
+}
+
+fn summed(a: i32, b: i32) -> i32 {
+    return (a + b).next()
+}
+
+fn turned(a: i32) -> i32 {
+    return (-a).next()
 }
 
 fn shifted(a: i32) -> i32 {
@@ -24,6 +38,9 @@ fn main() -> i32 {
     }
     if shifted(3) != 0 - 12 || -(2 * 3) != 0 - 6 {
         return 302
+    }
+    if summed(2, 3) != 6 || turned(4) != 0 - 3 {
+        return 303
     }
     return 0
 }
