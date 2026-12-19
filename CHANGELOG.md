@@ -4,16 +4,42 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.11.3](https://github.com/Rawframe-Project/kest/compare/v0.11.2...v0.11.3) (2026-12-19)
 
-
-### Fixed
-
-* **bench:** keep the benchmarks in the one form, and check that they are ([#380](https://github.com/Rawframe-Project/kest/issues/380)) ([5789e2c](https://github.com/Rawframe-Project/kest/commit/5789e2c5debc0dec6860c9dfd6cfb3f03156c830))
-
+This release makes the machine faster at two things every frame does: checking `i32` arithmetic for overflow, and moving a struct of 64-bit fields between an array and a function's locals. What a program prints and answers, every stop and where it is said, and the words of every diagnostic, are the same as in 0.11.2, in both engines. Programs compiled to C are unchanged: `kest emit --c` writes the same bytes as 0.11.2 for every benchmark. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes (schema 4) are unchanged.
 
 ### Changed
 
-* **vm:** check an i32 narrowing without a table of jumps ([#383](https://github.com/Rawframe-Project/kest/issues/383)) ([48eab2c](https://github.com/Rawframe-Project/kest/commit/48eab2c8774e8cbfbfa86f6fae28ad8894ed74b5))
-* **vm:** copy a value that is one run of words without its walk ([#384](https://github.com/Rawframe-Project/kest/issues/384)) ([024fff8](https://github.com/Rawframe-Project/kest/commit/024fff87dee4cbd3d705f8d967f151c82fef2668))
+- **An `i32` overflow check takes no indirect jump.** Each checked `+`, `-`, `*` and narrowing conversion asked which width it was in a switch, and clang and gcc both wrote that switch as a table of jumps: an indirect branch of its own on every checked operation, beside the dispatch. `i32`, the width a whole number is unless it says otherwise, is now asked about first, so its check is a compare and a sign extension. The other widths are checked as before, and every answer is the same. ([#383](https://github.com/Rawframe-Project/kest/pull/383))
+- **A struct that is one run of 64-bit words is copied, not walked.** Reading an element out of an array or a store, and writing it back, followed the layout's walk for every value: a call, a loop over its steps and a switch on each. A struct laid out as nothing but whole words from its first byte, such as one whose fields are all `i64`, `u64`, `f64`, text or references, is now copied a word at a time. A struct holding a narrower number or an enum, or anything else not laid out in whole words, is moved as before. ([#384](https://github.com/Rawframe-Project/kest/pull/384))
+
+  Instructions run in the machine, against 0.11.2, on the same benchmark files:
+
+  | program | clang 20 | gcc 14 |
+  | --- | ---: | ---: |
+  | `bench/kernel` | −33.4% | −26.3% |
+  | `bench/control` | −9.6% | −10.7% |
+  | `bench/luau/life` | −6.7% | −8.7% |
+  | `bench/graph` | −5.6% | −5.3% |
+  | `bench/rules` | −4.7% | −4.7% |
+  | `bench/luau/trig` | −4.2% | −6.0% |
+  | `bench/luau/qsort` | −2.7% | −3.9% |
+  | `bench/agents` | −2.3% | −1.9% |
+  | `bench/determinism/sim` | +1.8% | −0.7% |
+
+  One program runs more under clang: `bench/determinism/sim`, by 1.8%. Its arithmetic is `i64`, which now asks one question more before the switch.
+
+  Against Luau 0.747 with its native code generator, in processor time, best of 11 (clang 20):
+
+  | program | 0.11.2 | 0.11.3 | Luau, native | 0.11.2 ÷ Luau | 0.11.3 ÷ Luau |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | `bench/kernel` | 23.6 ms | 16.9 ms | 13.9 ms | 1.70 | 1.22 |
+  | `bench/control` | 28.8 ms | 26.6 ms | 17.8 ms | 1.62 | 1.49 |
+  | `bench/rules` | 144.4 ms | 142.3 ms | 74.5 ms | 1.94 | 1.91 |
+
+  Most of what is left on `bench/rules` is moving structs that hold enums, which this does not reach. Reading and writing only the fields a body uses is the next step ([#381](https://github.com/Rawframe-Project/kest/issues/381)).
+
+### Fixed
+
+- **The benchmarks are in the one form, and the fast tests check that they stay so.** `bench/micro.kest` had a line `kest fmt` would change. ([#380](https://github.com/Rawframe-Project/kest/pull/380))
 
 ## [0.11.2](https://github.com/Rawframe-Project/kest/compare/v0.11.1...v0.11.2) (2026-12-19)
 
