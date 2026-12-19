@@ -26,8 +26,12 @@ import std.wrapping
 
 // How fdlibm reads a double: its high thirty-two bits with their sign, which
 // is where the exponent and the top of the fraction are, and its low ones.
+//
+// The high word comes out of `bits` below 2^32 and is read as a signed number
+// by moving its sign bit to the middle of the range and back: no wrap, so no
+// call, which is nine hundred thousand calls in `bench/determinism`.
 fn highWord(value: f64) -> i32 no.alloc no.host deterministic {
-    return wrapping.toI32(bits(value) >> 32)
+    return i32(i64(bits(value) >> 32 ^ u64(0x80000000)) - 0x80000000)
 }
 
 fn lowWord(value: f64) -> u32 no.alloc no.host deterministic {
@@ -41,7 +45,8 @@ fn lowCleared(value: f64) -> f64 no.alloc no.host deterministic {
 }
 
 fn withHighWord(value: f64, word: i32) -> f64 no.alloc no.host deterministic {
-    return float(wrapping.toU64(i64(word)) << 32 | bits(value) & u64(0xFFFFFFFF))
+    return float(u64(i64(word) & 0xFFFFFFFF) << 32 |
+        bits(value) & u64(0xFFFFFFFF))
 }
 
 // The other sign, nought included: `0.0 - value` is nought with no sign when
@@ -293,6 +298,9 @@ const LG2: f64 = float(u64(0x3FE62E42FEFA39EF))
 const LG2_H: f64 = float(u64(0x3FE62E4300000000))
 const LG2_L: f64 = float(u64(0xBE205C610CA86C39))
 const OVT: f64 = float(u64(0x3C971547652B82FE))
+// What fdlibm writes 0xc090cc00: the high word of -1075, past which `pow`
+// comes to nought, read with its sign the way `highWord` reads one.
+const POW_UNDER: i32 = 0 - 1064252416
 const CP: f64 = float(u64(0x3FEEC709DC3A03FD))
 const CP_H: f64 = float(u64(0x3FEEC709E0000000))
 const CP_L: f64 = float(u64(0xBE3E2FE0145B01F5))
@@ -470,7 +478,7 @@ fn pow(x: f64, y: f64) -> f64 no.alloc no.host deterministic {
             return s * HUGE * HUGE
         }
     } else if j & 0x7fffffff >= 0x4090cc00 {
-        if j != wrapping.toI32(u64(0xc090cc00)) || i != u32(0) {
+        if j != POW_UNDER || i != u32(0) {
             return s * TINY * TINY
         }
         if pl <= z - ph {
