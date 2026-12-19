@@ -2209,6 +2209,60 @@ static KestDecl *parse_function(Parser *parser, KestSpan start,
     }
     match_promises(parser, &decl->function.no_alloc, &decl->function.no_host,
                    &decl->function.deterministic);
+    // Then what the body is held to, each a word and a condition, in any
+    // order. A word on its own is unambiguous here for the reason a promise
+    // is: what follows a signature is a promise, a contract or a body.
+    List requires = {0};
+    List ensures = {0};
+    for (;;) {
+        // Each may start a line of its own, which is how the formatter
+        // writes them.
+        uint32_t ahead = peek(parser).kind == KEST_TOK_NEWLINE ? 1 : 0;
+        bool is_requires = is_word(parser, ahead, "requires");
+        if (!is_requires && !is_word(parser, ahead, "ensures")) {
+            break;
+        }
+        parser->position += ahead;
+        KestSpan word = current_span(parser);
+        advance(parser);
+        KestExpr *condition = parse_expr(parser);
+        if (condition == NULL) {
+            return NULL;
+        }
+        if (is_extern) {
+            // The host's body is the host's: nothing here runs it, so a
+            // condition on it would be a promise nobody keeps.
+            error_at(parser, span_between(word, condition->span), "K0218",
+                     "an extern function has no body to hold to `%s`",
+                     is_requires ? "requires" : "ensures");
+            continue;
+        }
+        // One order, so a signature reads the way it runs: what is asked on
+        // the way in, then what is promised on the way out.
+        if (is_requires && ensures.count > 0) {
+            error_at(parser, word, "K0219",
+                     "a `requires` is written before every `ensures`");
+        }
+        list_push(parser, is_requires ? &requires : &ensures, condition);
+    }
+    uint32_t required = requires.count;
+    for (uint32_t i = 0; i < ensures.count; i++) {
+        list_push(parser, &requires, ensures.items[i]);
+    }
+    if (requires.count > 0) {
+        KestContracts *contracts = kest_arena_alloc(
+            parser->arena, sizeof *contracts, _Alignof(KestContracts));
+        if (contracts == NULL) {
+            parser->out_of_memory = true;
+        } else {
+            contracts->items = (KestExpr **)list_taken(parser, &requires);
+            // A list that could not be kept is kept as none, both counts
+            // with it.
+            contracts->count = requires.count;
+            contracts->requires_count = requires.count == 0 ? 0 : required;
+            decl->function.contracts = contracts;
+        }
+    }
 
     if (is_extern) {
         decl->span =

@@ -449,6 +449,10 @@ typedef enum {
     // which is resolved by name before the program runs.
     KEST_OP_CALL_HOST, // u16 extern, u16 argument slots, u16 result slots
     KEST_OP_RETURN,    // u16 count
+    // A contract that does not hold, which stops the machine: nought for a
+    // `requires` and one for an `ensures`. Where it was written is where the
+    // instruction was, which is what the refusal shows.
+    KEST_OP_BROKEN, // u16 which
     // Where a debugger put one. Nothing compiles to this: `kest debug` writes
     // it over the first byte of an instruction, keeps the byte it wrote over,
     // and puts it back when the machine stops there -- which is how a

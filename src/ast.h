@@ -385,6 +385,15 @@ const KestCapabilityName *kest_capability(uint32_t at);
 // Them written out for a message: "`compares`, `orders` and `hashes`".
 void kest_capability_list(char *out, size_t room);
 
+// `requires` and then `ensures`, each a condition: what a caller has to hand
+// over, and what the body gives back. The first `requires_count` are the
+// first kind and the rest the second.
+typedef struct {
+    KestExpr **items;
+    uint32_t requires_count;
+    uint32_t count;
+} KestContracts;
+
 typedef struct {
     KestDeclKind kind;
     // Beside the kind, because two four byte numbers together are eight bytes
@@ -447,10 +456,18 @@ typedef struct {
             bool reaches_heap;
             bool reaches_host;
             bool not_deterministic;
+            // NULL when it has none, which is almost every function: a
+            // record of its own rather than its three fields here, because a
+            // node widened is every node of every program widened. Read it
+            // with `kest_contracts`.
+            const KestContracts *contracts;
             KestBlock body;
         } function;
     };
 } KestDecl;
+
+// A function's contracts, none where it has no record of them.
+KestContracts kest_contracts(const KestDecl *decl);
 
 typedef struct {
     KestDecl **items;

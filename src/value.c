@@ -1658,6 +1658,7 @@ static const Instruction INSTRUCTIONS[] = {
     {"call.value", U16_U16, {IS_NUMBER, IS_NUMBER}},
     {"call.host", U16_U16_U16, {IS_EXTERN, IS_NUMBER, IS_NUMBER}},
     {"return", U16, {IS_NUMBER}},
+    {"broken", U16, {IS_NUMBER}},
     {"stop", NONE, {}},
 };
 
@@ -2311,6 +2312,7 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_CALL_VALUE:
     case KEST_OP_CALL_HOST:
     case KEST_OP_RETURN:
+    case KEST_OP_BROKEN:
     // Nothing compiles to this, so nothing this proof reads ever holds one.
     // It is here because the switch has no `default` and that is the point of
     // the switch: an instruction added to the language has to be decided
@@ -2701,6 +2703,7 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_NEXT_LESS_U:
     case KEST_OP_SCRATCH:
     case KEST_OP_UNSCRATCH:
+    case KEST_OP_BROKEN:
     case KEST_OP_STOP:
         break;
     case KEST_OP_CALL: {

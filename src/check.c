@@ -359,6 +359,9 @@ static void drop_locals(Checker *checker, uint32_t mark) {
     checker->local_count = mark;
 }
 
+static void declare_named(Checker *checker, const char *name, uint32_t length,
+                          KestSpan span, KestType *type);
+
 static void declare_local(Checker *checker, KestSpan span, KestType *type) {
     const char *name = kest_arena_strndup(
         checker->program->arena, span_text(checker, span), span.length);
@@ -366,8 +369,14 @@ static void declare_local(Checker *checker, KestSpan span, KestType *type) {
         checker->out_of_memory = true;
         return;
     }
+    declare_named(checker, name, span.length, span, type);
+}
 
-    Local *existing = find_local(checker, name, span.length);
+// The same for a name the source does not spell where it stands, which is
+// `result` in an `ensures`: the span is what a refusal points at.
+static void declare_named(Checker *checker, const char *name, uint32_t length,
+                          KestSpan span, KestType *type) {
+    Local *existing = find_local(checker, name, length);
     if (existing != NULL) {
         // Shadowing a visible local is refused: at any point in a body one
         // name means one thing. A sibling scope may reuse the name, because
@@ -6249,6 +6258,44 @@ static const KestType *resumes_from(Checker *checker, const KestDecl *decl,
     return NULL;
 }
 
+// What a body is held to, each a condition over what it is handed. An
+// `ensures` reads what it gives back as `result`, a name that stands for that
+// only there: it is gone again before the body, which may name its own.
+static void check_contracts(Checker *checker, const KestDecl *decl,
+                            KestType *signature) {
+    KestContracts held = kest_contracts(decl);
+    uint32_t count = held.count;
+    for (uint32_t c = 0; c < held.requires_count; c++) {
+        check_condition(checker, held.items[c], "`requires`");
+    }
+    if (held.requires_count == count) {
+        return;
+    }
+    uint32_t before = checker->local_count;
+    const KestType *gives = signature->result;
+    if (gives != NULL && gives->tag != KEST_T_VOID) {
+        KestSpan first = held.items[held.requires_count]->span;
+        const Local *taken = find_local(checker, "result", 6);
+        if (taken != NULL) {
+            report(checker, taken->span, "K0318",
+                   "`result` is what `%.*s` gives, in an `ensures`, and a "
+                   "parameter has its name",
+                   (int)decl->name.length, span_text(checker, decl->name));
+            kest_diags_suggest(checker->program->diags,
+                               "call the parameter something else");
+            return;
+        }
+        declare_named(checker, "result", 6, first, (KestType *)gives);
+        if (checker->local_count > before) {
+            checker->locals[checker->local_count - 1].is_parameter = true;
+        }
+    }
+    for (uint32_t c = held.requires_count; c < count; c++) {
+        check_condition(checker, held.items[c], "`ensures`");
+    }
+    checker->local_count = before;
+}
+
 // One body against one signature. A generic copy is the same thing with its
 // type names bound, which is what makes a copy not a special case.
 static bool check_function(KestProgram *program, Checker *checker,
@@ -6270,6 +6317,7 @@ static bool check_function(KestProgram *program, Checker *checker,
     }
 
     uint32_t body = checker->local_count;
+    check_contracts(checker, decl, signature);
     checker->resume_cases = NULL;
     checker->waited = NULL;
     checker->waits = 0;

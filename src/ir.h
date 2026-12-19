@@ -254,6 +254,11 @@ typedef enum {
     KEST_IR_GO,
     KEST_IR_ASK,
     KEST_IR_GIVE,
+    // A contract that does not hold: the machine stops here and says which
+    // kind it was, `imm[0]` nought for a `requires` and one for an
+    // `ensures`. The place is the contract as written, which is what the
+    // refusal shows.
+    KEST_IR_BROKEN,
     // Where two ways of getting here meet. The arms of an `if` written as a
     // value and of a `match` each leave one behind them, and from here on it
     // is one value whichever arm ran. Nothing is emitted for it.

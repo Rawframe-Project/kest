@@ -2352,6 +2352,8 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_JUMP:
     case KEST_OP_LOOP:
     case KEST_OP_STOP:
+    // Which kind of contract it says is a number it prints and nothing more.
+    case KEST_OP_BROKEN:
         return NULL;
     case KEST_OP_JUMP_FALSE:
     case KEST_OP_JUMP_TRUE:

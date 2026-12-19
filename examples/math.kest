@@ -8,7 +8,12 @@ module examples.math
 
 import std.io
 
-fn factorial(n: i32) -> i32 {
+// What it is handed and what it gives back are held to a condition each,
+// asked on every call. `result` in an `ensures` is what the body gives; the
+// body's own `result` is another name.
+fn factorial(n: i32) -> i32
+    requires n >= 0
+    ensures result >= 1 {
     let result = 1
     let i = 2
     while i <= n {
@@ -18,7 +23,9 @@ fn factorial(n: i32) -> i32 {
     return result
 }
 
-fn gcd(a: i32, b: i32) -> i32 {
+fn gcd(a: i32, b: i32) -> i32
+    requires a >= 0 && b >= 0
+    ensures result >= 0 {
     let x = a
     let y = b
     while y != 0 {

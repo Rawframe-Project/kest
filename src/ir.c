@@ -111,6 +111,7 @@ static const struct {
     [KEST_IR_GO] = {"go", KEST_IR_EFFECT_NONE},
     [KEST_IR_ASK] = {"ask", KEST_IR_EFFECT_NONE},
     [KEST_IR_GIVE] = {"give", KEST_IR_EFFECT_NONE},
+    [KEST_IR_BROKEN] = {"broken", KEST_IR_EFFECT_NONE},
     [KEST_IR_MEET] = {"meet", KEST_IR_EFFECT_NONE},
     [KEST_IR_NOTHING] = {"nothing", KEST_IR_EFFECT_NONE},
 };
@@ -983,6 +984,7 @@ static bool names_slots(const KestIrOp *op, uint16_t wide[2]) {
     case KEST_IR_GO:
     case KEST_IR_ASK:
     case KEST_IR_GIVE:
+    case KEST_IR_BROKEN:
     case KEST_IR_MEET:
     case KEST_IR_NOTHING:
     case KEST_IR_OP_COUNT:

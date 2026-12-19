@@ -191,6 +191,10 @@ typedef struct {
     // the frame and how wide, the slot that says where it is waiting, and the
     // branch the start of the body takes to each `wait`, by the order they
     // are written in.
+    // The body being compiled when it has an `ensures`, which every `return`
+    // in it is held to. A function written into where it is called is held
+    // to its own where it ends instead, so this is the outermost body's.
+    const KestDecl *ensured;
     const KestDecl *resuming;
     uint16_t resume_slot;
     uint16_t resume_size;
@@ -2117,6 +2121,68 @@ static void branch_when(Compiler *compiler, const KestExpr *expr,
     take_exit(compiler, out, ir_ask(compiler, when_true, expr->span));
 }
 
+// A name for slots the source does not spell where they are bound, which is
+// `result` while an `ensures` is worked out.
+static void bind_named(Compiler *compiler, const char *name, uint16_t slot,
+                       uint16_t size, const KestType *type, KestSpan span) {
+    if (compiler->local_count == MAX_LOCALS) {
+        refuse_limit(compiler, span, "a function holds at most %d names",
+                     MAX_LOCALS);
+        return;
+    }
+    Local *local = &compiler->locals[compiler->local_count];
+    memset(local, 0, sizeof *local);
+    local->name = name;
+    local->type = type;
+    local->slot = slot;
+    local->size = size;
+    local->depth = compiler->depth;
+    local->span = span;
+    compiler->local_count++;
+}
+
+// Each `requires` of a body, or each `ensures`, worked out where it stands:
+// one that holds goes on past the stop, and one that does not stops the
+// machine there.
+static void hold_contracts(Compiler *compiler, const KestDecl *decl,
+                           bool ensures) {
+    KestContracts contracts = kest_contracts(decl);
+    uint32_t from = ensures ? contracts.requires_count : 0;
+    uint32_t to = ensures ? contracts.count : contracts.requires_count;
+    for (uint32_t c = from; c < to; c++) {
+        const KestExpr *condition = contracts.items[c];
+        Exits held = {NULL, 0, 0};
+        branch_when(compiler, condition, true, &held);
+        uint32_t at = ir_emit(compiler, KEST_IR_BROKEN, NULL, 0, NULL, 0,
+                              condition->span);
+        if (!compiler->out_of_memory) {
+            ir_carries(compiler, at, ensures ? 1 : 0, 0, 0);
+        }
+        land_exits(compiler, &held);
+    }
+}
+
+// The same for an `ensures` with what the body gives back on top of the
+// stack, which it reads as `result` and leaves where it was.
+static void hold_ensures(Compiler *compiler, const KestDecl *decl,
+                         const KestType *gives, uint16_t size, KestSpan span) {
+    if (size == 0) {
+        hold_contracts(compiler, decl, true);
+        return;
+    }
+    uint32_t slots = compiler->next_slot;
+    uint16_t names = compiler->local_count;
+    uint16_t slot = reserve_slot(compiler, size);
+    stack_pop(compiler, size);
+    store_slots(compiler, slot, size, gives, span);
+    bind_named(compiler, "result", slot, size, gives, span);
+    hold_contracts(compiler, decl, true);
+    compiler->local_count = names;
+    stack_push(compiler, size);
+    load_slots(compiler, slot, size, gives, span);
+    compiler->next_slot = slots;
+}
+
 // The condition of an `if` or a `while`, which is the only place a boolean is
 // wanted for where it goes rather than for what it is. An `if let` is not one
 // of these: what it leaves on the stack is the value it bound.
@@ -3078,9 +3144,22 @@ static void compile_expansion(Compiler *compiler, const KestExpr *expr) {
                 callee->params[i];
         }
     }
+    hold_contracts(compiler, decl, false);
     compile_block(compiler, &decl->function.body);
     for (uint32_t i = 0; i < here.return_count; i++) {
         ir_lands(compiler, here.returns[i]);
+    }
+    // Every way out of it arrives here, with what it gives where the call
+    // reads it, so here is where what it ensures is asked: once, in its own
+    // file and under its own names.
+    if (kest_contracts(decl).count > kest_contracts(decl).requires_count) {
+        uint16_t names = compiler->local_count;
+        if (answer_slots > 0) {
+            bind_named(compiler, "result", here.result_slot, answer_slots,
+                       callee->result, expr->span);
+        }
+        hold_contracts(compiler, decl, true);
+        compiler->local_count = names;
     }
 
     // And back out to where it was called.
@@ -5982,6 +6061,13 @@ static void compile_stmt_kind(Compiler *compiler, const KestStmt *stmt) {
         // that defers asked for its answer's width less room than it uses.
         run_deferred(compiler, 0, stmt->span);
         close_regions(compiler, 0, true, stmt->span);
+        // And held to what it ensures, after everything it deferred: what
+        // the caller is handed is what the body is in once it has gone.
+        if (compiler->ensured != NULL) {
+            hold_ensures(compiler, compiler->ensured,
+                         stmt->result == NULL ? NULL : stmt->result->type, size,
+                         stmt->span);
+        }
         stack_pop(compiler, size);
         uint32_t at = ir_emit(compiler, KEST_IR_GIVE,
                               stmt->result == NULL ? NULL : stmt->result->type,
@@ -6009,6 +6095,17 @@ static void compile_stmt_kind(Compiler *compiler, const KestStmt *stmt) {
         stack_pop(compiler, 1);
         store_slots(compiler, compiler->resume_tag_slot, 1,
                     whole_type(compiler), stmt->span);
+        // A wait gives the caller what it resumes from as surely as a
+        // `return` does, so what is promised about that is asked here too,
+        // of the value where it already is.
+        if (compiler->ensured != NULL) {
+            uint16_t names = compiler->local_count;
+            bind_named(compiler, "result", compiler->resume_slot,
+                       compiler->resume_size, compiler->resume_type,
+                       stmt->span);
+            hold_contracts(compiler, compiler->ensured, true);
+            compiler->local_count = names;
+        }
         stack_push(compiler, compiler->resume_size);
         load_slots(compiler, compiler->resume_slot, compiler->resume_size,
                    compiler->resume_type, stmt->span);
@@ -6312,15 +6409,28 @@ static void resume_where_waiting(Compiler *compiler, const KestBlock *block) {
     }
 }
 
-static bool close_body(Compiler *compiler, const KestBlock *block,
-                       KestSpan declared) {
+static bool close_body(Compiler *compiler, const KestDecl *decl,
+                       const KestBlock *block, KestSpan declared) {
     // Cut to two bytes only in a body `hold_slots` refuses, below or before.
     compiler->body->param_slots = (uint16_t)compiler->next_slot;
     Written opened = written_so_far(compiler);
+    // What a caller has to hand over is asked before anything else, a body
+    // that resumes included: every call is a call.
+    hold_contracts(compiler, decl, false);
+    compiler->ensured =
+        kest_contracts(decl).count > kest_contracts(decl).requires_count ? decl
+                                                                         : NULL;
     if (compiler->resuming != NULL) {
         resume_where_waiting(compiler, block);
     }
     compile_block(compiler, block);
+    // A body that gives nothing may end by running off its end, which is a
+    // `return` like any other. One that gives something cannot: the checker
+    // saw to that.
+    if (compiler->ensured != NULL && decl->function.result == NULL) {
+        hold_ensures(compiler, decl, NULL, 0, declared);
+    }
+    compiler->ensured = NULL;
     hold_slots(compiler, declared);
     // A body past a limit has been refused, and what was written for it
     // names slots or constant values an instruction cannot hold, reads more
@@ -6566,7 +6676,7 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
             }
             compiler.resuming = decl->function.resumes > 0 ? decl : NULL;
             bool closed =
-                close_body(&compiler, &decl->function.body, decl->name);
+                close_body(&compiler, decl, &decl->function.body, decl->name);
             compiler.resuming = NULL;
             if (!closed) {
                 return false;
@@ -6604,7 +6714,8 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
                               ? instance->type->params[p]
                               : NULL);
         }
-        bool went = close_body(&compiler, &decl->function.body, decl->name);
+        bool went =
+            close_body(&compiler, decl, &decl->function.body, decl->name);
         kest_unbind_types(program);
         if (!went) {
             return false;

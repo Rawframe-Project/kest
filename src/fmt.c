@@ -1034,6 +1034,17 @@ static void print_signature(Printer *printer, const KestDecl *decl) {
     if (decl->function.deterministic) {
         put(printer, " deterministic");
     }
+    // Each contract on a line of its own, one level in, the way a condition
+    // reads in front of the body it holds: the brace closes the last line.
+    printer->depth++;
+    KestContracts held = kest_contracts(decl);
+    for (uint32_t c = 0; c < held.count; c++) {
+        put_char(printer, '\n');
+        indent(printer);
+        put(printer, c < held.requires_count ? "requires " : "ensures ");
+        print_condition(printer, held.items[c], c + 1 == held.count ? 2 : 0);
+    }
+    printer->depth--;
 }
 
 // A declaration that occupies one line. A run of them is a list and reads as

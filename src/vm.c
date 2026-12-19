@@ -4408,6 +4408,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_CALL] = &&thread_KEST_OP_CALL,
         [KEST_OP_CALL_VALUE] = &&thread_KEST_OP_CALL_VALUE,
         [KEST_OP_CALL_HOST] = &&thread_KEST_OP_CALL_HOST,
+        [KEST_OP_BROKEN] = &&thread_KEST_OP_BROKEN,
         [KEST_OP_STOP] = &&thread_KEST_OP_STOP,
         [KEST_OP_STOP + 1 ... 255] = &&thread_nothing,
         [KEST_OP_RETURN] = &&thread_KEST_OP_RETURN,
@@ -7234,6 +7235,15 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         // instruction the byte was written over and where the operand stack
         // had got to, so `kest_resume` picks both up and carries on. Nothing
         // is unwound and nothing is said -- a stop is not a refusal.
+        case KEST_OP_BROKEN:
+            THREADED(KEST_OP_BROKEN) {
+                uint16_t which = READ_U16();
+                // The words the C backend writes too, so a broken contract
+                // reads the same from either engine.
+                fail(vmp, frame, instruction, "K0670", "%s does not hold",
+                     which == 0 ? "a `requires`" : "an `ensures`");
+                return false;
+            }
         case KEST_OP_STOP:
             THREADED(KEST_OP_STOP) {
                 // Unless the run this is in is one the host made from inside a

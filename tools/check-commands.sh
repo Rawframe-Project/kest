@@ -4407,6 +4407,16 @@ K0216|fn f() -> i32 no.alloc no.alloc {\n    return 0\n}|`no.alloc` is written o
 K0401|extern fn Host.now() -> i64\n\nfn tick() -> i64 no.host {\n    return Host.now()\n}\n\nfn main() -> i32 {\n    return 0\n}|this calls the host, and `tick` promises `no.host`
 K0401|extern fn Host.now() -> i64\n\nfn tick() -> i64 deterministic {\n    return Host.now()\n}\n\nfn main() -> i32 {\n    return 0\n}|this reaches outside the simulation profile, and `tick` promises `deterministic`
 K0216|fn f() -> i32 deterministic deterministic {\n    return 0\n}|`deterministic` is written once
+K0218|extern fn Clock.now() -> i32 requires true\n\nfn main() -> i32 {\n    return 0\n}|an extern function has no body to hold to `requires`
+K0219|fn f(n: i32) -> i32 ensures result == n requires n > 0 {\n    return n\n}\n\nfn main() -> i32 {\n    return f(1) - 1\n}|a `requires` is written before every `ensures`
+K0318|fn f(result: i32) -> i32 ensures result > 0 {\n    return result\n}\n\nfn main() -> i32 {\n    return f(1) - 1\n}|`result` is what `f` gives, in an `ensures`, and a parameter has its name
+K0312|fn f(n: i32) -> i32 requires n {\n    return n\n}\n\nfn main() -> i32 {\n    return f(1) - 1\n}|a `requires` condition must be `bool`, found `i32`
+K0306|fn f(n: i32) ensures result > 0 {\n    return\n}\n\nfn main() -> i32 {\n    f(1)\n    return 0\n}|unknown name `result`
+K0403|fn heavy(n: i32) -> bool {\n    let xs: [i32] = array()\n    push(xs, n)\n    return len(xs) > 0\n}\n\nfn f(n: i32) -> i32 requires heavy(n) {\n    return n\n}\n\nfn main() -> i32 {\n    return f(1) - 1\n}|this allocates, and a contract of `f` keeps `no.alloc`
+K0403|fn apply(f: fn(i32) -> bool, n: i32) -> i32 requires f(n) {\n    return n\n}\n\nfn positive(n: i32) -> bool {\n    return n > 0\n}\n\nfn main() -> i32 {\n    return apply(positive, 1) - 1\n}|write the promise into the shape: `fn(i32) -> bool no.alloc`
+K0404|fn f(xs: [i32]) -> i32 requires fit(xs, 7) {\n    return len(xs)\n}\n\nfn main() -> i32 {\n    let xs: [i32] = array()\n    room(xs, 1)\n    return f(xs) - 1\n}|this writes into what it was handed, and a contract of `f` changes nothing
+K0404|fn mark(xs: [i32]) -> bool {\n    xs[0] = 1\n    return true\n}\n\nfn f(xs: [i32]) -> i32 requires mark(xs) {\n    return xs[0]\n}\n\nfn main() -> i32 {\n    let xs = [0]\n    return f(xs) - 1\n}|this writes into what the caller holds too
+K0404|fn apply(f: fn(i32) -> bool no.alloc no.host deterministic, n: i32) -> i32 requires f(n) {\n    return n\n}\n\nfn positive(n: i32) -> bool no.alloc no.host deterministic {\n    return n > 0\n}\n\nfn main() -> i32 {\n    return apply(positive, 1) - 1\n}|nothing says what it writes
 K0214|fn main() -> i32 {\n    let n = 5\n    n %= 2\n    return n\n}|is not one of the four this language has
 K0303|struct P {\n    x: i32\n    x: i32\n}\n\nfn main() -> i32 {\n    return 0\n}|declared twice
 K0305|fn f(a: i32, a: i32) -> i32 {\n    return a\n}\n\nfn main() -> i32 {\n    return f(1, 2)\n}|declared twice
@@ -5156,6 +5166,9 @@ K0346|check|struct P {\n    x: i32\n}\n\nfn touch(p: P) {\n    p.x = 1\n}\n\nfn 
 K0346|check|struct W {\n    tick: i32\n}\n\nfn bump(w: W) -> i32 {\n    w.tick += 1\n    return w.tick\n}\n\nfn main() -> i32 {\n    let w = W(0)\n    bump(w)\n    return w.tick\n}|is a value here, so this is discarded
 K0627|call count 3|fn count<T>(n: i32) -> i32 {\n    return n\n}\n\nfn main() -> i32 {\n    return 0\n}|takes types, and a copy of it exists where one is called
 K0601|run|fn main() -> i32 {\n    let z = 0\n    return 1 / z\n}|division by zero
+K0670|run|fn half(n: i32) -> i32 requires n % 2 == 0 {\n    return n / 2\n}\n\nfn main() -> i32 {\n    return half(5)\n}|a `requires` does not hold
+K0670|run|fn next(n: i32) -> i32 ensures result > n {\n    return n\n}\n\nfn main() -> i32 {\n    return next(1)\n}|an `ensures` does not hold
+K0670|run|enum At {\n    Start\n    Walking\n    Done\n}\n\nstruct Walker {\n    steps: i32\n    at: At\n}\n\nfn walk(w: Walker) -> Walker resumes w.at ensures result.steps == 0 {\n    while w.steps < 3 {\n        w.steps += 1\n        wait Walking\n    }\n    w.at = At.Done\n    return w\n}\n\nfn main() -> i32 {\n    let w = walk(Walker(0, At.Start))\n    return w.steps\n}|an `ensures` does not hold
 K0606|run|extern fn Host.now() -> i32 no.alloc\n\nfn main() -> i32 {\n    return Host.now()\n}|does not provide
 K0629|call shape|fn shape() -> [i32] {\n    let a: [i32] = array()\n    return a\n}\n\nfn main() -> i32 {\n    return len(shape())\n}|there is no text for
 K0620|tick 2|fn onEvents(events: [i32]) -> f32 {\n    return 1.0\n}\n\nfn main() -> i32 {\n    return 0\n}|as a whole number
