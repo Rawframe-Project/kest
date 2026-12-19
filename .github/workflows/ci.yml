@@ -251,7 +251,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/unpacked" "$RUNNER_TEMP/elsewhere"
           cd "$RUNNER_TEMP/unpacked"
           if [ "$RUNNER_OS" = Windows ]; then
-            unzip -q "$GITHUB_WORKSPACE"/out/release/package/kest-*.zip
+            # Windows' own tar is bsdtar, which reads a zip; the runner image
+            # stopped carrying unzip, and Git's tar reads no zip.
+            "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf \
+              "$GITHUB_WORKSPACE"/out/release/package/kest-*.zip
           else
             tar xzf "$GITHUB_WORKSPACE"/out/release/package/kest-*.tar.gz
           fi
