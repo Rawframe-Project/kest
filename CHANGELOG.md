@@ -4,10 +4,28 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.11.1](https://github.com/Rawframe-Project/kest/compare/v0.11.0...v0.11.1) (2026-12-19)
 
+This release takes back what overflow checks cost the machine in 0.11.0, and part of what they cost through C. No program or host has to change: what a program prints, and every diagnostic, is the same as in 0.11.0, in both engines. There is one difference at the edge of the call depth, described under Changed. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes are unchanged.
 
 ### Changed
 
-* **compiler:** carry small bodies whose arithmetic can stop ([#374](https://github.com/Rawframe-Project/kest/issues/374)) ([d4a3225](https://github.com/Rawframe-Project/kest/commit/d4a3225cb00a2012943ade6492b0ea1411af3ad9))
+- **Small functions whose arithmetic can stop the program are written into their callers again.** In 0.11.0, a function holding a checked `+`, `-`, `*`, unary `-` or narrowing conversion was always called, because a stop inside it would have been reported without the call. Such a function is now carried into its caller, as small functions were before 0.11.0. A stop inside it is said exactly as the call would have said it, with "`f` was called here".
+  - Because a carried function takes no frame, a program that stopped with `K0602` only because such a call was made from the deepest frame allowed now runs on, as it did in 0.10.
+  - A carried function that can stop and calls `sin` or `cos` is still called, because C makes that call where the machine answers it in place.
+
+  Instructions run in the machine, against 0.11.0:
+
+  | program | 0.11.0 | 0.11.1 | |
+  | --- | ---: | ---: | ---: |
+  | `bench/agents` | 149,031,551 | 137,550,207 | −7.7% |
+  | `bench/rules` | 101,289,919 | 93,549,024 | −7.6% |
+  | `bench/determinism/sim` | 68,240,743 | 66,540,743 | −2.5% |
+  | `bench/micro` | 159,847 | 155,847 | −2.5% |
+
+  `bench/agents` and `bench/rules` are now below where they were before 0.11.0 (140,949,550 and 94,478,028). The calls they make are back to 0.10's.
+
+  Through C, the type test every store and array door makes is now always inlined, where the compiler used to decide that build by build. `bench/agents` runs 9.6% fewer instructions than in 0.11.0, `bench/graph` 8.7%, `bench/rules` 4.6% and `bench/luau/trig` 4.4%. The rest are lower or within 0.3%, except `bench/luau/qsort` at +0.9%, which is in the door for a call through a function value, compiled differently in this build. ([#374](https://github.com/Rawframe-Project/kest/pull/374))
+
+Range analysis, which drops a check that can be proved never to fail, follows in a later release.
 
 ## [0.11.0](https://github.com/Rawframe-Project/kest/compare/v0.10.3...v0.11.0) (2026-12-19)
 
