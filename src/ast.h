@@ -170,9 +170,10 @@ struct KestBranch {
     KestExpr *condition;
     KestExpr *then_value;
     KestBlock then_body;
-    // Just past the `}` that ends `then_body`, which is where `fmt` closes
-    // it: closed at the end of the whole chain, it took every comment written
-    // in the arms after it. Nought for an `if` that gives a value.
+    // Just past the `}` that ends `then_body`, which is where `fmt` closes it
+    // when an `else` follows: closed at the end of the whole chain, it took
+    // every comment written in the arms after it. Nought for an `if` that
+    // gives a value.
     uint32_t then_ends;
     KestExpr *else_value;
     KestBlock else_body;
@@ -216,6 +217,10 @@ struct KestArm {
     KestSpan span;
     KestExpr *value;
     KestBlock body;
+    // Just past the `}` that ends `body`, which is where `fmt` closes it:
+    // closed at the end of the whole `match`, it took every comment written
+    // in the arms after it. Nought for an arm that gives a value.
+    uint32_t body_ends;
 };
 
 typedef enum {

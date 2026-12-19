@@ -335,6 +335,8 @@ static void print_operator(Printer *printer, KestTokenKind op) {
 static void print_expr(Printer *printer, const KestExpr *expr, int outer);
 static void print_block(Printer *printer, const KestBlock *block,
                         uint32_t closing);
+static void print_block_at(Printer *printer, const KestBlock *block,
+                           uint32_t closing, uint32_t through);
 static void print_condition(Printer *printer, const KestExpr *expr,
                             uint32_t tail);
 static void lead(Printer *printer, uint32_t offset);
@@ -645,10 +647,12 @@ static void print_expr(Printer *printer, const KestExpr *expr, int outer) {
             put(printer, " -> ");
             print_expr(printer, branch->then_value, 0);
         } else if (branch->has_else) {
-            // Closed at the line of its own brace: a comment on a line after
-            // it is inside the arm the `else` opens, and the end of the whole
-            // chain took those up into this one.
-            print_block(printer, &branch->then_body, branch->then_ends);
+            // Closed at its own brace and no further: what is written after it
+            // on that line follows the `else` and is about the arm the `else`
+            // opens, as is everything below it. The end of the whole chain
+            // took all of that up into this arm.
+            print_block_at(printer, &branch->then_body, branch->then_ends,
+                           branch->then_ends);
         } else {
             print_block(printer, &branch->then_body, after);
         }
@@ -763,8 +767,10 @@ static void print_expr(Printer *printer, const KestExpr *expr, int outer) {
                 printer->previous_line = line_of(
                     printer, arm->value->span.offset + arm->value->span.length);
             } else {
-                print_block(printer, &arm->body,
-                            expr->span.offset + expr->span.length);
+                // Closed at the line of its own brace: what is below it was
+                // written in the arms after it, and the end of the whole
+                // `match` took those up into this one.
+                print_block(printer, &arm->body, arm->body_ends);
                 put_char(printer, '\n');
             }
         }
@@ -954,8 +960,11 @@ static void print_stmt(Printer *printer, const KestStmt *stmt, bool bare) {
     }
 }
 
-static void print_block(Printer *printer, const KestBlock *block,
-                        uint32_t closing) {
+// A block that closes at `closing`, taking the comments written before
+// `through`: the end of the line its brace is on, for every block but an arm
+// of an `if` chain that an `else` follows.
+static void print_block_at(Printer *printer, const KestBlock *block,
+                           uint32_t closing, uint32_t through) {
     put(printer, " {\n");
     printer->depth++;
     // Nothing is separated from the brace that opened it, so a blank line
@@ -969,13 +978,18 @@ static void print_block(Printer *printer, const KestBlock *block,
     // ending, and stopping at the brace left it above whatever came next --
     // the next declaration, the next statement, or the end of the file. It is
     // the same rule `lead` keeps and the same one `match` arms were missing.
-    flush_comments(printer, rest_of_line(printer, closing));
+    flush_comments(printer, through);
     printer->depth--;
     indent(printer);
     put_char(printer, '}');
     // Where the closing brace is, so a blank line the author left after it
     // survives. Forgetting this ate every blank line that followed a block.
     printer->previous_line = closing > 0 ? line_of(printer, closing - 1) : 0;
+}
+
+static void print_block(Printer *printer, const KestBlock *block,
+                        uint32_t closing) {
+    print_block_at(printer, block, closing, rest_of_line(printer, closing));
 }
 
 static void print_type_params(Printer *printer, const KestDecl *decl) {
