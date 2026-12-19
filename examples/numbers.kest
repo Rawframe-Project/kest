@@ -3,16 +3,20 @@ module examples.numbers
 import std.io
 import std.math
 import std.sort
+import std.wrapping
 
 // What a number does at the end of its range, which is where a simulation
-// lives: a count that runs over, a narrowing that keeps what it has room for,
-// a divide by nought. Everything here follows one rule (match C where C has
-// an answer, and answer where it has none), and every line of it is a rule the
-// reference states, run.
+// lives: a count that runs over, a narrowing that has no room for what it is
+// given, a divide by nought. A whole number that would leave its width stops
+// the program, and one a program means to wrap is wrapped by name, through
+// `std.wrapping`; a float answers where C has an answer. Every line of it is a
+// rule the reference states, run. What stops a program is asked by the checks
+// that make it happen, since a program that stops answers nothing else.
 
 // Worked out where it is written, with the same arithmetic that runs: `120 +
-// 10` in an `i8` is -126 before the program starts.
-const NARROW: i8 = 120 + 10
+// 7` in an `i8` is 127 before the program starts, and `120 + 10` is refused
+// there, as it would stop the program while running.
+const NARROW: i8 = 120 + 7
 
 // The same arithmetic in the two places this compiler does it: a constant is
 // worked out where it is written, by the folder, and an expression the folder
@@ -20,29 +24,27 @@ const NARROW: i8 = 120 + 10
 // implementations of one promise, held to each other here.
 const HIGHEST: i64 = 9223372036854775807
 const SMALLEST: i64 = -9223372036854775807 - 1
-const OVER: i64 = HIGHEST * 3
-const PAST: i64 = HIGHEST + 1
-const FLIPPED: i64 = -SMALLEST
+const OVER: i64 = HIGHEST / 3 * 3
+const PAST: i64 = SMALLEST + 1
+const FLIPPED: i64 = -(SMALLEST + 1)
+// A shift moves bits out of the width, and they are gone: that is what a
+// shift is, and nothing stops for it.
 const SHIFTED: i64 = HIGHEST << 3
-// And the two ends the machine has always held and the folder had not: the
-// least number over minus one, which the reference says wraps to itself with
-// nought left over, and a shift of a count past the width, which leaves
-// nothing but the sign a signed shift keeps shifting in. The first took the
-// compiler down on the machine it compiles on rather than being worked out,
-// and the second was refused where the machine answers.
-const FLIPPED_OVER: i64 = SMALLEST / -1
+// And the ends the machine holds: the least number over minus one has no
+// quotient that fits and is refused, but what it leaves over is nought; and
+// a count one below the width is the furthest a shift goes, which leaves the
+// top bit, or nothing but the sign a signed shift keeps shifting in.
 const LEFT_OF_FLIPPED: i64 = SMALLEST % -1
-const SHIFTED_OUT: i64 = HIGHEST << 64
-const SIGN_LEFT: i64 = SMALLEST >> 64
-const NOTHING_LEFT: i64 = HIGHEST >> 100
+const SHIFTED_OUT: i64 = HIGHEST << 63
+const SIGN_LEFT: i64 = SMALLEST >> 63
+const NOTHING_LEFT: i64 = HIGHEST >> 63
 const WIDEST: u64 = 18446744073709551615
-const WIDE_SHIFTED: u64 = WIDEST >> 64
-const NARROWED: i8 = NARROW * 3
-// And the conversions, which the folder does now for the same reason it does
-// the arithmetic: a narrowing is what a program writes when it means one, and
-// it meant the same thing everywhere except where it was worked out.
-const CUT: i32 = i32(HIGHEST)
-const BYTE: u8 = u8(HIGHEST)
+const WIDE_SHIFTED: u64 = WIDEST >> 63
+const NARROWED: i8 = NARROW / 3
+// And the conversions, which the folder does for the same reason it does the
+// arithmetic, and which keep a number that fits and refuse one that does not.
+const CUT: i32 = i32(HIGHEST >> 33)
+const BYTE: u8 = u8(HIGHEST >> 56)
 const ROUNDED: f32 = f32(1.0 / 3.0)
 const TRUNCATED: i16 = i16(3.9)
 const STOPPED: i8 = i8(1000.0)
@@ -96,70 +98,74 @@ fn textAsRun(t: text) -> text no.alloc {
 }
 
 fn main() -> i32 {
-    // One past the top of each width is the bottom of it.
+    // One past the top of each width is the bottom of it, when a program asks
+    // for that by name.
     let byte: i8 = 127
     let count: u8 = 255
     let short: i16 = 32767
     let big: i32 = 2147483647
-    if byte + 1 != -128 || count + 1 != 0 {
+    if wrapping.add(byte, 1) != -128 || wrapping.add(count, 1) != 0 {
         return 1
     }
-    if short + 1 != -32768 || big + 1 != -2147483648 {
+    if wrapping.add(short, 1) != -32768 || wrapping.add(big, 1) != -2147483648 {
         return 2
     }
     // And one below the bottom is the top, which is the same rule read the
     // other way.
     let least: i8 = -128
-    if least - 1 != 127 {
+    if wrapping.sub(least, 1) != 127 {
         return 3
     }
-    // Narrowing keeps the bits it has room for, and a constant is worked out
-    // where it is written with the same arithmetic: `120 + 10` in an `i8` is
-    // -126 before the program runs.
-    if i8(300) != 44 || u8(300) != 44 || i16(70000) != 4464 {
+    // Narrowing asked for keeps the bits it has room for, and a constant is
+    // worked out where it is written with the same arithmetic.
+    let plenty: i64 = 300
+    if wrapping.toI8(plenty) != 44 ||
+            wrapping.toU8(plenty) != 44 ||
+            wrapping.toI16(i64(70000)) != 4464 {
         return 4
     }
-    if NARROW != -126 {
+    if NARROW != 127 || i8(plenty - 173) != NARROW {
         return 5
     }
     // The one division that has no answer to give: the least number over minus
-    // one is one past the top of the width, so it wraps to itself like every
-    // other arithmetic that runs off the end, and what is left over is nought.
+    // one is one past the top of the width. Asked to wrap, it wraps to itself
+    // like every other arithmetic that runs off the end, and what is left over
+    // is nought either way.
     let least32: i32 = i32(0 - 2147483647) - 1
     let minus: i32 = 0 - 1
-    if least32 / minus != least32 || least32 % minus != 0 {
+    if wrapping.div(least32, minus) != least32 || least32 % minus != 0 {
         return 31
     }
     let least8: i8 = i8(0 - 127) - 1
-    if least8 / i8(0 - 1) != least8 || least8 % i8(0 - 1) != 0 {
+    if wrapping.div(least8, i8(0 - 1)) != least8 || least8 % i8(0 - 1) != 0 {
         return 32
     }
-    // And the same division written the other way. `x /= y` and `x = x / y`
-    // are two spellings of one thing and go down two paths in the compiler,
-    // and for this one pair they used to answer differently: one past the top
-    // of the width was left sitting in an `i32` slot.
-    let shrinking: i32 = least32
+    // And a division written the other way. `x /= y` and `x = x / y` are two
+    // spellings of one thing and go down two paths in the compiler, and the
+    // two are asked the same of the width.
+    let shrinking: i32 = least32 + 1
     shrinking /= minus
-    let shrinking8: i8 = least8
+    let shrinking8: i8 = least8 + 1
     shrinking8 /= i8(0 - 1)
-    if shrinking != least32 || shrinking8 != least8 {
+    if shrinking != 2147483647 || shrinking8 != 127 {
         return 94
     }
 
-    // A shift past the width is everything shifted out, at every width and not
-    // only at the one the slot is: the value is worked out wide and comes back
-    // to what it was declared as, so a `u8` shifted nine leaves nothing and a
-    // signed one keeps its sign.
+    // A shift moves bits out of the width, at every width and not only at the
+    // one the slot is: the value is worked out wide and comes back to what it
+    // was declared as, so a `u8` shifted seven keeps one bit and a signed one
+    // keeps its sign. A count as wide as the type stops the program, and the
+    // count is cut to the width when a program asks for that by name.
     let wide8: u8 = 200
-    if wide8 << 9 != 0 || wide8 >> 9 != 0 {
+    if wide8 << 7 != 0 || wide8 >> 7 != 1 {
         return 33
     }
     let signed8: i8 = 0 - 8
-    if signed8 >> 9 != 0 - 1 || signed8 >> 2 != 0 - 2 {
+    if signed8 >> 7 != 0 - 1 || signed8 >> 2 != 0 - 2 {
         return 34
     }
     let one: i32 = 1
-    if one << 32 != 0 || one << 31 != i32(0 - 2147483647) - 1 {
+    if wrapping.shl(one, 32) != 1 || one << 31 != i32(0 - 2147483647) - 1 {
         return 35
     }
 
@@ -462,64 +468,58 @@ fn main() -> i32 {
     // doing these the way C does them signed is a machine whose answer is
     // undefined, and a build told to look says so.
     let highest: i64 = 9223372036854775807
-    if highest + 1 != -9223372036854775807 - 1 {
+    if wrapping.add(highest, 1) != -9223372036854775807 - 1 {
         return 60
     }
-    if highest * 3 != highest - 2 {
+    if wrapping.mul(highest, 3) != highest - 2 {
         return 61
     }
     let smallest: i64 = -9223372036854775807 - 1
-    if -smallest != smallest {
+    if wrapping.neg(smallest) != smallest {
         return 62
     }
     let ones: u64 = 18446744073709551615
-    if ones * ones != 1 {
+    if wrapping.mul(ones, ones) != 1 {
         return 63
     }
 
     // And the two of them against each other: the same expression folded and
     // run has to be the same number.
-    if asRun(HIGHEST) * 3 != OVER {
+    if asRun(HIGHEST) / 3 * 3 != OVER {
         return 64
     }
-    if asRun(HIGHEST) + 1 != PAST {
+    if asRun(SMALLEST) + 1 != PAST {
         return 65
     }
-    if -asRun(SMALLEST) != FLIPPED {
+    if -(asRun(SMALLEST) + 1) != FLIPPED || FLIPPED != HIGHEST {
         return 66
     }
     if asRun(HIGHEST) << 3 != SHIFTED {
         return 67
     }
-    // The two ends of the whole numbers worked out twice. The least number
-    // over minus one is one past the top of the width, so it wraps to itself
-    // and leaves nought -- the same sentence the run-time check above makes
-    // about an `i32`, made here about the width where C traps rather than
-    // wrapping.
-    if FLIPPED_OVER != SMALLEST || asRun(SMALLEST) / -1 != FLIPPED_OVER {
-        return 88
-    }
+    // The two ends of the whole numbers worked out twice. What the least
+    // number over minus one leaves over is nought, at the width where C traps.
     if LEFT_OF_FLIPPED != 0 || asRun(SMALLEST) % -1 != LEFT_OF_FLIPPED {
         return 89
     }
-    // And a count past the width, which leaves nothing of an unsigned number
-    // and nothing but the sign of a signed one.
-    if SHIFTED_OUT != 0 || asRun(HIGHEST) << 64 != SHIFTED_OUT {
+    // And a count one below the width, which leaves the top bit of an
+    // unsigned number and nothing but the sign of a signed one.
+    if SHIFTED_OUT != SMALLEST || asRun(HIGHEST) << 63 != SHIFTED_OUT {
         return 90
     }
-    if SIGN_LEFT != 0 - 1 || asRun(SMALLEST) >> 64 != SIGN_LEFT {
+    if SIGN_LEFT != 0 - 1 || asRun(SMALLEST) >> 63 != SIGN_LEFT {
         return 91
     }
-    if NOTHING_LEFT != 0 || asRun(HIGHEST) >> 100 != NOTHING_LEFT {
+    if NOTHING_LEFT != 0 || asRun(HIGHEST) >> 63 != NOTHING_LEFT {
         return 92
     }
-    if WIDE_SHIFTED != 0 || asRunWide(WIDEST) >> 64 != WIDE_SHIFTED {
+    if WIDE_SHIFTED != 1 || asRunWide(WIDEST) >> 63 != WIDE_SHIFTED {
         return 93
     }
-    if asRunNarrow(NARROW) * 3 != NARROWED {
+    if asRunNarrow(NARROW) / 3 != NARROWED {
         return 68
     }
-    if i32(asRun(HIGHEST)) != CUT || u8(asRun(HIGHEST)) != BYTE {
+    if i32(asRun(HIGHEST) >> 33) != CUT || u8(asRun(HIGHEST) >> 56) != BYTE {
         return 69
     }
     if f32(realAsRun(1.0 / 3.0)) != ROUNDED {
@@ -614,7 +614,9 @@ fn main() -> i32 {
                         (if place == 0 -> "0" else -> "9{nines(place - 1)}") {
             return 89
         }
-        power = power * 10
+        if place < 18 {
+            power = power * 10
+        }
         noughts = "{noughts}0"
     }
     // An element weighed against a constant in each of the six ways, which is
@@ -680,7 +682,7 @@ fn main() -> i32 {
         return 107
     }
 
-    io.print("every width wraps at its own end, and {NARROW} is one of them")
+    io.print("every width stops at its own end, and {NARROW} is one of them")
     return 0
 }
 

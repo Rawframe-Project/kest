@@ -36,7 +36,7 @@ Every build makes them, in `out/<preset>/examples`.
 | stores and references | `quests`, `registry`, `holding`, `lookup`, `settlement` |
 | enums, flags, optionals | `state`, `flags`, `tree`, `lookup` |
 | text | `words`, `pieces`, `parse`, `scan`, `lines`, `locale` |
-| numbers and determinism | `numbers`, `determinism`, `vectors`, `chance`, `ordering` |
+| numbers and determinism | `numbers`, `wrapped`, `determinism`, `vectors`, `chance`, `ordering` |
 | functions | `shapes`, `boxes`, `methods`, `blocks`, `carried`, `chores`, `records` |
 | memory | `grow`, `queue`, `churn`, `borrow` |
 | saving and reloading | `saving`, `records`, `held` |

@@ -90,14 +90,14 @@ Inside a body, a `let` or a parameter may reuse the name of something the file d
 
 A whole-number literal is an `i32` unless the place it goes wants another width, and a literal with a point is an `f32` unless an `f64` is wanted. A literal that does not fit where it is written is an error: `let x: u8 = 300`.
 
-Nothing converts on its own. Naming a type converts: `f32(n)`, `i32(x)`, `u8(300)`. The rules are the same while compiling and while running:
+Nothing converts on its own. Naming a type converts: `f32(n)`, `i32(x)`, `u8(n)`. The rules are the same while compiling and while running:
 
-- Whole numbers wrap at their width, in both directions. Narrowing keeps the low bits, so `u8(300)` is 44.
+- A whole number that does not fit its width stops the program with `K0671`, in both directions: `+`, `-`, `*` and unary `-` past either end, and a conversion to a type that cannot hold the number, so `u8(300)` and `u32(-1)` stop. A constant that does not fit is refused before the program runs. A program that means to wrap says so with [`std.wrapping`](standard-library.md#stdwrapping): `wrapping.add(x, 1)`, and `wrapping.toU8(i64(300))` is 44.
 - A float converted to a whole number truncates toward zero and stops at the ends of the range; a float that is not a number converts to 0.
 - `/` truncates toward zero, and `%` takes the sign of the left side, for floats too: `-7.5 % 2.0` is `-1.5`.
 - Dividing a whole number by zero stops the program. Dividing a float by zero gives an infinity, or `nan` for `0.0 / 0.0`, as IEEE 754 says.
-- The smallest number of a width divided by -1 is itself, and its remainder is 0.
-- A shift count at or past the width shifts everything out: `1 << 64` on an `i64` is 0 and `-8 >> 64` is -1. A negative count is an error.
+- The smallest number of a width divided by -1 does not fit, and stops the program; its remainder is 0.
+- A shift moves bits out of the width, and they are gone: `1 << 63` on an `i64` is the smallest `i64`. A count as wide as the type or wider stops the program with `K0604`, and so does a negative one.
 
 ```kest
 module widths
@@ -107,7 +107,7 @@ import std.io
 fn main() -> i32 {
     let n = 7
     let half = f32(n) / 2.0
-    let small = u8(300)
+    let small = u8(n * 30)
     let wide: i64 = 5000000000
     let cut = i32(-2.9)
     io.print("{half} {small} {wide} {cut} {-7 % 3}")
@@ -116,7 +116,7 @@ fn main() -> i32 {
 ```
 
 ```text
-3.5 44 5000000000 -2 -1
+3.5 210 5000000000 -2 -1
 ```
 
 `bits(x)` is a float's bits as a `u32` or `u64`, and `float(b)` turns them back; neither rounds. `f32` and `f64` are separate types and an `f32` operation rounds to `f32` at every step.

@@ -645,11 +645,29 @@ WRITTEN_BY_A_DEBUGGER = {"stop"}
 # each kind of contract in the machine, and `check-c.sh` in C, and both hold
 # the line it says.
 RUN_BY_A_BROKEN_CONTRACT = {"broken"}
+# And whole-number `+`, `-` and `*` on their own, which only a build with the
+# fusions off writes: with them on, each arrives fused with the cut that asks
+# whether it fit. The gate runs every example under `KEST_PLAIN` and holds it
+# to the same output, which is where these are seen to work, so what is asked
+# here is that the examples written that way still write them.
+WRITTEN_WITH_THE_FUSIONS_OFF = {"add.i", "sub.i", "mul.i"}
+plain = set()
+for path in sorted(glob.glob('examples/*.kest')):
+    ran = subprocess.run([os.path.join(BUILD_DIR, 'kest'), 'emit', path],
+                         capture_output=True, text=True,
+                         stdin=subprocess.DEVNULL,
+                         env=dict(os.environ, KEST_PLAIN='1'))
+    for line in ran.stdout.splitlines():
+        found = re.match(r'\s+\d{4,}  (\S+)', line)
+        if found is not None:
+            plain.add(found.group(1))
 
 for name in instructions:
     if name in WRITTEN_BY_A_DEBUGGER:
         continue
     if name in RUN_BY_A_BROKEN_CONTRACT and name in emitted:
+        continue
+    if name in WRITTEN_WITH_THE_FUSIONS_OFF and name in plain:
         continue
     if name not in emitted:
         print("src/value.h: nothing emits `%s`, so no example has run it"

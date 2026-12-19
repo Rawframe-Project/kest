@@ -50,10 +50,9 @@ fn max(a: f64, b: f64) -> f64 no.alloc no.host deterministic {
 }
 
 // The smallest `i32` is one further out than the largest, so its distance from
-// nought is not an `i32` and `abs` of it is itself: negating it wraps, which is
-// what arithmetic does at the end of a width. Nothing here refuses
-// it, because a value that wraps is what its type says happens; a program that
-// cannot have that answer holds the value away from the edge before asking.
+// nought is not an `i32`, and `abs` of it stops the program as negating it
+// does. A program that can be handed that number holds it away from the edge
+// before asking, or widens it first.
 fn abs(value: i32) -> i32 no.alloc no.host deterministic {
     return if value < 0 -> 0 - value else -> value
 }

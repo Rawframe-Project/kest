@@ -603,6 +603,60 @@ static uint8_t compares(uint16_t operation, const KestType *type) {
     return 0;
 }
 
+// The cut to a width after arithmetic, taken into the arithmetic where it
+// can be. `whole` is arithmetic at the width of a slot, where there is
+// nothing to cut and the cut is the operation itself, the one place its
+// overflow can be seen: it is taken in whether or not the fusions are on.
+static void cut_to(Lower *lower, uint16_t scalar, KestSpan span, bool whole) {
+    uint8_t does = KEST_OP_NARROW;
+    if ((whole || fusing()) && (scalar & KEST_NARROW_FROM_U64) == 0 &&
+        lower->last_at + 1 == lower->chunk->code_count &&
+        lower->last_at >= lower->pointed_at) {
+        does = fused_with_narrow(lower->last_op);
+        if (does != KEST_OP_NARROW) {
+            take_back(lower);
+            if (!fusing()) {
+                emit(lower, does, span);
+                emit_u16(lower, scalar, span);
+                return;
+            }
+            // And the constant the arithmetic had for its right side, of
+            // a local or of what is on the stack.
+            uint16_t slot = 0;
+            uint16_t which = 0;
+            if (local_and_constant_before(lower, &slot, &which)) {
+                if (lower->chunk->fused_slots < 2) {
+                    lower->chunk->fused_slots = 2;
+                }
+                take_back(lower);
+                emit(lower, by_a_constant(does, true), span);
+                emit_u16(lower, scalar, span);
+                emit_u16(lower, slot, span);
+                emit_u16(lower, which, span);
+                return;
+            }
+            if (one_operand_before(lower, KEST_OP_CONST, &which)) {
+                if (lower->chunk->fused_slots < 1) {
+                    lower->chunk->fused_slots = 1;
+                }
+                take_back(lower);
+                emit(lower, by_a_constant(does, false), span);
+                emit_u16(lower, scalar, span);
+                emit_u16(lower, which, span);
+                return;
+            }
+        }
+    }
+    if (whole && does == KEST_OP_NARROW) {
+        fault(lower, span,
+              "a whole number's arithmetic with nothing to ask "
+              "whether it fits");
+        return;
+    }
+    emit(lower, does, span);
+    emit_u16(lower, scalar, span);
+}
+
 // The arithmetic for an operation and what it is on. Which of the three
 // families it belongs to is the type's to say, which is why the body carries
 // one addition and this carries three.
@@ -837,7 +891,8 @@ static bool local_and_constant_before(const Lower *lower, uint16_t *slot,
 // them out by hand was 8.8 per cent.
 //
 // What a carried body may hold is what cannot be refused, loop or call:
-// arithmetic that wraps, comparisons, constants, locals and jumps forward.
+// arithmetic that cannot overflow, comparisons, constants, locals and jumps
+// forward: a whole number cut to its width can, and is not one of them.
 // Nothing in one can stop the program, so no refusal is ever said from inside
 // a body that is not standing in a frame of its own, and nothing in one
 // spends a step of a budget, so what a budget bounds is what it bounded less
@@ -853,6 +908,7 @@ static const struct {
     Operand operands[3];
 } CARRIED[] = {
     {KEST_OP_CONST, {A_CONSTANT}},
+    {KEST_OP_WRAP, {A_NUMBER}},
     {KEST_OP_CONST_RUN, {A_CONSTANT, A_NUMBER}},
     {KEST_OP_LOAD, {A_SLOT}},
     {KEST_OP_STORE, {A_SLOT}},
@@ -861,24 +917,10 @@ static const struct {
     {KEST_OP_LOAD2, {A_SLOT, A_SLOT}},
     {KEST_OP_LOADK, {A_SLOT, A_CONSTANT}},
     {KEST_OP_STORE_K, {A_SLOT, A_CONSTANT}},
-    {KEST_OP_ADD_K_SELF, {A_NUMBER, A_SLOT, A_CONSTANT}},
-    {KEST_OP_SUB_K_SELF, {A_NUMBER, A_SLOT, A_CONSTANT}},
-    {KEST_OP_ADD_I_NARROW_TO, {A_NUMBER, A_SLOT}},
-    {KEST_OP_SUB_I_NARROW_TO, {A_NUMBER, A_SLOT}},
     {KEST_OP_ADD_F_TO, {A_SLOT}},
     {KEST_OP_ADD_F_LL, {A_SLOT, A_SLOT, A_SLOT}},
     {KEST_OP_SUB_F_LL, {A_SLOT, A_SLOT, A_SLOT}},
     {KEST_OP_SUB_F_TO, {A_SLOT}},
-    {KEST_OP_NARROW, {A_NUMBER}},
-    {KEST_OP_ADD_I_NARROW, {A_NUMBER}},
-    {KEST_OP_SUB_I_NARROW, {A_NUMBER}},
-    {KEST_OP_MUL_I_NARROW, {A_NUMBER}},
-    {KEST_OP_ADD_I_NARROW_C, {A_NUMBER, A_CONSTANT}},
-    {KEST_OP_SUB_I_NARROW_C, {A_NUMBER, A_CONSTANT}},
-    {KEST_OP_MUL_I_NARROW_C, {A_NUMBER, A_CONSTANT}},
-    {KEST_OP_ADD_I_NARROW_K, {A_NUMBER, A_SLOT, A_CONSTANT}},
-    {KEST_OP_SUB_I_NARROW_K, {A_NUMBER, A_SLOT, A_CONSTANT}},
-    {KEST_OP_MUL_I_NARROW_K, {A_NUMBER, A_SLOT, A_CONSTANT}},
     {KEST_OP_ROTATE, {A_NUMBER}},
     {KEST_OP_POPN, {A_NUMBER}},
     {KEST_OP_POP, {NO_OPERAND}},
@@ -1749,47 +1791,43 @@ static void lower_op(Lower *lower, uint32_t index, const KestIrOp *op) {
                 return;
             }
         }
-        emit(lower, does, span);
-        return;
-    }
-    case KEST_IR_NARROW: {
-        uint8_t does = KEST_OP_NARROW;
-        if (fusing() && lower->last_at + 1 == lower->chunk->code_count &&
-            lower->last_at >= lower->pointed_at) {
-            does = fused_with_narrow(lower->last_op);
-            if (does != KEST_OP_NARROW) {
-                take_back(lower);
-                // And the constant the arithmetic had for its right side, of
-                // a local or of what is on the stack.
-                uint16_t slot = 0;
-                uint16_t which = 0;
-                if (local_and_constant_before(lower, &slot, &which)) {
-                    if (lower->chunk->fused_slots < 2) {
-                        lower->chunk->fused_slots = 2;
-                    }
-                    take_back(lower);
-                    emit(lower, by_a_constant(does, true), span);
-                    emit_u16(lower, op->imm[0], span);
-                    emit_u16(lower, slot, span);
-                    emit_u16(lower, which, span);
-                    return;
-                }
-                if (one_operand_before(lower, KEST_OP_CONST, &which)) {
-                    if (lower->chunk->fused_slots < 1) {
-                        lower->chunk->fused_slots = 1;
-                    }
-                    take_back(lower);
-                    emit(lower, by_a_constant(does, false), span);
-                    emit_u16(lower, op->imm[0], span);
-                    emit_u16(lower, which, span);
-                    return;
-                }
+        // A shift says the width it shifts within, which is as far as it
+        // may go.
+        if (does == KEST_OP_SHL || does == KEST_OP_SHR_I ||
+            does == KEST_OP_SHR_U) {
+            emit(lower, does, span);
+            emit_u16(lower, kest_scalar_of(op->type), span);
+            return;
+        }
+        // A whole number as wide as a slot has no cut after it to see an
+        // overflow in, so its arithmetic is written as the cut at its own
+        // width, which works it out and asks.
+        if (op->type != NULL && op->type->tag == KEST_T_INT &&
+            op->type->width == 64) {
+            uint16_t whole = kest_scalar_of(op->type);
+            if (does == KEST_OP_NEG_I) {
+                emit(lower, KEST_OP_NEG_I_NARROW, span);
+                emit_u16(lower, whole, span);
+                return;
+            }
+            if (does == KEST_OP_ADD_I || does == KEST_OP_SUB_I ||
+                does == KEST_OP_MUL_I) {
+                emit(lower, does, span);
+                cut_to(lower, whole, span, true);
+                return;
             }
         }
         emit(lower, does, span);
-        emit_u16(lower, op->imm[0], span);
         return;
     }
+    case KEST_IR_NARROW:
+        if (op->imm[1] != 0) {
+            emit(lower, KEST_OP_WRAP, span);
+            emit_u16(lower, op->imm[0], span);
+            return;
+        }
+        cut_to(lower, op->imm[0], span, false);
+        return;
     case KEST_IR_IN_RUN:
         emit(lower, KEST_OP_IN_RUN, span);
         emit_u16(lower, op->imm[0], span);

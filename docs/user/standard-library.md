@@ -16,6 +16,7 @@ Importing a module compiles all of it and asks the host for every door it declar
 | `std.sort` | `by`, `byWith`, `ascending`, `descending` |
 | `std.random` | `Source`, a seeded generator: `from`, `next`, `number`, `below`, `between`, `fraction`, `chance`, `one`, `shuffle` |
 | `std.hash` | `start` and `join`, to fold several hashes into one |
+| `std.wrapping` | `add`, `sub`, `mul`, `neg`, `div`, `shl` and `shr` that wrap at their width, and `toI8` to `toU64`, conversions that keep the low bits |
 | `std.bytes` | numbers, truths and text written into and read out of `[u8]`, for saves and records |
 | `std.os` | `read`, `write` and `exists` for files, `argCount`, `arg` and `args`, `now` and `millisBetween`, all through host doors |
 | `std.fdlibm` | the algorithms `std.math` computes sines, cosines, arctangents and powers with |
@@ -24,7 +25,7 @@ Most functions promise `no.alloc no.host deterministic` where they can; `kest ch
 
 ## Notes by module
 
-**`std.math`.** Every function comes in both widths a program works in (`f32` and `f64`, `i32` and `i64`). `asin` and `acos` answer `none` outside -1 to 1. `sqrt` of a negative and `0.0 / 0.0` give `nan`, and a value too large to hold gives an infinity; `math.isNumber(x)` is the test for a value a program can go on with, since `nan` is not equal to itself. `abs` of the smallest `i32` is itself, because negating it wraps. `sqrt`, `floor` and `ceil` are host doors; the rest is Kest, which is what makes them [deterministic](determinism.md).
+**`std.math`.** Every function comes in both widths a program works in (`f32` and `f64`, `i32` and `i64`). `asin` and `acos` answer `none` outside -1 to 1. `sqrt` of a negative and `0.0 / 0.0` give `nan`, and a value too large to hold gives an infinity; `math.isNumber(x)` is the test for a value a program can go on with, since `nan` is not equal to itself. `abs` of the smallest `i32` does not fit an `i32`, and stops the program as negating it does. `sqrt`, `floor` and `ceil` are host doors; the rest is Kest, which is what makes them [deterministic](determinism.md).
 
 **`std.vec`.** `length`, `distance` and `direction` scale by the largest component before squaring, so they work for any vector whose answer fits an `f32`. `lengthSquared`, `distanceSquared` and `dot` are plain arithmetic and overflow where the squares do; they are for comparing. `direction` answers `none` for a zero vector.
 
@@ -86,6 +87,28 @@ fn main() -> i32 {
 ```
 
 **`std.hash`.** `hash(x)` covers a whole value. To hash some fields of a struct, fold them: `hash.join(hash.join(hash.start, hash(item.id)), hash(item.price))`. Folding with `std.hash` makes two programs that fold the same fields agree.
+
+**`std.wrapping`.** What the operators do when a program means the answer to wrap: a hash, a generator, a checksum, or reading a number's bits. Each answer is the true one cut to the width in two's complement, which is what C's unsigned arithmetic gives, and every function comes for each of the eight whole-number types and keeps every promise. A conversion takes an `i64`, a `u64` or an `i32`; a narrower number widens into one of those without losing anything, so `wrapping.toU8(i64(x))` cuts any whole number to a byte, and `wrapping.toU64(i64(-1))` is 18446744073709551615. `shl` and `shr` take the count less as many widths as it takes to be below one.
+
+```kest
+module checksum
+
+import std.io
+import std.wrapping
+
+fn main() -> i32 {
+    let sum: u32 = 4294967295
+    sum = wrapping.add(sum, 2)
+    let byte = wrapping.toU8(i64(300))
+    let least: i32 = -2147483647 - 1
+    io.print("{sum} {byte} {wrapping.neg(least)} {wrapping.mul(least, -1)}")
+    return 0
+}
+```
+
+```text
+1 44 -2147483648 -2147483648
+```
 
 **`std.bytes`.** Writes numbers low byte first at their own width, floats as their bits, and text with its length, so what is written reads back as exactly itself. A `Reader` reads in order; reading past the end answers zero and marks the reader `short`, so a load reads everything and checks once at the end.
 

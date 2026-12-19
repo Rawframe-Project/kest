@@ -3,6 +3,7 @@
 module test.regress.narrowing
 
 import std.text
+import std.wrapping
 
 // A remainder keeps `narrow` a call, so what is put in its frame is asked
 // about where the frame changes hands.
@@ -12,5 +13,5 @@ fn narrow(n: i8) -> i32 {
 
 fn main() -> i32 {
     let wide = len(text.repeat("a", 300))
-    return narrow(i8(wide)) - 44
+    return narrow(wrapping.toI8(i64(wide))) - 44
 }

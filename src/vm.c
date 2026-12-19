@@ -4292,9 +4292,11 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_BITS_F32] = &&thread_KEST_OP_BITS_F32,
         [KEST_OP_F2I] = &&thread_KEST_OP_F2I,
         [KEST_OP_NARROW] = &&thread_KEST_OP_NARROW,
+        [KEST_OP_WRAP] = &&thread_KEST_OP_WRAP,
         [KEST_OP_ADD_I_NARROW] = &&thread_KEST_OP_ADD_I_NARROW,
         [KEST_OP_SUB_I_NARROW] = &&thread_KEST_OP_SUB_I_NARROW,
         [KEST_OP_MUL_I_NARROW] = &&thread_KEST_OP_MUL_I_NARROW,
+        [KEST_OP_NEG_I_NARROW] = &&thread_KEST_OP_NEG_I_NARROW,
         [KEST_OP_ADD_I_NARROW_TO] = &&thread_KEST_OP_ADD_I_NARROW_TO,
         [KEST_OP_STORE_K] = &&thread_KEST_OP_STORE_K,
         [KEST_OP_ADD_K_SELF] = &&thread_KEST_OP_ADD_K_SELF,
@@ -5986,6 +5988,27 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         fail(vmp, frame, instruction, "K0601", "division by zero");            \
         return false;                                                          \
     } while (0)
+// And what every whole number that overflows its width says, which names the
+// width and not the operation: a cut that arrived on its own after the
+// arithmetic, with the fusions off, says the same as the two fused.
+#define OVERFLOWED(KIND)                                                       \
+    do {                                                                       \
+        fail(vmp, frame, instruction, "K0671", "this does not fit in `%s`",    \
+             kest_scalar_name((uint8_t)((KIND) & 0xffu)));                     \
+        return false;                                                          \
+    } while (0)
+#define ARITH_FITS(ARITH)                                                      \
+    do {                                                                       \
+        KestValue right = *--top;                                              \
+        KestValue left = *--top;                                               \
+        uint16_t kind = READ_U16();                                            \
+        int64_t made = 0;                                                      \
+        if (!kest_arith_fits(kind, (ARITH), left.integer, right.integer,       \
+                             &made)) {                                         \
+            OVERFLOWED(kind);                                                  \
+        }                                                                      \
+        (top++)->integer = made;                                               \
+    } while (0)
         case KEST_OP_DIV_I:
             THREADED(KEST_OP_DIV_I)
         case KEST_OP_MOD_I:
@@ -5996,11 +6019,14 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     BY_NOUGHT();
                 }
                 // The one pair of operands whose quotient does not fit, which
-                // on most machines traps rather than wrapping.
+                // only an `i64` can hold: a narrower number is never this
+                // far down. The remainder fits, and is nought.
                 if (left.integer == INT64_MIN && right.integer == -1) {
-                    (top++)->integer =
-                        instruction[0] == KEST_OP_DIV_I ? INT64_MIN : 0;
-                    break;
+                    if (instruction[0] == KEST_OP_DIV_I) {
+                        OVERFLOWED(KEST_L_I64);
+                    }
+                    (top++)->integer = 0;
+                    NEXT;
                 }
                 (top++)->integer = divided(left.integer, right.integer,
                                            instruction[0] == KEST_OP_DIV_I);
@@ -6023,12 +6049,21 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         if (right == 0) {                                                      \
             BY_NOUGHT();                                                       \
         }                                                                      \
+        if ((QUOTIENT) && left == INT64_MIN && right == -1) {                  \
+            OVERFLOWED(KEST_L_I64);                                            \
+        }                                                                      \
         (top++)->integer = left == INT64_MIN && right == -1                    \
-                               ? ((QUOTIENT) ? INT64_MIN : 0)                  \
+                               ? 0                                             \
                                : divided(left, right, (QUOTIENT));             \
     } while (0)
-#define CUT(KIND, MADE)                                                        \
-    ((top++)->integer = kest_narrow_to((KIND), (int64_t)(MADE)))
+#define CUT(KIND, ARITH)                                                       \
+    do {                                                                       \
+        int64_t made = 0;                                                      \
+        if (!kest_arith_fits((KIND), (ARITH), left, right, &made)) {           \
+            OVERFLOWED(KIND);                                                  \
+        }                                                                      \
+        (top++)->integer = made;                                               \
+    } while (0)
         case KEST_OP_MOD_I_C:
             THREADED(KEST_OP_MOD_I_C)
             BY_CONSTANT((--top)->integer, DIVIDED(false));
@@ -6056,22 +6091,19 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         case KEST_OP_ADD_I_NARROW_C:
             THREADED(KEST_OP_ADD_I_NARROW_C) {
                 uint16_t kind = READ_U16();
-                BY_CONSTANT((--top)->integer,
-                            CUT(kind, (uint64_t)left + (uint64_t)right));
+                BY_CONSTANT((--top)->integer, CUT(kind, KEST_ARITH_ADD));
                 NEXT;
             }
         case KEST_OP_SUB_I_NARROW_C:
             THREADED(KEST_OP_SUB_I_NARROW_C) {
                 uint16_t kind = READ_U16();
-                BY_CONSTANT((--top)->integer,
-                            CUT(kind, (uint64_t)left - (uint64_t)right));
+                BY_CONSTANT((--top)->integer, CUT(kind, KEST_ARITH_SUB));
                 NEXT;
             }
         case KEST_OP_MUL_I_NARROW_C:
             THREADED(KEST_OP_MUL_I_NARROW_C) {
                 uint16_t kind = READ_U16();
-                BY_CONSTANT((--top)->integer,
-                            CUT(kind, (uint64_t)left * (uint64_t)right));
+                BY_CONSTANT((--top)->integer, CUT(kind, KEST_ARITH_MUL));
                 NEXT;
             }
         case KEST_OP_ADD_I_NARROW_K:
@@ -6080,8 +6112,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t slot = READ_U16();
                 OWN_SLOT(slot);
                 MOVED(moved_loaded, sizeof(KestValue));
-                BY_CONSTANT(mine[slot].integer,
-                            CUT(kind, (uint64_t)left + (uint64_t)right));
+                BY_CONSTANT(mine[slot].integer, CUT(kind, KEST_ARITH_ADD));
                 NEXT;
             }
         case KEST_OP_SUB_I_NARROW_K:
@@ -6090,8 +6121,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t slot = READ_U16();
                 OWN_SLOT(slot);
                 MOVED(moved_loaded, sizeof(KestValue));
-                BY_CONSTANT(mine[slot].integer,
-                            CUT(kind, (uint64_t)left - (uint64_t)right));
+                BY_CONSTANT(mine[slot].integer, CUT(kind, KEST_ARITH_SUB));
                 NEXT;
             }
         case KEST_OP_MUL_I_NARROW_K:
@@ -6100,8 +6130,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t slot = READ_U16();
                 OWN_SLOT(slot);
                 MOVED(moved_loaded, sizeof(KestValue));
-                BY_CONSTANT(mine[slot].integer,
-                            CUT(kind, (uint64_t)left * (uint64_t)right));
+                BY_CONSTANT(mine[slot].integer, CUT(kind, KEST_ARITH_MUL));
                 NEXT;
             }
 #undef BY_CONSTANT
@@ -6141,48 +6170,46 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_NOT_I)
             top[-1].integer = ~top[-1].integer;
             NEXT;
-        // A shift is done in a slot and narrowed after, the same way every
-        // other arithmetic is. A count past the width of the slot has
-        // no meaning in C, so it is answered here rather than left to the
-        // machine: everything shifts out.
+            // A shift is done in a slot and narrowed after, the same way every
+            // other arithmetic is, and what it moves out of the width is meant
+            // to go. A count is below the width of the type: one as wide or
+            // wider shifts out everything the number was, which is a mistake
+            // far more often than it is meant.
+#define SHIFT_COUNT()                                                          \
+    int64_t by = (--top)->integer;                                             \
+    uint16_t kind = READ_U16();                                                \
+    if (by < 0) {                                                              \
+        fail(vmp, frame, instruction, "K0604",                                 \
+             "a shift of %lld is not a count", (long long)by);                 \
+        return false;                                                          \
+    }                                                                          \
+    if (by >= kest_scalar_bits(kind)) {                                        \
+        fail(vmp, frame, instruction, "K0604",                                 \
+             "a shift of %lld is past the width of `%s`", (long long)by,       \
+             kest_scalar_name((uint8_t)kind));                                 \
+        return false;                                                          \
+    }
         case KEST_OP_SHL:
             THREADED(KEST_OP_SHL) {
-                int64_t by = (--top)->integer;
-                if (by < 0) {
-                    fail(vmp, frame, instruction, "K0604",
-                         "a shift of %lld is not a count", (long long)by);
-                    return false;
-                }
-                top[-1].integer =
-                    by >= 64 ? 0 : (int64_t)((uint64_t)top[-1].integer << by);
+                SHIFT_COUNT();
+                top[-1].integer = (int64_t)((uint64_t)top[-1].integer << by);
                 NEXT;
             }
         case KEST_OP_SHR_I:
             THREADED(KEST_OP_SHR_I) {
-                int64_t by = (--top)->integer;
-                if (by < 0) {
-                    fail(vmp, frame, instruction, "K0604",
-                         "a shift of %lld is not a count", (long long)by);
-                    return false;
-                }
+                SHIFT_COUNT();
                 // Signed, so the sign is what shifts in and a negative number
-                // stays negative however far it goes.
-                int64_t value = top[-1].integer;
-                top[-1].integer = by >= 64 ? (value < 0 ? -1 : 0) : value >> by;
+                // stays negative.
+                top[-1].integer = top[-1].integer >> by;
                 NEXT;
             }
         case KEST_OP_SHR_U:
             THREADED(KEST_OP_SHR_U) {
-                int64_t by = (--top)->integer;
-                if (by < 0) {
-                    fail(vmp, frame, instruction, "K0604",
-                         "a shift of %lld is not a count", (long long)by);
-                    return false;
-                }
-                uint64_t value = (uint64_t)top[-1].integer;
-                top[-1].integer = by >= 64 ? 0 : (int64_t)(value >> by);
+                SHIFT_COUNT();
+                top[-1].integer = (int64_t)((uint64_t)top[-1].integer >> by);
                 NEXT;
             }
+#undef SHIFT_COUNT
         case KEST_OP_NEG_I:
             THREADED(KEST_OP_NEG_I)
             // The smallest number negated is itself, which is what wrapping
@@ -6236,35 +6263,57 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             top[-1].integer = kest_real_to_int(READ_U16(), top[-1].real);
             NEXT;
         case KEST_OP_NARROW:
-            THREADED(KEST_OP_NARROW)
-            // Every integer in a slot is kept at its declared width, sign
-            // extended or zero extended, so a comparison and a division do not
-            // each need to know how wide it is.
+            THREADED(KEST_OP_NARROW) {
+                // Every integer in a slot is kept at its declared width, sign
+                // extended or zero extended, so a comparison and a division do
+                // not each need to know how wide it is. A number the width
+                // does not hold is not cut to one it does: it overflowed.
+                uint16_t kind = READ_U16();
+                if (!kest_narrow_fits(kind, top[-1].integer)) {
+                    OVERFLOWED(kind);
+                }
+                NEXT;
+            }
+
+        // The cut where what is past the width is meant to go: the bits a
+        // shift moved out, and the one quotient that is defined to wrap.
+        case KEST_OP_WRAP:
+            THREADED(KEST_OP_WRAP)
             top[-1].integer = kest_narrow_to(READ_U16(), top[-1].integer);
             NEXT;
 
         // The same cut, arriving with the arithmetic that needed it. Written
         // out rather than falling through a shared macro because the whole
         // point of them is that there is one dispatch and one read of the
-        // width between the operands and the answer.
+        // width between the operands and the answer. At the two widths of a
+        // slot these are the arithmetic itself, and there it is the
+        // arithmetic that overflows rather than the cut.
         case KEST_OP_ADD_I_NARROW:
             THREADED(KEST_OP_ADD_I_NARROW)
-            BINARY_I(integer, (int64_t)((uint64_t)left.integer +
-                                        (uint64_t)right.integer));
-            top[-1].integer = kest_narrow_to(READ_U16(), top[-1].integer);
+            ARITH_FITS(KEST_ARITH_ADD);
             NEXT;
         case KEST_OP_SUB_I_NARROW:
             THREADED(KEST_OP_SUB_I_NARROW)
-            BINARY_I(integer, (int64_t)((uint64_t)left.integer -
-                                        (uint64_t)right.integer));
-            top[-1].integer = kest_narrow_to(READ_U16(), top[-1].integer);
+            ARITH_FITS(KEST_ARITH_SUB);
             NEXT;
         case KEST_OP_MUL_I_NARROW:
             THREADED(KEST_OP_MUL_I_NARROW)
-            BINARY_I(integer, (int64_t)((uint64_t)left.integer *
-                                        (uint64_t)right.integer));
-            top[-1].integer = kest_narrow_to(READ_U16(), top[-1].integer);
+            ARITH_FITS(KEST_ARITH_MUL);
             NEXT;
+        // Nought less a number, at its width, which is the one negation that
+        // can overflow and the only way to see it at sixty-four bits: the
+        // negation of the least `i64` is itself once it has happened.
+        case KEST_OP_NEG_I_NARROW:
+            THREADED(KEST_OP_NEG_I_NARROW) {
+                uint16_t kind = READ_U16();
+                int64_t made = 0;
+                if (!kest_arith_fits(kind, KEST_ARITH_SUB, 0, top[-1].integer,
+                                     &made)) {
+                    OVERFLOWED(kind);
+                }
+                top[-1].integer = made;
+                NEXT;
+            }
 
         // The same four with the store they were feeding taken in. What goes
         // is the push and the pop between them, which is a dependency through
@@ -6281,9 +6330,12 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 }
 #endif
                 MOVED(moved_stored, sizeof(KestValue));
-                mine[slot].integer =
-                    kest_narrow_to(kind, (int64_t)((uint64_t)left.integer +
-                                                   (uint64_t)right.integer));
+                int64_t made = 0;
+                if (!kest_arith_fits(kind, KEST_ARITH_ADD, left.integer,
+                                     right.integer, &made)) {
+                    OVERFLOWED(kind);
+                }
+                mine[slot].integer = made;
                 NEXT;
             }
         // A constant written into a local.
@@ -6314,12 +6366,15 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 MOVED(moved_loaded, sizeof(KestValue));
                 MOVED(moved_held, sizeof(KestValue));
                 MOVED(moved_stored, sizeof(KestValue));
-                uint64_t by = (uint64_t)constants[which].integer;
-                uint64_t was = (uint64_t)mine[slot].integer;
-                mine[slot].integer = kest_narrow_to(
-                    kind,
-                    (int64_t)(which_way == KEST_OP_ADD_K_SELF ? was + by
-                                                              : was - by));
+                int64_t made = 0;
+                if (!kest_arith_fits(
+                        kind,
+                        which_way == KEST_OP_ADD_K_SELF ? KEST_ARITH_ADD
+                                                        : KEST_ARITH_SUB,
+                        mine[slot].integer, constants[which].integer, &made)) {
+                    OVERFLOWED(kind);
+                }
+                mine[slot].integer = made;
                 NEXT;
             }
         case KEST_OP_SUB_I_NARROW_TO:
@@ -6334,9 +6389,12 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 }
 #endif
                 MOVED(moved_stored, sizeof(KestValue));
-                mine[slot].integer =
-                    kest_narrow_to(kind, (int64_t)((uint64_t)left.integer -
-                                                   (uint64_t)right.integer));
+                int64_t made = 0;
+                if (!kest_arith_fits(kind, KEST_ARITH_SUB, left.integer,
+                                     right.integer, &made)) {
+                    OVERFLOWED(kind);
+                }
+                mine[slot].integer = made;
                 NEXT;
             }
         case KEST_OP_ADD_F_TO:

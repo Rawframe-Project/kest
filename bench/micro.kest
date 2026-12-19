@@ -84,11 +84,15 @@ fn branchKnown(rounds: i32) -> i64 no.alloc no.host deterministic {
     return sum
 }
 
-// And one that goes either way, which is what a rule over data is.
+// And one that goes either way, which is what a rule over data is. The high
+// bits folded into the low ones are what keep it from repeating every few
+// rounds, which a branch predictor would learn; worked in `i64`, where a
+// product of an `i32` and this fits, rather than left to wrap.
 fn branchUnknown(rounds: i32) -> i64 no.alloc no.host deterministic {
     let sum: i64 = 0
     for i in 0..rounds {
-        if (i * 2654435 + i / 3) % 3 == 0 {
+        let mixed = i64(i) * 2654435761
+        if (mixed ^ (mixed >> 15)) % 3 == 0 {
             sum += 3
         } else {
             sum += 1

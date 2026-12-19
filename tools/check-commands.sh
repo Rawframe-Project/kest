@@ -4013,7 +4013,7 @@ fn used(t: text) -> i32 {
     if matches(t, 0, "ab") {
         seen += 0
     }
-    seen += i32(hash(t)) * 0
+    seen += i32(hash(t) >> 63) * 0
     if let held = get(s, r) {
         seen = held.n
     }
@@ -5137,6 +5137,11 @@ while IFS='|' read -r code command body words; do
 done <<'RUNNING'
 K0506|check|extern fn Host.now() -> i32 no.alloc\n\nfn main() -> i32 {\n    return 0\n}|no host is asked for it
 K0504|emit|const N: i32 = M + 1\nconst M: i32 = N + 1\n\nfn main() -> i32 {\n    return N\n}|`N` is not worked out where it is written
+K0504|emit|const BIG: i32 = 2147483647 + 1\n\nfn main() -> i32 {\n    return BIG\n}|this does not fit in `i32`
+K0504|emit|const LEAST: i64 = -9223372036854775807 - 1\nconst FLIPPED: i64 = LEAST / -1\n\nfn main() -> i32 {\n    return i32(FLIPPED % 7)\n}|this does not fit in `i64`
+K0504|emit|const BYTE: u8 = u8(300)\n\nfn main() -> i32 {\n    return i32(BYTE)\n}|this does not fit in `u8`
+K0504|emit|const GONE: i32 = 1 << 32\n\nfn main() -> i32 {\n    return GONE\n}|a shift as far as the width of its type or further
+K0504|emit|const LEAST: i8 = -128\nconst UP: i8 = -LEAST\n\nfn main() -> i32 {\n    return i32(UP)\n}|this does not fit in `i8`
 K0508|check|const N: i32 = 1\n\nfn main() -> i32 {\n    return 0\n}|nothing in this program reads
 K0509|check|struct P {\n    x: i32\n}\n\nfn main() -> i32 {\n    return 0\n}|nothing in this program names
 K0511|check|import std.sort\n\nfn main() -> i32 {\n    return 0\n}|nothing in this file writes
@@ -5177,6 +5182,11 @@ K0619|tick 2|fn onEvents(events: [i32], more: i32) -> i32 {\n    return len(even
 K0625|call wide 1|fn wide(n: i32) -> i32 {\n    return n\n}\n\nfn wide(word: text) -> i32 {\n    return len(word)\n}\n\nfn main() -> i32 {\n    return wide(1) + wide("") - 1\n}|more than one
 K0601|run|fn main() -> i32 {\n    let a: u32 = 1\n    let z: u32 = 0\n    return i32(a / z)\n}|division by zero
 K0604|run|fn main() -> i32 {\n    let by = 0 - 1\n    return 1 << by\n}|a shift of -1 is not a count
+K0604|run|fn main() -> i32 {\n    let by = 8\n    let v: u8 = 1\n    return i32(v << u8(by))\n}|a shift of 8 is past the width of `u8`
+K0671|run|fn main() -> i32 {\n    let n = 2147483647\n    return n + 1\n}|this does not fit in `i32`
+K0671|run|fn main() -> i32 {\n    let n = 300\n    return i32(u8(n))\n}|this does not fit in `u8`
+K0671|run|fn main() -> i32 {\n    let n: i64 = 9223372036854775807\n    return i32(n * 2 % 7)\n}|this does not fit in `i64`
+K0671|run|fn main() -> i32 {\n    let n: u64 = 1\n    return i32(n - 2)\n}|this does not fit in `u64`
 K0604|run|fn main() -> i32 {\n    let by = 0 - 1\n    let v: i64 = 8\n    return i32(v >> by)\n}|a shift of -1 is not a count
 K0604|run|fn main() -> i32 {\n    let by = 0 - 1\n    let v: u64 = 8\n    return i32(v >> by)\n}|a shift of -1 is not a count
 K0604|run|fn main() -> i32 {\n    let at = 5\n    return len(rest("ab", at))\n}|the rest from 5 is outside text of 2 bytes
@@ -9538,21 +9548,19 @@ what a frame of it costs and the same program with a body nothing reaches said \
     fi
 done
 
-# And the two ends of the whole numbers the machine has always answered. The
-# least number over minus one is one past the top of its width, so it wraps to
-# itself with nought left over; a shift of a count past the width leaves
-# nothing but the sign a signed shift keeps. Both are answers the reference
-# states, where the first could take the compiler down with a trap C is
-# entitled to and the second could be refused where it is written. Each program
-# comes back nought only if the folder worked the answer out and the machine
-# agreed with it.
+# And the two ends of the whole numbers the machine answers. The least number
+# over minus one has no quotient that fits, which is refused where it is
+# written (a row above), but what it leaves over is nought; a shift of a count
+# one below the width leaves the top bit going up and nothing but the sign
+# coming down. The first could take the compiler down with a trap C is
+# entitled to. Each program comes back nought only if the folder worked the
+# answer out and the machine agreed with it.
 cat > "$scratch"/marking/flipped.kest <<'KEST'
 const SMALLEST: i64 = -9223372036854775807 - 1
-const FLIPPED: i64 = SMALLEST / -1
 const LEFT: i64 = SMALLEST % -1
 
 fn main() -> i32 {
-    return i32(FLIPPED - SMALLEST) + i32(LEFT)
+    return i32(LEFT)
 }
 KEST
 "$kest" run "$scratch"/marking/flipped.kest >/dev/null 2>&1 </dev/null
@@ -9562,17 +9570,18 @@ if [ "$flipped" != 0 ]; then
 $flipped"
 fi
 cat > "$scratch"/marking/past.kest <<'KEST'
-const WIDE: i64 = 1 << 64
-const SIGNED: i64 = -1 >> 100
+const WIDE: i64 = 1 << 63
+const SIGNED: i64 = -1 >> 63
 
 fn main() -> i32 {
-    return i32(WIDE) - i32(SIGNED + 1)
+    return i32(WIDE >> 63) + 1 + i32(SIGNED + 1)
 }
 KEST
 "$kest" run "$scratch"/marking/past.kest >/dev/null 2>&1 </dev/null
 past=$?
 if [ "$past" != 0 ]; then
-    complain "check: a shift past the width in a constant answers $past"
+    complain "check: a shift to the end of the width in a constant answers \
+$past"
 fi
 
 # And the same words whichever way they are asked for, because a reader who

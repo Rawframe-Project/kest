@@ -1840,6 +1840,25 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         at_stack(walk, first, base);
         at_stack(walk, second, base);
         at_stack(walk, third, base + 1);
+        // A whole number as wide as a slot has no cut after it, so its
+        // arithmetic asks whether it overflowed, through the helpers at the
+        // top of the file.
+        if (op->type != NULL && op->type->tag == KEST_T_INT &&
+            op->type->width == 64 &&
+            (op->kind == KEST_IR_ADD || op->kind == KEST_IR_SUB ||
+             op->kind == KEST_IR_MUL)) {
+            say(c, out,
+                "    if (!kest_fits_%s_%s(%s.integer, %s.integer, "
+                "&%s.integer)) {\n"
+                "        return kest_native_stopped(rt, %u, \"K0671\",\n"
+                "            \"this does not fit in `%s`\");\n    }\n",
+                op->kind == KEST_IR_ADD   ? "add"
+                : op->kind == KEST_IR_SUB ? "sub"
+                                          : "mul",
+                op->type->is_signed ? "s" : "u", second, third, first,
+                op->span.offset, op->type->is_signed ? "i64" : "u64");
+            break;
+        }
         say(c, out, "    ");
         say(c, out, how, first, second, third);
         say(c, out, "\n");
@@ -1870,8 +1889,8 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             break;
         }
         // Dividing by nought stops the program where the machine stops it,
-        // and the one pair whose quotient does not fit answers what wrapping
-        // says rather than what the host's machine traps on.
+        // and so does the one pair whose quotient does not fit, which only
+        // an `i64` can hold; its remainder fits, and is nought.
         say(c, out, "    if (%s.integer == 0) {\n", third);
         say(c, out,
             "        return kest_native_stopped(rt, %u, \"K0601\",\n"
@@ -1883,12 +1902,19 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             say(c, out, "\n");
             break;
         }
+        if (op->kind == KEST_IR_DIV) {
+            say(c, out,
+                "    if (%s.integer == INT64_MIN && %s.integer == -1) {\n"
+                "        return kest_native_stopped(rt, %u, \"K0671\",\n"
+                "            \"this does not fit in `i64`\");\n    }\n"
+                "    %s.integer = %s.integer / %s.integer;\n",
+                second, third, op->span.offset, first, second, third);
+            break;
+        }
         say(c, out,
             "    %s.integer = (%s.integer == INT64_MIN && %s.integer == -1) ? "
-            "%s : (%s.integer %s "
-            "%s.integer);\n",
-            first, second, third, op->kind == KEST_IR_DIV ? "INT64_MIN" : "0",
-            second, op->kind == KEST_IR_DIV ? "/" : "%", third);
+            "0 : (%s.integer %% %s.integer);\n",
+            first, second, third, second, third);
         break;
     }
     case KEST_IR_NEG:
@@ -1908,8 +1934,20 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
                 kest_is_narrow(op->type) ? "(double)(float)" : "", second);
             break;
         }
-        // The smallest number negated is itself, which is what wrapping says
-        // and what negating it signed would leave undefined.
+        // At the width of a slot, nought less the number, which asks
+        // whether it overflowed: the least `i64` negated is itself, and
+        // every `u64` but nought has no negative to be.
+        if (op->type != NULL && op->type->tag == KEST_T_INT &&
+            op->type->width == 64) {
+            say(c, out,
+                "    if (!kest_fits_sub_%s(0, %s.integer, &%s.integer)) {\n"
+                "        return kest_native_stopped(rt, %u, \"K0671\",\n"
+                "            \"this does not fit in `%s`\");\n    }\n",
+                op->type->is_signed ? "s" : "u", second, first, op->span.offset,
+                op->type->is_signed ? "i64" : "u64");
+            break;
+        }
+        // Narrower than a slot, what is past the width is the cut's to see.
         say(c, out, "    %s.integer = (int64_t)(0 - (uint64_t)%s.integer);\n",
             first, second);
         break;
@@ -1936,29 +1974,35 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             "        return kest_native_stopped(rt, %u, \"K0604\", said);\n"
             "    }\n",
             third, op->span.offset);
-        // A count past the width of a slot has no meaning in C, so it is
-        // answered here rather than left to the machine: everything shifts
-        // out, and a signed number keeps its sign.
+        // And a count as wide as the type or wider, which the machine
+        // refuses with the same words.
+        uint16_t scalar = kest_scalar_of(op->type);
+        say(c, out, "    if (%s.integer >= %lld) {\n", third,
+            (long long)kest_scalar_bits(scalar));
+        say(c, out,
+            "        char said[96];\n"
+            "        snprintf(said, sizeof said, \"a shift of %%lld is past "
+            "the width of `%s`\",\n"
+            "                 (long long)%s.integer);\n"
+            "        return kest_native_stopped(rt, %u, \"K0604\", said);\n"
+            "    }\n",
+            kest_scalar_name((uint8_t)scalar), third, op->span.offset);
         if (op->kind == KEST_IR_SHL) {
             say(c, out,
-                "    %s.integer = %s.integer >= 64 ? 0 : "
-                "(int64_t)((uint64_t)%s.integer << "
+                "    %s.integer = (int64_t)((uint64_t)%s.integer << "
                 "%s.integer);\n",
-                first, third, second, third);
+                first, second, third);
             break;
         }
         if (kest_is_unsigned(op->type)) {
             say(c, out,
-                "    %s.integer = %s.integer >= 64 ? 0 : "
-                "(int64_t)((uint64_t)%s.integer >> "
+                "    %s.integer = (int64_t)((uint64_t)%s.integer >> "
                 "%s.integer);\n",
-                first, third, second, third);
+                first, second, third);
             break;
         }
-        say(c, out,
-            "    %s.integer = %s.integer >= 64 ? (%s.integer < 0 ? -1 : 0) : "
-            "(%s.integer >> %s.integer);\n",
-            first, third, second, second, third);
+        say(c, out, "    %s.integer = %s.integer >> %s.integer;\n", first,
+            second, third);
         break;
     }
     case KEST_IR_NARROW: {
@@ -1967,15 +2011,54 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             cannot(walk, "a cut of something other than a number");
             break;
         }
+        at_stack(walk, first, base);
+        at_stack(walk, second, base);
+        uint16_t scalar = (uint16_t)(op->imm[0] & ~KEST_NARROW_FROM_U64);
+        if (scalar != op->imm[0]) {
+            how = narrow_c(scalar);
+            // A `u64` past the top of an `i64`, whatever the width after.
+            say(c, out,
+                "    if (%s.integer < 0) {\n"
+                "        return kest_native_stopped(rt, %u, \"K0671\",\n"
+                "            \"this does not fit in `%s`\");\n    }\n",
+                second, op->span.offset, kest_scalar_name((uint8_t)scalar));
+            if (scalar == KEST_L_I64) {
+                break;
+            }
+        }
+        // A cut that is meant: the bits a shift moved out, and the like.
+        if (op->imm[1] != 0) {
+            if (how != NULL) {
+                say(c, out, "    ");
+                say(c, out, how, first, second);
+                say(c, out, "\n");
+            }
+            break;
+        }
+        // A change of sign at the width of a slot, which fits while the top
+        // bit is clear.
+        if (scalar == KEST_L_U64) {
+            say(c, out,
+                "    if (%s.integer < 0) {\n"
+                "        return kest_native_stopped(rt, %u, \"K0671\",\n"
+                "            \"this does not fit in `%s`\");\n    }\n",
+                second, op->span.offset, kest_scalar_name((uint8_t)scalar));
+            break;
+        }
         if (how == NULL) {
             // A width a slot already holds, which is no cut at all.
             break;
         }
-        at_stack(walk, first, base);
-        at_stack(walk, second, base);
-        say(c, out, "    ");
-        say(c, out, how, first, second);
-        say(c, out, "\n");
+        // Cut into a copy and stopped where the copy is another number, the
+        // question the machine asks with the same words.
+        say(c, out, "    {\n        KestValue cut;\n        ");
+        say(c, out, how, "cut", second);
+        say(c, out,
+            "\n        if (cut.integer != %s.integer) {\n"
+            "            return kest_native_stopped(rt, %u, \"K0671\",\n"
+            "                \"this does not fit in `%s`\");\n"
+            "        }\n        %s = cut;\n    }\n",
+            second, op->span.offset, kest_scalar_name((uint8_t)scalar), first);
         break;
     }
     case KEST_IR_IN_RUN:
@@ -3688,6 +3771,37 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "#if defined(__GNUC__)\n"
         "#define KEST_CARRIED inline __attribute__((always_inline))\n"
         "#else\n#define KEST_CARRIED inline\n#endif\n\n");
+    // Whether `+`, `-` and `*` as wide as a slot overflowed, which the
+    // machine asks with the same arithmetic: the host's compiler's own where
+    // it has one, and the bounds written out where it has not.
+    say(c, &file,
+        "static inline int kest_fits_add_s(int64_t a, int64_t b, int64_t *r) "
+        "{\n#if defined(__GNUC__)\n    return !__builtin_add_overflow(a, b, "
+        "r);\n#else\n    *r = (int64_t)((uint64_t)a + (uint64_t)b);\n"
+        "    return b >= 0 ? a <= INT64_MAX - b : a >= INT64_MIN - b;\n"
+        "#endif\n}\n"
+        "static inline int kest_fits_sub_s(int64_t a, int64_t b, int64_t *r) "
+        "{\n#if defined(__GNUC__)\n    return !__builtin_sub_overflow(a, b, "
+        "r);\n#else\n    *r = (int64_t)((uint64_t)a - (uint64_t)b);\n"
+        "    return b >= 0 ? a >= INT64_MIN + b : a <= INT64_MAX + b;\n"
+        "#endif\n}\n"
+        "static inline int kest_fits_mul_s(int64_t a, int64_t b, int64_t *r) "
+        "{\n#if defined(__GNUC__)\n    return !__builtin_mul_overflow(a, b, "
+        "r);\n#else\n    *r = (int64_t)((uint64_t)a * (uint64_t)b);\n"
+        "    if (a == 0 || b == 0) {\n        return 1;\n    }\n"
+        "    if (a > 0) {\n        return b > 0 ? a <= INT64_MAX / b : "
+        "b >= INT64_MIN / a;\n    }\n"
+        "    return b > 0 ? a >= INT64_MIN / b : a >= INT64_MAX / b;\n"
+        "#endif\n}\n"
+        "static inline int kest_fits_add_u(int64_t a, int64_t b, int64_t *r) "
+        "{\n    uint64_t s = (uint64_t)a + (uint64_t)b;\n"
+        "    *r = (int64_t)s;\n    return s >= (uint64_t)a;\n}\n"
+        "static inline int kest_fits_sub_u(int64_t a, int64_t b, int64_t *r) "
+        "{\n    *r = (int64_t)((uint64_t)a - (uint64_t)b);\n"
+        "    return (uint64_t)a >= (uint64_t)b;\n}\n"
+        "static inline int kest_fits_mul_u(int64_t a, int64_t b, int64_t *r) "
+        "{\n    *r = (int64_t)((uint64_t)a * (uint64_t)b);\n"
+        "    return a == 0 || (uint64_t)b <= UINT64_MAX / (uint64_t)a;\n}\n\n");
 
     for (uint32_t i = 0; i < c->count; i++) {
         if (!c->bodies[i].written && !c->bodies[i].handed_over) {

@@ -222,13 +222,14 @@ typedef enum {
     KEST_OP_OR_I,
     KEST_OP_XOR_I,
     KEST_OP_NOT_I,
-    KEST_OP_SHL,
-    KEST_OP_SHR_I,
-    KEST_OP_SHR_U,
+    KEST_OP_SHL,   // u16 scalar kind
+    KEST_OP_SHR_I, // u16 scalar kind
+    KEST_OP_SHR_U, // u16 scalar kind
     // Cuts a result down to the width its type declares. A slot is sixty-four
     // bits and an `i8` is eight, and what the engine on the other side gets
     // is the eight.
     KEST_OP_NARROW, // u16 scalar kind
+    KEST_OP_WRAP,   // u16 scalar kind
     // The three that arrive with a cut behind them, in one instruction. Every
     // `+`, `-` and `*` on a whole number narrower than a slot is one of these
     // followed by a `narrow`, which is two dispatches for one piece of
@@ -239,6 +240,7 @@ typedef enum {
     KEST_OP_ADD_I_NARROW, // u16 scalar kind
     KEST_OP_SUB_I_NARROW, // u16 scalar kind
     KEST_OP_MUL_I_NARROW, // u16 scalar kind
+    KEST_OP_NEG_I_NARROW, // u16 scalar kind
     // Between the two families. Nothing crosses on its own, so each of these
     // is somewhere a type was named.
     KEST_OP_I2F,

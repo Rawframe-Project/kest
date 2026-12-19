@@ -919,6 +919,21 @@ bool kest_is_a_run(const KestType *type) {
             type->tag == KEST_T_FIXED);
 }
 
+// Why a constant that overflowed its width is not one, in the words the
+// machine stops with.
+static const char *overflowed(const KestType *type) {
+    static const char *const SAID[] = {
+        "this does not fit in `i8`",  "this does not fit in `i16`",
+        "this does not fit in `i32`", "this does not fit in `i64`",
+        "this does not fit in `u8`",  "this does not fit in `u16`",
+        "this does not fit in `u32`", "this does not fit in `u64`"};
+    uint32_t at = type->width == 8    ? 0u
+                  : type->width == 16 ? 1u
+                  : type->width == 32 ? 2u
+                                      : 3u;
+    return SAID[(type->is_signed ? 0u : 4u) + at];
+}
+
 // What a constant is, worked out where it is written rather than where it is
 // used: one value, so it is the same value everywhere it appears and it costs
 // one instruction to push. The checker has already said the expression makes
@@ -1113,9 +1128,27 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
         const KestType *from = expr->call.args[0]->type;
         bool from_real = from != NULL && from->tag == KEST_T_FLOAT;
         if (to->tag == KEST_T_INT) {
-            out->integer =
-                from_real ? kest_real_to_int(kest_scalar_of(to), held.real)
-                          : kest_narrow_to(kest_scalar_of(to), held.integer);
+            if (from_real) {
+                out->integer = kest_real_to_int(kest_scalar_of(to), held.real);
+                return true;
+            }
+            // A whole number into another fits where its value is one the
+            // other holds, asked as the machine asks it: a `u64` past the top
+            // of an `i64` is not a negative number however its bits read, and
+            // one into a `u64` is the one thing every `u64` holds.
+            bool from_signed =
+                from == NULL || from->tag != KEST_T_INT || from->is_signed;
+            uint16_t scalar = kest_scalar_of(to);
+            if (!from_signed && from->width == 64 && to->is_signed) {
+                scalar = (uint16_t)(scalar | KEST_NARROW_FROM_U64);
+            }
+            bool fits = (!from_signed && !to->is_signed && to->width == 64) ||
+                        kest_narrow_fits(scalar, held.integer);
+            if (!fits) {
+                *why = overflowed(to);
+                return false;
+            }
+            out->integer = held.integer;
             return true;
         }
         double as_real =
@@ -1161,10 +1194,15 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
         case KEST_TOK_MINUS:
             if (real) {
                 out->real = -held.real;
-            } else {
-                // Unsigned, so that the smallest number negates to itself
-                // the way this language says it does rather than being
-                // undefined the way C says it is.
+            } else if (type != NULL && type->tag == KEST_T_INT &&
+                       !kest_arith_fits(kest_scalar_of(type), KEST_ARITH_SUB, 0,
+                                        held.integer, &out->integer)) {
+                // The least number has no negative at its width, and an
+                // unsigned one none but nought's: the machine stops there,
+                // and a constant is refused.
+                *why = overflowed(type);
+                return false;
+            } else if (type == NULL || type->tag != KEST_T_INT) {
                 out->integer = (int64_t)(0 - (uint64_t)held.integer);
             }
             return true;
@@ -1272,30 +1310,42 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
         }
         int64_t a = left.integer;
         int64_t b = right.integer;
+        // What does not fit its width stops the program while running, so it
+        // is no constant: the arithmetic is the machine's own question.
+        bool whole = type != NULL && type->tag == KEST_T_INT;
+        KestArith arith = KEST_ARITH_ADD;
         switch (expr->binary.op) {
         case KEST_TOK_PLUS:
-            out->integer = (int64_t)((uint64_t)a + (uint64_t)b);
-            break;
         case KEST_TOK_MINUS:
-            out->integer = (int64_t)((uint64_t)a - (uint64_t)b);
-            break;
         case KEST_TOK_STAR:
-            out->integer = (int64_t)((uint64_t)a * (uint64_t)b);
+            arith = expr->binary.op == KEST_TOK_PLUS    ? KEST_ARITH_ADD
+                    : expr->binary.op == KEST_TOK_MINUS ? KEST_ARITH_SUB
+                                                        : KEST_ARITH_MUL;
+            if (whole) {
+                if (!kest_arith_fits(kest_scalar_of(type), arith, a, b,
+                                     &out->integer)) {
+                    *why = overflowed(type);
+                    return false;
+                }
+                return true;
+            }
+            out->integer = arith == KEST_ARITH_ADD
+                               ? (int64_t)((uint64_t)a + (uint64_t)b)
+                           : arith == KEST_ARITH_SUB
+                               ? (int64_t)((uint64_t)a - (uint64_t)b)
+                               : (int64_t)((uint64_t)a * (uint64_t)b);
             break;
         case KEST_TOK_SLASH:
             if (b == 0) {
                 *why = "this divides by nought";
                 return false;
             }
-            // The one pair whose quotient does not fit, which the reference
-            // says wraps to itself with nought left over and which C leaves
-            // undefined -- a trap on the machine this compiles on, so a
-            // constant written this way took the compiler down rather than
-            // being worked out. The machine has held this since it had a
-            // divide; this is the same guard on the other arithmetic.
+            // The one pair whose quotient does not fit, which the machine
+            // stops on and C leaves undefined -- a trap on the machine this
+            // compiles on, so it is asked before C is.
             if (!unsigned_ && a == INT64_MIN && b == -1) {
-                out->integer = INT64_MIN;
-                break;
+                *why = "this does not fit in `i64`";
+                return false;
             }
             out->integer =
                 unsigned_ ? (int64_t)((uint64_t)a / (uint64_t)b) : a / b;
@@ -1328,22 +1378,25 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
         // sign a signed shift keeps shifting in. Refused for the first and
         // answered for the second, which is where these were one refusal.
         case KEST_TOK_LTLT:
-            if (b < 0) {
-                *why = "a shift of a count below nought is not a shift";
-                return false;
-            }
-            out->integer = b >= 64 ? 0 : (int64_t)((uint64_t)a << b);
-            break;
         case KEST_TOK_GTGT:
             if (b < 0) {
                 *why = "a shift of a count below nought is not a shift";
                 return false;
             }
-            if (b >= 64) {
-                out->integer = unsigned_ ? 0 : (a < 0 ? -1 : 0);
-                break;
+            if (whole && b >= kest_scalar_bits(kest_scalar_of(type))) {
+                *why = "a shift as far as the width of its type or further "
+                       "leaves nothing of the number";
+                return false;
             }
-            out->integer = unsigned_ ? (int64_t)((uint64_t)a >> b) : a >> b;
+            if (b >= 64) {
+                *why = "a shift as far as the width of its type or further "
+                       "leaves nothing of the number";
+                return false;
+            }
+            out->integer = expr->binary.op == KEST_TOK_LTLT
+                               ? (int64_t)((uint64_t)a << b)
+                           : unsigned_ ? (int64_t)((uint64_t)a >> b)
+                                       : a >> b;
             break;
         case KEST_TOK_LT:
             out->integer = unsigned_ ? (uint64_t)a < (uint64_t)b : a < b;
@@ -1370,6 +1423,14 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
             out->integer = a || b;
             break;
         default:
+            return false;
+        }
+        // A quotient that left the width is an overflow, as it is while
+        // running; what a shift moved out of it is meant to go.
+        if (whole && type->width < 64 && expr->binary.op != KEST_TOK_LTLT &&
+            kest_narrow_to(kest_scalar_of(type), out->integer) !=
+                out->integer) {
+            *why = overflowed(type);
             return false;
         }
         // A narrower type wraps at its width, the same as it does while

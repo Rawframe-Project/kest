@@ -2265,6 +2265,80 @@ if [ "$broken_ways" -eq 2 ]; then
 machine's line"
 fi
 
+# And every way a whole number overflows, in a body compiled to C, with the
+# fusions on, with them off and with the optimiser off: each stops where the
+# arithmetic is written, in the machine's words, and the words name the type
+# and not the instruction, so they cannot change with what was fused.
+overflow_said="no overflow was refused in C"
+overflow_ways=0
+overflow_cases=0
+while IFS='@' read -r overflow_says overflow_body; do
+    [ -n "$overflow_says" ] || continue
+    overflow_cases=$((overflow_cases + 1))
+    printf 'module overflow\n\n%b\n' "$overflow_body" >"$work"/overflow.kest
+    if ! $build_dir/kest emit --c "$work"/overflow.kest \
+            >"$work"/overflow.c 2>"$work"/why ||
+            ! $cc -O1 -Iinclude -o "$work"/overflow "$work"/overflow.c \
+                $build_dir/libkest.a -lm 2>>"$work"/why; then
+        {
+            echo "    an overflow that says \`$overflow_says\` will not build \
+against the C this wrote:"
+            sed 's/^/        /' "$work"/why | head -5
+        } >>"$said"
+        wrong=$((wrong + 1))
+        continue
+    fi
+    overflow_compiled=$(KEST_LIB=lib/ "$work"/overflow "$work"/overflow.kest \
+                            2>&1 </dev/null | grep '^error')
+    overflow_alike=1
+    for overflow_switch in KEST_UNSET KEST_PLAIN KEST_NOOPT; do
+        overflow_machine=$(env "$overflow_switch=1" KEST_LIB=lib/ \
+                               $build_dir/kest run "$work"/overflow.kest \
+                               2>&1 </dev/null | grep '^error')
+        if [ "$overflow_compiled" != "$overflow_machine" ]; then
+            echo "    an overflow was said \`$overflow_compiled\` in C and \
+\`$overflow_machine\` by the machine under $overflow_switch" >>"$said"
+            overflow_alike=0
+        fi
+    done
+    case "$overflow_compiled" in
+    *"$overflow_says"*)
+        if [ "$overflow_alike" -eq 1 ]; then
+            overflow_ways=$((overflow_ways + 1))
+        else
+            wrong=$((wrong + 1))
+        fi
+        ;;
+    *)
+        echo "    an overflow that says \`$overflow_says\` said \
+\`${overflow_compiled:-nothing}\` in C" >>"$said"
+        wrong=$((wrong + 1))
+        ;;
+    esac
+done <<'CASES'
+K0671]: this does not fit in `i8`@fn f(a: i8, b: i8) -> i8 {\n    return a + b\n}\n\nfn main() -> i32 {\n    return i32(f(100, 28))\n}
+K0671]: this does not fit in `i32`@fn f(x: i32) -> i32 {\n    let y = x\n    y += 1\n    return y\n}\n\nfn main() -> i32 {\n    return f(2147483647)\n}
+K0671]: this does not fit in `u8`@fn f(x: u8) -> u8 {\n    let y = x\n    y -= 1\n    return y\n}\n\nfn main() -> i32 {\n    return i32(f(0))\n}
+K0671]: this does not fit in `i16`@fn f(x: i16) -> i16 {\n    return x * 300\n}\n\nfn main() -> i32 {\n    return i32(f(200))\n}
+K0671]: this does not fit in `u32`@fn f(a: u32, b: u32) -> u32 {\n    return a - b\n}\n\nfn main() -> i32 {\n    return i32(f(3, 5))\n}
+K0671]: this does not fit in `i64`@fn f(a: i64, b: i64) -> i64 {\n    return a * b\n}\n\nfn main() -> i32 {\n    return i32(f(3037000500, 3037000500) % 7)\n}
+K0671]: this does not fit in `u64`@fn f(a: u64, b: u64) -> u64 {\n    return a + b\n}\n\nfn main() -> i32 {\n    return i32(f(18446744073709551615, 1) % u64(7))\n}
+K0671]: this does not fit in `i64`@fn f(a: i64) -> i64 {\n    return -a\n}\n\nfn main() -> i32 {\n    return i32(f(-9223372036854775807 - 1) % 7)\n}
+K0671]: this does not fit in `i64`@fn f(a: i64, b: i64) -> i64 {\n    return a / b\n}\n\nfn main() -> i32 {\n    return i32(f(-9223372036854775807 - 1, -1) % 7)\n}
+K0671]: this does not fit in `i32`@fn f(a: i32, b: i32) -> i32 {\n    return a / b\n}\n\nfn main() -> i32 {\n    return f(-2147483647 - 1, -1)\n}
+K0671]: this does not fit in `i32`@fn f(a: i32, b: i32) -> i32 {\n    let s = a\n    s /= b\n    return s\n}\n\nfn main() -> i32 {\n    return f(-2147483647 - 1, -1)\n}
+K0671]: this does not fit in `i8`@fn f(a: i8, b: i8) -> i8 {\n    let s = a\n    s /= b\n    return s\n}\n\nfn main() -> i32 {\n    return i32(f(i8(-127) - 1, i8(-1)))\n}
+K0671]: this does not fit in `i32`@fn f(a: u64) -> i32 {\n    return i32(a)\n}\n\nfn main() -> i32 {\n    return f(18446744073709551615)\n}
+K0671]: this does not fit in `u64`@fn f(a: i64) -> u64 {\n    return u64(a)\n}\n\nfn main() -> i32 {\n    return i32(f(-1) % u64(7))\n}
+K0671]: this does not fit in `i64`@fn f(a: u64) -> i64 {\n    return i64(a)\n}\n\nfn main() -> i32 {\n    return i32(f(9223372036854775808) % 7)\n}
+K0604]: a shift of 32 is past the width of `i32`@fn f(x: i32, by: i32) -> i32 {\n    return x << by\n}\n\nfn main() -> i32 {\n    return f(1, 32)\n}
+K0604]: a shift of 64 is past the width of `u64`@fn f(x: u64, by: u64) -> u64 {\n    return x >> by\n}\n\nfn main() -> i32 {\n    return i32(f(1, 64))\n}
+CASES
+if [ "$overflow_ways" -eq "$overflow_cases" ] && [ "$overflow_cases" -gt 0 ]; then
+    overflow_said="$overflow_ways overflows and shifts past the width refused \
+in C with the machine's line, fused, plain and unoptimised"
+fi
+
 # And one of a run of runs written with its second index past its run, in a
 # local and inside an element. The runs are reached as one run, which the
 # index still fits, so only each index's own check refuses it: without it,
@@ -3052,7 +3126,7 @@ own run both ways for the same answer and the same words, $walked of those \
 again walking the heap before every allocation with $not_walked left out for \
 growing worlds, $sanitised again under the sanitisers, $fused_said, \
 $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
-$runsof_said, $broken_said, $reserved_said, \
+$runsof_said, $broken_said, $overflow_said, $reserved_said, \
 $wants_a_host that ask the host for what a file this wrote does not provide, \
 $refused_walked allocation(s) of a host without its door refused in turn, \
 and $shaped_said"

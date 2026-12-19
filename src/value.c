@@ -1511,13 +1511,15 @@ static const Instruction INSTRUCTIONS[] = {
     {"or.i", NONE, {}},
     {"xor.i", NONE, {}},
     {"not.i", NONE, {}},
-    {"shl", NONE, {}},
-    {"shr.i", NONE, {}},
-    {"shr.u", NONE, {}},
+    {"shl", U16, {}},
+    {"shr.i", U16, {}},
+    {"shr.u", U16, {}},
     {"narrow", U16, {IS_NUMBER}},
+    {"wrap", U16, {IS_NUMBER}},
     {"add.i.narrow", U16, {IS_NUMBER}},
     {"sub.i.narrow", U16, {IS_NUMBER}},
     {"mul.i.narrow", U16, {IS_NUMBER}},
+    {"neg.i.narrow", U16, {IS_NUMBER}},
     {"i2f", NONE, {}},
     {"u2f", NONE, {}},
     {"f2i", U16, {IS_NUMBER}},
@@ -2191,6 +2193,7 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_DIV_U:
     case KEST_OP_MOD_U:
     case KEST_OP_NEG_I:
+    case KEST_OP_NEG_I_NARROW:
     case KEST_OP_AND_I:
     case KEST_OP_OR_I:
     case KEST_OP_XOR_I:
@@ -2199,6 +2202,7 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_SHR_I:
     case KEST_OP_SHR_U:
     case KEST_OP_NARROW:
+    case KEST_OP_WRAP:
     case KEST_OP_ADD_I_NARROW:
     case KEST_OP_SUB_I_NARROW:
     case KEST_OP_MUL_I_NARROW:
@@ -2564,8 +2568,10 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_HASH_F:
     case KEST_OP_NEW_STORE:
     case KEST_OP_NEG_I:
+    case KEST_OP_NEG_I_NARROW:
     case KEST_OP_NOT_I:
     case KEST_OP_NARROW:
+    case KEST_OP_WRAP:
     case KEST_OP_IN_RUN:
     case KEST_OP_I2F:
     case KEST_OP_U2F:

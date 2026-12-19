@@ -788,6 +788,133 @@ static inline KEST_NARROW_INLINE int64_t kest_narrow_to(uint16_t scalar,
     }
 }
 
+// How many bits a whole number of this scalar has, which is as far as one
+// can be shifted.
+static inline KEST_NARROW_INLINE int64_t kest_scalar_bits(uint16_t scalar) {
+    switch (scalar) {
+    case KEST_L_I8:
+    case KEST_L_U8:
+    case KEST_L_FLAGS8:
+        return 8;
+    case KEST_L_I16:
+    case KEST_L_U16:
+    case KEST_L_FLAGS16:
+        return 16;
+    case KEST_L_I32:
+    case KEST_L_U32:
+    case KEST_L_FLAGS32:
+        return 32;
+    default:
+        return 64;
+    }
+}
+
+// Set on the width a narrowing names when what it narrows is a `u64`, whose
+// numbers past the top of an `i64` sit in a slot with the top bit set: read
+// as they are written, they would pass for negative numbers that fit.
+#define KEST_NARROW_FROM_U64 0x100u
+
+// Whether a number cut to a width is still the number, which is what makes
+// a narrowing an overflow: every integer narrower than a slot is worked out
+// in sixty-four bits, where its `+`, `-` and `*` cannot overflow, and is
+// then cut. At the two widths of a slot there is nothing to cut, and a
+// narrowing there is a change of sign: a `u64` fits when its top bit is
+// clear, as does an `i64` from a `u64`.
+static inline KEST_NARROW_INLINE bool kest_narrow_fits(uint16_t scalar,
+                                                       int64_t value) {
+    if ((scalar & KEST_NARROW_FROM_U64) != 0) {
+        if (value < 0) {
+            return false;
+        }
+        scalar = (uint16_t)(scalar & ~KEST_NARROW_FROM_U64);
+    }
+    switch (scalar) {
+    case KEST_L_I64:
+        return true;
+    case KEST_L_U64:
+        return value >= 0;
+    default:
+        return kest_narrow_to(scalar, value) == value;
+    }
+}
+
+// Which arithmetic `kest_arith_fits` works out.
+typedef enum {
+    KEST_ARITH_ADD,
+    KEST_ARITH_SUB,
+    KEST_ARITH_MUL,
+} KestArith;
+
+// `+`, `-` or `*` at a width, into `out`, and whether the answer is the
+// number: false where it overflows, and then `out` is what wrapping would
+// have left. The machine, the folder and the C this writes all ask this
+// one, so a program overflows at the same operation however it is run.
+static inline KEST_NARROW_INLINE bool kest_arith_fits(uint16_t scalar,
+                                                      KestArith arith,
+                                                      int64_t a, int64_t b,
+                                                      int64_t *out) {
+    uint64_t ua = (uint64_t)a;
+    uint64_t ub = (uint64_t)b;
+    switch (scalar) {
+    case KEST_L_I64:
+#if defined(__GNUC__)
+        switch (arith) {
+        case KEST_ARITH_ADD:
+            return !__builtin_add_overflow(a, b, out);
+        case KEST_ARITH_SUB:
+            return !__builtin_sub_overflow(a, b, out);
+        case KEST_ARITH_MUL:
+            return !__builtin_mul_overflow(a, b, out);
+        }
+        return false;
+#else
+        switch (arith) {
+        case KEST_ARITH_ADD:
+            *out = (int64_t)(ua + ub);
+            return b >= 0 ? a <= INT64_MAX - b : a >= INT64_MIN - b;
+        case KEST_ARITH_SUB:
+            *out = (int64_t)(ua - ub);
+            return b >= 0 ? a >= INT64_MIN + b : a <= INT64_MAX + b;
+        case KEST_ARITH_MUL:
+            *out = (int64_t)(ua * ub);
+            if (a == 0 || b == 0) {
+                return true;
+            }
+            if (a > 0) {
+                return b > 0 ? a <= INT64_MAX / b : b >= INT64_MIN / a;
+            }
+            return b > 0 ? a >= INT64_MIN / b : a >= INT64_MAX / b;
+        }
+        return false;
+#endif
+    case KEST_L_U64:
+        switch (arith) {
+        case KEST_ARITH_ADD:
+            *out = (int64_t)(ua + ub);
+            return ua + ub >= ua;
+        case KEST_ARITH_SUB:
+            *out = (int64_t)(ua - ub);
+            return ua >= ub;
+        case KEST_ARITH_MUL:
+            *out = (int64_t)(ua * ub);
+            return ua == 0 || ub <= UINT64_MAX / ua;
+        }
+        return false;
+    default: {
+        // Narrower than a slot: worked out whole and then cut, and the cut
+        // is where it overflows. A product of two `u32`s reaches past
+        // `INT64_MAX`, which is why this is unsigned arithmetic.
+        uint64_t whole = arith == KEST_ARITH_ADD   ? ua + ub
+                         : arith == KEST_ARITH_SUB ? ua - ub
+                                                   : ua * ub;
+        *out = kest_narrow_to(scalar, (int64_t)whole);
+        return *out == (int64_t)whole;
+    }
+    }
+}
+
+// What a slot of this kind is called in a message.
+
 int64_t kest_real_to_int(uint16_t scalar, double value);
 
 // Where `kest_real_to_int` stops for a width: a number strictly between the

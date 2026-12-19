@@ -38,7 +38,7 @@ fn main() -> i32 {
 
 **Arrays count from zero**, and reading past the end stops the program instead of answering `nil`.
 
-**Numbers are sized and never convert on their own.** A whole number is `i32` and a float is `f32` unless written otherwise, and `f32(n)` converts. Whole numbers wrap at their width; a float converted to a whole number truncates and saturates. See [Language basics](language-basics.md#numbers-and-conversions).
+**Numbers are sized and never convert on their own.** A whole number is `i32` and a float is `f32` unless written otherwise, and `f32(n)` converts. A whole number that leaves its width stops the program, as in a Rust debug build but in every build, and `std.wrapping` wraps when that is meant; a float converted to a whole number truncates and saturates. See [Language basics](language-basics.md#numbers-and-conversions).
 
 **There is no `nil`.** A value that may be missing is `T?`, opened with `if let`, and asked about with `== none`. See [Data](data.md#optionals).
 

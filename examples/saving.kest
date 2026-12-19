@@ -17,7 +17,7 @@ fn main() -> i32 {
     bytes.putI32(out, 0 - 2147483647 - 1)
     bytes.putU32(out, u32(4294967295))
     bytes.putI64(out, i64(0) - 9223372036854775807)
-    bytes.putU64(out, u64(0) - u64(1))
+    bytes.putU64(out, u64(18446744073709551615))
     bytes.putF32(out, third)
     bytes.putF64(out, tiny)
     bytes.putText(out, "hız")
@@ -39,7 +39,7 @@ fn main() -> i32 {
     if bytes.readI64(r) != i64(0) - 9223372036854775807 {
         return 5
     }
-    if bytes.readU64(r) != u64(0) - u64(1) {
+    if bytes.readU64(r) != u64(18446744073709551615) {
         return 6
     }
     if bytes.readF32(r) != third || bytes.readF64(r) != tiny {

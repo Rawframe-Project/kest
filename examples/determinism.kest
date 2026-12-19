@@ -5,6 +5,7 @@ import std.hash
 import std.math
 import std.random
 import std.table
+import std.wrapping
 
 // The conformance corpus for the simulation profile. Every claim the reference
 // makes about what is the same everywhere is exercised here and folded into one
@@ -28,50 +29,51 @@ struct Piece {
     mark: u64
 }
 
-// Whole numbers wrap at their own width, in both directions, at every width.
-fn wrapping() -> u64 no.alloc no.host {
+// Whole numbers asked to wrap wrap at their own width, in both directions, at
+// every width.
+fn wrapped() -> u64 no.alloc no.host {
     let mark = hash.start
     let a: u8 = 255
-    a += 1
+    a = wrapping.add(a, 1)
     mark = hash.join(mark, u64(a))
     let b: u8 = 0
-    b -= 1
+    b = wrapping.sub(b, 1)
     mark = hash.join(mark, u64(b))
     let c: i8 = 127
-    c += 1
-    mark = hash.join(mark, u64(u8(c)))
+    c = wrapping.add(c, 1)
+    mark = hash.join(mark, u64(wrapping.toU8(i64(c))))
     let d: i16 = 0 - 32767
-    d -= 1
-    d -= 1
+    d = wrapping.sub(d, 1)
+    d = wrapping.sub(d, 1)
     mark = hash.join(mark, u64(u16(d)))
     let e: u32 = 4294967295
-    e += 1
+    e = wrapping.add(e, 1)
     mark = hash.join(mark, u64(e))
     let f: i32 = 2147483647
-    f += 1
-    mark = hash.join(mark, u64(u32(f)))
+    f = wrapping.add(f, 1)
+    mark = hash.join(mark, u64(wrapping.toU32(i64(f))))
     let g: u64 = 18446744073709551615
-    g += 1
+    g = wrapping.add(g, 1)
     mark = hash.join(mark, g)
     let h: i64 = 9223372036854775807
-    h += 1
-    mark = hash.join(mark, u64(h))
+    h = wrapping.add(h, 1)
+    mark = hash.join(mark, wrapping.toU64(h))
     return mark
 }
 
-// Narrowing keeps the low bits and says so, and widening a signed number
-// carries its sign.
+// Narrowing asked to wrap keeps the low bits and says so, and widening a
+// signed number carries its sign.
 fn narrowing() -> u64 no.alloc no.host {
     let mark = hash.start
     let wide: i32 = 0 - 1
-    mark = hash.join(mark, u64(u8(wide)))
-    mark = hash.join(mark, u64(u16(wide)))
-    mark = hash.join(mark, u64(u32(wide)))
+    mark = hash.join(mark, u64(wrapping.toU8(i64(wide))))
+    mark = hash.join(mark, u64(wrapping.toU16(i64(wide))))
+    mark = hash.join(mark, u64(wrapping.toU32(i64(wide))))
     let small: i8 = 0 - 3
-    mark = hash.join(mark, u64(u64(i64(small))))
+    mark = hash.join(mark, wrapping.toU64(i64(small)))
     let big: u64 = 18446744073709551615
-    mark = hash.join(mark, u64(u32(big)))
-    mark = hash.join(mark, u64(u8(big)))
+    mark = hash.join(mark, u64(wrapping.toU32(big)))
+    mark = hash.join(mark, u64(wrapping.toU8(big)))
     return mark
 }
 
@@ -354,7 +356,7 @@ fn turned() -> u64 no.alloc no.host deterministic {
 
 fn main() -> i32 {
     let parts: [Piece] = array()
-    push(parts, Piece("wrapping", wrapping()))
+    push(parts, Piece("wrapping", wrapped()))
     push(parts, Piece("narrowing", narrowing()))
     push(parts, Piece("crossings", crossings()))
     push(parts, Piece("rounding", rounding()))

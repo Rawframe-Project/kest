@@ -1,0 +1,273 @@
+module examples.wrapped
+
+import std.io
+import std.wrapping
+
+// Arithmetic a program means to wrap, at every width. `+`, `-`, `*`, unary
+// `-`, `/` and a conversion stop the program when the answer does not fit;
+// a hash, a generator or a reading of a number's bits wants the answer cut to
+// the width instead, and asks for it by name. Each answer below is the true
+// one less as many times the width's range as it takes to fit, which is what
+// C's unsigned arithmetic gives, and the same on every machine.
+
+fn main() -> i32 no.alloc {
+    // One past each end comes round to the other, at every width.
+    if wrapping.add(i8(127), i8(1)) != i8(0) - 127 - 1 {
+        return 1
+    }
+    if wrapping.sub(i8(0) - 127 - 1, i8(1)) != i8(127) {
+        return 2
+    }
+    if wrapping.add(i16(32767), i16(1)) != i16(0) - 32767 - 1 {
+        return 3
+    }
+    if wrapping.sub(i16(0) - 32767 - 1, i16(1)) != i16(32767) {
+        return 4
+    }
+    if wrapping.add(i32(2147483647), i32(1)) != i32(0) - 2147483647 - 1 {
+        return 5
+    }
+    if wrapping.sub(i32(0) - 2147483647 - 1, i32(1)) != i32(2147483647) {
+        return 6
+    }
+    if wrapping.add(i64(9223372036854775807), i64(1)) !=
+            i64(0) - 9223372036854775807 - 1 {
+        return 7
+    }
+    if wrapping.sub(i64(0) - 9223372036854775807 - 1, i64(1)) !=
+            i64(9223372036854775807) {
+        return 8
+    }
+    if wrapping.add(u8(255), u8(1)) != u8(0) {
+        return 9
+    }
+    if wrapping.sub(u8(0), u8(1)) != u8(255) {
+        return 10
+    }
+    if wrapping.add(u16(65535), u16(1)) != u16(0) {
+        return 11
+    }
+    if wrapping.sub(u16(0), u16(1)) != u16(65535) {
+        return 12
+    }
+    if wrapping.add(u32(4294967295), u32(1)) != u32(0) {
+        return 13
+    }
+    if wrapping.sub(u32(0), u32(1)) != u32(4294967295) {
+        return 14
+    }
+    if wrapping.add(u64(18446744073709551615), u64(1)) != u64(0) {
+        return 15
+    }
+    if wrapping.sub(u64(0), u64(1)) != u64(18446744073709551615) {
+        return 16
+    }
+    // A product keeps its low bits, and the least number negated or over
+    // minus one is itself.
+    if wrapping.mul(i8(127), i8(3)) != i8(125) {
+        return 17
+    }
+    if wrapping.neg(i8(0) - 127 - 1) != i8(0) - 127 - 1 {
+        return 18
+    }
+    if wrapping.div(i8(0) - 127 - 1, i8(0) - 0 - 1) != i8(0) - 127 - 1 {
+        return 19
+    }
+    if wrapping.mul(i16(32767), i16(3)) != i16(32765) {
+        return 20
+    }
+    if wrapping.neg(i16(0) - 32767 - 1) != i16(0) - 32767 - 1 {
+        return 21
+    }
+    if wrapping.div(i16(0) - 32767 - 1, i16(0) - 0 - 1) != i16(0) - 32767 - 1 {
+        return 22
+    }
+    if wrapping.mul(i32(2147483647), i32(3)) != i32(2147483645) {
+        return 23
+    }
+    if wrapping.neg(i32(0) - 2147483647 - 1) != i32(0) - 2147483647 - 1 {
+        return 24
+    }
+    if wrapping.div(i32(0) - 2147483647 - 1, i32(0) - 0 - 1) !=
+            i32(0) - 2147483647 - 1 {
+        return 25
+    }
+    if wrapping.mul(i64(9223372036854775807), i64(3)) !=
+            i64(9223372036854775805) {
+        return 26
+    }
+    if wrapping.neg(i64(0) - 9223372036854775807 - 1) !=
+            i64(0) - 9223372036854775807 - 1 {
+        return 27
+    }
+    if wrapping.div(i64(0) - 9223372036854775807 - 1, i64(0) - 0 - 1) !=
+            i64(0) - 9223372036854775807 - 1 {
+        return 28
+    }
+    if wrapping.mul(u8(255), u8(3)) != u8(253) {
+        return 29
+    }
+    if wrapping.neg(u8(1)) != u8(255) {
+        return 30
+    }
+    if wrapping.div(u8(255), u8(2)) != u8(127) {
+        return 31
+    }
+    if wrapping.mul(u16(65535), u16(3)) != u16(65533) {
+        return 32
+    }
+    if wrapping.neg(u16(1)) != u16(65535) {
+        return 33
+    }
+    if wrapping.div(u16(65535), u16(2)) != u16(32767) {
+        return 34
+    }
+    if wrapping.mul(u32(4294967295), u32(3)) != u32(4294967293) {
+        return 35
+    }
+    if wrapping.neg(u32(1)) != u32(4294967295) {
+        return 36
+    }
+    if wrapping.div(u32(4294967295), u32(2)) != u32(2147483647) {
+        return 37
+    }
+    if wrapping.mul(u64(18446744073709551615), u64(3)) !=
+            u64(18446744073709551613) {
+        return 38
+    }
+    if wrapping.neg(u64(1)) != u64(18446744073709551615) {
+        return 39
+    }
+    if wrapping.div(u64(18446744073709551615), u64(2)) !=
+            u64(9223372036854775807) {
+        return 40
+    }
+    // A shift takes its count less as many widths as it takes to be below
+    // one, so a count of the width is no shift at all.
+    if wrapping.shl(i8(3), i8(9)) != i8(6) {
+        return 41
+    }
+    if wrapping.shr(i8(0) - 127 - 1, i8(8)) != i8(0) - 127 - 1 {
+        return 42
+    }
+    if wrapping.shl(i16(3), i16(17)) != i16(6) {
+        return 43
+    }
+    if wrapping.shr(i16(0) - 32767 - 1, i16(16)) != i16(0) - 32767 - 1 {
+        return 44
+    }
+    if wrapping.shl(i32(3), i32(33)) != i32(6) {
+        return 45
+    }
+    if wrapping.shr(i32(0) - 2147483647 - 1, i32(32)) !=
+            i32(0) - 2147483647 - 1 {
+        return 46
+    }
+    if wrapping.shl(i64(3), i64(65)) != i64(6) {
+        return 47
+    }
+    if wrapping.shr(i64(0) - 9223372036854775807 - 1, i64(64)) !=
+            i64(0) - 9223372036854775807 - 1 {
+        return 48
+    }
+    if wrapping.shl(u8(3), u8(9)) != u8(6) {
+        return 49
+    }
+    if wrapping.shr(u8(255), u8(8)) != u8(255) {
+        return 50
+    }
+    if wrapping.shl(u16(3), u16(17)) != u16(6) {
+        return 51
+    }
+    if wrapping.shr(u16(65535), u16(16)) != u16(65535) {
+        return 52
+    }
+    if wrapping.shl(u32(3), u32(33)) != u32(6) {
+        return 53
+    }
+    if wrapping.shr(u32(4294967295), u32(32)) != u32(4294967295) {
+        return 54
+    }
+    if wrapping.shl(u64(3), u64(65)) != u64(6) {
+        return 55
+    }
+    if wrapping.shr(u64(18446744073709551615), u64(64)) !=
+            u64(18446744073709551615) {
+        return 56
+    }
+    // A conversion keeps the low bits of whatever it is handed.
+    if wrapping.toI8(i64(0 - 1)) != i8(0) - 0 - 1 {
+        return 57
+    }
+    if wrapping.toI8(u64(18446744073709551615)) != i8(0) - 0 - 1 {
+        return 58
+    }
+    if wrapping.toI8(300) != i8(44) {
+        return 59
+    }
+    if wrapping.toI16(i64(0 - 1)) != i16(0) - 0 - 1 {
+        return 60
+    }
+    if wrapping.toI16(u64(18446744073709551615)) != i16(0) - 0 - 1 {
+        return 61
+    }
+    if wrapping.toI16(300) != i16(300) {
+        return 62
+    }
+    if wrapping.toI32(i64(0 - 1)) != i32(0) - 0 - 1 {
+        return 63
+    }
+    if wrapping.toI32(u64(18446744073709551615)) != i32(0) - 0 - 1 {
+        return 64
+    }
+    if wrapping.toI32(300) != i32(300) {
+        return 65
+    }
+    if wrapping.toI64(i64(0 - 1)) != i64(0) - 0 - 1 {
+        return 66
+    }
+    if wrapping.toI64(u64(18446744073709551615)) != i64(0) - 0 - 1 {
+        return 67
+    }
+    if wrapping.toI64(300) != i64(300) {
+        return 68
+    }
+    if wrapping.toU8(i64(0 - 1)) != u8(255) {
+        return 69
+    }
+    if wrapping.toU8(u64(18446744073709551615)) != u8(255) {
+        return 70
+    }
+    if wrapping.toU8(300) != u8(44) {
+        return 71
+    }
+    if wrapping.toU16(i64(0 - 1)) != u16(65535) {
+        return 72
+    }
+    if wrapping.toU16(u64(18446744073709551615)) != u16(65535) {
+        return 73
+    }
+    if wrapping.toU16(300) != u16(300) {
+        return 74
+    }
+    if wrapping.toU32(i64(0 - 1)) != u32(4294967295) {
+        return 75
+    }
+    if wrapping.toU32(u64(18446744073709551615)) != u32(4294967295) {
+        return 76
+    }
+    if wrapping.toU32(300) != u32(300) {
+        return 77
+    }
+    if wrapping.toU64(i64(0 - 1)) != u64(18446744073709551615) {
+        return 78
+    }
+    if wrapping.toU64(u64(18446744073709551615)) != u64(18446744073709551615) {
+        return 79
+    }
+    if wrapping.toU64(300) != u64(300) {
+        return 80
+    }
+    io.print("every width wraps where it is asked to, and only there")
+    return 0
+}
