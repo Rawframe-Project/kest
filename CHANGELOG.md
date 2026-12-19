@@ -2,6 +2,13 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.11.1](https://github.com/Rawframe-Project/kest/compare/v0.11.0...v0.11.1) (2026-12-19)
+
+
+### Changed
+
+* **compiler:** carry small bodies whose arithmetic can stop ([#374](https://github.com/Rawframe-Project/kest/issues/374)) ([d4a3225](https://github.com/Rawframe-Project/kest/commit/d4a3225cb00a2012943ade6492b0ea1411af3ad9))
+
 ## [0.11.0](https://github.com/Rawframe-Project/kest/compare/v0.10.3...v0.11.0) (2026-12-19)
 
 This release adds contracts and makes a whole number that does not fit stop the program. **That is a breaking change:** a program that relied on whole numbers wrapping now stops where it used to carry on, and has to say it means to wrap through the new `std.wrapping`. Two functions of the standard library also give a different answer to a program that never stops: `random.between` over a span past the top of an `i32`, and the `bytes` readers given a count past 2^31 - 1 (see Fixed). A replay that calls either that way differs. `KEST_PROFILE_VERSION` moves from 5 to 6 (`kest-det 6`), because what a deterministic program observes changed. `KEST_ABI_VERSION` (5), the JSON schema (4) and the edition (2026) are unchanged, so a host built against 0.10 keeps working without a change.
