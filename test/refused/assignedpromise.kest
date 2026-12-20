@@ -1,0 +1,21 @@
+// Refused with K0310. Guards against an assignment asking whether the place fits the value rather than whether the value fits the place, which let a function promising nothing be written into a field promising `deterministic`, and a call through the field enter it as one that does.
+
+module test.refused.assignedpromise
+
+struct Hook {
+    f: fn(i32) -> i32 deterministic
+}
+
+fn calm(n: i32) -> i32 {
+    return n
+}
+
+fn steady(n: i32) -> i32 deterministic {
+    return n
+}
+
+fn main() -> i32 {
+    let h = Hook(steady)
+    h.f = calm
+    return h.f(1) - 1
+}
