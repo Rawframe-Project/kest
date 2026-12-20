@@ -1,0 +1,31 @@
+// Refused with K0507. Guards against an enum wrapping a container handed to an allocating call inside a scratch block, where what the call writes into the container is given back when the block ends.
+
+module test.refused.scratchenum
+
+enum Box {
+    Empty
+    Hold([text])
+}
+
+fn fill(b: Box) -> i32 {
+    match b {
+        Hold(arr) {
+            let made = "x"
+            arr[0] = "{made}{made}"
+        }
+        Empty {
+            return 0
+        }
+    }
+    return 1
+}
+
+fn main() -> i32 {
+    let arr: [text] = ["init"]
+    let b = Box.Hold(arr)
+    scratch {
+        let _ = fill(b)
+    }
+
+    return len(arr) - 1
+}
