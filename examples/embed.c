@@ -3715,6 +3715,95 @@ static bool reload_refused_where_it_said(void) {
     return true;
 }
 
+// A world whose doors each take or give one thing a reload changes: `nudge`
+// takes a number beyond the world, `peek` gives one, and `same` gives the
+// world back. `more` adds a field to the world, which changes its shape and
+// the shape of what `same` gives.
+static bool wrote_doors(const char *path, const char *by, const char *peeked,
+                        bool more) {
+    FILE *file = fopen(path, "wb");
+    if (file == NULL) {
+        return false;
+    }
+    fprintf(file,
+            "module reloaded\n\nstruct World {\n    turns: [i32]\n%s}\n\n"
+            "fn begin(from: i32) -> World {\n"
+            "    return World(array(1, from)%s)\n}\n\n"
+            "fn nudge(w: World, by: %s) -> i32 {\n"
+            "    w.turns[0] += i32(by)\n    return w.turns[0]\n}\n\n"
+            "fn peek(w: World) -> %s {\n    return %s(w.turns[0])\n}\n\n"
+            "fn same(w: World) -> World {\n    return w\n}\n\n"
+            "fn save(w: World) -> [u8] {\n    let out: [u8] = array()\n"
+            "    push(out, u8(w.turns[0]))\n    return out\n}\n\n"
+            "fn restore(saved: [u8]) -> World {\n"
+            "    return World(array(1, i32(saved[0]))%s)\n}\n",
+            more ? "    more: i32\n" : "", more ? ", 0" : "", by, peeked,
+            peeked, more ? ", 0" : "");
+    return fclose(file) == 0;
+}
+
+// A door held to the layouts of what it takes and gives, not to how many slots
+// they fill: an `i32` taken turned `f32`, and an `i32` given turned `f32`, are
+// the same number of slots, and the host writes and reads the same bits
+// through them. A world that grows a field is no such change, and neither is
+// a door that gives the world giving the world it now is.
+static bool reload_held_to_layouts(void) {
+    const char *room = getenv("TMPDIR");
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/held-doors.kest",
+             room != NULL && room[0] != '\0' ? room : ".");
+    KestHost *host = kest_host_new();
+    KestHeld *held = NULL;
+    KestValue from = {.integer = 7};
+    KestValue two = {.integer = 2};
+    KestValue one = {.integer = 1};
+    KestValue got = {0};
+    if (host == NULL || !wrote_doors(path, "i32", "i32", false) ||
+        (held = kest_held_new(path, host,
+                              KEST_BUILD_OPTIONS(.errors = stderr))) == NULL ||
+        !kest_held_begin(held, "begin", &from, 1) ||
+        !kest_held_call(held, "nudge", &two, 1, &got) || got.integer != 9 ||
+        !kest_held_call(held, "peek", NULL, 0, &got) || got.integer != 9 ||
+        !kest_held_call(held, "same", NULL, 0, &got)) {
+        fprintf(stderr, "a world with doors to reload under was not made\n");
+        return false;
+    }
+    struct {
+        const char *by;
+        const char *peeked;
+        const char *said;
+    } refusals[] = {
+        {"f32", "i32", "refused: `nudge` takes something other than it took"},
+        {"i32", "f32", "refused: `peek` gives something other than it gave"},
+    };
+    char said[256];
+    for (size_t i = 0; i < sizeof(refusals) / sizeof(refusals[0]); i++) {
+        if (!wrote_doors(path, refusals[i].by, refusals[i].peeked, false) ||
+            kest_held_reload(held, path, said, sizeof(said)) ||
+            strcmp(said, refusals[i].said) != 0) {
+            fprintf(stderr, "a reload meant to say `%s` said `%s`\n",
+                    refusals[i].said, said);
+            return false;
+        }
+    }
+    bool grown = wrote_doors(path, "i32", "i32", true) &&
+                 kest_held_reload(held, path, said, sizeof(said)) &&
+                 kest_held_call(held, "nudge", &one, 1, &got) &&
+                 got.integer == 10 &&
+                 kest_held_call(held, "same", NULL, 0, &got);
+    bool gone = kest_held_free(held);
+    kest_host_free(host);
+    remove(path);
+    if (!grown || !gone) {
+        fprintf(stderr, "a world that grew a field was refused: `%s`\n", said);
+        return false;
+    }
+    printf("a reload was refused a door taking an f32 where it took an i32 "
+           "and one giving an f32 where it gave an i32, and took a world that "
+           "grew a field\n");
+    return true;
+}
+
 int main(int argc, char **argv) {
     // The first thing a host does, before it crosses at all: ask the library
     // what shape its doors are in and compare it with the number this host's
@@ -10235,6 +10324,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!reload_refused_where_it_said()) {
+        return 1;
+    }
+    if (!reload_held_to_layouts()) {
         return 1;
     }
     if (!text_as_long_as_it_says()) {

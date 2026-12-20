@@ -2177,7 +2177,9 @@ bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
 // Calls `entry` with the world in front of `count` more values, and writes
 // what it answered into `answer` where that is not NULL. A door is found by
 // name the first time it is called and remembered, and a reload holds every
-// door remembered to still being there and taking what it took.
+// door remembered to still being there, taking the layouts it took after the
+// world and giving the layout it gave -- or the new world, for a door that
+// gave the world.
 bool kest_held_call(KestHeld *held, const char *entry, const KestValue *args,
                     uint32_t count, KestValue *answer);
 

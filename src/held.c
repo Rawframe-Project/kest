@@ -7,14 +7,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-// A door this host has called, found by name once and remembered. `beyond` is
-// how many slots it takes past the world, which is what a reload holds it to:
-// the world may change shape under a reload, and a door that takes the world
-// takes as many more slots as the world now is.
+// A door this host has called, found by name once and remembered, with what a
+// reload holds it to: how many slots it takes past the world, the layouts of
+// what it takes there folded into one mark, and the mark of what it gives. The
+// world may change shape under a reload, and a door that takes the world takes
+// as many more slots as the world now is; so what is in front of the world is
+// not asked, and a door that gives the world is held to giving the world it
+// now is.
 typedef struct {
     char *name;
     int32_t entry;
     uint32_t beyond;
+    uint64_t takes;
+    uint64_t gives;
+    bool gives_world;
 } Door;
 
 // The files the build read, each with the mark of the bytes it read, so that a
@@ -290,8 +296,42 @@ bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
     return true;
 }
 
-// A door by name: remembered after the first time, with how much it takes
-// beyond the world.
+// The layouts of what a door takes past the first `slots` of its frame, every
+// argument that reaches past them, folded in order. A slot count alone is
+// held by an `i32` turned `f32`, and the host writes the same bits into it.
+static uint64_t taken_past(KestRuntime *runtime, int32_t entry,
+                           uint32_t slots) {
+    uint64_t folded = 0xcbf29ce484222325u;
+    for (uint32_t which = 0;; which++) {
+        const KestLayout *layout = kest_frame_layout(runtime, entry, which);
+        if (layout == NULL) {
+            return folded;
+        }
+        if (kest_frame_at(runtime, entry, which + 1) > slots) {
+            folded = (folded ^ kest_layout_mark(layout)) * 0x100000001b3u;
+        }
+    }
+}
+
+// How many slots a door takes past the first `slots` of its frame. Counted in
+// slots and not in arguments: the world is one argument however many slots it
+// fills, so the arguments past it are as many after a field is added to it
+// and the slots of all of them are that many more.
+static uint32_t slots_past(KestRuntime *runtime, int32_t entry,
+                           uint32_t slots) {
+    uint32_t wide =
+        kest_frame_at(runtime, entry, kest_frame_takes(runtime, entry));
+    return wide > slots ? wide - slots : 0;
+}
+
+// What a door gives, as a mark: nought for nothing.
+static uint64_t given(KestRuntime *runtime, int32_t entry) {
+    const KestLayout *layout = kest_frame_gives(runtime, entry);
+    return layout == NULL ? 0 : kest_layout_mark(layout);
+}
+
+// A door by name: remembered after the first time, with what it takes beyond
+// the world and what it gives.
 static Door *door_named(KestHeld *held, const char *name) {
     for (uint32_t i = 0; i < held->door_count; i++) {
         if (strcmp(held->doors[i].name, name) == 0) {
@@ -315,11 +355,14 @@ static Door *door_named(KestHeld *held, const char *name) {
     if (kept == NULL) {
         return NULL;
     }
-    uint32_t takes = kest_frame_takes(held->runtime, entry);
     Door *door = &held->doors[held->door_count++];
     door->name = kept;
     door->entry = entry;
-    door->beyond = takes > held->slots ? takes - held->slots : 0;
+    door->beyond = slots_past(held->runtime, entry, held->slots);
+    door->takes = taken_past(held->runtime, entry, held->slots);
+    door->gives = given(held->runtime, entry);
+    door->gives_world = held->shape != NULL && door->gives != 0 &&
+                        door->gives == kest_layout_mark(held->shape);
     return door;
 }
 
@@ -546,22 +589,29 @@ bool kest_held_reload(KestHeld *held, const char *path, char *said,
                        NULL);
     }
 
-    // Every door this host has called, held to being there and taking what
-    // it took beyond the world. Asked before anything is saved, because this
-    // is the refusal that costs nothing to back out of.
+    // Every door this host has called, held to being there, taking what it
+    // took beyond the world and giving what it gave. Asked before anything is
+    // saved, because this is the refusal that costs nothing to back out of.
     for (uint32_t i = 0; i < held->door_count; i++) {
+        const Door *door = &held->doors[i];
         int32_t entry = -1;
-        bool there = kest_entry(fresh, held->doors[i].name, &entry);
-        uint32_t takes = there ? kest_frame_takes(fresh, entry) : 0;
-        uint32_t beyond = takes > shape->slots ? takes - shape->slots : 0;
-        if (!there || beyond != held->doors[i].beyond) {
+        bool there = kest_entry(fresh, door->name, &entry);
+        bool took = there &&
+                    slots_past(fresh, entry, shape->slots) == door->beyond &&
+                    taken_past(fresh, entry, shape->slots) == door->takes;
+        bool gave = there && given(fresh, entry) ==
+                                 (door->gives_world ? kest_layout_mark(shape)
+                                                    : door->gives);
+        if (!took || !gave) {
             kest_runtime_free(fresh);
             kest_build_free(candidate);
             return refused(said, room,
-                           !there ? "refused: the new program has no `%s`"
-                                  : "refused: `%s` takes something other "
-                                    "than it took",
-                           held->doors[i].name);
+                           !there  ? "refused: the new program has no `%s`"
+                           : !took ? "refused: `%s` takes something other "
+                                     "than it took"
+                                   : "refused: `%s` gives something other "
+                                     "than it gave",
+                           door->name);
         }
     }
 
