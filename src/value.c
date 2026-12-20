@@ -1234,9 +1234,40 @@ bool kest_chunk_emit(KestModule *module, KestChunk *chunk, uint8_t byte,
     return true;
 }
 
+bool kest_chunk_made(KestModule *module, KestChunk *chunk, uint32_t at,
+                     uint16_t layout) {
+    if (chunk->made_count == chunk->made_room) {
+        if (chunk->made_room > UINT32_MAX / 2) {
+            return false;
+        }
+        uint32_t room = chunk->made_room == 0 ? 8u : chunk->made_room * 2u;
+        KestMadeCase *grown =
+            KEST_ARENA_ARRAY(module->arena, KestMadeCase, room);
+        if (grown == NULL) {
+            return false;
+        }
+        if (chunk->made_count > 0) {
+            memcpy(grown, chunk->made,
+                   sizeof(KestMadeCase) * chunk->made_count);
+        }
+        chunk->made = grown;
+        chunk->made_room = room;
+    }
+    chunk->made[chunk->made_count].at = at;
+    chunk->made[chunk->made_count].layout = layout;
+    chunk->made_count++;
+    return true;
+}
+
 void kest_chunk_take_back(KestChunk *chunk, uint32_t to) {
     if (chunk == NULL || to > chunk->code_count) {
         return;
+    }
+    // A value said to be made by an instruction taken back is made by
+    // nothing.
+    while (chunk->made_count > 0 &&
+           chunk->made[chunk->made_count - 1].at >= to) {
+        chunk->made_count--;
     }
     // The instruction being taken back is one byte and started where the code
     // now ends, so what it wrote is one origin and one expectation. Both go

@@ -1,0 +1,83 @@
+// Guards against two cases of one enum, made on two ways that meet, refused
+// as a fault in the compiler. A value made where it is written was what each
+// of its slots held, so where a `Held` and a `Trouble` met, the tag was a
+// number with no case and the slot holding `Held`'s number or `Trouble`'s
+// text was anything: reading the text out was refused. A small function is
+// carried into its caller, so its returns met there, and a `match` on what
+// it gave back was refused too.
+
+module test.regress.enumjoin
+
+struct Spot {
+    x: i32
+    name: text
+}
+
+enum Shown {
+    Held(Spot)
+    Missing
+    Trouble(text)
+}
+
+enum Looked {
+    Held(i32)
+    Missing
+    Trouble(text)
+}
+
+// Carried into its callers: three returns of three cases.
+fn look(n: i32) -> Looked {
+    if n < 0 {
+        return Looked.Trouble("below")
+    }
+    if n == 0 {
+        return Looked.Missing
+    }
+    return Looked.Held(n)
+}
+
+// Carried too, and what it is handed is a case of another enum.
+fn show(n: i32) -> Shown {
+    match look(n) {
+        Held(h) {
+            return Shown.Held(Spot(h, "s{h}"))
+        }
+        Missing {
+            return Shown.Missing
+        }
+        Trouble(t) {
+            return Shown.Trouble(t)
+        }
+    }
+}
+
+fn said(s: Shown) -> text {
+    return match s {
+        Held(spot) -> "{spot.x} {spot.name}"
+        Missing -> "missing"
+        Trouble(t) -> "trouble {t}"
+    }
+}
+
+fn main() -> i32 {
+    let a = 0
+    let either = if a > 0 -> Shown.Held(Spot(a, "s"))
+        else -> Shown.Trouble("hello")
+    let first = match either {
+        Trouble(t) -> t
+        else -> "other"
+    }
+    if first != "hello" {
+        return 1
+    }
+    if said(show(-1)) != "trouble below" {
+        return 2
+    }
+    if said(show(0)) != "missing" {
+        return 3
+    }
+    if said(show(4)) != "4 s4" {
+        return 4
+    }
+    return 0
+}

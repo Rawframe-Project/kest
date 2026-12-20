@@ -1477,6 +1477,7 @@ static void carry(Lower *lower, uint16_t index, uint16_t argument_slots,
     uint32_t began = lower->chunk->code_count;
     bool stopping = false;
     uint32_t which = 0;
+    uint32_t made = 0;
     for (uint32_t at = 0; at < end; which++) {
         uint8_t op = callee->code[at];
         uint32_t wide = kest_op_wide(op);
@@ -1508,6 +1509,17 @@ static void carry(Lower *lower, uint16_t index, uint16_t argument_slots,
             continue;
         }
         stopping = stopping || among(STOPS, sizeof STOPS, op);
+        // What the callee said it made here, it makes here too.
+        while (made < callee->made_count && callee->made[made].at < at) {
+            made++;
+        }
+        if (made < callee->made_count && callee->made[made].at == at &&
+            !kest_chunk_made(lower->module, lower->chunk,
+                             lower->chunk->code_count,
+                             callee->made[made].layout)) {
+            lower->out_of_memory = true;
+            return;
+        }
         emit(lower, op, where);
         uint32_t read = at + 1;
         for (int o = 0; o < 3 && operands[o] != NO_OPERAND; o++) {
@@ -1770,13 +1782,39 @@ static uint16_t leaves(const Lower *lower, KestIrRef ref) {
     return ref < lower->body->value_count ? lower->body->values[ref].slots : 0;
 }
 
+// That the instruction written at `at` finished making a value of `type`,
+// when it is an enum and the instruction is all of the value: the verifier is
+// told which enum, which nothing in the instruction says. Said only of a
+// `rotate` or a run of constants as wide as the enum, which is what the
+// verifier holds a claim to.
+static void made_here(Lower *lower, const KestType *type, uint16_t wide,
+                      uint32_t at) {
+    if (type == NULL || type->tag != KEST_T_ENUM || type->slots < 2 ||
+        wide != type->slots || at >= lower->chunk->code_count) {
+        return;
+    }
+    uint8_t written = lower->chunk->code[at];
+    if (written != KEST_OP_ROTATE && written != KEST_OP_CONST_RUN) {
+        return;
+    }
+    int32_t layout = kest_module_layout(lower->module, type);
+    if (layout < 0 || layout > UINT16_MAX ||
+        !kest_chunk_made(lower->module, lower->chunk, at, (uint16_t)layout)) {
+        lower->out_of_memory = true;
+    }
+}
+
 static void lower_op(Lower *lower, uint32_t index, const KestIrOp *op) {
     KestSpan span = op->span;
     (void)index;
     switch ((KestIrKind)op->kind) {
-    case KEST_IR_CONST:
+    case KEST_IR_CONST: {
+        // A case worked out where it is written is made here too.
+        uint32_t at = lower->chunk->code_count;
         emit_constant(lower, op->imm[0], op->imm[1], span);
+        made_here(lower, op->type, op->imm[1], at);
         return;
+    }
     case KEST_IR_CONST_AT: {
         // As in emit_constant: an empty run takes no offset from arrays a
         // body with no constants does not have.
@@ -1837,10 +1875,15 @@ static void lower_op(Lower *lower, uint32_t index, const KestIrOp *op) {
         emit_u16(lower, op->imm[1], span);
         emit_u16(lower, op->imm[2], span);
         return;
-    case KEST_IR_TURN:
+    case KEST_IR_TURN: {
+        // A case being made is finished here, with its tag turned to the
+        // front.
+        uint32_t at = lower->chunk->code_count;
         emit(lower, KEST_OP_ROTATE, span);
         emit_u16(lower, op->imm[0], span);
+        made_here(lower, op->type, op->imm[0], at);
         return;
+    }
     case KEST_IR_DROP: {
         uint16_t wide = leaves(lower, lower->body->args[op->first_arg]);
         if (wide == 1) {
