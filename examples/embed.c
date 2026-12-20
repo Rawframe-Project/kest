@@ -2788,7 +2788,7 @@ static bool sized_options(void) {
     // And a machine's, which has a report to say it in.
     _Alignas(
         KestStartOptions) unsigned char machine[sizeof(KestStartOptions) + 8];
-    KestStartOptions starting = {sizeof machine, NULL, false};
+    KestStartOptions starting = {sizeof machine, NULL, false, 0};
     memset(machine, 0, sizeof machine);
     memcpy(machine, &starting, sizeof starting);
     const KestStartOptions *asked = (const KestStartOptions *)(void *)machine;
@@ -2820,6 +2820,109 @@ static bool sized_options(void) {
     printf("options of a size this library does not know: K0669 where "
            "something past what it reads was set, and read where nothing "
            "was\n");
+    return true;
+}
+
+// The bytes a machine is handed before it walks its heap on its own. A floor
+// under the least is `K0672` and no machine, and a low one walks more often
+// than the default and answers the same: when a walk happens is not something
+// a program can read.
+static bool walk_floor(void) {
+    static const char program[] = "module floor\n"
+                                  "\n"
+                                  "struct Node {\n"
+                                  "    item: i32\n"
+                                  "    kids: [Node]\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn make(depth: i32) -> Node {\n"
+                                  "    let kids: [Node] = array()\n"
+                                  "    if depth > 0 {\n"
+                                  "        push(kids, make(depth - 1))\n"
+                                  "        push(kids, make(depth - 1))\n"
+                                  "    }\n"
+                                  "    return Node(depth, kids)\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn count(tree: Node) -> i32 {\n"
+                                  "    if len(tree.kids) > 0 {\n"
+                                  "        return 1 + count(tree.kids[0]) +\n"
+                                  "               count(tree.kids[1])\n"
+                                  "    }\n"
+                                  "    return 1\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn main() -> i32 {\n"
+                                  "    let all = 0\n"
+                                  "    let round = 0\n"
+                                  "    while round < 40 {\n"
+                                  "        all = all + count(make(9))\n"
+                                  "        round = round + 1\n"
+                                  "    }\n"
+                                  "    return all\n"
+                                  "}\n";
+    const KestFile files[] = {{"floor.kest", program, sizeof(program) - 1}};
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    if (build == NULL) {
+        fprintf(stderr, "the walk floor program was not built\n");
+        return false;
+    }
+    KestRuntime *refused =
+        kest_start(build, NULL,
+                   KEST_START_OPTIONS(.walk_floor = KEST_LEAST_WALK_FLOOR - 1));
+    char why[512] = {0};
+    FILE *report = tmpfile();
+    if (report != NULL) {
+        kest_build_report(build, report, KEST_FORM_TEXT);
+        rewind(report);
+        size_t got = fread(why, 1, sizeof(why) - 1, report);
+        why[got] = '\0';
+        fclose(report);
+    }
+    if (refused != NULL || strstr(why, "K0672") == NULL ||
+        strstr(why, "and the least is 65536") == NULL) {
+        fprintf(stderr, "a walk floor under the least was taken: %s\n", why);
+        kest_runtime_free(refused);
+        kest_build_free(build);
+        return false;
+    }
+    uint64_t floors[2] = {0, KEST_LEAST_WALK_FLOOR};
+    uint64_t sweeps[2] = {0, 0};
+    int64_t answers[2] = {-1, -2};
+    for (size_t i = 0; i < 2; i++) {
+        KestRuntime *rt = kest_start(
+            build, NULL, KEST_START_OPTIONS(.walk_floor = floors[i]));
+        KestValue frame[1] = {{0}};
+        int32_t main_at = -1;
+        KestTelemetry told = {.size = sizeof told};
+        if (rt == NULL || !kest_entry(rt, "main", &main_at) ||
+            !kest_call(rt, main_at, frame, 1) || !kest_telemetry(rt, &told)) {
+            fprintf(stderr, "the walk floor program did not run\n");
+            kest_runtime_free(rt);
+            kest_build_free(build);
+            return false;
+        }
+        answers[i] = frame[0].integer;
+        sweeps[i] = told.sweeps;
+        kest_runtime_free(rt);
+    }
+    kest_build_free(build);
+    // Walked at every allocation, both machines walk as often as there is to.
+    bool every = getenv("KEST_WALK_EVERY") != NULL;
+    if (answers[0] != 40 * 1023 || answers[1] != answers[0] ||
+        (every ? sweeps[1] != sweeps[0] : sweeps[1] <= sweeps[0])) {
+        fprintf(stderr,
+                "a walk floor of %u bytes answered %lld after %llu walks, "
+                "and the default %lld after %llu\n",
+                (unsigned)KEST_LEAST_WALK_FLOOR, (long long)answers[1],
+                (unsigned long long)sweeps[1], (long long)answers[0],
+                (unsigned long long)sweeps[0]);
+        return false;
+    }
+    printf("a walk floor: K0672 under %u bytes, and at it more walks and "
+           "the same answer\n",
+           (unsigned)KEST_LEAST_WALK_FLOOR);
     return true;
 }
 
@@ -10079,6 +10182,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!sized_options()) {
+        return 1;
+    }
+    if (!walk_floor()) {
         return 1;
     }
     if (!sized_structs()) {

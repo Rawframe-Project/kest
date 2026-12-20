@@ -1037,6 +1037,45 @@ else
     failed=1
 fi
 
+# And the least a host may ask a machine to wait before it walks its heap,
+# which is a limit from below: one byte under it is no machine and a message
+# with the number, and the number itself starts one.
+cat > "$work/flooring.c" <<'HOST'
+#include <stdio.h>
+#include "kest.h"
+
+int main(int argc, char **argv) {
+    (void)argc;
+    KestBuild *build = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
+    if (build == NULL) {
+        return 2;
+    }
+    KestRuntime *under = kest_start(
+        build, NULL, KEST_START_OPTIONS(.walk_floor = KEST_LEAST_WALK_FLOOR - 1));
+    KestRuntime *at = kest_start(
+        build, NULL, KEST_START_OPTIONS(.walk_floor = KEST_LEAST_WALK_FLOOR));
+    kest_build_report(build, stdout, KEST_FORM_TEXT);
+    int answer = under == NULL && at != NULL ? 0 : 3;
+    kest_runtime_free(at);
+    kest_runtime_free(under);
+    kest_build_free(build);
+    return answer;
+}
+HOST
+
+if ! builds flooring "asks for a walk floor under the least"; then
+    failed=1
+elif out=$("$work/flooring" "$work/holding.kest" 2>&1 </dev/null) &&
+     printf '%s' "$out" | grep -q K0672 &&
+     printf '%s' "$out" | grep -qF "after 65535 bytes, and the least is 65536"; then
+    reached=$((reached + 1))
+else
+    echo "ceilings: a host that asked for a walk floor under the least was" \
+         "not told the least"
+    printf '%s\n' "$out" | sed 's/^/    /' | head -6
+    failed=1
+fi
+
 # And text a host hands over, which is held to what `len` counts before a byte
 # of it is read. A host handed 2,147,483,648 bytes over and the program's `len`
 # answered more than an `i32` holds. The command line reading its standard

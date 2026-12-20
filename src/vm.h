@@ -27,7 +27,7 @@ KestDiags *kest_runtime_said(KestRuntime *runtime);
 KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
                               const KestHost *host, KestDiags *diags,
                               const KestLimits *limits, const KestWalk *walked,
-                              bool untrusted);
+                              bool untrusted, uint64_t walk_floor);
 bool kest_runtime_free(KestRuntime *runtime);
 
 // How many times this machine has said it had no room: a take no walk could

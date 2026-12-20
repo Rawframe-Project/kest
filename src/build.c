@@ -327,8 +327,12 @@ bool kest_build_emit(KestBuild *build) {
 // may hand over.
 _Static_assert(sizeof(KestBuildOptions) == KEST_BUILD_OPTIONS_SIZE_1_0,
                "KestBuildOptions ends where its last field does, as at 1.0");
-_Static_assert(sizeof(KestStartOptions) == KEST_START_OPTIONS_SIZE_1_0,
-               "KestStartOptions ends where its last field does, as at 1.0");
+_Static_assert(sizeof(KestStartOptions) ==
+                   offsetof(KestStartOptions, walk_floor) + sizeof(uint64_t),
+               "KestStartOptions ends where its last field does");
+_Static_assert(KEST_START_OPTIONS_SIZE_1_0 < sizeof(KestStartOptions),
+               "KestStartOptions of 1.0's size is still the least a host "
+               "may hand over");
 _Static_assert(sizeof(KestLimits) == KEST_LIMITS_SIZE_1_0,
                "KestLimits ends where its last field does, as at 1.0");
 _Static_assert(sizeof(KestCounted) == KEST_COUNTED_SIZE_1_0,
@@ -1097,7 +1101,8 @@ bool kest_bound_from(KestBuild *build, const char *name, uint32_t frames,
 }
 
 static KestRuntime *start(KestBuild *build, const KestHost *host,
-                          const KestLimits *limits, bool untrusted) {
+                          const KestLimits *limits, bool untrusted,
+                          uint64_t walk_floor) {
     // A build that is not there is the more likely of the two: `kest_build`
     // answers NULL for a program that did not compile, which is the first
     // thing a host meets, and the next line a host writes is this one. No
@@ -1126,8 +1131,9 @@ static KestRuntime *start(KestBuild *build, const KestHost *host,
         return NULL;
     }
     kest_diags_init(said, own);
-    KestRuntime *runtime = kest_runtime_new(own, &build->module, host, said,
-                                            limits, walk_it(build), untrusted);
+    KestRuntime *runtime = kest_runtime_new(
+        own, &build->module, host, said, limits, walk_it(build), untrusted,
+        walk_floor == 0 ? KEST_WALK_FLOOR : walk_floor);
     if (runtime == NULL) {
         // A machine that never started has nothing to be asked, so what it
         // said on the way out is given to the build: that is what a host has
@@ -1146,7 +1152,8 @@ static KestRuntime *start(KestBuild *build, const KestHost *host,
 }
 
 static KestRuntime *start_untrusted(KestBuild *build, const KestHost *host,
-                                    const KestLimits *limits);
+                                    const KestLimits *limits,
+                                    uint64_t walk_floor);
 
 KestRuntime *kest_start(KestBuild *build, const KestHost *host,
                         const KestStartOptions *options) {
@@ -1196,12 +1203,28 @@ KestRuntime *kest_start(KestBuild *build, const KestHost *host,
         }
         allowed = &limits;
     }
-    return o.untrusted ? start_untrusted(build, host, allowed)
-                       : start(build, host, allowed, false);
+    if (o.walk_floor != 0 && o.walk_floor < KEST_LEAST_WALK_FLOOR) {
+        KestSpan nowhere = {0, 0};
+        kest_diags_in(&build->diags, NULL);
+        kest_diags_add(&build->diags, KEST_SEVERITY_ERROR, "K0672", nowhere,
+                       "a machine was asked to walk its heap after %llu "
+                       "bytes, and the least is %u",
+                       (unsigned long long)o.walk_floor,
+                       (unsigned)KEST_LEAST_WALK_FLOOR);
+        kest_diags_suggest(&build->diags,
+                           "set `walk_floor` to nought for %u bytes, or to "
+                           "%u or more",
+                           (unsigned)KEST_WALK_FLOOR,
+                           (unsigned)KEST_LEAST_WALK_FLOOR);
+        return NULL;
+    }
+    return o.untrusted ? start_untrusted(build, host, allowed, o.walk_floor)
+                       : start(build, host, allowed, false, o.walk_floor);
 }
 
 static KestRuntime *start_untrusted(KestBuild *build, const KestHost *host,
-                                    const KestLimits *limits) {
+                                    const KestLimits *limits,
+                                    uint64_t walk_floor) {
     // A program nobody trusts is one that may never end and may ask for
     // everything, so what bounds it is not a default a host forgot to
     // change: nought is refused here rather than read as no ceiling. Said to
@@ -1228,5 +1251,5 @@ static KestRuntime *start_untrusted(KestBuild *build, const KestHost *host,
     if (!bounded) {
         return NULL;
     }
-    return start(build, host, limits, true);
+    return start(build, host, limits, true, walk_floor);
 }
