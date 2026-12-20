@@ -4,7 +4,7 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.12.0](https://github.com/Rawframe-Project/kest/compare/v0.11.3...v0.12.0) (2026-12-20)
 
-This release makes a failure something a program has to look at. A call that answers whether it worked can no longer be written on its own and forgotten, and `try` passes a failure on to the caller in one word. **That is a breaking change:** a program that dropped such an answer is now refused where it is written, and has to look at the answer or say it drops it with `let _ = `. Below 1.0 a break lands in place, so the edition stays 2026. `KEST_ABI_VERSION` (5), the JSON schema (4) and the determinism profile (`kest-det 6`) are unchanged: a host built against 0.11 keeps working without a change, and every example prints and answers what it did in 0.11.3, so `test/conformance.trace` is the same.
+This release makes a failure something a program has to look at. A call that answers whether it worked can no longer be written on its own and forgotten, and `try` passes a failure on to the caller in one word. **That is a breaking change:** a program that dropped such an answer is now refused where it is written, and has to look at the answer or say it drops it with `let _ = `. Below 1.0 a break lands in place, so the edition stays 2026. `KEST_ABI_VERSION` (5), the JSON schema (4) and the determinism profile (`kest-det 6`) are unchanged: a host built against 0.11 keeps working without a change, and every example prints and answers what it did in 0.11.3, so `test/conformance.trace` is the same. It also closes a hole in the bytecode verifier that 0.11.3 had: a host that loads bytecode it did not compile should take it (see Fixed).
 
 ### ⚠ BREAKING CHANGES
 
@@ -66,13 +66,20 @@ No Kest file in this tree used `_` or `try` as a name, and every drop the rules 
 
 ### Fixed
 
+- **The verifier could hold a crafted chunk to the wrong case**, in 0.11.3 and earlier releases. Where a constant 0 met a constant enum tag at a join, the join kept the tag's value and forgot the 0. A chunk made by hand could put tag 0 and case 0's payload on one way and tag 5 on the other, and it was then accepted as making case 5. What case 0 carries was read as what case 5 carries, for example text read as an address. This is a soundness hole in the verifier for bytecode from elsewhere: a host loading untrusted bytecode could run a chunk that reads memory it should not. The code the compiler writes was right either way; only bytecode from elsewhere could use the hole. #394 joins a 0 as what it is: a number keeps its value only where that value is 0, and a tag can be case 0 as well. A crafted chunk in `tools/check-verifier.sh` shows it refused. ([#394](https://github.com/Rawframe-Project/kest/pull/394))
+
+  Two more forms of the same join were never in a release. In each, an arm for case 0 was not walked, though the 0 way took it:
+  - a tag's set of cases that kept case 0 out, on main from #390 until #394;
+  - an exact case, which never left #394's branch.
+
+  #394 closes both, and a crafted chunk shows each refused.
+
 Three valid programs were refused as a fault in the compiler (`K0411`) by the bytecode verifier, in both engines unless run with `KEST_PLAIN=1`:
 - **An enum value whose tag equals the length of a text written just before it**, as `Answer.Trouble("hi")` with `Trouble` case 2. ([#388](https://github.com/Rawframe-Project/kest/pull/388))
 - **Two cases of one enum made on two ways that meet**, then read out by a `match`. Any small function giving back different cases on different returns did this once carried into its caller. The compiler now writes, beside each value it makes, which case it is, and the verifier checks that claim before using it. ([#390](https://github.com/Rawframe-Project/kest/pull/390))
 - **A `match` arm for case 24 or later** of an enum with more than 24 cases, where later cases carry different kinds in one slot. Each later case is now read on its own. ([#392](https://github.com/Rawframe-Project/kest/issues/392), [#394](https://github.com/Rawframe-Project/kest/pull/394))
 
-While these fixes were under way, the verifier held a chunk it should have refused. Where a constant 0 met an enum's tag at a join, the tag kept the cases it had, without case 0. An arm for case 0 was then never walked, though the 0 way took it. #394 joins a 0 as what it is, and three crafted chunks show each form refused. The compiler's code ran right either way; what was open was bytecode from elsewhere. It was opened and closed between releases, so no release had it.
-
+Also:
 - **Every file is kept LF**, and a file committed with CR endings is refused by the gate. ([#386](https://github.com/Rawframe-Project/kest/pull/386))
 
 ## [0.11.3](https://github.com/Rawframe-Project/kest/compare/v0.11.2...v0.11.3) (2026-12-19)
