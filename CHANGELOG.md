@@ -2,6 +2,15 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.13.1](https://github.com/Rawframe-Project/kest/compare/v0.13.0...v0.13.1) (2026-12-20)
+
+
+### Fixed
+
+* **fmt:** keep comments in empty blocks, block ends and signatures ([#423](https://github.com/Rawframe-Project/kest/issues/423)) ([a2b4856](https://github.com/Rawframe-Project/kest/commit/a2b485646d5a2ed61ac0e5401e27cbb7224a475f))
+* **reload:** hold a door to the layouts it takes and gives ([#424](https://github.com/Rawframe-Project/kest/issues/424)) ([05be0d7](https://github.com/Rawframe-Project/kest/commit/05be0d717d64bd35c72a9c9d578d9f6d2274e42c))
+* **verifier:** check host-call widths, empty runs and value calls ([#421](https://github.com/Rawframe-Project/kest/issues/421)) ([3dbb8ca](https://github.com/Rawframe-Project/kest/commit/3dbb8caf3c4ed6020f5078fa92aaefa9418abf4c))
+
 ## [0.13.0](https://github.com/Rawframe-Project/kest/compare/v0.12.1...v0.13.0) (2026-12-20)
 
 This release makes the heap faster, and lets a host say how much a machine is handed before it first walks its heap. Measured from 0.12.1 in instructions, `binary-trees` takes a third fewer in the machine and 43% fewer compiled, and `agents`, a world that makes garbage every frame, 5% and 15% fewer. It also stops two generics that asked for copies without end from hanging `kest check`. The new setting is added at the end of `KestStartOptions`, so a host built against 0.12 keeps working unchanged. Two things it will notice. A machine started with no setting now waits for 4 MB rather than 1 MB before it walks, so a program with a small heap holds up to about 3 MB more. And an empty array takes no place on the heap and a growing one takes its place's whole width at once, so what `kest_heap_used` and the pauses `kest_collected` reports count differs for a program that makes small or empty arrays. `KEST_ABI_VERSION` (5), the JSON schema (4), the determinism profile (`kest-det 6`) and the edition are those of 0.12.1, and `test/conformance.trace` is the same: every program prints and answers what it did.
