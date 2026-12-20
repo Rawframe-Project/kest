@@ -194,7 +194,7 @@ Structs and enums take types the same way: `Pair(1, "a")` is a `Pair<i32, text>`
 
 A struct has `==` from its fields but no order, because a struct with three fields has at least three orders. What sorts is told the order with a function value; see `sort.by` in [The standard library](standard-library.md).
 
-Nothing is boxed: a copy over `[vec2]` knows a `vec2` is two `f32`s. The cost is one compiled body per set of types.
+Nothing is boxed: a copy over `[vec2]` knows a `vec2` is two `f32`s. The cost is one compiled body per set of types. So a generic that calls itself over a bigger type than it was given, as `f([x])` inside `f<T>`, or a struct that holds a copy of itself over a bigger type, would ask for copies without end. A type a generic is copied over may be at most 32 deep, counting `[[i32]]` as three, and past that the copy is refused (`K0375`). One that asks for two bigger copies of itself stays within that depth and still asks for two to the thirty-second, so a program may make at most 16384 copies of generics, functions and structs together (`K0376`).
 
 ## Function values
 

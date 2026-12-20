@@ -1,0 +1,12 @@
+// Refused with K0376. Guards against a generic function that asks for two bigger copies of itself, which stays within the depth and asks for two to the thirty-second copies, and which hung `kest check`.
+
+module test.refused.manycopies
+
+fn boom<T>(x: T) -> i32 {
+    let o: T? = x
+    return boom([x]) + boom(o)
+}
+
+fn main() -> i32 {
+    return boom(1)
+}

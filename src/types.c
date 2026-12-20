@@ -2668,11 +2668,77 @@ static KestType *fn_of(KestProgram *program, KestType **params, uint32_t count,
 
 static bool measure(KestProgram *program, KestType *type);
 
+// Kept on the type, because types share what they are made of: a pair of pairs
+// of pairs is a few types and, counted again at every mention, two to the
+// depth of them, which would be a hang of its own.
+uint32_t kest_type_depth(KestType *type) {
+    if (type == NULL) {
+        return 0;
+    }
+    if (type->depth != 0) {
+        return type->depth;
+    }
+    uint32_t deepest = 0;
+    KestType *under[2] = {type->element, type->result};
+    for (uint32_t i = 0; i < 2 && deepest <= KEST_MOST_TYPE_DEPTH; i++) {
+        uint32_t depth = kest_type_depth(under[i]);
+        deepest = depth > deepest ? depth : deepest;
+    }
+    for (uint32_t i = 0;
+         i < type->param_count && deepest <= KEST_MOST_TYPE_DEPTH; i++) {
+        uint32_t depth = kest_type_depth(type->params[i]);
+        deepest = depth > deepest ? depth : deepest;
+    }
+    for (uint32_t i = 0;
+         i < type->type_arg_count && deepest <= KEST_MOST_TYPE_DEPTH; i++) {
+        uint32_t depth = kest_type_depth(type->type_args[i]);
+        deepest = depth > deepest ? depth : deepest;
+    }
+    if (deepest > KEST_MOST_TYPE_DEPTH) {
+        deepest = KEST_MOST_TYPE_DEPTH;
+    }
+    type->depth = (uint8_t)(deepest + 1);
+    return type->depth;
+}
+
+static bool mentions_tag(const KestType *type, KestTypeTag tag);
+
+bool kest_type_mentions_error(const KestType *type) {
+    return mentions_tag(type, KEST_T_ERROR);
+}
+
 // One copy of a generic struct per set of types. The copy is a struct like any
 // other by the time anything else sees it: fields resolved, laid out, and
 // measured, so nothing downstream knows it came from a shape.
 KestType *kest_struct_of(KestProgram *program, KestType *shape, KestType **args,
                          uint32_t count) {
+    // Before the name, which is the costly part: a struct that holds a copy of
+    // itself over a bigger type is a copy asked for by every copy, and nothing
+    // else here ends that.
+    for (uint32_t i = 0; i < count; i++) {
+        if (kest_type_depth(args[i]) > KEST_MOST_TYPE_DEPTH) {
+            if (!program->depth_said) {
+                program->depth_said = true;
+                kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0375",
+                               shape->span,
+                               "`%s` is copied here over a type more than %d "
+                               "deep, which is past the most a generic is "
+                               "copied over",
+                               shape->name, KEST_MOST_TYPE_DEPTH);
+                kest_diags_suggest(program->diags,
+                                   "a struct that holds a copy of itself over "
+                                   "a bigger type asks for copies without end");
+            }
+            return error_type(program);
+        }
+    }
+    // What has been refused has said so, and a copy over it would be one type
+    // agreeing with every other.
+    for (uint32_t i = 0; i < count; i++) {
+        if (kest_type_mentions_error(args[i])) {
+            return error_type(program);
+        }
+    }
     // The name is what a copy is found by as well as what it is called, so a
     // name cut short is two copies being one type: `Box<...One>` and
     // `Box<...Two>` agreeing for two hundred and fifty-six bytes were one
@@ -2729,6 +2795,22 @@ KestType *kest_struct_of(KestProgram *program, KestType *shape, KestType **args,
         return made;
     }
 
+    if (program->instance_count + program->struct_copies >= KEST_MOST_COPIES) {
+        program->copies_full = true;
+        if (!program->copies_said) {
+            program->copies_said = true;
+            kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0376",
+                           shape->span,
+                           "`%s` would be one copy of a generic more than "
+                           "the %u a program may make",
+                           shape->name, KEST_MOST_COPIES);
+            kest_diags_suggest(program->diags,
+                               "a generic that asks for more than one bigger "
+                               "copy of itself asks for copies without end");
+        }
+        return error_type(program);
+    }
+    program->struct_copies++;
     const char *name = written;
     made = new_type(program, shape->tag);
     if (name == NULL || made == NULL || !register_type(program, made, name)) {
@@ -4583,18 +4665,19 @@ static bool resolve_enum_cases(KestProgram *program, const KestUnit *unit) {
 // that mentions none is itself, so nothing is rebuilt for the common case.
 bool kest_mentions_name(const KestType *type);
 
-static bool mentions_param(const KestType *type) {
+// Whether a type is one of `tag` or is made of one: a type name, or an error.
+static bool mentions_tag(const KestType *type, KestTypeTag tag) {
     if (type == NULL) {
         return false;
     }
-    if (type->tag == KEST_T_PARAM) {
+    if (type->tag == tag) {
         return true;
     }
-    if (mentions_param(type->element) || mentions_param(type->result)) {
+    if (mentions_tag(type->element, tag) || mentions_tag(type->result, tag)) {
         return true;
     }
     for (uint32_t i = 0; i < type->param_count; i++) {
-        if (mentions_param(type->params[i])) {
+        if (mentions_tag(type->params[i], tag)) {
             return true;
         }
     }
@@ -4602,11 +4685,15 @@ static bool mentions_param(const KestType *type) {
     // about its fields: a struct that holds a reference to itself would have
     // no end.
     for (uint32_t i = 0; i < type->type_arg_count; i++) {
-        if (mentions_param(type->type_args[i])) {
+        if (mentions_tag(type->type_args[i], tag)) {
             return true;
         }
     }
     return false;
+}
+
+static bool mentions_param(const KestType *type) {
+    return mentions_tag(type, KEST_T_PARAM);
 }
 
 bool kest_mentions_name(const KestType *type) {
@@ -4875,16 +4962,21 @@ static uint32_t binding_hash(const KestType *type) {
         hash =
             hash * 16777619u + kest_name_hash(type->name, strlen(type->name));
     }
-    // One step into what it holds, which is what tells `[i32]` from `[text]`.
-    // Not all the way down: a hash is a bucket and the comparison below is
-    // what decides.
-    if (type->element != NULL) {
-        hash = hash * 16777619u + (uint32_t)type->element->tag;
-        hash = hash * 16777619u + type->element->width;
-        if (type->element->name != NULL) {
+    // Down what it holds, which is what tells `[i32]` from `[text]`, and
+    // `[[i32]?]` from `[[i32?]]`: a generic that asks for copies of itself
+    // over `[T]` and `T?` makes thousands that differ only far down, and each
+    // is on a slot of its own rather than a walk past all the others. The walk
+    // ends, because a type a copy is asked for is no deeper than
+    // `KEST_MOST_TYPE_DEPTH`; the bound is there for any other.
+    uint32_t steps = 0;
+    for (const KestType *in = type->element;
+         in != NULL && steps <= KEST_MOST_TYPE_DEPTH; in = in->element) {
+        steps++;
+        hash = hash * 16777619u + (uint32_t)in->tag;
+        hash = hash * 16777619u + in->width;
+        if (in->name != NULL) {
             hash =
-                hash * 16777619u + kest_name_hash(type->element->name,
-                                                  strlen(type->element->name));
+                hash * 16777619u + kest_name_hash(in->name, strlen(in->name));
         }
     }
     return hash;
@@ -4961,6 +5053,10 @@ KestInstance *kest_instance_of(KestProgram *program, const KestDecl *decl,
     uint32_t slot = use_slot(program, decl, bindings, count);
     if (program->instances_by_use[slot] != 0) {
         return &program->instances[program->instances_by_use[slot] - 1u];
+    }
+    if (program->instance_count + program->struct_copies >= KEST_MOST_COPIES) {
+        program->copies_full = true;
+        return NULL;
     }
     if (program->instance_count == program->instance_capacity) {
         uint32_t capacity = program->instance_capacity == 0

@@ -186,6 +186,54 @@ static void suggest(Checker *checker, const char *format, ...) {
     va_end(args);
 }
 
+// A generic that calls itself over a bigger type than it was given asks, in
+// each copy, for one more: `boom([x])` inside `boom<T>` is `boom<[T]>`, which
+// asks for `boom<[[T]]>`. What ends that is how deep the types it is copied
+// for may be.
+static bool too_deep(Checker *checker, KestSpan where, KestType **bindings,
+                     uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        if (kest_type_depth(bindings[i]) > KEST_MOST_TYPE_DEPTH) {
+            if (checker->program->depth_said) {
+                return true;
+            }
+            checker->program->depth_said = true;
+            report(checker, where, "K0375",
+                   "this copies a generic over a type more than %d deep, "
+                   "which is past the most a generic is copied over",
+                   KEST_MOST_TYPE_DEPTH);
+            suggest(checker, "a generic that calls itself over a bigger type "
+                             "than it was given asks for copies without end");
+            return true;
+        }
+    }
+    // Over a type that is an error, or is made of one, which has said why:
+    // an error type agrees with every type, so the copy found would be
+    // whichever one its slot reached first.
+    for (uint32_t i = 0; i < count; i++) {
+        if (kest_type_mentions_error(bindings[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Said once: past the ceiling, every call that would make a copy is refused,
+// and one line says why.
+static void too_many(Checker *checker, KestSpan where) {
+    KestProgram *program = checker->program;
+    if (program->copies_said) {
+        return;
+    }
+    program->copies_said = true;
+    report(checker, where, "K0376",
+           "this would be one copy of a generic more than the %u a program "
+           "may make",
+           KEST_MOST_COPIES);
+    suggest(checker, "a generic that asks for more than one bigger copy of "
+                     "itself asks for copies without end");
+}
+
 // An optional is the one type in the language whose refusal has an answer that
 // is a piece of syntax rather than a different value: what it holds is right
 // there and `if let` is how it comes out. Every place one is met where what it
@@ -1443,6 +1491,14 @@ static void refuse_own(Checker *checker, KestSpan where, const KestType *type,
 static KestType *check_construction(Checker *checker, KestExpr *expr,
                                     KestType *type) {
     expr->call.callee->type = type;
+    // A copy of a shape that was refused, which has said why: what it is
+    // given is still checked, and nothing is said about fields it never had.
+    if (type->tag == KEST_T_ERROR) {
+        for (uint32_t i = 0; i < expr->call.arg_count; i++) {
+            check_expr(checker, expr->call.args[i], NULL);
+        }
+        return type;
+    }
 
     // A shape holding one of those is built where it is declared: every field
     // is named by position, so building one anywhere else is naming them all.
@@ -2695,9 +2751,16 @@ static KestType *copy_for_shape(Checker *checker, const KestType *callee,
     if (shape != NULL) {
         return shape;
     }
+    if (too_deep(checker, where, bindings, generics)) {
+        return error_type(checker);
+    }
     KestInstance *instance = kest_instance_of(
         program, callee->decl, callee->unit, names, bindings, generics);
     if (instance == NULL) {
+        if (program->copies_full) {
+            too_many(checker, where);
+            return error_type(checker);
+        }
         checker->out_of_memory = true;
         return NULL;
     }
@@ -3066,9 +3129,16 @@ static KestType *check_generic(Checker *checker, KestExpr *expr,
         expr->call.callee->type = shape;
         return check_arguments(checker, expr, shape);
     }
+    if (too_deep(checker, expr->span, bindings, generics)) {
+        return error_type(checker);
+    }
     KestInstance *instance = kest_instance_of(
         program, callee->decl, callee->unit, names, bindings, generics);
     if (instance == NULL) {
+        if (program->copies_full) {
+            too_many(checker, expr->span);
+            return error_type(checker);
+        }
         checker->out_of_memory = true;
         return error_type(checker);
     }
