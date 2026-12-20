@@ -1511,14 +1511,16 @@ static Range divided_range(KestIrKind kind, const KestType *type, Range a,
     if (kind == KEST_IR_MOD) {
         // No further from nought than the divisor less one, on the side
         // of nought the number divided is on.
-        int64_t low = b.lo == INT64_MIN ? INT64_MAX : (b.lo < 0 ? -b.lo : b.lo);
-        int64_t high =
-            b.hi == INT64_MIN ? INT64_MAX : (b.hi < 0 ? -b.hi : b.hi);
-        int64_t most = low > high ? low : high;
-        if (most == 0) {
+        // Compute the magnitude without signed overflow so the least `i64`
+        // keeps its full reach of `INT64_MAX` after subtracting one.
+        uint64_t low = b.lo < 0 ? (uint64_t)0 - (uint64_t)b.lo : (uint64_t)b.lo;
+        uint64_t high =
+            b.hi < 0 ? (uint64_t)0 - (uint64_t)b.hi : (uint64_t)b.hi;
+        uint64_t bound = low > high ? low : high;
+        if (bound == 0) {
             return ANY_NUMBER;
         }
-        most -= 1;
+        int64_t most = (int64_t)(bound - 1u);
         Range r;
         r.lo = from_nought(a) ? 0 : (a.lo < -most ? -most : a.lo);
         r.hi = a.hi <= 0 ? 0 : (a.hi > most ? most : a.hi);
