@@ -1,0 +1,29 @@
+// Guards against a value of an enum, made where it is written and carrying a
+// number of 16777216 or more, refused as made inside a block of working
+// memory: the top byte of a number's value was read as how many blocks deep
+// it was made, and keeping it in an array made outside any was refused.
+
+module test.regress.enumbig
+
+enum Held {
+    Some(i32)
+    Nothing
+}
+
+fn main() -> i32 {
+    let xs: [Held] = array()
+    push(xs, Held.Some(16777216))
+    push(xs, Held.Some(2147483647))
+    push(xs, Held.Nothing)
+    let total = 0
+    for x in xs {
+        total += match x {
+            Some(n) -> if n > 16777215 -> 1 else -> 100
+            Nothing -> 10
+        }
+    }
+    if total != 12 {
+        return 1
+    }
+    return 0
+}

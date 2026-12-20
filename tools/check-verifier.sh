@@ -247,6 +247,64 @@ static const char *PROGRAM =
     "\n"
     "fn two(n: i32) -> Two {\n"
     "    return Two.On(n)\n"
+    "}\n"
+    "\n"
+    "enum Lots {\n"
+    "    A0\n"
+    "    A1\n"
+    "    A2\n"
+    "    A3\n"
+    "    A4\n"
+    "    A5\n"
+    "    A6\n"
+    "    A7\n"
+    "    A8\n"
+    "    A9\n"
+    "    A10\n"
+    "    A11\n"
+    "    A12\n"
+    "    A13\n"
+    "    A14\n"
+    "    A15\n"
+    "    A16\n"
+    "    A17\n"
+    "    A18\n"
+    "    A19\n"
+    "    A20\n"
+    "    A21\n"
+    "    A22\n"
+    "    A23\n"
+    "    Late(text)\n"
+    "}\n"
+    "\n"
+    "fn late(m: Lots) -> i32 {\n"
+    "    return match m {\n"
+    "        A0 -> 0\n"
+    "        A1 -> 1\n"
+    "        A2 -> 2\n"
+    "        A3 -> 3\n"
+    "        A4 -> 4\n"
+    "        A5 -> 5\n"
+    "        A6 -> 6\n"
+    "        A7 -> 7\n"
+    "        A8 -> 8\n"
+    "        A9 -> 9\n"
+    "        A10 -> 10\n"
+    "        A11 -> 11\n"
+    "        A12 -> 12\n"
+    "        A13 -> 13\n"
+    "        A14 -> 14\n"
+    "        A15 -> 15\n"
+    "        A16 -> 16\n"
+    "        A17 -> 17\n"
+    "        A18 -> 18\n"
+    "        A19 -> 19\n"
+    "        A20 -> 20\n"
+    "        A21 -> 21\n"
+    "        A22 -> 22\n"
+    "        A23 -> 23\n"
+    "        Late(t) -> 4242\n"
+    "    }\n"
     "}\n";
 
 // The layout of the type of this name, or UINT16_MAX.
@@ -1276,6 +1334,44 @@ int main(int argc, char **argv) {
             }
             made_two->made[1] = made_two->made[0];
             made_two->made[0] = first;
+        }
+    }
+    // An arm past the twenty-fourth case. `late` weighs `m`'s tag against
+    // each case in turn, and past the test of the twenty-fourth the tag can
+    // still be the twenty-fifth: the arm for `Late` runs, and is walked. Its
+    // `4242` is rewritten to a load of the slot after the tag, which holds
+    // `Late`'s text and is handed back as a number.
+    {
+        KestChunk *chunk = body_named(&build->module, "refused.late");
+        uint32_t at = UINT32_MAX;
+        for (uint32_t i = 0; chunk != NULL && i < chunk->code_count;
+             i += kest_op_wide(chunk->code[i])) {
+            if (chunk->code[i] == KEST_OP_CONST) {
+                uint32_t k = kest_chunk_u16(chunk, i + 1);
+                if (k < chunk->constant_count &&
+                    chunk->constant_classes[k] == KEST_CONST_INT &&
+                    chunk->constants[k].integer == 4242) {
+                    at = i;
+                }
+            }
+        }
+        if (at == UINT32_MAX) {
+            printf("refuse: no `4242` in `late`\n");
+            missed++;
+        } else {
+            uint8_t was[3];
+            memcpy(was, chunk->code + at, 3);
+            chunk->code[at] = KEST_OP_LOAD;
+            chunk->code[at + 1] = 1;
+            chunk->code[at + 2] = 0;
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: text handed back as a number in the arm for "
+                       "the twenty-fifth case was held\n");
+                missed++;
+            }
+            memcpy(chunk->code + at, was, 3);
         }
     }
     if (!refused_with(build, NULL)) {

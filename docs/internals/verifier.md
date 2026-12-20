@@ -17,6 +17,8 @@ Each pass runs over every chunk and refuses the module with a code and the instr
    - **Held to it, never trusted.** An entry must be in the code's order, at an instruction start, on a `rotate` or run of constants as wide as an enum the module lays out, and the value made there must fit that layout. Anything else is refused.
    - **Read as a value from memory.** From that instruction on, the value is read as one read out of memory or given back by a call: its tag says the case it was made as, and what the cases carry is read through the tag. So where two ways meet, the tag can be either case, and a test of it says which.
    - **A way no case takes.** One whose tag can be no case (the arm for a case a value was not made as) is not walked, like code nothing jumps to.
+   - **The case set.** A tag's set of cases has 24 bits, one per case up to the twenty-fourth; the last bit stands for case 23 and every case after it. A test against case 23 or later never takes that bit off the way it is not equal, so a set never says less than the tag can be, and skipping a way with an empty set is sound for an enum of any size.
+   - **Its depth.** The value is as deep as the deepest slot of it the heap made. The top byte of a number is part of its value, not a depth.
 
    None of it is written out anywhere: a chunk is built in memory from source and proved there. No host can hand one in, and a reload compiles again.
 5. **Working memory does not escape.** What was made inside a `scratch` block carries how deep it was made, and it may not be read, kept or handed on after the block closes.

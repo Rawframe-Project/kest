@@ -389,7 +389,10 @@ typedef uint64_t Kind;
 // cases a tag can be, which slot of a case -- are in the three bytes below.
 #define DEPTH_OF(kind) ((uint32_t)((kind) >> 56))
 #define BELOW_DEPTH(kind) (STEPPED(kind) & 0xFFFFFFu)
+// The cases a tag can be, one bit each up to the last, which stands for that
+// case and every case after it: a set is never narrowed past what it knows.
 #define ALL_CASES 0xFFFFFFu
+#define LAST_CASE 23u
 // Where a piece of text is and how long it is, with `PAIRED` beside each where
 // the two are one piece's: the length in the slot after the text, both marked,
 // and marked only where both were made or moved together. A slot moved on its
@@ -864,10 +867,14 @@ static bool field_of(const KestModule *module, const KestType *whole,
     return false;
 }
 
-// Whether a tag that can be any of `cases` can be case `c`. Past the
-// twenty-fourth, only a tag that can be anything can be one.
+// The bit that says a tag can be case `c`.
+static uint32_t case_bit(uint32_t c) {
+    return 1u << (c < LAST_CASE ? c : LAST_CASE);
+}
+
+// Whether a tag that can be any of `cases` can be case `c`.
 static bool case_in(uint32_t cases, uint32_t c) {
-    return c >= 24 ? cases == ALL_CASES : ((cases >> c) & 1u) != 0;
+    return (cases & case_bit(c)) != 0;
 }
 
 // What each slot after an enum's tag holds where the tag says case `c`, into
@@ -1132,7 +1139,7 @@ static const char *fits_enum(Kinds *w, uint32_t laid, uint32_t pos) {
                      w->name, w->at, value);
             return "K0411";
         }
-        cases = value < 24 ? 1u << value : ALL_CASES;
+        cases = case_bit(value);
     } else if (!will_do(v, tag, NEEDS_NUMBER, 0)) {
         return wrong_kind(w, "the tag at", pos, tag, NEEDS_NUMBER);
     }
@@ -1286,13 +1293,15 @@ static const char *made_case(Kinds *w, uint32_t which) {
     } else if (is == HOLDS_TAG) {
         cases = BELOW_DEPTH(tag);
     }
-    if (value < 24) {
-        cases = 1u << value;
+    if (value != UINT32_MAX) {
+        cases = case_bit(value);
     }
-    // As deep as the deepest thing in it was made.
+    // As deep as the deepest thing in it the heap made: the top byte of a
+    // number is part of the number.
     uint32_t made = 0;
     for (uint32_t s = 0; s < slots; s++) {
-        uint32_t deep = DEPTH_OF(resolved(w->v, w->now, region, base + s));
+        Kind one = resolved(w->v, w->now, region, base + s);
+        uint32_t deep = made_on_the_heap(HOLDS_OF(one)) ? DEPTH_OF(one) : 0u;
         made = deep > made ? deep : made;
     }
     w->depth -= slots;
@@ -3098,11 +3107,14 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                               &leaves_on_equal) &&
                 weighed < chunk->slot_count) {
                 Kind tag = resolved(v, now, 0, weighed);
-                if (HOLDS_OF(tag) == HOLDS_TAG && against >= 0 &&
-                    against < 24) {
+                if (HOLDS_OF(tag) == HOLDS_TAG && against >= 0) {
+                    uint32_t c =
+                        against < LAST_CASE ? (uint32_t)against : LAST_CASE;
                     tag_slot = weighed;
-                    equal = BELOW_DEPTH(tag) & (1u << against);
-                    other = BELOW_DEPTH(tag) & ~(1u << against);
+                    equal = BELOW_DEPTH(tag) & case_bit(c);
+                    // Not the last bit's case may still be one after it.
+                    other = c < LAST_CASE ? BELOW_DEPTH(tag) & ~case_bit(c)
+                                          : BELOW_DEPTH(tag);
                 }
             }
             Kind weighed_tag = HOLDS_JUNK;
