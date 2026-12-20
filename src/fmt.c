@@ -1033,9 +1033,12 @@ static void print_type_params(Printer *printer, const KestDecl *decl) {
     put_char(printer, '>');
 }
 
-// Where a function's signature ends: the last of its parameters' types, its
-// result and its contracts, whichever is furthest on.
-static uint32_t signature_ends(const KestDecl *decl) {
+// Where a function's signature ends: the brace its body opens with, or the
+// end of an `extern` -- past the `)`, the words after it, and every comment
+// written among them. Measured from the last of its parameters' types, its
+// result and its contracts, a comment after the last parameter, or before an
+// empty list's `)`, was past it and came out at the top of the body.
+static uint32_t signature_ends(const Printer *printer, const KestDecl *decl) {
     uint32_t ends = decl->name.offset + decl->name.length;
     for (uint32_t i = 0; i < decl->function.param_count; i++) {
         const KestTypeRef *type = decl->function.params[i]->type;
@@ -1054,6 +1057,23 @@ static uint32_t signature_ends(const KestDecl *decl) {
             ends = span.offset + span.length;
         }
     }
+    if (decl->function.is_extern) {
+        uint32_t whole = decl->span.offset + decl->span.length;
+        return whole > ends ? whole : ends;
+    }
+    // What lies between is `)`, an arrow, words and comments, and only a
+    // comment can hold a brace.
+    const char *text = printer->source->text;
+    size_t length = printer->source->length;
+    while (ends < length && text[ends] != '{') {
+        if (text[ends] == '/' && ends + 1 < length && text[ends + 1] == '/') {
+            while (ends < length && text[ends] != '\n') {
+                ends++;
+            }
+            continue;
+        }
+        ends++;
+    }
     return ends;
 }
 
@@ -1061,11 +1081,15 @@ static void print_signature(Printer *printer, const KestDecl *decl) {
     // What was written between the pieces of a signature broken over lines
     // was written about the function, and goes above it. Left where it was,
     // the signature joined onto one line and the comments came out at the
-    // top of the body, after a blank line nobody wrote.
-    uint32_t ends = signature_ends(decl);
+    // top of the body, after a blank line nobody wrote. Each is put on the
+    // line the signature starts on: the line it was written on is further
+    // down, and measured from there it gained a blank line above it that the
+    // form, read again, took out.
+    uint32_t ends = signature_ends(printer, decl);
     if (printer->comment_next < printer->comment_count &&
         printer->comments[printer->comment_next].offset < ends) {
-        flush_comments(printer, ends);
+        flush_comments_above(printer, ends,
+                             line_of(printer, decl->span.offset));
         indent(printer);
     }
     put(printer, decl->function.is_extern ? "extern fn " : "fn ");

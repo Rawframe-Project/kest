@@ -343,6 +343,26 @@ fn spread(
     return high - low
 }
 
+fn narrow(
+    a: i32
+    // before the close of the list
+) -> i32 {
+    return a
+}
+
+fn tail(
+    a: i32,
+    b: i32 // after the last, with no result to follow
+) {
+    return
+}
+
+fn empty(
+    // in a list with nothing in it
+) {
+    return
+}
+
 fn main() -> i32 {
     let x = act(Door.Open(1)) // one open door
     // a string may hold two slashes that begin nothing
@@ -352,7 +372,10 @@ fn main() -> i32 {
     // and a hole holding a string of its own, whose quotes are not this one's
     let held = "{act(Door.Shut)}: {"// still not a comment"}"
     // the last thing
-    return x - len(where) + len(quoted) + len(held) - 35 + spread(1, 1)
+    tail(1, 2)
+    empty()
+    return x - len(where) + len(quoted) + len(held) - 36 + spread(1, 1) +
+        narrow(1)
 }
 EOF
 if ! "$kest" fmt "$commented" > "$scratch"/fmt-commented-1 2>/dev/null; then
@@ -380,6 +403,26 @@ else
     again "file with comments in it" "$scratch"/fmt-commented-1
 fi
 rm -f "$commented" "$scratch"/fmt-commented-1
+
+# An `extern` has no body, so its signature ends where it does, and a comment
+# before its `)` is the signature's. Apart from the file above, which runs.
+outside="$scratch"/fmt-outside.kest
+cat > "$outside" <<'EOF'
+module outside
+
+extern fn door(
+    a: i32
+    // before the close of an extern's list
+)
+EOF
+if ! "$kest" fmt "$outside" > "$scratch"/fmt-outside-1 2>/dev/null; then
+    echo "an extern with a comment before its \`)\` does not format"
+    failed=1
+else
+    where "$outside" "$scratch"/fmt-outside-1 || failed=1
+    again "extern with a comment in its list" "$scratch"/fmt-outside-1
+fi
+rm -f "$outside" "$scratch"/fmt-outside-1
 
 # A comment written in one arm of an `if` chain or a `match` stays in that
 # arm. Moving one earlier is allowed by the walk above, because a thing printed
