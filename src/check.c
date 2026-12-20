@@ -555,8 +555,20 @@ static bool says_it_worked(const KestExpr *value) {
 // rather than warned about, because a warning is what a failure going unseen
 // already looked like.
 static void dropped_failure(Checker *checker, const KestExpr *value,
-                            const KestType *made) {
+                            const KestType *made, bool deferred) {
     if (value == NULL || is_error(made)) {
+        return;
+    }
+    bool failed = (made->tag == KEST_T_OPTIONAL) ||
+                  (made->tag == KEST_T_ENUM && made->failure) ||
+                  (made->tag == KEST_T_BOOL && says_it_worked(value));
+    if (failed && deferred) {
+        // Nothing runs after a deferred call to look at what it answers.
+        report(checker, value->span, "K0370",
+               "this runs on the way out and gives back whether it worked, "
+               "which nothing can look at");
+        suggest(checker, "write `defer let _ = ` to drop it on purpose, or "
+                         "defer a function of your own that looks");
         return;
     }
     if (made->tag == KEST_T_OPTIONAL) {
@@ -5946,9 +5958,12 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
                                "give it a name with `let`, return it, or "
                                "write the call that does something");
         }
-        // Said once: a value nothing takes is that already.
-        if (!idle && stmt->kind == KEST_STMT_EXPR && !stmt->passed_over) {
-            dropped_failure(checker, stmt->value, made);
+        // Said once: a value nothing takes is that already. A deferred call
+        // is held to it too: it runs on the way out, often the way out of a
+        // failure, which is where a second one hides best.
+        if (!idle && !stmt->drops && !stmt->passed_over) {
+            dropped_failure(checker, stmt->value, made,
+                            stmt->kind == KEST_STMT_DEFER);
         }
         break;
     }

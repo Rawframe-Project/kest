@@ -1739,6 +1739,22 @@ static KestStmt *parse_statement(Parser *parser) {
                      "a `defer` runs something, and this is not a call");
             return NULL;
         }
+        // What a deferred call answers runs where nothing can look at it, so
+        // a failure it says is dropped on purpose or not at all.
+        if (match(parser, KEST_TOK_LET)) {
+            KestSpan name = current_span(parser);
+            if (!is_word(parser, 0, "_")) {
+                error_at(parser, name, "K0210",
+                         "a `defer` runs something and names nothing, so "
+                         "the one `let` it takes is `let _ = `");
+                return NULL;
+            }
+            advance(parser);
+            if (!expect(parser, KEST_TOK_EQ)) {
+                return NULL;
+            }
+            stmt->drops = true;
+        }
         stmt->value = parse_expr(parser);
         if (stmt->value == NULL) {
             return NULL;
