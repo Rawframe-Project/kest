@@ -152,10 +152,18 @@ typedef struct {
 // Memory to stack and back. Everything goes through memcpy, because a
 // borrowed block is aligned the way its owner aligned it and not the way this
 // machine would like.
-static void unpack(KestValue *out, const KestLaid *layout,
-                   const unsigned char *from, TagRead *told);
-static void pack(unsigned char *to, const KestLaid *layout,
-                 const KestValue *from);
+#if defined(__GNUC__)
+#define WHERE_IT_IS_READ __attribute__((always_inline))
+#else
+#define WHERE_IT_IS_READ
+#endif
+
+static inline WHERE_IT_IS_READ void unpack(KestValue *out,
+                                           const KestLaid *layout,
+                                           const unsigned char *from,
+                                           TagRead *told);
+static inline WHERE_IT_IS_READ void
+pack(unsigned char *to, const KestLaid *layout, const KestValue *from);
 
 // One scalar, read out of memory into slots and written back. It is the same
 // switch `unpack` and `pack` run over a piece, factored out so that all three
@@ -169,11 +177,6 @@ static void pack(unsigned char *to, const KestLaid *layout,
 // called, so every element read in every instruction went through one call
 // and one switch, and which case came next was a guess about the whole
 // program rather than about the instruction reading it.
-#if defined(__GNUC__)
-#define WHERE_IT_IS_READ __attribute__((always_inline))
-#else
-#define WHERE_IT_IS_READ
-#endif
 static inline WHERE_IT_IS_READ void read_piece(KestValue *out, uint8_t kind,
                                                const unsigned char *at) {
     switch (kind) {
@@ -564,8 +567,10 @@ static void walk_out(unsigned char *to_bytes, const KestMoving *walk,
 // One piece with no tag in it is most of what a program moves -- a number, a
 // handle, a piece of text -- and is moved here rather than through a call and
 // a walk of one.
-static void unpack(KestValue *out, const KestLaid *layout,
-                   const unsigned char *from, TagRead *told) {
+static inline WHERE_IT_IS_READ void unpack(KestValue *out,
+                                           const KestLaid *layout,
+                                           const unsigned char *from,
+                                           TagRead *told) {
     if (layout->count == 1 && !layout->tagged) {
         read_piece(out, layout->pieces[0].kind,
                    from + layout->pieces[0].offset);
@@ -587,9 +592,14 @@ static void unpack(KestValue *out, const KestLaid *layout,
     walk_in(out, walk, 0, walk->count, from, told);
 }
 
-static void pack(unsigned char *to, const KestLaid *layout,
-                 const KestValue *from) {
+static inline WHERE_IT_IS_READ void
+pack(unsigned char *to, const KestLaid *layout, const KestValue *from) {
     if (layout->count == 1 && !layout->tagged) {
+        if (layout->pieces[0].kind == KEST_L_I32) {
+            int32_t v = (int32_t)from[0].integer;
+            memcpy(to + layout->pieces[0].offset, &v, 4);
+            return;
+        }
         write_piece(to + layout->pieces[0].offset, layout->pieces[0].kind,
                     from);
         return;
