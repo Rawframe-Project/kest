@@ -1,0 +1,74 @@
+// Guards against an arm for a case past the twenty-fourth of an enum read as
+// though the tag could be any case from the twenty-fourth on: the cases a
+// tag can be were kept as twenty-four bits, the last standing for every case
+// after it, so `Named`'s text was read as `Count`'s number too and refused.
+
+module test.regress.enummany
+
+enum Item {
+    C0
+    C1
+    C2
+    C3
+    C4
+    C5
+    C6
+    C7
+    C8
+    C9
+    C10
+    C11
+    C12
+    C13
+    C14
+    C15
+    C16
+    C17
+    C18
+    C19
+    C20
+    C21
+    C22
+    Count(i32)
+    Named(text)
+    Weighed(f64)
+}
+
+fn label(it: Item) -> text {
+    return match it {
+        Count(n) -> "{n}"
+        Named(t) -> t
+        Weighed(w) -> "{w}"
+        else -> "other"
+    }
+}
+
+// Carried into its caller, so its two later cases meet there.
+fn either(named: bool) -> Item {
+    if named {
+        return Item.Named("sword")
+    }
+    return Item.Count(3)
+}
+
+fn main() -> i32 {
+    if label(Item.Named("sword")) != "sword" {
+        return 1
+    }
+    if label(Item.Count(7)) != "7" || label(Item.C4) != "other" {
+        return 2
+    }
+    if label(Item.Weighed(1.5)) != "1.5" {
+        return 3
+    }
+    // Two later cases made on two ways that meet.
+    let one = if len(label(Item.C1)) > 9 -> Item.Count(1)
+        else -> Item.Named("met")
+    if label(one) != "met" {
+        return 4
+    }
+    if label(either(true)) != "sword" || label(either(false)) != "3" {
+        return 5
+    }
+    return 0
+}
