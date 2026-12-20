@@ -4,28 +4,76 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.12.0](https://github.com/Rawframe-Project/kest/compare/v0.11.3...v0.12.0) (2026-12-20)
 
+This release makes a failure something a program has to look at. A call that answers whether it worked can no longer be written on its own and forgotten, and `try` passes a failure on to the caller in one word. **That is a breaking change:** a program that dropped such an answer is now refused where it is written, and has to look at the answer or say it drops it with `let _ = `. Below 1.0 a break lands in place, so the edition stays 2026. `KEST_ABI_VERSION` (5), the JSON schema (4) and the determinism profile (`kest-det 6`) are unchanged: a host built against 0.11 keeps working without a change, and every example prints and answers what it did in 0.11.3, so `test/conformance.trace` is the same.
 
 ### ⚠ BREAKING CHANGES
 
-* **checker:** a program that defers a call answering whether it worked is refused (`K0370`). It writes `defer let _ = ` instead, or defers a function that looks. No Kest file in this tree did (every file surveyed, and the gate's own programs). Per the ruling, this lands in place in edition 2026, as a break does below 1.0. No version moves: the ABI, JSON and profile are unchanged.
-* **checker:** 
-* **checker:** a program that calls `set` or `remove` on a store as a statement on its own is refused (`K0370`). It looks at the answer, or writes `let _ = ` in front. Per the manager's ruling, this lands in place in edition 2026, as a break does below 1.0. `KEST_ABI_VERSION`, `KEST_JSON_SCHEMA` and the determinism profile don't move. Every example prints and answers what it did, so `test/conformance.trace` is unchanged.
-* **checker:** refuse a dropped failure; `let _` drops one on purpose ([#385](https://github.com/Rawframe-Project/kest/issues/385))
+- **A dropped failure is refused** (`K0370`). A call written as a statement on its own is refused when its answer says whether it worked:
+  - an optional (`T?`);
+  - an enum marked `failure`;
+  - a `bool` from a function marked `fails`.
+
+  Already marked: `os.write`, `Host.fileWrite`, `table.fit`, `text.fitting`, `text.fittingNumber` and the builtin `fit`. A plain `bool` and an unmarked enum are not refused. The help says what to look with. ([#385](https://github.com/Rawframe-Project/kest/pull/385))
+
+  **To migrate,** look at the answer, pass it on with `try`, or drop it on purpose:
+
+  ```kest
+  if !os.write(path, line) {
+      return Saved.Refused(path)
+  }
+  let _ = os.write(backup, line)
+  ```
+
+  `_` now names nothing. It can be written again in the same scope and is never warned about as unread. A program that read a variable called `_` is refused with `K0306`, and has to give it a name.
+- **`set` and `remove` on a store are held too.** Both answer whether the reference still named something, so `set(store, r, v)` or `remove(store, r)` written on its own is refused (`K0370`). Look at the answer, or write `let _ = ` in front. `remove` on an array gives back the element and is unchanged. ([#393](https://github.com/Rawframe-Project/kest/pull/393))
+- **So is `defer`.** A deferred call whose answer says whether it worked is refused (`K0370`), since nothing can look at it on the way out. Write `defer let _ = remove(npcs, a)`, or defer a function of your own that looks. `let _ = ` is the one `let` a `defer` takes: any other name is refused with `K0210`. ([#395](https://github.com/Rawframe-Project/kest/pull/395))
+- **`try` is a keyword.** A program using `try` as a name is refused (`K0201`), and has to rename it. `failure`, `fails` and `ok` mean something only where they stand, so they stay free as names. ([#391](https://github.com/Rawframe-Project/kest/pull/391))
+
+No Kest file in this tree used `_` or `try` as a name, and every drop the rules found in it now looks or says `let _ = `.
 
 ### Added
 
-* **checker:** `try` passes a failure on to the caller ([#391](https://github.com/Rawframe-Project/kest/issues/391)) ([6c7ccae](https://github.com/Rawframe-Project/kest/commit/6c7ccae81f7fdcee3243289bc20971ffabf0ae38))
-* **checker:** a deferred call is held to whether it worked ([#395](https://github.com/Rawframe-Project/kest/issues/395)) ([f9129db](https://github.com/Rawframe-Project/kest/commit/f9129dbec455d60838b74a23647994e39449ed0b))
-* **checker:** a dropped `set` or `remove` on a store is refused ([#393](https://github.com/Rawframe-Project/kest/issues/393)) ([3e70755](https://github.com/Rawframe-Project/kest/commit/3e707553bb12e8b2716ed01e7cb20d22c086bfae))
-* **checker:** refuse a dropped failure; `let _` drops one on purpose ([#385](https://github.com/Rawframe-Project/kest/issues/385)) ([e7739b4](https://github.com/Rawframe-Project/kest/commit/e7739b4dbfe36cb46c4105515e212255f06260e3))
+- **`try` passes a failure on to the caller.** In front of an answer it gives what worked. When the answer did not work, `try` gives the failure back from the enclosing function, the way `return` does, and runs what `defer` put off. ([#391](https://github.com/Rawframe-Project/kest/pull/391))
 
+  | `try` on | gives | gives back | the function must give back |
+  | --- | --- | --- | --- |
+  | `T?` | the `T` | `none` | an optional |
+  | an enum marked `failure` | what its `ok` case carries | the other case, unchanged | the same enum, or the same generic enum over other types |
+  | the `bool` of a call marked `fails`, or of `fit` | nothing | `false` | `bool fails` |
+
+  ```kest
+  enum Read<T> failure {
+      ok Got(T)
+      Empty
+      Unknown(text)
+  }
+
+  fn doubled(t: text) -> Read<text> {
+      let n = try digit(t)
+      return Read.Got("{n * 2}")
+  }
+  ```
+
+  `try digit(t)` gives the `i32` that `Got` carries, or gives back `Empty` or `Unknown(t)` from `doubled` as they are, though `doubled` answers a `Read<text>`.
+
+  `try` is the whole of a statement, a `let`'s value or a `return`'s value, so the way out is never hidden inside other work (`K0372`). A `try` in a block, which has no function of its own to give back from, is refused (`K0367`). An answer of another shape, or one the function cannot give back, is refused with `K0373`.
+- **`failure` and `fails` say which answers are failures.** `enum E failure { ... }` marks an enum whose value says whether something worked, and a copy of a generic one carries the mark. `fn save(w: World) -> bool fails` marks a `bool` that does. ([#385](https://github.com/Rawframe-Project/kest/pull/385), [#391](https://github.com/Rawframe-Project/kest/pull/391))
+  - A `failure` enum marks exactly one case `ok`, carrying one value, which `try` gives. A failure case may not mention the enum's type parameters, so it passes unchanged between `E<T>` and `E<U>` (`K0374`).
+  - `fails` on anything but a `bool` is refused (`K0371`).
+  - Two function types that differ only in `fails` are one type.
+- **`kest check` shows the marks.** Its listing prints `failure`, `fails` and `ok`. Its JSON gives every function a `fails` field, every enum a `failure` field and every case an `ok` field, beside the fields that were there. The `signature` hash of a function changes only where `fails` is written: those of the five standard functions marked above move.
+- **Editors.** The grammar colours `try`, and the language server offers it.
 
 ### Fixed
 
-* **tools:** keep every file LF, and refuse one committed with CR ([#386](https://github.com/Rawframe-Project/kest/issues/386)) ([126c92a](https://github.com/Rawframe-Project/kest/commit/126c92a6d5e54662c784449f3ebd6a67f6fe1ccd))
-* **verifier:** read a case tag that shares a constant with a length ([#388](https://github.com/Rawframe-Project/kest/issues/388)) ([f8c8cad](https://github.com/Rawframe-Project/kest/commit/f8c8cad7960a6045f1206ecf15ac8202732498cb))
-* **verifier:** read a made enum value through its layout ([#390](https://github.com/Rawframe-Project/kest/issues/390)) ([3b60367](https://github.com/Rawframe-Project/kest/commit/3b603674b74fdd5516ee6bb1f4ada10f934bab33))
-* **verifier:** read later enum cases alone and join a 0 as what it is ([#394](https://github.com/Rawframe-Project/kest/issues/394)) ([c67f382](https://github.com/Rawframe-Project/kest/commit/c67f382b7cfa24ece1f9920bf3ca0d96629258b5))
+Three valid programs were refused as a fault in the compiler (`K0411`) by the bytecode verifier, in both engines unless run with `KEST_PLAIN=1`:
+- **An enum value whose tag equals the length of a text written just before it**, as `Answer.Trouble("hi")` with `Trouble` case 2. ([#388](https://github.com/Rawframe-Project/kest/pull/388))
+- **Two cases of one enum made on two ways that meet**, then read out by a `match`. Any small function giving back different cases on different returns did this once carried into its caller. The compiler now writes, beside each value it makes, which case it is, and the verifier checks that claim before using it. ([#390](https://github.com/Rawframe-Project/kest/pull/390))
+- **A `match` arm for case 24 or later** of an enum with more than 24 cases, where later cases carry different kinds in one slot. Each later case is now read on its own. ([#392](https://github.com/Rawframe-Project/kest/issues/392), [#394](https://github.com/Rawframe-Project/kest/pull/394))
+
+While these fixes were under way, the verifier held a chunk it should have refused. Where a constant 0 met an enum's tag at a join, the tag kept the cases it had, without case 0. An arm for case 0 was then never walked, though the 0 way took it. #394 joins a 0 as what it is, and three crafted chunks show each form refused. The compiler's code ran right either way; what was open was bytecode from elsewhere. It was opened and closed between releases, so no release had it.
+
+- **Every file is kept LF**, and a file committed with CR endings is refused by the gate. ([#386](https://github.com/Rawframe-Project/kest/pull/386))
 
 ## [0.11.3](https://github.com/Rawframe-Project/kest/compare/v0.11.2...v0.11.3) (2026-12-19)
 
