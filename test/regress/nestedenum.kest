@@ -1,0 +1,88 @@
+module nestedenum
+
+// Nested enum payloads (`Res<Res<i32>>` with `Err(text)`) must verify under
+// `match`, `let v = try`, `return try`, and `try try` without losing track of
+// the inner enum tag inside the outer payload.
+
+enum Res<T> failure {
+    ok Ok(T)
+    Err(text)
+}
+
+fn inner(k: i32) -> Res<Res<i32>> {
+    if k == 0 {
+        return Res.Err("outer")
+    }
+    if k == 1 {
+        return Res.Ok(Res.Err("inner"))
+    }
+    return Res.Ok(Res.Ok(k))
+}
+
+fn via_match(k: i32) -> Res<i32> {
+    return match inner(k) {
+        Ok(v) -> v
+        Err(e) -> Res.Err(e)
+    }
+}
+
+fn via_let_try(k: i32) -> Res<i32> {
+    let v = try inner(k)
+    return v
+}
+
+fn via_return_try(k: i32) -> Res<i32> {
+    return try inner(k)
+}
+
+fn via_try_try(k: i32) -> Res<i32> {
+    let n = try try inner(k)
+    return Res.Ok(n)
+}
+
+fn check_res(r: Res<i32>, want_ok: bool, want_num: i32, want_err: text) -> bool {
+    return match r {
+        Ok(n) -> want_ok && n == want_num
+        Err(e) -> !want_ok && e == want_err
+    }
+}
+
+fn main() -> i32 {
+    if !check_res(via_match(0), false, 0, "outer") {
+        return 1
+    }
+    if !check_res(via_match(1), false, 0, "inner") {
+        return 2
+    }
+    if !check_res(via_match(7), true, 7, "") {
+        return 3
+    }
+    if !check_res(via_let_try(0), false, 0, "outer") {
+        return 4
+    }
+    if !check_res(via_let_try(1), false, 0, "inner") {
+        return 5
+    }
+    if !check_res(via_let_try(8), true, 8, "") {
+        return 6
+    }
+    if !check_res(via_return_try(0), false, 0, "outer") {
+        return 7
+    }
+    if !check_res(via_return_try(1), false, 0, "inner") {
+        return 8
+    }
+    if !check_res(via_return_try(9), true, 9, "") {
+        return 9
+    }
+    if !check_res(via_try_try(0), false, 0, "outer") {
+        return 10
+    }
+    if !check_res(via_try_try(1), false, 0, "inner") {
+        return 11
+    }
+    if !check_res(via_try_try(10), true, 10, "") {
+        return 12
+    }
+    return 0
+}

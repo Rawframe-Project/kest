@@ -1090,10 +1090,15 @@ static Kind case_holds(Verifying *v, const KestType *type, uint32_t c,
 // What a slot of what a case carries is, read through the tag that many slots
 // before it: what every case the tag can be carries there. A slot whose tag
 // is not where it should be is any of them. What a case carries may be an
-// enum of its own, whose tag is read the same way, as deep as they go.
+// enum of its own, whose tag is read the same way, as deep as they go. When
+// `within` is non-zero, resolution stops once it reaches a payload slot whose
+// own tag lies within that many slots before `pos`, keeping an inner enum
+// tied to the tag that moved with it.
 static Kind resolved_as(Verifying *v, const Kind *now, uint32_t region,
-                        uint32_t pos, Kind kind, uint32_t deep) {
-    if (HOLDS_OF(kind) != HOLDS_PAYLOAD) {
+                        uint32_t pos, Kind kind, uint32_t deep,
+                        uint32_t within) {
+    if (HOLDS_OF(kind) != HOLDS_PAYLOAD ||
+        (within != 0 && BELOW_DEPTH(kind) <= within)) {
         return kind;
     }
     uint32_t laid = LAID_OF(kind);
@@ -1106,7 +1111,8 @@ static Kind resolved_as(Verifying *v, const Kind *now, uint32_t region,
     uint32_t cases = ALL_CASES;
     uint32_t exact = 0;
     if (pos >= region + k) {
-        Kind tag = resolved_as(v, now, region, pos - k, now[pos - k], deep - 1);
+        Kind tag =
+            resolved_as(v, now, region, pos - k, now[pos - k], deep - 1, 0);
         if (HOLDS_OF(tag) == HOLDS_TAG && same_enum(v, ENUM_OF(tag), laid)) {
             cases = BELOW_DEPTH(tag);
             exact = EXACT_OF(tag);
@@ -1127,12 +1133,12 @@ static Kind resolved_as(Verifying *v, const Kind *now, uint32_t region,
     }
     // What a case carries was made where the value it is part of was.
     all = deeper_of(all, DEPTH_OF(kind));
-    return resolved_as(v, now, region, pos, all, deep - 1);
+    return resolved_as(v, now, region, pos, all, deep - 1, within);
 }
 
 static Kind resolved(Verifying *v, const Kind *now, uint32_t region,
                      uint32_t pos) {
-    return resolved_as(v, now, region, pos, now[pos], 8);
+    return resolved_as(v, now, region, pos, now[pos], 8, 0);
 }
 
 // What a use asks of a slot.
@@ -1296,7 +1302,7 @@ static const char *fits_enum(Kinds *w, uint32_t laid, uint32_t pos) {
     Verifying *v = w->v;
     const KestType *type = v->enums[laid - 1];
     uint32_t region = w->chunk->slot_count;
-    Kind tag = w->now[pos];
+    Kind tag = resolved(v, w->now, region, pos);
     Holds is = HOLDS_OF(tag);
     uint32_t cases = ALL_CASES;
     uint32_t exact = 0;
@@ -1326,10 +1332,12 @@ static const char *fits_enum(Kinds *w, uint32_t laid, uint32_t pos) {
     } else if (!will_do(v, tag, NEEDS_NUMBER, 0)) {
         return wrong_kind(w, "the tag at", pos, tag, NEEDS_NUMBER);
     }
-    // Moved as a whole with the tag it came with: read through it as it is.
+    // Moved as a whole with the tag it came with: read through it as it is,
+    // peeling an outer payload slot down to this enum when nested inside one.
     bool as_it_was = whole;
     for (uint32_t k = 1; as_it_was && k < type->slots; k++) {
-        Kind raw = w->now[pos + k];
+        Kind raw =
+            resolved_as(v, w->now, region, pos + k, w->now[pos + k], 8, k);
         as_it_was = HOLDS_OF(raw) == HOLDS_PAYLOAD && BELOW_DEPTH(raw) == k &&
                     same_enum(v, LAID_OF(raw), laid);
     }
@@ -1418,10 +1426,8 @@ static const char *fits_top(Kinds *w, uint32_t which, uint32_t n_from_top) {
 static void carried_over(Kinds *w, uint32_t from, uint32_t from_region,
                          uint32_t to, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
-        Kind kind = w->now[from + i];
-        w->spare[i] = HOLDS_OF(kind) == HOLDS_PAYLOAD && BELOW_DEPTH(kind) <= i
-                          ? kind
-                          : resolved(w->v, w->now, from_region, from + i);
+        w->spare[i] = resolved_as(w->v, w->now, from_region, from + i,
+                                  w->now[from + i], 8, i);
     }
     // Text whose length did not come along, and a length whose text did not,
     // are halves of nothing where they land.
