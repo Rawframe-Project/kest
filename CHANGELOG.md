@@ -2,6 +2,25 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.13.0](https://github.com/Rawframe-Project/kest/compare/v0.12.1...v0.13.0) (2026-12-20)
+
+
+### Added
+
+* **api:** let a host set the heap a machine takes before it walks ([#420](https://github.com/Rawframe-Project/kest/issues/420)) ([dc56eaf](https://github.com/Rawframe-Project/kest/commit/dc56eafc431437735356d2e6ede41981364092f1))
+
+
+### Fixed
+
+* **checker:** bound the depth and the count of generic copies ([#417](https://github.com/Rawframe-Project/kest/issues/417)) ([2fe852e](https://github.com/Rawframe-Project/kest/commit/2fe852ef1d74face7509de501dd1bcfcb9d621fb))
+* **vm:** bound the index kest_store_ref reads a count at ([#418](https://github.com/Rawframe-Project/kest/issues/418)) ([2bed3e4](https://github.com/Rawframe-Project/kest/commit/2bed3e4540c6cb40f699fd358d7eacd102a3588b))
+
+
+### Changed
+
+* **heap:** ask the ground once for what a walk and a take know ([#419](https://github.com/Rawframe-Project/kest/issues/419)) ([222e6eb](https://github.com/Rawframe-Project/kest/commit/222e6eb638b3cd359ae0a5578974bec8b3771f00))
+* **heap:** grow arrays at their place's width and share an empty block ([#415](https://github.com/Rawframe-Project/kest/issues/415)) ([4f7f4ba](https://github.com/Rawframe-Project/kest/commit/4f7f4bab8d3c03d5c7cd83ec8226b964e2fe4492))
+
 ## [0.12.1](https://github.com/Rawframe-Project/kest/compare/v0.12.0...v0.12.1) (2026-12-20)
 
 This release closes a hole through which a program could read and write memory its own `scratch` block had already given back, so a host that runs programs it does not trust should take it. It also fixes compiled code that wrapped where the machine stops, valid calls through a function value that were refused, a broken promise that reached the compiler before it was refused, and two parts of the standard library at their edges, and it compiles large programs faster. A correct program runs and answers as it did: `KEST_ABI_VERSION` (5), the JSON schema (4), the determinism profile (`kest-det 6`) and the edition are those of 0.12.0, and `test/conformance.trace` is the same.
