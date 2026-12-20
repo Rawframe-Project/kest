@@ -11012,8 +11012,17 @@ bool kest_store_ref(KestRuntime *rt, KestValue handle, int64_t index,
     const Store *store =
         rt == NULL ? NULL
                    : the_handle(rt, handle, KEST_IS_STORE, "a store", where);
-    if (store == NULL || into == NULL || index < 0) {
+    if (store == NULL || into == NULL) {
         return false;
+    }
+    // A loop over a store asks for places it found, which are below `high`;
+    // bytecode a host loaded, or C a host changed, may ask for any. A place
+    // at `high` or past it has never been counted, and its count is not
+    // there to read.
+    if (index < 0 || store->serials == NULL || (uint64_t)index >= store->high) {
+        return stopped_saying(rt, where, "K0604",
+                              "index %lld is outside %u of them",
+                              (long long)index, store->high);
     }
     *into = pack_ref(store->serials[(uint32_t)index], (uint32_t)index);
     return true;
