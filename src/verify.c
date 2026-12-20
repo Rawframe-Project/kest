@@ -452,6 +452,18 @@ typedef struct {
     KestDiags *diags;
 } Verifying;
 
+// Whether two types are one type. `kest_type_equal` asks whether the first
+// fits where the second is wanted, which is not the same thing for a function
+// type: one that promises more fits where one that promises less is wanted.
+// Where a type is the type of what a place holds -- the element of an array
+// or a store, an enum read by its cases, a layout found for a type -- it is
+// read and written both, as the checker holds element and type arguments, so
+// it is asked both ways round.
+static bool one_type(const KestType *a, const KestType *b) {
+    return a == b || (a != NULL && b != NULL && kest_type_equal(a, b) &&
+                      kest_type_equal(b, a));
+}
+
 // One more than the number of a type among the ones named so far, naming it
 // if it is new; nought when there is no more room, which reads what it holds
 // as one of several things.
@@ -462,7 +474,7 @@ static uint32_t enum_number(Verifying *v, const KestType *type) {
         }
     }
     for (uint32_t i = 0; i < v->enum_count; i++) {
-        if (kest_type_equal(v->enums[i], type)) {
+        if (one_type(v->enums[i], type)) {
             return i + 1;
         }
     }
@@ -490,8 +502,8 @@ static Kind deeper_of(Kind kind, uint32_t depth) {
 }
 
 static bool same_enum(const Verifying *v, uint32_t a, uint32_t b) {
-    return a == b || (a != 0 && b != 0 &&
-                      kest_type_equal(v->enums[a - 1], v->enums[b - 1]));
+    return a == b ||
+           (a != 0 && b != 0 && one_type(v->enums[a - 1], v->enums[b - 1]));
 }
 
 static const char *const HOLDS_NAMES[] = {
@@ -530,7 +542,10 @@ typedef struct {
 } Kinds;
 
 // Whether two layouts are one type. The same type is one layout; two copies of
-// a shape the compiler made separately are the same shape.
+// a shape the compiler made separately are the same shape. Asked both ways
+// round, as `one_type` says: an array of functions promising `deterministic`
+// is not an array of plain ones, or a body handed it could push a plain one
+// in.
 static bool same_laid(const KestModule *module, uint32_t a, uint32_t b) {
     if (a == b) {
         return true;
@@ -540,7 +555,7 @@ static bool same_laid(const KestModule *module, uint32_t a, uint32_t b) {
     }
     const KestType *one = module->layout_types[a - 1];
     const KestType *two = module->layout_types[b - 1];
-    return one != NULL && two != NULL && kest_type_equal(one, two);
+    return one_type(one, two);
 }
 
 // Whether a value of one function type may be held as another: called alike,
@@ -728,7 +743,7 @@ static uint32_t laid_for(const KestModule *module, const KestType *type) {
     }
     for (uint32_t i = 0; i < module->layout_count; i++) {
         const KestType *known = module->layout_types[i];
-        if (known != NULL && kest_type_equal(known, type)) {
+        if (known != NULL && one_type(known, type)) {
             return i + 1;
         }
     }

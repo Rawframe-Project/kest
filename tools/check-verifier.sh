@@ -387,6 +387,22 @@ static const char *PROGRAM =
     "    fs[0] = halving\n"
     "}\n"
     "\n"
+    "fn viaPush(fs: [fn(i32) -> i32 deterministic]) {\n"
+    "    push(fs, halving)\n"
+    "}\n"
+    "\n"
+    "fn handOn(fs: [fn(i32) -> i32]) {\n"
+    "    push(fs, calm)\n"
+    "}\n"
+    "\n"
+    "fn handOnSteady(fs: [fn(i32) -> i32 deterministic]) {\n"
+    "    push(fs, halving)\n"
+    "}\n"
+    "\n"
+    "fn viaHandle(fs: [fn(i32) -> i32 deterministic]) {\n"
+    "    handOnSteady(fs)\n"
+    "}\n"
+    "\n"
     "fn viaJoin(c: bool, n: i32) -> i32 {\n"
     "    let f: fn(i32) -> i32 deterministic = if c -> halving else -> quartering\n"
     "    return steadied(f, n)\n"
@@ -1772,6 +1788,92 @@ int main(int argc, char **argv) {
             chunk->code[at + 3] = low;
             chunk->code[at + 4] = high;
             chunk->constants[named].integer = (int64_t)halving;
+        }
+    }
+    // And by a push that says it pushes something else, and by a handle to
+    // an array of promising functions handed where one of plain functions is
+    // taken. An array's element is one type, not one a read may take as less:
+    // a push of a plain function onto an array of promising ones, and a body
+    // pushing what it likes into an array it was told holds plain functions,
+    // both leave something in the array that does not keep its promise.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        uint32_t calm = UINT32_MAX;
+        uint32_t halving = UINT32_MAX;
+        uint32_t plain_hand = UINT32_MAX;
+        uint32_t plain = UINT32_MAX;
+        for (uint32_t f = 0; f < build->module.count; f++) {
+            const char *wrote = build->module.functions[f]->wrote;
+            if (wrote != NULL && strcmp(wrote, "refused.calm") == 0) {
+                calm = f;
+            } else if (wrote != NULL && strcmp(wrote, "refused.halving") == 0) {
+                halving = f;
+            } else if (wrote != NULL && strcmp(wrote, "refused.handOn") == 0) {
+                plain_hand = f;
+            }
+        }
+        for (uint32_t l = 0; l < build->module.layout_count; l++) {
+            const KestType *type = build->module.layout_types[l];
+            if (type != NULL && type->tag == KEST_T_FN &&
+                type->param_count == 1 && !type->no_alloc &&
+                !type->no_host && !type->deterministic) {
+                plain = l;
+            }
+        }
+        uint32_t named = UINT32_MAX;
+        if (first_with(&build->module, "push", 0, false, "refused.viaPush",
+                       &chunk, &at)) {
+            for (uint32_t c = 0; c < chunk->constant_count; c++) {
+                if (chunk->constant_classes[c] == KEST_CONST_FN &&
+                    chunk->constants[c].integer == (int64_t)halving) {
+                    named = c;
+                }
+            }
+        }
+        if (chunk == NULL || calm == UINT32_MAX || plain == UINT32_MAX ||
+            named == UINT32_MAX) {
+            printf("refuse: no push of `halving` in `viaPush`\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[at + 1];
+            uint8_t high = chunk->code[at + 2];
+            chunk->constants[named].integer = (int64_t)calm;
+            chunk->code[at + 1] = (uint8_t)(plain & 0xFF);
+            chunk->code[at + 2] = (uint8_t)(plain >> 8);
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: a function promising nothing pushed onto an "
+                       "array of ones promising `deterministic`, as a plain "
+                       "function, was held\n");
+                missed++;
+            }
+            chunk->code[at + 1] = low;
+            chunk->code[at + 2] = high;
+            chunk->constants[named].integer = (int64_t)halving;
+        }
+        chunk = NULL;
+        if (plain_hand == UINT32_MAX ||
+            !first_with(&build->module, "call", 0, false, "refused.viaHandle",
+                        &chunk, &at)) {
+            printf("refuse: no call in `viaHandle` to turn to `handOn`\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[at + 1];
+            uint8_t high = chunk->code[at + 2];
+            chunk->code[at + 1] = (uint8_t)(plain_hand & 0xFF);
+            chunk->code[at + 2] = (uint8_t)(plain_hand >> 8);
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: an array of functions promising "
+                       "`deterministic` handed to a body taking an array of "
+                       "plain ones was held\n");
+                missed++;
+            }
+            chunk->code[at + 1] = low;
+            chunk->code[at + 2] = high;
         }
     }
     if (!refused_with(build, NULL)) {
