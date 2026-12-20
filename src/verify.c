@@ -1118,8 +1118,13 @@ static const char *fits_enum(Kinds *w, uint32_t laid, uint32_t pos) {
         whole = true;
     } else if (is == HOLDS_ZERO) {
         cases = 1u;
-    } else if (is == HOLDS_NUMBER && STEPPED(tag) != 0) {
-        uint32_t value = STEPPED(tag) - 1u;
+    } else if ((is == HOLDS_NUMBER && STEPPED(tag) != 0) ||
+               (is == HOLDS_LENGTH && BELOW_DEPTH(tag) != 0)) {
+        // A number keeps all of what it is in the top half; a length keeps
+        // it under the byte that says how deep it was made, and is never
+        // given one that does not fit there.
+        uint32_t value =
+            (is == HOLDS_NUMBER ? STEPPED(tag) : BELOW_DEPTH(tag)) - 1u;
         if (value >= type->case_count) {
             snprintf(w->said, w->room,
                      "`%s` at %u makes a value of an enum with case %u, "
@@ -1471,13 +1476,20 @@ static Kind constant_holds(const KestModule *module, const KestChunk *chunk,
     if (chunk->constants[which].integer == 0) {
         return HOLDS_ZERO;
     }
-    if (class == KEST_CONST_INT && which > 0 &&
-        chunk->constant_classes[which - 1] == KEST_CONST_TEXT) {
-        return HOLDS_LENGTH;
-    }
     // A small whole number keeps what it is, which is what says which case a
     // value being made is.
     int64_t value = chunk->constants[which].integer;
+    // The length of the text before it -- or a number of the same value,
+    // which is kept in the same place: a case's tag of two after `"hi"` is
+    // that one constant. Read as a length and nothing else, the tag said
+    // every case, and a value of the third case was held to carrying what
+    // the first one does.
+    if (class == KEST_CONST_INT && which > 0 &&
+        chunk->constant_classes[which - 1] == KEST_CONST_TEXT) {
+        return value > 0 && value < (int64_t)ALL_CASES
+                   ? HOLDS_LENGTH | ((Kind)(value + 1) << 32)
+                   : HOLDS_LENGTH;
+    }
     if (class == KEST_CONST_INT && value > 0 && value < 0x7FFFFFFE) {
         return KIND(HOLDS_NUMBER, 0) | ((Kind)(value + 1) << 32);
     }

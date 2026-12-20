@@ -1,0 +1,29 @@
+// Guards against a case's tag read as the length of a piece of text. A
+// constant is kept once, so the tag `2` of `Trouble` was the same entry as
+// the length of `"hi"` before it, and the verifier read it as a length,
+// which says no case: the value made was held to carrying what `Held` does,
+// and a program that builds it was refused as the compiler's own fault.
+
+module test.regress.tagpool
+
+struct Spot {
+    x: i32
+    name: text
+}
+
+enum Answer {
+    Held(Spot)
+    Missing
+    Trouble(text)
+}
+
+fn make() -> Answer {
+    return Answer.Trouble("hi")
+}
+
+fn main() -> i32 {
+    return match make() {
+        Trouble(t) -> if t == "hi" -> 0 else -> 1
+        else -> 2
+    }
+}
