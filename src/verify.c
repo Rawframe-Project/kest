@@ -1255,6 +1255,55 @@ static void set_laid_at(Kinds *w, uint32_t which, uint32_t first,
     }
 }
 
+// A value of the enum laid out at `which`, just made on top of the stack. It
+// is held to the layout as a `return` of it would be, and from here on read
+// as one read out of memory is: its tag the cases it can be, which is the one
+// it was made as, and what the cases carry read through the tag. Made where
+// it is written it was what each of its slots held, and two ways that made
+// two different cases met as a number and a slot that could be anything.
+static const char *made_case(Kinds *w, uint32_t which) {
+    uint32_t slots = laid_out(w->v, which, w->laid);
+    if (slots == 0 || slots > w->depth) {
+        return wrong_kind(w, "the value made at", w->chunk->slot_count,
+                          HOLDS_ANY, NEEDS_ANYTHING);
+    }
+    const char *wrong = fits_top(w, which, slots);
+    if (wrong != NULL) {
+        return wrong;
+    }
+    uint32_t region = w->chunk->slot_count;
+    uint32_t base = region + w->depth - slots;
+    Kind tag = resolved(w->v, w->now, region, base);
+    Holds is = HOLDS_OF(tag);
+    uint32_t cases = ALL_CASES;
+    uint32_t value = UINT32_MAX;
+    if (is == HOLDS_ZERO) {
+        value = 0;
+    } else if (is == HOLDS_NUMBER && STEPPED(tag) != 0) {
+        value = STEPPED(tag) - 1u;
+    } else if (is == HOLDS_LENGTH && BELOW_DEPTH(tag) != 0) {
+        value = BELOW_DEPTH(tag) - 1u;
+    } else if (is == HOLDS_TAG) {
+        cases = BELOW_DEPTH(tag);
+    }
+    if (value < 24) {
+        cases = 1u << value;
+    }
+    // As deep as the deepest thing in it was made.
+    uint32_t made = 0;
+    for (uint32_t s = 0; s < slots; s++) {
+        uint32_t deep = DEPTH_OF(resolved(w->v, w->now, region, base + s));
+        made = deep > made ? deep : made;
+    }
+    w->depth -= slots;
+    push_laid_at(w, which, made);
+    if (HOLDS_OF(w->now[base]) == HOLDS_TAG) {
+        w->now[base] = (w->now[base] & ~((Kind)ALL_CASES << 32)) |
+                       ((Kind)(cases & ALL_CASES) << 32);
+    }
+    return NULL;
+}
+
 // What the heap hands out here: made as deep as the blocks of working memory
 // open around it.
 static void push_made(Kinds *w, Kind kind) {
@@ -2883,6 +2932,29 @@ static void tell_asked(Verifying *v, Asked *asked, const Kind *now,
     asked->seen = true;
 }
 
+// Whether what a chunk says it makes at `at` can be: a `rotate` of exactly
+// as many slots as a layout of an enum the module has. A claim the walk holds
+// the value to, never one it takes on trust.
+static const char *made_claim(Verifying *v, const KestChunk *chunk, uint32_t at,
+                              uint16_t layout, char *said, size_t room) {
+    const KestModule *module = v->module;
+    const KestType *type =
+        layout < module->layout_count ? module->layout_types[layout] : NULL;
+    uint8_t op = chunk->code[at];
+    uint32_t wide = op == KEST_OP_ROTATE      ? kest_chunk_u16(chunk, at + 1)
+                    : op == KEST_OP_CONST_RUN ? kest_chunk_u16(chunk, at + 3)
+                                              : 0;
+    if (type == NULL || type->tag != KEST_T_ENUM || type->slots < 2 ||
+        wide != type->slots) {
+        snprintf(said, room,
+                 "a value of an enum is said to be made at %u, where no "
+                 "`rotate` or run of constants as wide as one is",
+                 at);
+        return "K0411";
+    }
+    return NULL;
+}
+
 static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                                        const uint32_t *depth, Kind *laid,
                                        uint32_t laid_room, KestArena *scratch,
@@ -2893,6 +2965,8 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
     KestMark mark = kest_arena_mark(scratch);
     Kind **kept = KEST_ARENA_ARRAY(scratch, Kind *, count + 1);
     uint8_t *lands = kest_arena_alloc(scratch, count + 1, 1);
+    // One more than the layout of the enum made at each place, or nought.
+    uint32_t *made = KEST_ARENA_ARRAY(scratch, uint32_t, count + 1);
     uint8_t *queued = kest_arena_alloc(scratch, count + 1, 1);
     uint32_t *work = KEST_ARENA_ARRAY(scratch, uint32_t, count + 1);
     Kind *now = KEST_ARENA_ARRAY(scratch, Kind, wide);
@@ -2901,15 +2975,27 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
     // which is one number or one way leaves a block the other never opened.
     uint8_t *opened = kest_arena_alloc(scratch, count + 1, 1);
     if (kept == NULL || lands == NULL || queued == NULL || work == NULL ||
-        now == NULL || spare == NULL || opened == NULL) {
+        now == NULL || spare == NULL || opened == NULL || made == NULL) {
         kest_arena_rewind(scratch, mark);
         snprintf(said, room, WANTED_ROOM);
         return "K0411";
     }
     lands[0] = 1;
+    memset(made, 0, sizeof(uint32_t) * (count + 1));
+    uint32_t claimed = 0;
     for (uint32_t at = 0; at < count; at += kest_op_wide(chunk->code[at])) {
         uint8_t op = chunk->code[at];
         uint32_t size = kest_op_wide(op);
+        if (claimed < chunk->made_count && chunk->made[claimed].at == at) {
+            const char *false_claim = made_claim(
+                v, chunk, at, chunk->made[claimed].layout, said, room);
+            if (false_claim != NULL) {
+                kest_arena_rewind(scratch, mark);
+                return false_claim;
+            }
+            made[at] = (uint32_t)chunk->made[claimed].layout + 1u;
+            claimed++;
+        }
         for (uint32_t k = 0; k < (size - 1) / 2; k++) {
             uint32_t value = kest_chunk_u16(chunk, at + 1 + 2 * k);
             KestOperand is = operand_of(op, k);
@@ -2919,6 +3005,15 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                 lands[at + size - value] = 1;
             }
         }
+    }
+    // One left over names no instruction, or is out of the code's order.
+    if (claimed < chunk->made_count) {
+        snprintf(said, room,
+                 "a value of an enum is said to be made at %u, where no "
+                 "instruction starts",
+                 chunk->made[claimed].at);
+        kest_arena_rewind(scratch, mark);
+        return "K0411";
     }
     // The arguments are what the declaration says; every other slot is what
     // the last frame to stand here left.
@@ -2987,6 +3082,10 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
             if (op == KEST_OP_RETURN || op == KEST_OP_STOP) {
                 break;
             }
+            if (made[at] != 0 &&
+                (wrong = made_case(&w, made[at] - 1u)) != NULL) {
+                break;
+            }
             // A tag weighed against a case is that case on the way it was
             // and every other on the way it was not.
             uint32_t tag_slot = UINT32_MAX;
@@ -3007,11 +3106,18 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                 }
             }
             Kind weighed_tag = HOLDS_JUNK;
+            // A way the tag can be no case on is a way nothing takes, which
+            // is walked no further than code nothing jumps to: an arm for a
+            // case a value made where it is written was not made as.
+            bool jump_never = false;
+            bool next_never = false;
             if (tag_slot != UINT32_MAX) {
                 weighed_tag =
                     resolved(v, now, 0, tag_slot) & ~((Kind)ALL_CASES << 32);
                 now[tag_slot] = weighed_tag |
                                 ((Kind)(leaves_on_equal ? equal : other) << 32);
+                jump_never = (leaves_on_equal ? equal : other) == 0;
+                next_never = (leaves_on_equal ? other : equal) == 0;
             }
             for (uint32_t k = 0; k < (size - 1) / 2; k++) {
                 uint32_t value = kest_chunk_u16(chunk, at + 1 + 2 * k);
@@ -3020,6 +3126,9 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                                  : is == KEST_OPERAND_BACKWARD
                                      ? at + size - value
                                      : UINT32_MAX;
+                if (place != UINT32_MAX && jump_never) {
+                    continue;
+                }
                 if (place != UINT32_MAX &&
                     (wrong = same_blocks(opened, place, w.region, &w)) !=
                         NULL) {
@@ -3035,6 +3144,9 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                 }
             }
             if (wrong != NULL || op == KEST_OP_JUMP || op == KEST_OP_LOOP) {
+                break;
+            }
+            if (next_never) {
                 break;
             }
             if (tag_slot != UINT32_MAX) {

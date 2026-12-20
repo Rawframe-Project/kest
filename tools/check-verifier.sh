@@ -226,7 +226,51 @@ static const char *PROGRAM =
     "fn stash(xs: [[i32]], x: [i32]) {\n"
     "    push(xs, x)\n"
     "    push(xs, x)\n"
+    "}\n"
+    "\n"
+    "enum Said {\n"
+    "    Quiet\n"
+    "    Words(text)\n"
+    "}\n"
+    "\n"
+    "enum Two {\n"
+    "    Off\n"
+    "    On(i32)\n"
+    "}\n"
+    "\n"
+    "fn said(n: i32) -> Said {\n"
+    "    if n > 0 {\n"
+    "        return Said.Words(\"hi\")\n"
+    "    }\n"
+    "    return Said.Quiet\n"
+    "}\n"
+    "\n"
+    "fn two(n: i32) -> Two {\n"
+    "    return Two.On(n)\n"
     "}\n";
+
+// The layout of the type of this name, or UINT16_MAX.
+static uint16_t layout_named(const KestModule *module, const char *name) {
+    for (uint32_t i = 0; i < module->layout_count && i < UINT16_MAX; i++) {
+        const KestType *type = module->layout_types[i];
+        if (type != NULL && type->name != NULL &&
+            strcmp(type->name, name) == 0) {
+            return (uint16_t)i;
+        }
+    }
+    return UINT16_MAX;
+}
+
+// The body the function of this name was compiled to, or NULL.
+static KestChunk *body_named(KestModule *module, const char *name) {
+    for (uint32_t f = 0; f < module->count; f++) {
+        const char *wrote = module->functions[f]->wrote;
+        if (wrote != NULL && strcmp(wrote, name) == 0) {
+            return module->functions[f];
+        }
+    }
+    return NULL;
+}
 
 // Whether the module is held, and if not, whether what was said carries this
 // code.
@@ -1167,6 +1211,71 @@ int main(int argc, char **argv) {
                 }
                 memcpy(&chunk->code[sites[s]], was, 5);
             }
+        }
+    }
+    // What a body says it made where: a claim the walk holds the value to,
+    // never one it believes. `shaped` makes one `Shape` and `said` two
+    // `Said`s, each where an instruction as wide as one finishes it.
+    {
+        KestModule *module = &build->module;
+        KestChunk *shaped = body_named(module, "refused.shaped");
+        KestChunk *made_two = body_named(module, "refused.said");
+        uint16_t shape = layout_named(module, "refused.Shape");
+        uint16_t words = layout_named(module, "refused.Said");
+        uint16_t narrow = layout_named(module, "refused.Two");
+        uint16_t pair = layout_named(module, "refused.Pair");
+        if (shaped == NULL || shaped->made_count != 1 || made_two == NULL ||
+            made_two->made_count != 2 || shape == UINT16_MAX ||
+            words == UINT16_MAX || narrow == UINT16_MAX ||
+            pair == UINT16_MAX || shaped->made[0].layout != shape) {
+            printf("refuse: `shaped` and `said` do not say what they make\n");
+            missed++;
+        } else {
+            KestMadeCase was = shaped->made[0];
+            uint32_t past = was.at + kest_op_wide(shaped->code[was.at]);
+            struct {
+                const char *what;
+                uint32_t at;
+                uint16_t layout;
+                const char *saying;
+            } claims[] = {
+                {"made inside an instruction", was.at + 1, was.layout,
+                 "where no instruction starts"},
+                {"made by the instruction after", past, was.layout,
+                 "where no `rotate` or run of constants as wide as one is"},
+                {"of a layout past the module's", was.at, UINT16_MAX,
+                 "where no `rotate` or run of constants as wide as one is"},
+                {"of a struct", was.at, pair,
+                 "where no `rotate` or run of constants as wide as one is"},
+                {"of a narrower enum", was.at, narrow,
+                 "where no `rotate` or run of constants as wide as one is"},
+                {"of an enum as wide whose case carries text there", was.at,
+                 words, "as text"},
+            };
+            for (size_t c = 0; c < sizeof(claims) / sizeof(claims[0]); c++) {
+                shaped->made[0].at = claims[c].at;
+                shaped->made[0].layout = claims[c].layout;
+                if (refused_saying(build, "K0411", claims[c].saying)) {
+                    refused++;
+                } else {
+                    printf("refuse: a `Shape` said to be %s was held\n",
+                           claims[c].what);
+                    missed++;
+                }
+            }
+            shaped->made[0] = was;
+            KestMadeCase first = made_two->made[0];
+            made_two->made[0] = made_two->made[1];
+            made_two->made[1] = first;
+            if (refused_saying(build, "K0411", "where no instruction starts")) {
+                refused++;
+            } else {
+                printf("refuse: `said` with what it makes out of order was "
+                       "held\n");
+                missed++;
+            }
+            made_two->made[1] = made_two->made[0];
+            made_two->made[0] = first;
         }
     }
     if (!refused_with(build, NULL)) {

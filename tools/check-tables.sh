@@ -1521,6 +1521,12 @@ LEFT_OUT = {
                                "are, and not what runs",
     ("KestChunk", "stopping_count"): "how many of those there are",
     ("KestChunk", "stopping_room"): "room rather than what is in it",
+    ("KestChunk", "made"): "where values of an enum are made and which, "
+                           "which the verifier reads and the machine never "
+                           "does: it is worked out from the code and the "
+                           "types the mark already folds",
+    ("KestChunk", "made_count"): "how many of those there are",
+    ("KestChunk", "made_room"): "room rather than what is in it",
     ("KestModule", "carrying_off"): "whether small bodies are carried to where "
                                     "they are called, which is how a program "
                                     "was written down rather than what it "

@@ -512,6 +512,17 @@ typedef struct {
     uint16_t callee;
 } KestCarriedRange;
 
+// Where a value of an enum is finished being made, at the `rotate` that puts
+// its tag first, and which of the module's layouts it is. The machine never
+// reads it. The verifier holds the value to the layout there and reads it as
+// one from then on, so two ways that made two different cases still say,
+// where they meet, which case carries what. A claim it checks rather than
+// one it believes: an entry that names no such instruction is refused.
+typedef struct {
+    uint32_t at;
+    uint16_t layout;
+} KestMadeCase;
+
 typedef struct {
     const char *name;
     // The same name as it was written, which is the name without what tells
@@ -616,6 +627,10 @@ typedef struct {
     KestCarriedRange *stopping;
     uint16_t stopping_count;
     uint16_t stopping_room;
+    // Where values of an enum are made, in the order the code is.
+    KestMadeCase *made;
+    uint32_t made_count;
+    uint32_t made_room;
     // Whether anything in this program ever names this function as a value.
     // A call through a value enters one of these and nothing else, so it is
     // what a walk that meets one has to look at -- and a program that names
@@ -1051,6 +1066,10 @@ static inline uint16_t kest_chunk_u16(const KestChunk *chunk, uint32_t offset) {
 // together, or every origin after a fused jump would name the instruction
 // after the one it is for.
 void kest_chunk_take_back(KestChunk *chunk, uint32_t to);
+// That a value of the enum laid out at `layout` is finished being made by the
+// instruction at `at`. False when there is no room for one more.
+bool kest_chunk_made(KestModule *module, KestChunk *chunk, uint32_t at,
+                     uint16_t layout);
 
 // Writes down that this body called a slot something. Quietly does nothing
 // when there is no room: a name a debugger cannot show is not worth refusing a
