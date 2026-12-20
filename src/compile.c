@@ -995,11 +995,16 @@ static void through_named(Compiler *compiler, const KestType *set,
 // checker settled which one, and its symbol is what it was compiled under, so
 // nothing is chosen twice.
 static bool compile_function_value(Compiler *compiler, const KestExpr *expr) {
-    if (expr->type == NULL || expr->type->tag != KEST_T_FN ||
-        expr->type->symbol == NULL) {
+    // Standing where an optional is wanted, it is the function first and the
+    // tag after it, which the caller writes.
+    const KestType *type = expr->type;
+    if (expr->wrapped && type != NULL && type->tag == KEST_T_OPTIONAL) {
+        type = type->element;
+    }
+    if (type == NULL || type->tag != KEST_T_FN || type->symbol == NULL) {
         return false;
     }
-    int32_t index = kest_module_find(compiler->module, expr->type->symbol);
+    int32_t index = kest_module_find(compiler->module, type->symbol);
     if (index < 0) {
         fault(compiler, expr->span,
               "this names a function that was never "
@@ -1012,7 +1017,7 @@ static bool compile_function_value(Compiler *compiler, const KestExpr *expr) {
     compiler->module->functions[index]->as_value = true;
     KestValue which = {0};
     which.integer = index;
-    emit_constant(compiler, which, KEST_CONST_FN, expr->type, expr->span);
+    emit_constant(compiler, which, KEST_CONST_FN, type, expr->span);
     return true;
 }
 

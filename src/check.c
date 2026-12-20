@@ -5441,7 +5441,19 @@ static KestType *check_expr(Checker *checker, KestExpr *expr,
     if (expected != NULL && expected->tag == KEST_T_OPTIONAL && type != NULL &&
         type->tag != KEST_T_ERROR && kest_type_equal(type, expected->element)) {
         expr->wrapped = true;
-        type = (KestType *)expected;
+        // A function named here is an optional of that function's own type:
+        // its symbol is how the compiler finds which function it is, and the
+        // type wanted has none. The two are laid out alike and the function's
+        // fits wherever the one wanted does.
+        if (type->tag == KEST_T_FN && type->symbol != NULL) {
+            KestType *own = kest_optional_of(checker->program, type);
+            if (own == NULL) {
+                checker->out_of_memory = true;
+            }
+            type = own != NULL ? own : (KestType *)expected;
+        } else {
+            type = (KestType *)expected;
+        }
     }
 
     expr->type = type;
