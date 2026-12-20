@@ -173,6 +173,15 @@ static const char *names_only_what_is_there(const KestModule *module,
             }
             uint32_t has = op == KEST_OP_CONST_AT ? chunk->constant_count
                                                   : chunk->slot_count;
+            // A run of no rows has nothing an index can name, so the machine
+            // refuses every index into one; and what the walk of kinds reads
+            // for it is the first row's width all the same. Nothing compiles
+            // to one, since a `[T; N]` holds at least one.
+            if (op != KEST_OP_CONST_AT && count == 0) {
+                snprintf(said, room, "`%s` at %u reads a run of no rows", name,
+                         at);
+                return "K0408";
+            }
             if (reach > has) {
                 snprintf(said, room,
                          "`%s` at %u reads to %u of the %u there are", name, at,
@@ -443,6 +452,18 @@ typedef struct {
     KestDiags *diags;
 } Verifying;
 
+// Whether two types are one type. `kest_type_equal` asks whether the first
+// fits where the second is wanted, which is not the same thing for a function
+// type: one that promises more fits where one that promises less is wanted.
+// Where a type is the type of what a place holds -- the element of an array
+// or a store, an enum read by its cases, a layout found for a type -- it is
+// read and written both, as the checker holds element and type arguments, so
+// it is asked both ways round.
+static bool one_type(const KestType *a, const KestType *b) {
+    return a == b || (a != NULL && b != NULL && kest_type_equal(a, b) &&
+                      kest_type_equal(b, a));
+}
+
 // One more than the number of a type among the ones named so far, naming it
 // if it is new; nought when there is no more room, which reads what it holds
 // as one of several things.
@@ -453,7 +474,7 @@ static uint32_t enum_number(Verifying *v, const KestType *type) {
         }
     }
     for (uint32_t i = 0; i < v->enum_count; i++) {
-        if (kest_type_equal(v->enums[i], type)) {
+        if (one_type(v->enums[i], type)) {
             return i + 1;
         }
     }
@@ -481,8 +502,8 @@ static Kind deeper_of(Kind kind, uint32_t depth) {
 }
 
 static bool same_enum(const Verifying *v, uint32_t a, uint32_t b) {
-    return a == b || (a != 0 && b != 0 &&
-                      kest_type_equal(v->enums[a - 1], v->enums[b - 1]));
+    return a == b ||
+           (a != 0 && b != 0 && one_type(v->enums[a - 1], v->enums[b - 1]));
 }
 
 static const char *const HOLDS_NAMES[] = {
@@ -521,7 +542,10 @@ typedef struct {
 } Kinds;
 
 // Whether two layouts are one type. The same type is one layout; two copies of
-// a shape the compiler made separately are the same shape.
+// a shape the compiler made separately are the same shape. Asked both ways
+// round, as `one_type` says: an array of functions promising `deterministic`
+// is not an array of plain ones, or a body handed it could push a plain one
+// in.
 static bool same_laid(const KestModule *module, uint32_t a, uint32_t b) {
     if (a == b) {
         return true;
@@ -531,33 +555,31 @@ static bool same_laid(const KestModule *module, uint32_t a, uint32_t b) {
     }
     const KestType *one = module->layout_types[a - 1];
     const KestType *two = module->layout_types[b - 1];
-    return one != NULL && two != NULL && kest_type_equal(one, two);
+    return one_type(one, two);
 }
 
-// Whether two function types are called alike: the same things taken and the
-// same given back. What each promises is a question for the promises' own
-// proof, not for what a slot holds.
-static bool called_alike(const KestType *one, const KestType *two) {
-    if (one == NULL || two == NULL || one->tag != KEST_T_FN ||
-        two->tag != KEST_T_FN || one->param_count != two->param_count) {
-        return false;
-    }
-    for (uint32_t i = 0; i < one->param_count; i++) {
-        if (!kest_type_equal(one->params[i], two->params[i])) {
-            return false;
-        }
-    }
-    if (one->result == NULL || two->result == NULL) {
-        return one->result == two->result;
-    }
-    return kest_type_equal(one->result, two->result);
+// Whether a value of one function type may be held as another: called alike,
+// and promising at least what the other promises. It is the checker's own
+// question (`kest_type_equal` asks whether the first fits where the second is
+// wanted), so a slot is held to what the source was. A call through a value
+// is proved to keep its body's promises by the type it is called as, which
+// is only true if no function became a value of that type without them.
+static bool function_fits(const KestType *given, const KestType *wanted) {
+    return given != NULL && wanted != NULL && given->tag == KEST_T_FN &&
+           wanted->tag == KEST_T_FN && kest_type_equal(given, wanted);
 }
 
-// Whether a function of the program is called as a function type.
+// Whether a function of the program is called as a function type, and keeps
+// every promise the type makes.
 static bool chunk_called_as(const KestModule *module, const KestChunk *callee,
                             const KestType *type) {
     if (type == NULL || type->tag != KEST_T_FN ||
         type->param_count != callee->takes_count) {
+        return false;
+    }
+    if ((type->no_alloc && !callee->no_alloc) ||
+        (type->no_host && !callee->no_host) ||
+        (type->deterministic && !callee->deterministic)) {
         return false;
     }
     for (uint32_t p = 0; p < type->param_count; p++) {
@@ -569,7 +591,7 @@ static bool chunk_called_as(const KestModule *module, const KestChunk *callee,
     if (callee->result_slots > 0) {
         const KestType *given = module->layout_types[callee->gives];
         return type->result != NULL && given != NULL &&
-               kest_type_equal(type->result, given);
+               kest_type_equal(given, type->result);
     }
     return type->result == NULL || type->result->tag == KEST_T_VOID;
 }
@@ -598,7 +620,42 @@ static bool function_as(const Verifying *v, uint32_t of, const KestType *type) {
         return which < module->count &&
                chunk_called_as(module, module->functions[which], type);
     }
-    return called_alike(function_type(v, of), type);
+    return function_fits(function_type(v, of), type);
+}
+
+// Whether a value of a function type may be held as one function of the
+// program: called alike, and promising at least what that function does. It is
+// `chunk_called_as` the other way round.
+static bool type_fits_chunk(const KestModule *module, const KestType *type,
+                            const KestChunk *callee) {
+    if (type == NULL || type->tag != KEST_T_FN ||
+        type->param_count != callee->takes_count) {
+        return false;
+    }
+    if ((callee->no_alloc && !type->no_alloc) ||
+        (callee->no_host && !type->no_host) ||
+        (callee->deterministic && !type->deterministic)) {
+        return false;
+    }
+    for (uint32_t p = 0; p < type->param_count; p++) {
+        const KestType *taken = module->layout_types[callee->takes[p]];
+        if (taken == NULL || !kest_type_equal(taken, type->params[p])) {
+            return false;
+        }
+    }
+    if (callee->result_slots > 0) {
+        const KestType *given = module->layout_types[callee->gives];
+        return type->result != NULL && given != NULL &&
+               kest_type_equal(type->result, given);
+    }
+    return type->result == NULL || type->result->tag == KEST_T_VOID;
+}
+
+// Whether one function of the program keeps every promise another does.
+static bool promises_as_much(const KestChunk *one, const KestChunk *two) {
+    return (one->no_alloc || !two->no_alloc) &&
+           (one->no_host || !two->no_host) &&
+           (one->deterministic || !two->deterministic);
 }
 
 // Whether two functions of the program take and give the same.
@@ -624,22 +681,53 @@ static uint32_t functions_joined(const Verifying *v, uint32_t a, uint32_t b) {
     if (a == b || a == 0 || b == 0) {
         return a == b ? a : 0;
     }
+    // Two functions where either may arrive are said to be the one that
+    // promises less, because a call is proved by what is said here: said to
+    // be the one that promises more, a call through the other was proved
+    // against promises it does not make. Two that each promise what the
+    // other does not are nothing a call can be made through.
     if ((a & EXACTLY) && (b & EXACTLY)) {
         uint32_t one = a & ~EXACTLY;
         uint32_t two = b & ~EXACTLY;
-        return one < module->count && two < module->count &&
-                       chunks_alike(module, module->functions[one],
-                                    module->functions[two])
-                   ? a
+        if (one >= module->count || two >= module->count ||
+            !chunks_alike(module, module->functions[one],
+                          module->functions[two])) {
+            return 0;
+        }
+        if (promises_as_much(module->functions[two], module->functions[one])) {
+            return a;
+        }
+        return promises_as_much(module->functions[one], module->functions[two])
+                   ? b
                    : 0;
     }
-    if (a & EXACTLY) {
-        return function_as(v, a, function_type(v, b)) ? b : 0;
+    // One function and a value of a type: the type, where the function
+    // fits it; and where the type fits the function instead, which is where
+    // the function promises less, the function. A call proved against that
+    // function's promises is proved for anything of the type, which makes
+    // all of them; and anything the function fits, a value that fits the
+    // function fits too. That is the checker's `if` again, typed as the arm
+    // that promises less.
+    if ((a & EXACTLY) || (b & EXACTLY)) {
+        uint32_t exact = (a & EXACTLY) ? a : b;
+        uint32_t typed = (a & EXACTLY) ? b : a;
+        uint32_t which = exact & ~EXACTLY;
+        if (function_as(v, exact, function_type(v, typed))) {
+            return typed;
+        }
+        return which < module->count &&
+                       type_fits_chunk(module, function_type(v, typed),
+                                       module->functions[which])
+                   ? exact
+                   : 0;
     }
-    if (b & EXACTLY) {
-        return function_as(v, b, function_type(v, a)) ? a : 0;
+    // Two types, the same way: the one the other fits, which is the one
+    // that promises less, as the checker types an `if` whose other arm fits
+    // the first.
+    if (function_fits(function_type(v, a), function_type(v, b))) {
+        return b;
     }
-    return called_alike(function_type(v, a), function_type(v, b)) ? a : 0;
+    return function_fits(function_type(v, b), function_type(v, a)) ? a : 0;
 }
 
 // One more than the layout of a type, or nought where the program laid none.
@@ -655,7 +743,7 @@ static uint32_t laid_for(const KestModule *module, const KestType *type) {
     }
     for (uint32_t i = 0; i < module->layout_count; i++) {
         const KestType *known = module->layout_types[i];
-        if (known != NULL && kest_type_equal(known, type)) {
+        if (known != NULL && one_type(known, type)) {
             return i + 1;
         }
     }
@@ -915,14 +1003,20 @@ static uint32_t laid_out(Verifying *v, uint32_t which, Kind *into) {
 }
 
 // Whether a value of layout `field` sits at `offset` bytes into a value of
-// layout `whole`, which is what an instruction reading a field of an element
-// in place takes for granted.
+// layout `whole`, which is what an instruction reading or writing a field of an
+// element in place takes for granted. The two ask it opposite ways round: what
+// is read has to be what the memory holds, and what is written has to be
+// something the memory may hold. They differ for a function, whose type may
+// promise more than another it is called alike with: a read may take it as
+// promising less, and a write may not put one promising less where more was
+// promised.
 static bool field_of(const KestModule *module, const KestType *whole,
-                     uint32_t offset, const KestType *field) {
+                     uint32_t offset, const KestType *field, bool writing) {
     if (whole == NULL || field == NULL) {
         return false;
     }
-    if (offset == 0 && kest_type_equal(whole, field)) {
+    if (offset == 0 && (writing ? kest_type_equal(field, whole)
+                                : kest_type_equal(whole, field))) {
         return true;
     }
     if (whole->tag == KEST_T_STRUCT) {
@@ -932,7 +1026,7 @@ static bool field_of(const KestModule *module, const KestType *whole,
             if (offset >= member->byte_offset &&
                 offset < member->byte_offset + (size > 0 ? size : 1u)) {
                 return field_of(module, member->type,
-                                offset - member->byte_offset, field);
+                                offset - member->byte_offset, field, writing);
             }
         }
         return false;
@@ -940,7 +1034,7 @@ static bool field_of(const KestModule *module, const KestType *whole,
     if (whole->tag == KEST_T_FIXED && whole->element != NULL &&
         whole->element->byte_size > 0) {
         return field_of(module, whole->element,
-                        offset % whole->element->byte_size, field);
+                        offset % whole->element->byte_size, field, writing);
     }
     return false;
 }
@@ -1531,17 +1625,17 @@ static bool just_bytes(Kinds *w, uint32_t which) {
 // Whether an element of the array a slot holds has a field of layout `field`
 // at `offset` bytes.
 static const char *element_field(Kinds *w, Kind array, uint32_t offset,
-                                 uint32_t field) {
+                                 uint32_t field, bool writing) {
     uint32_t of = LAID_OF(array);
     if (HOLDS_OF(array) == HOLDS_ZERO) {
         return NULL;
     }
     if (of == 0 || !field_of(w->module, w->module->layout_types[of - 1], offset,
-                             w->module->layout_types[field])) {
+                             w->module->layout_types[field], writing)) {
         snprintf(w->said, w->room,
-                 "`%s` at %u reads layout %u at %u bytes into an element that "
+                 "`%s` at %u %s layout %u at %u bytes into an element that "
                  "has no such field there",
-                 w->name, w->at, field, offset);
+                 w->name, w->at, writing ? "writes" : "reads", field, offset);
         return "K0411";
     }
     return NULL;
@@ -1555,26 +1649,28 @@ static const char *element_field(Kinds *w, Kind array, uint32_t offset,
 // nothing less: a run found inside one of them would be stepped along past its
 // end into the next.
 static bool all_a_run(const KestType *whole, uint32_t step, uint32_t count,
-                      uint32_t offset, const KestType *field) {
+                      uint32_t offset, const KestType *field, bool writing) {
     if (whole == NULL || whole->tag != KEST_T_FIXED || whole->element == NULL) {
         return false;
     }
     if (whole->count == count && whole->element->byte_size == step &&
-        offset < step && field_of(NULL, whole->element, offset, field)) {
+        offset < step &&
+        field_of(NULL, whole->element, offset, field, writing)) {
         return true;
     }
     return whole->count > 0 && count % whole->count == 0 &&
-           all_a_run(whole->element, step, count / whole->count, offset, field);
+           all_a_run(whole->element, step, count / whole->count, offset, field,
+                     writing);
 }
 
 // Whether `whole` holds, somewhere inside it, such a run: what an address
 // stepped along that run reads.
 static bool run_holds(const KestType *whole, uint32_t step, uint32_t count,
-                      uint32_t offset, const KestType *field) {
+                      uint32_t offset, const KestType *field, bool writing) {
     if (whole == NULL) {
         return false;
     }
-    if (all_a_run(whole, step, count, offset, field)) {
+    if (all_a_run(whole, step, count, offset, field, writing)) {
         return true;
     }
     if (whole->tag == KEST_T_STRUCT) {
@@ -1582,7 +1678,7 @@ static bool run_holds(const KestType *whole, uint32_t step, uint32_t count,
             const KestMember *member = &whole->members[i];
             if (offset >= member->byte_offset &&
                 run_holds(member->type, step, count,
-                          offset - member->byte_offset, field)) {
+                          offset - member->byte_offset, field, writing)) {
                 return true;
             }
         }
@@ -1592,7 +1688,7 @@ static bool run_holds(const KestType *whole, uint32_t step, uint32_t count,
     if (whole->tag == KEST_T_FIXED && whole->element != NULL &&
         whole->element->byte_size > 0 && offset < whole->byte_size &&
         run_holds(whole->element, step, count,
-                  offset % whole->element->byte_size, field)) {
+                  offset % whole->element->byte_size, field, writing)) {
         return true;
     }
     return false;
@@ -1602,18 +1698,20 @@ static bool run_holds(const KestType *whole, uint32_t step, uint32_t count,
 // worked out while running: `count` of them `step` bytes apart, with the
 // field `offset` bytes into the first.
 static const char *element_run(Kinds *w, Kind array, uint32_t offset,
-                               uint32_t field, uint32_t step, uint32_t count) {
+                               uint32_t field, uint32_t step, uint32_t count,
+                               bool writing) {
     uint32_t of = LAID_OF(array);
     if (HOLDS_OF(array) == HOLDS_ZERO) {
         return NULL;
     }
     if (of == 0 || count == 0 ||
         !run_holds(w->module->layout_types[of - 1], step, count, offset,
-                   w->module->layout_types[field])) {
+                   w->module->layout_types[field], writing)) {
         snprintf(w->said, w->room,
-                 "`%s` at %u reads %u of layout %u at %u bytes into an "
+                 "`%s` at %u %s %u of layout %u at %u bytes into an "
                  "element that has no such run there",
-                 w->name, w->at, count, field, offset);
+                 w->name, w->at, writing ? "writes" : "reads", count, field,
+                 offset);
         return "K0411";
     }
     return NULL;
@@ -1760,6 +1858,50 @@ static const char *simply(Kinds *w, const char *reads, const char *leaves) {
         }
     }
     return NULL;
+}
+
+// Whether a function value is called as keeping every promise of the body
+// that calls it. The proof over what each body reaches follows `call` and
+// cannot follow this: which function it enters is a number only a run knows.
+// What a walk does know is the type it is called as, and every function that
+// becomes a value of that type was held to it where it did, so a promise the
+// type carries is one the function keeps; or which function it is exactly,
+// whose own promises are proved on their own. `K0623` asks the same at the
+// call, of a number a host wrote.
+static const char *called_as_promised(Kinds *w, uint32_t of) {
+    const KestChunk *mine = w->chunk;
+    if (!mine->no_alloc && !mine->no_host && !mine->deterministic) {
+        return NULL;
+    }
+    bool no_alloc = false;
+    bool no_host = false;
+    bool deterministic = false;
+    if (of & EXACTLY) {
+        const KestChunk *callee = w->module->functions[of & ~EXACTLY];
+        no_alloc = callee->no_alloc;
+        no_host = callee->no_host;
+        deterministic = callee->deterministic;
+    } else {
+        const KestType *type = function_type(w->v, of);
+        if (type != NULL && type->tag == KEST_T_FN) {
+            no_alloc = type->no_alloc;
+            no_host = type->no_host;
+            deterministic = type->deterministic;
+        }
+    }
+    const char *broken = mine->no_alloc && !no_alloc ? "no.alloc"
+                         : mine->no_host && !no_host ? "no.host"
+                         : mine->deterministic && !deterministic
+                             ? "deterministic"
+                             : NULL;
+    if (broken == NULL) {
+        return NULL;
+    }
+    snprintf(w->said, w->room,
+             "`%s` at %u calls a function value that does not promise `%s`, "
+             "and `%s` promises it",
+             w->name, w->at, broken, w->name);
+    return "K0405";
 }
 
 // What one instruction does to what every slot holds, read off the machine's
@@ -2005,7 +2147,8 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_ELEM_AT: {
         if ((wrong = needs_top(w, 1, NEEDS_NUMBER)) != NULL ||
             (wrong = needs_top(w, 2, NEEDS_ARRAY)) != NULL ||
-            (wrong = element_field(w, FROM_TOP(w, 2), u[0], u[1])) != NULL) {
+            (wrong = element_field(w, FROM_TOP(w, 2), u[0], u[1], false)) !=
+                NULL) {
             return wrong;
         }
         uint32_t made = DEPTH_OF(FROM_TOP(w, 2));
@@ -2051,7 +2194,8 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_ELEM_FROM:
         if ((wrong = needs_top(w, 1, NEEDS_NUMBER)) != NULL ||
             (wrong = needs_top(w, 2, NEEDS_ARRAY)) != NULL ||
-            (wrong = element_field(w, FROM_TOP(w, 2), u[0], u[1])) != NULL) {
+            (wrong = element_field(w, FROM_TOP(w, 2), u[0], u[1], false)) !=
+                NULL) {
             return wrong;
         }
         {
@@ -2063,7 +2207,8 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_ELEM_FROM_LL:
         if ((wrong = needs_slot(w, u[3], NEEDS_ARRAY)) != NULL ||
             (wrong = needs_slot(w, u[4], NEEDS_NUMBER)) != NULL ||
-            (wrong = element_field(w, SLOT(w, u[3]), u[0], u[1])) != NULL) {
+            (wrong = element_field(w, SLOT(w, u[3]), u[0], u[1], false)) !=
+                NULL) {
             return wrong;
         }
         set_laid_at(w, u[1], u[2], DEPTH_OF(SLOT(w, u[3])));
@@ -2119,10 +2264,10 @@ static const char *kinds_step(Kinds *w) {
         uint32_t stepped = STEPPED(FROM_TOP(w, 1));
         if (of == 0 ||
             !(stepped == 0 ? field_of(module, module->layout_types[of - 1],
-                                      u[0], module->layout_types[u[1]])
+                                      u[0], module->layout_types[u[1]], false)
                            : run_holds(module->layout_types[of - 1],
                                        stepped >> 16, stepped & 0xFFFFu, u[0],
-                                       module->layout_types[u[1]]))) {
+                                       module->layout_types[u[1]], false))) {
             snprintf(w->said, w->room,
                      "`%s` at %u reads layout %u at %u bytes into what an "
                      "address is at, which has no such field there",
@@ -2136,7 +2281,8 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_LOAD_ELEM:
         if ((wrong = needs_top(w, 1, NEEDS_NUMBER)) != NULL ||
             (wrong = needs_top(w, 2, NEEDS_ARRAY)) != NULL ||
-            (wrong = element_field(w, FROM_TOP(w, 2), u[0], u[1])) != NULL) {
+            (wrong = element_field(w, FROM_TOP(w, 2), u[0], u[1], false)) !=
+                NULL) {
             return wrong;
         }
         push_laid_at(w, u[1], DEPTH_OF(FROM_TOP(w, 2)));
@@ -2145,8 +2291,8 @@ static const char *kinds_step(Kinds *w) {
         if ((wrong = needs_top(w, 1, NEEDS_NUMBER)) != NULL ||
             (wrong = needs_top(w, 2, NEEDS_NUMBER)) != NULL ||
             (wrong = needs_top(w, 3, NEEDS_ARRAY)) != NULL ||
-            (wrong = element_run(w, FROM_TOP(w, 3), u[0], u[1], u[2], u[3])) !=
-                NULL) {
+            (wrong = element_run(w, FROM_TOP(w, 3), u[0], u[1], u[2], u[3],
+                                 false)) != NULL) {
             return wrong;
         }
         push_laid_at(w, u[1], DEPTH_OF(FROM_TOP(w, 3)));
@@ -2158,7 +2304,7 @@ static const char *kinds_step(Kinds *w) {
             (wrong = needs_top(w, slots + 2, NEEDS_NUMBER)) != NULL ||
             (wrong = needs_top(w, slots + 3, NEEDS_ARRAY)) != NULL ||
             (wrong = element_run(w, FROM_TOP(w, slots + 3), u[0], u[1], u[2],
-                                 u[3])) != NULL ||
+                                 u[3], true)) != NULL ||
             (wrong = kept_in(w, FROM_TOP(w, slots + 3), slots, slots)) !=
                 NULL) {
             return wrong;
@@ -2171,8 +2317,8 @@ static const char *kinds_step(Kinds *w) {
         if ((wrong = fits_top(w, u[1], slots)) != NULL ||
             (wrong = needs_top(w, slots + 1, NEEDS_NUMBER)) != NULL ||
             (wrong = needs_top(w, slots + 2, NEEDS_ARRAY)) != NULL ||
-            (wrong = element_field(w, FROM_TOP(w, slots + 2), u[0], u[1])) !=
-                NULL ||
+            (wrong = element_field(w, FROM_TOP(w, slots + 2), u[0], u[1],
+                                   true)) != NULL ||
             (wrong = kept_in(w, FROM_TOP(w, slots + 2), slots, slots)) !=
                 NULL) {
             return wrong;
@@ -2718,6 +2864,9 @@ static const char *kinds_step(Kinds *w) {
             return wrong;
         }
         uint32_t of = LAID_OF(FROM_TOP(w, 1));
+        if ((wrong = called_as_promised(w, of)) != NULL) {
+            return wrong;
+        }
         if (of & EXACTLY) {
             const KestChunk *callee = module->functions[of & ~EXACTLY];
             uint32_t n = u[0] + 1;

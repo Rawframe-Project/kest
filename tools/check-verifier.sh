@@ -197,6 +197,11 @@ static const char *PROGRAM =
     "    return Shape.Box(2, 3)\n"
     "}\n"
     "\n"
+    "fn rowed(k: i32) -> i32 {\n"
+    "    let xs: [i32; 4] = [k, k + 1, k + 2, k + 3]\n"
+    "    return xs[k]\n"
+    "}\n"
+    "\n"
     "fn weighed(pairs: [Pair], k: i32) -> i32 {\n"
     "    let ns: [i32] = array()\n"
     "    push(ns, len(pairs))\n"
@@ -336,6 +341,71 @@ static const char *PROGRAM =
     "        Num(k) -> 6161\n"
     "        Other(k) -> k + len(name)\n"
     "    }\n"
+    "}\n"
+    "\n"
+    "struct Holder {\n"
+    "    f: fn(i32) -> i32 deterministic\n"
+    "}\n"
+    "\n"
+    "fn halving(n: i32) -> i32 deterministic {\n"
+    "    return n / 2\n"
+    "}\n"
+    "\n"
+    "fn quartering(n: i32) -> i32 deterministic {\n"
+    "    return n / 4\n"
+    "}\n"
+    "\n"
+    "fn steadied(f: fn(i32) -> i32 deterministic, n: i32) -> i32 deterministic {\n"
+    "    return f(n)\n"
+    "}\n"
+    "\n"
+    "fn heldBy<T>(x: T, n: i32) -> i32 {\n"
+    "    let kept: [T] = array()\n"
+    "    push(kept, x)\n"
+    "    return n + len(kept)\n"
+    "}\n"
+    "\n"
+    "fn viaArgument(n: i32) -> i32 {\n"
+    "    return steadied(halving, n)\n"
+    "}\n"
+    "\n"
+    "fn viaField() -> Holder {\n"
+    "    return Holder(halving)\n"
+    "}\n"
+    "\n"
+    "fn viaElement() -> [fn(i32) -> i32 deterministic] {\n"
+    "    let fs: [fn(i32) -> i32 deterministic] = array()\n"
+    "    push(fs, halving)\n"
+    "    return fs\n"
+    "}\n"
+    "\n"
+    "fn viaGeneric(n: i32) -> i32 {\n"
+    "    return heldBy(halving, n)\n"
+    "}\n"
+    "\n"
+    "fn viaWrite(fs: [fn(i32) -> i32 deterministic]) {\n"
+    "    fs[0] = halving\n"
+    "}\n"
+    "\n"
+    "fn viaPush(fs: [fn(i32) -> i32 deterministic]) {\n"
+    "    push(fs, halving)\n"
+    "}\n"
+    "\n"
+    "fn handOn(fs: [fn(i32) -> i32]) {\n"
+    "    push(fs, calm)\n"
+    "}\n"
+    "\n"
+    "fn handOnSteady(fs: [fn(i32) -> i32 deterministic]) {\n"
+    "    push(fs, halving)\n"
+    "}\n"
+    "\n"
+    "fn viaHandle(fs: [fn(i32) -> i32 deterministic]) {\n"
+    "    handOnSteady(fs)\n"
+    "}\n"
+    "\n"
+    "fn viaJoin(c: bool, n: i32) -> i32 {\n"
+    "    let f: fn(i32) -> i32 deterministic = if c -> halving else -> quartering\n"
+    "    return steadied(f, n)\n"
     "}\n";
 
 // The layout of the type of this name, or UINT16_MAX.
@@ -514,6 +584,9 @@ int main(int argc, char **argv) {
          20, "K0411"},
         {"a run written past the last of the run it is in", "store.elem.run",
          0, 44, "K0411"},
+        // A run of no rows, which nothing compiles to: the walk of kinds
+        // read the first row's width of it all the same, past the frame.
+        {"a run of slots of no rows", "load.slots", 2, 0, "K0408"},
     };
     uint32_t refused = 0;
     uint32_t missed = 0;
@@ -1509,6 +1582,298 @@ int main(int argc, char **argv) {
             memcpy(chunk->code + from, turned, 3);
             chunk->made = claims;
             chunk->made_count = claim_count;
+        }
+    }
+    // A door handed one slot more than it takes, or giving one more than it
+    // gives. The stack has room for either, so only the door's declaration
+    // says it is wrong: the host would read the caller's value as an
+    // argument, or the caller a slot the host never wrote.
+    for (uint32_t operand = 1; operand <= 2; operand++) {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        if (!first_with(&build->module, "call.host", operand, false, NULL,
+                        &chunk, &at)) {
+            printf("refuse: no `call.host` in the program\n");
+            missed++;
+            continue;
+        }
+        uint32_t place = at + 1 + 2 * operand;
+        uint8_t low = chunk->code[place];
+        uint8_t high = chunk->code[place + 1];
+        uint32_t one_more = (uint32_t)(low | (high << 8)) + 1;
+        chunk->code[place] = (uint8_t)(one_more & 0xFF);
+        chunk->code[place + 1] = (uint8_t)(one_more >> 8);
+        if (refused_saying(build, "K0410",
+                           "hands a door other than what it takes or gives")) {
+            refused++;
+        } else {
+            printf("refuse: a door %s one slot more than it declares was "
+                   "held\n",
+                   operand == 1 ? "handed" : "giving");
+            missed++;
+        }
+        chunk->code[place] = low;
+        chunk->code[place + 1] = high;
+    }
+    // A body promising what the function value it calls does not: `handed`
+    // calls an `fn(i32) -> i32`, which promises nothing, and is marked as
+    // promising each in turn. The proof of what a body reaches follows
+    // `call` and not a value, so only the type the value is called as can
+    // say.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        if (!first_with(&build->module, "call.value", 0, false,
+                        "refused.handed", &chunk, &at)) {
+            printf("refuse: no `call.value` in `handed`\n");
+            missed++;
+        } else {
+            const char *promises[] = {"no.alloc", "no.host", "deterministic"};
+            for (uint32_t p = 0; p < 3; p++) {
+                chunk->no_alloc = p == 0;
+                chunk->no_host = p == 1;
+                chunk->deterministic = p == 2;
+                char saying[96];
+                snprintf(saying, sizeof saying,
+                         "calls a function value that does not promise `%s`",
+                         promises[p]);
+                if (refused_saying(build, "K0405", saying)) {
+                    refused++;
+                } else {
+                    printf("refuse: a body promising `%s` calling a "
+                           "function value that does not was held\n",
+                           promises[p]);
+                    missed++;
+                }
+            }
+            chunk->no_alloc = false;
+            chunk->no_host = false;
+            chunk->deterministic = false;
+        }
+    }
+    // A function that promises nothing made a value of a type that promises
+    // `deterministic`, by every road a value takes that a program can be
+    // written to take: handed to a call, put in a field or an element,
+    // through a generic copy, and where two ways meet. (An optional of a
+    // function is a road too, and `function_as` holds it the same way, but
+    // the compiler cannot yet put a function value in an optional. A generic
+    // copy here takes the function and keeps it, rather than giving it back,
+    // for the same reason: a copy that gives back a function is compiled as
+    // giving nothing.) Each body names `halving` (or `quartering`) as a constant,
+    // and the constant is turned to `calm`, which is called alike and
+    // promises nothing. A call through the type is proved by what the type
+    // promises, so the value has to be held to it where it becomes one.
+    {
+        uint32_t calm = UINT32_MAX;
+        uint32_t halving = UINT32_MAX;
+        uint32_t quartering = UINT32_MAX;
+        for (uint32_t f = 0; f < build->module.count; f++) {
+            const char *wrote = build->module.functions[f]->wrote;
+            if (wrote == NULL) {
+                continue;
+            }
+            if (strcmp(wrote, "refused.calm") == 0) {
+                calm = f;
+            } else if (strcmp(wrote, "refused.halving") == 0) {
+                halving = f;
+            } else if (strcmp(wrote, "refused.quartering") == 0) {
+                quartering = f;
+            }
+        }
+        const struct {
+            const char *body;
+            const char *what;
+        } roads[] = {
+            {"refused.viaArgument", "handed to a call"},
+            {"refused.viaField", "put in a field"},
+            {"refused.viaElement", "pushed onto an array"},
+            {"refused.viaGeneric", "handed through a generic copy"},
+            {"refused.viaJoin", "met with another where two ways join"},
+        };
+        for (size_t r = 0; r < sizeof roads / sizeof roads[0]; r++) {
+            KestChunk *chunk = NULL;
+            for (uint32_t f = 0; f < build->module.count; f++) {
+                const char *wrote = build->module.functions[f]->wrote;
+                if (wrote != NULL && strcmp(wrote, roads[r].body) == 0) {
+                    chunk = build->module.functions[f];
+                }
+            }
+            uint32_t named = UINT32_MAX;
+            uint32_t was = strcmp(roads[r].body, "refused.viaJoin") == 0
+                               ? quartering
+                               : halving;
+            for (uint32_t c = 0; chunk != NULL && c < chunk->constant_count;
+                 c++) {
+                if (chunk->constant_classes[c] == KEST_CONST_FN &&
+                    chunk->constants[c].integer == (int64_t)was) {
+                    named = c;
+                }
+            }
+            if (calm == UINT32_MAX || named == UINT32_MAX) {
+                printf("refuse: no constant naming a promising function in "
+                       "`%s`\n",
+                       roads[r].body);
+                missed++;
+                continue;
+            }
+            chunk->constants[named].integer = (int64_t)calm;
+            if (!refused_with(build, NULL)) {
+                refused++;
+            } else {
+                printf("refuse: a function promising nothing %s as one "
+                       "promising `deterministic` was held\n",
+                       roads[r].what);
+                missed++;
+            }
+            chunk->constants[named].integer = (int64_t)was;
+        }
+    }
+    // And by a write that says it writes something else. `viaWrite` puts
+    // `halving` into an element of an array of functions promising
+    // `deterministic`; turned to `calm`, and with the write saying it writes
+    // a plain `fn(i32) -> i32`, the value fits what the write says and what
+    // the write says fits a read of the element. Only asking whether what is
+    // written may be held where it goes refuses it.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        uint32_t calm = UINT32_MAX;
+        uint32_t halving = UINT32_MAX;
+        uint32_t plain = UINT32_MAX;
+        for (uint32_t f = 0; f < build->module.count; f++) {
+            const char *wrote = build->module.functions[f]->wrote;
+            if (wrote != NULL && strcmp(wrote, "refused.calm") == 0) {
+                calm = f;
+            } else if (wrote != NULL && strcmp(wrote, "refused.halving") == 0) {
+                halving = f;
+            }
+        }
+        for (uint32_t l = 0; l < build->module.layout_count; l++) {
+            const KestType *type = build->module.layout_types[l];
+            if (type != NULL && type->tag == KEST_T_FN &&
+                type->param_count == 1 && !type->no_alloc &&
+                !type->no_host && !type->deterministic) {
+                plain = l;
+            }
+        }
+        uint32_t named = UINT32_MAX;
+        if (first_with(&build->module, "store.elem", 1, false,
+                       "refused.viaWrite", &chunk, &at)) {
+            for (uint32_t c = 0; c < chunk->constant_count; c++) {
+                if (chunk->constant_classes[c] == KEST_CONST_FN &&
+                    chunk->constants[c].integer == (int64_t)halving) {
+                    named = c;
+                }
+            }
+        }
+        if (chunk == NULL || calm == UINT32_MAX || plain == UINT32_MAX ||
+            named == UINT32_MAX) {
+            printf("refuse: no write of `halving` into an element in "
+                   "`viaWrite`\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[at + 3];
+            uint8_t high = chunk->code[at + 4];
+            chunk->constants[named].integer = (int64_t)calm;
+            chunk->code[at + 3] = (uint8_t)(plain & 0xFF);
+            chunk->code[at + 4] = (uint8_t)(plain >> 8);
+            if (refused_saying(build, "K0411", "writes layout")) {
+                refused++;
+            } else {
+                printf("refuse: a function promising nothing written into an "
+                       "element promising `deterministic`, as a plain "
+                       "function, was held\n");
+                missed++;
+            }
+            chunk->code[at + 3] = low;
+            chunk->code[at + 4] = high;
+            chunk->constants[named].integer = (int64_t)halving;
+        }
+    }
+    // And by a push that says it pushes something else, and by a handle to
+    // an array of promising functions handed where one of plain functions is
+    // taken. An array's element is one type, not one a read may take as less:
+    // a push of a plain function onto an array of promising ones, and a body
+    // pushing what it likes into an array it was told holds plain functions,
+    // both leave something in the array that does not keep its promise.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        uint32_t calm = UINT32_MAX;
+        uint32_t halving = UINT32_MAX;
+        uint32_t plain_hand = UINT32_MAX;
+        uint32_t plain = UINT32_MAX;
+        for (uint32_t f = 0; f < build->module.count; f++) {
+            const char *wrote = build->module.functions[f]->wrote;
+            if (wrote != NULL && strcmp(wrote, "refused.calm") == 0) {
+                calm = f;
+            } else if (wrote != NULL && strcmp(wrote, "refused.halving") == 0) {
+                halving = f;
+            } else if (wrote != NULL && strcmp(wrote, "refused.handOn") == 0) {
+                plain_hand = f;
+            }
+        }
+        for (uint32_t l = 0; l < build->module.layout_count; l++) {
+            const KestType *type = build->module.layout_types[l];
+            if (type != NULL && type->tag == KEST_T_FN &&
+                type->param_count == 1 && !type->no_alloc &&
+                !type->no_host && !type->deterministic) {
+                plain = l;
+            }
+        }
+        uint32_t named = UINT32_MAX;
+        if (first_with(&build->module, "push", 0, false, "refused.viaPush",
+                       &chunk, &at)) {
+            for (uint32_t c = 0; c < chunk->constant_count; c++) {
+                if (chunk->constant_classes[c] == KEST_CONST_FN &&
+                    chunk->constants[c].integer == (int64_t)halving) {
+                    named = c;
+                }
+            }
+        }
+        if (chunk == NULL || calm == UINT32_MAX || plain == UINT32_MAX ||
+            named == UINT32_MAX) {
+            printf("refuse: no push of `halving` in `viaPush`\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[at + 1];
+            uint8_t high = chunk->code[at + 2];
+            chunk->constants[named].integer = (int64_t)calm;
+            chunk->code[at + 1] = (uint8_t)(plain & 0xFF);
+            chunk->code[at + 2] = (uint8_t)(plain >> 8);
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: a function promising nothing pushed onto an "
+                       "array of ones promising `deterministic`, as a plain "
+                       "function, was held\n");
+                missed++;
+            }
+            chunk->code[at + 1] = low;
+            chunk->code[at + 2] = high;
+            chunk->constants[named].integer = (int64_t)halving;
+        }
+        chunk = NULL;
+        if (plain_hand == UINT32_MAX ||
+            !first_with(&build->module, "call", 0, false, "refused.viaHandle",
+                        &chunk, &at)) {
+            printf("refuse: no call in `viaHandle` to turn to `handOn`\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[at + 1];
+            uint8_t high = chunk->code[at + 2];
+            chunk->code[at + 1] = (uint8_t)(plain_hand & 0xFF);
+            chunk->code[at + 2] = (uint8_t)(plain_hand >> 8);
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: an array of functions promising "
+                       "`deterministic` handed to a body taking an array of "
+                       "plain ones was held\n");
+                missed++;
+            }
+            chunk->code[at + 1] = low;
+            chunk->code[at + 2] = high;
         }
     }
     if (!refused_with(build, NULL)) {

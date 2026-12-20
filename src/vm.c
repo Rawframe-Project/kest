@@ -4034,13 +4034,15 @@ static const KestChunk *the_function(KestRuntime *runtime, const Saying *saying,
                            "reads one from");
         return NULL;
     }
-    // Either promise, and the one that is broken is the one said: a body
-    // promising both and entering one that promises neither is two things
+    // Any of the three, and the one that is broken is the one said: a body
+    // promising two and entering one that promises neither is two things
     // wrong with one call, and a reader told the first fixes it and is told
     // the second.
     const char *broken = mine->no_alloc && !callee->no_alloc ? "no.alloc"
                          : mine->no_host && !callee->no_host ? "no.host"
-                                                             : NULL;
+                         : mine->deterministic && !callee->deterministic
+                             ? "deterministic"
+                             : NULL;
     if (broken != NULL) {
         crossing_failed(runtime, saying, "K0623",
                         "`%s` promises `%s` and this enters `%s`, which does "

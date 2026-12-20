@@ -5528,6 +5528,35 @@ int main(int argc, char **argv) {
     if (!said_that(engine.runtime, "K0623", "no.alloc")) {
         return 1;
     }
+    // And `deterministic`, the third promise: a function index a host hands a
+    // body that promises it has to name a function that promises it too, or
+    // the call is refused rather than reaching outside the simulation profile.
+    int32_t steady = -1;
+    int32_t halving = -1;
+    if (!kest_entry(engine.runtime, "applySteady", &steady) ||
+        !kest_entry(engine.runtime, "halved", &halving)) {
+        fprintf(stderr, "the program has no `applySteady` or `halved`\n");
+        return 1;
+    }
+    engine.frame[0].integer = halving;
+    engine.frame[1].integer = 10;
+    if (!kest_call(engine.runtime, steady, engine.frame, 2) ||
+        engine.frame[0].integer != 5) {
+        kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
+        fprintf(stderr, "a function value that promises `deterministic` was "
+                        "refused\n");
+        return 1;
+    }
+    engine.frame[0].integer = engine.entry[GROWS];
+    engine.frame[1].integer = 10;
+    if (kest_call(engine.runtime, steady, engine.frame, 2)) {
+        fprintf(stderr, "a host handed in a function that does not promise "
+                        "`deterministic` and the program ran it under it\n");
+        return 1;
+    }
+    if (!said_that(engine.runtime, "K0623", "deterministic")) {
+        return 1;
+    }
     // And one of the right kind and the wrong shape. A function value is one
     // slot holding a number, so every index is the same kind of thing to a
     // frame: `kest_frame_fills` says the slot is a word and a word is what a

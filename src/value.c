@@ -3010,10 +3010,25 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
         t = u[0] + 1;
         g = u[1];
         break;
-    case KEST_OP_CALL_HOST:
+    case KEST_OP_CALL_HOST: {
+        // Held to the door's declaration for the reason a call is held to
+        // its callee's: the host is handed that many slots from the top, and
+        // a count that differs hands it the caller's values as arguments, or
+        // leaves what it gives where the caller does not look.
+        const KestExtern *door = &module->externs[u[0]];
+        uint32_t takes_slots = 0;
+        for (uint32_t p = 0; p < door->takes_count; p++) {
+            takes_slots += module->layouts[door->takes[p]].slots;
+        }
+        uint32_t gives_slots =
+            door->gives_value ? module->layouts[door->gives].slots : 0;
+        if (u[1] != takes_slots || u[2] != gives_slots) {
+            return "hands a door other than what it takes or gives";
+        }
         t = u[1];
         g = u[2];
         break;
+    }
     case KEST_OP_RETURN:
         t = u[0];
         break;
