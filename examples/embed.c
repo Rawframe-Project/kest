@@ -5725,9 +5725,39 @@ int main(int argc, char **argv) {
     if (!said_that(engine.runtime, "K0657", "takes 3 and gives 1")) {
         return 1;
     }
+    // And as wide both ways, promising as much, with other things in the
+    // slots: what it takes, then what it gives. And nought, which is what an
+    // optional holding no function holds, and which names the first function
+    // the program has -- here `howManyOn`, which takes an array in one slot.
+    int32_t first_of = -1;
+    int32_t half_of = -1;
+    int32_t first = -1;
+    if (!kest_entry(engine.runtime, "firstOf", &first_of) ||
+        !kest_entry(engine.runtime, "halfOf", &half_of) ||
+        !kest_entry(engine.runtime, "howManyOn", &first) || first != 0) {
+        fprintf(stderr, "the program has no `firstOf` or `halfOf`, or "
+                        "`howManyOn` is not its first function\n");
+        return 1;
+    }
+    const int32_t other_types[3] = {first_of, half_of, 0};
+    for (uint32_t i = 0; i < 3; i++) {
+        engine.frame[0].integer = other_types[i];
+        engine.frame[1].integer = 5;
+        if (kest_call(engine.runtime, engine.entry[APPLY], engine.frame, 2)) {
+            fprintf(stderr,
+                    "a function as wide as the call and of other types was "
+                    "entered: %s\n",
+                    kest_entry_name(engine.runtime, other_types[i]));
+            return 1;
+        }
+        if (!said_that(engine.runtime, "K0657", "other things in them")) {
+            return 1;
+        }
+    }
     printf("a function value this host handed in was asked whether it "
-           "promised, and the one that did not was refused, and so was one "
-           "of another shape\n");
+           "promised, and the one that did not was refused, and so were one "
+           "of another shape and three of another type, nought among "
+           "them\n");
 
     // And a number too wide for the slot it was written into. Every other
     // thing a frame holds is something this machine made and says what it is;

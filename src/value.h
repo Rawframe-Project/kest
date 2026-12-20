@@ -651,6 +651,12 @@ typedef struct {
     // what a walk that meets one has to look at -- and a program that names
     // none of them can only be handed one by a host.
     bool as_value;
+    // Which type a call through a value may enter this as, shifted up past
+    // three bits of what it promises, a `KEST_KEEPS_` each: what the machine
+    // holds a number a host or a run wrote to before it enters anything, in
+    // one word so that holding it is one load. Given by
+    // `kest_module_type_calls`.
+    uint32_t called;
     // The deepest the machine ever got in this body, which only the build
     // that checks itself counts. It is what says the number above is not
     // merely enough but no more than enough.
@@ -861,6 +867,11 @@ typedef struct {
     bool carrying_off;
     KestLaid *layouts;
     const KestType **layout_types;
+    // For each layout that is a function type, the word a function has in
+    // `called`, for a call through a value made as that type: which type,
+    // and what the call is owed. Nought for every other layout. Beside the
+    // layouts rather than in them, so the call reads one word of a run.
+    uint32_t *called_as;
     uint32_t layout_count;
     uint32_t layout_capacity;
     // Open-addressed index of `layout_types`, storing `index + 1` so nought
@@ -1123,6 +1134,29 @@ void kest_module_extern_shape(KestModule *module, uint32_t at, uint16_t *takes,
 // The layout of a type, built once and shared. Returns where it sits in the
 // module's table.
 int32_t kest_module_layout(KestModule *module, const KestType *type);
+
+// Where a type already laid out sits, or -1 when it is not: the lookup above
+// for a reader that may not add one.
+int32_t kest_module_laid_out(const KestModule *module, const KestType *type);
+
+// What a function or a function type promises, a bit each, so that a call
+// through a value asks all three in one.
+#define KEST_KEEPS_NO_ALLOC 1u
+#define KEST_KEEPS_NO_HOST 2u
+#define KEST_KEEPS_DETERMINISTIC 4u
+#define KEST_KEEPS_ALL 7u
+#define KEST_KEEPS_BITS 3u
+
+// Gives every function its `called` and every function type the module lays
+// out its `called_as`: one number for each way a call can be laid out, what
+// each argument and the result are, with a function type inside any of them
+// only a function, because a call through one asks again; and beside it what
+// each promises. A function is entered through a value only as a type of its
+// own number, so a number a host wrote or a run left cannot hand a body
+// anything it does not take. Run once every body is emitted and before the
+// module is proved; false when there was no room, which is said into
+// nothing.
+bool kest_module_type_calls(KestModule *module, KestArena *arena);
 // How many types of a written name the program lays out, filling `layout` when
 // there is exactly one. Nought is a name the program does not hold in an
 // array, which is the same as one it cannot lend, and more than one is a name
@@ -1301,6 +1335,6 @@ typedef struct {
 // calls, a file was written for. It moves whenever any of them changes, and
 // whenever where a file finds one of them does: the ledger is read as the
 // first thing a machine holds.
-#define KEST_NATIVE_SHAPES 2u
+#define KEST_NATIVE_SHAPES 3u
 
 #endif

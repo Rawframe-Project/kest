@@ -2827,9 +2827,11 @@ fi
 # A host handing a function value of another shape, naming a function whose
 # name is 180 bytes long, to a body this backend wrote and then to the machine.
 # Both said why in 160 bytes of their own, so the name was cut and what it
-# takes and gives was left out; the words are said whole, and alike.
+# takes and gives was left out; the words are said whole, and alike. And one
+# as wide as the call that takes an array where it is handed a number, which
+# both entered, reading the number as the array.
 summed=$(printf 'summed%.0s' $(seq 30))
-printf 'module valued\n\nfn apply(f: fn(i32) -> i32, n: i32) -> i32 {\n    return f(n)\n}\n\nfn once(n: i32) -> i32 {\n    return n\n}\n\nfn %s(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {\n    return %s(0, 0) + apply(once, 0)\n}\n' \
+printf 'module valued\n\nfn apply(f: fn(i32) -> i32, n: i32) -> i32 {\n    return f(n)\n}\n\nfn once(n: i32) -> i32 {\n    return n\n}\n\nfn listed(xs: [i32]) -> i32 {\n    return xs[0]\n}\n\nfn %s(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {\n    return %s(0, 0) + apply(once, 0) + listed([0])\n}\n' \
     "$summed" "$summed" >"$work"/valued.kest
 cat >"$work"/valued.c <<'HOST'
 /* Calls `apply` with the function value of a function that takes two, once
@@ -2919,6 +2921,24 @@ $(printf '%s' "$valued" | tr '\n' ' ')" >>"$said"
     *)
         echo "    a function value of another shape with a long name said \
 \`$(printf '%s' "$valued" | head -2 | tr '\n' ' ')\`" >>"$said"
+        wrong=$((wrong + 1))
+        ;;
+    esac
+    listed=$(KEST_LIB=lib/ "$work"/valued "$work"/valued.kest listed 2>&1 \
+                 </dev/null)
+    compiled_line=$(printf '%s\n' "$listed" | sed -n 's/^compiled //p')
+    machine_line=$(printf '%s\n' "$listed" | sed -n 's/^machine //p')
+    case "$compiled_line" in
+    *"listed\` takes and gives other things in them"*)
+        if [ "$compiled_line" != "$machine_line" ]; then
+            echo "    a function value of another type was refused two ways: \
+$(printf '%s' "$listed" | tr '\n' ' ')" >>"$said"
+            wrong=$((wrong + 1))
+        fi
+        ;;
+    *)
+        echo "    a function value as wide as the call and of another type \
+said \`$(printf '%s' "$listed" | head -2 | tr '\n' ' ')\`" >>"$said"
         wrong=$((wrong + 1))
         ;;
     esac
