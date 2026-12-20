@@ -795,6 +795,14 @@ typedef struct {
     uintptr_t end;
 } TextRun;
 
+// One thing a walk has met and not yet read, and what kind of thing it is,
+// which the lookup that marked it already said: reading it does not ask the
+// ground a second time.
+typedef struct {
+    void *at;
+    KestGroundKind kind;
+} Grey;
+
 struct KestRuntime {
     // What this machine is made of, in an arena of its own: the stack, the
     // frames, the table of what the host provides, and this struct. It goes
@@ -867,7 +875,7 @@ struct KestRuntime {
     // remember. Kept on the machine rather than made for each walk, because a
     // walk happens where a program has just failed to get memory and is not a
     // place to be asking the host for more of it than it must.
-    void **grey;
+    Grey *grey;
     uint32_t grey_count;
     uint32_t grey_room;
     bool walk_broke;
@@ -1280,10 +1288,10 @@ static void follow_slots(Vm *rt, const KestValue *entry, const KestLaid *layout,
 // whose places name arrays whose elements name worlds is as deep as somebody
 // wrote it, and a walk that went as deep as that in calls would run off the
 // stack of the host rather than say anything.
-static bool later(Vm *rt, void *at) {
+static bool later(Vm *rt, void *at, KestGroundKind kind) {
     if (rt->grey_count == rt->grey_room) {
         uint32_t bigger = rt->grey_room == 0 ? 256 : rt->grey_room * 2;
-        void **grown = realloc(rt->grey, (size_t)bigger * sizeof(void *));
+        Grey *grown = realloc(rt->grey, (size_t)bigger * sizeof(Grey));
         if (grown == NULL) {
             rt->walk_broke = true;
             return false;
@@ -1291,7 +1299,9 @@ static bool later(Vm *rt, void *at) {
         rt->grey = grown;
         rt->grey_room = bigger;
     }
-    rt->grey[rt->grey_count++] = at;
+    rt->grey[rt->grey_count].at = at;
+    rt->grey[rt->grey_count].kind = kind;
+    rt->grey_count++;
     return true;
 }
 
@@ -1309,11 +1319,11 @@ static void follow(Vm *rt, const void *at) {
     if (start == NULL || kind == KEST_GROUND_PLAIN) {
         return;
     }
-    later(rt, start);
+    later(rt, start, kind);
 }
 
-static void read_one(Vm *rt, void *start) {
-    switch (kest_ground_kind(rt->ground, start)) {
+static void read_one(Vm *rt, void *start, KestGroundKind kind) {
+    switch (kind) {
     case KEST_GROUND_PLAIN:
         break;
     case KEST_GROUND_ARRAY: {
@@ -1398,7 +1408,8 @@ static bool gather(Vm *rt, KestValue *reach) {
         follow(rt, spare);
     }
     while (rt->grey_count > 0 && !rt->walk_broke) {
-        read_one(rt, rt->grey[--rt->grey_count]);
+        const Grey *next = &rt->grey[--rt->grey_count];
+        read_one(rt, next->at, next->kind);
     }
     if (rt->walk_broke) {
         // A walk that could not remember where it had got to has not seen
