@@ -1,0 +1,88 @@
+// Guards against text.real overflowing its f64 accumulator past 308 digits
+// when an exponent or leading zeros bring the final value back into f32 range.
+
+module test.regress.textreal
+
+import std.text
+
+fn matchesBits(input: text, expected: u32) -> bool {
+    if let value = text.real(input) {
+        return bits(value) == expected
+    }
+    return false
+}
+
+fn main() -> i32 {
+    let zeros320 = text.repeat("0", 320)
+    let zeros400 = text.repeat("0", 400)
+    let zeros500 = text.repeat("0", 500)
+    let nines400 = text.repeat("9", 400)
+
+    if !matchesBits("1{zeros320}e-320", u32(0x3f800000)) {
+        return 1
+    }
+    if !matchesBits("{zeros400}1.5", u32(0x3fc00000)) {
+        return 2
+    }
+    if !matchesBits("1.{zeros400}25", u32(0x3f800000)) {
+        return 3
+    }
+    let tenToTen: f32 = 1.0e10
+    if !matchesBits("1{zeros320}e-310", bits(tenToTen)) {
+        return 4
+    }
+    if text.real("1{zeros320}") != none {
+        return 5
+    }
+    if !matchesBits("1{zeros320}e-700", u32(0)) {
+        return 6
+    }
+    if !matchesBits("-0.0", u32(0)) {
+        return 7
+    }
+    if !matchesBits("-1{zeros320}e-320", u32(0xbf800000)) {
+        return 8
+    }
+    if !matchesBits("{nines400}e-399", u32(0x41200000)) {
+        return 9
+    }
+    let exact: f32 = 1.234567890123456789e10
+    if !matchesBits("1.234567890123456789e10", bits(exact)) {
+        return 10
+    }
+    if !matchesBits("0.{zeros400}1e401", u32(0x3f800000)) {
+        return 11
+    }
+    if !matchesBits("1{zeros320}.5e-320", u32(0x3f800000)) {
+        return 12
+    }
+    if !matchesBits("1{zeros320}e-365", u32(1)) {
+        return 13
+    }
+    if !matchesBits("34028235{zeros320}e-289", u32(0x7f7fffff)) {
+        return 14
+    }
+    if text.real("34028240{zeros320}e-289") != none {
+        return 15
+    }
+    if !matchesBits("1{zeros500}e-500", u32(0x3f800000)) {
+        return 16
+    }
+    if !matchesBits("1.{nines400}", u32(0x40000000)) {
+        return 17
+    }
+    if !matchesBits("{zeros400}0.0", u32(0)) {
+        return 18
+    }
+    if !matchesBits("1.000000178813934326171875", u32(0x3f800002)) {
+        return 19
+    }
+    if text.real("") != none ||
+            text.real(".") != none ||
+            text.real("e10") != none ||
+            text.real("1e") != none ||
+            text.real("abc") != none {
+        return 20
+    }
+    return 0
+}
