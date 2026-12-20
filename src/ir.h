@@ -439,6 +439,9 @@ typedef struct {
 
 typedef struct {
     KestArena *arena;
+    // Holds whole-program tables such as `gives_*` that must survive the
+    // rewind after each body without occupying the first block of `arena`.
+    KestArena *kept;
     // Where the arena was before this body. One body is alive at a time: it is
     // written, handed to the backend, and let go. What that saves is the peak,
     // and the peak is what a program compiled under a ceiling meets -- holding
@@ -508,12 +511,14 @@ bool kest_ir_asked_off(const char *name, atomic_int *decided);
 // body is arena memory and none of it is freed on its own; what frees all of it
 // is the end of the body.
 void kest_ir_program_init(KestIrProgram *program, KestArena *arena,
-                          KestIrWritten written, void *backend);
+                          KestArena *kept, KestIrWritten written,
+                          void *backend);
 KestIrBody *kest_ir_body_begin(KestIrProgram *program);
 
 // Room for what each of `count` functions gives back, which the range walk
-// fills in as it goes. Called once, before the first body. False when there
-// was no room, which the build says the way it says any other.
+// fills in as it goes. Called once, before the first body, and skipped when
+// nothing proves ranges. False when there was no room, which the build says
+// the way it says any other.
 bool kest_ir_program_functions(KestIrProgram *program, uint32_t count);
 bool kest_ir_body_end(KestIrProgram *program);
 
