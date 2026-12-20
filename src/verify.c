@@ -173,6 +173,15 @@ static const char *names_only_what_is_there(const KestModule *module,
             }
             uint32_t has = op == KEST_OP_CONST_AT ? chunk->constant_count
                                                   : chunk->slot_count;
+            // A run of no rows has nothing an index can name, so the machine
+            // refuses every index into one; and what the walk of kinds reads
+            // for it is the first row's width all the same. Nothing compiles
+            // to one, since a `[T; N]` holds at least one.
+            if (op != KEST_OP_CONST_AT && count == 0) {
+                snprintf(said, room, "`%s` at %u reads a run of no rows", name,
+                         at);
+                return "K0408";
+            }
             if (reach > has) {
                 snprintf(said, room,
                          "`%s` at %u reads to %u of the %u there are", name, at,
@@ -1762,6 +1771,50 @@ static const char *simply(Kinds *w, const char *reads, const char *leaves) {
     return NULL;
 }
 
+// Whether a function value is called as keeping every promise of the body
+// that calls it. The proof over what each body reaches follows `call` and
+// cannot follow this: which function it enters is a number only a run knows.
+// What a walk does know is the type it is called as, and every function that
+// becomes a value of that type was held to it where it did, so a promise the
+// type carries is one the function keeps; or which function it is exactly,
+// whose own promises are proved on their own. `K0623` asks the same at the
+// call, of a number a host wrote.
+static const char *called_as_promised(Kinds *w, uint32_t of) {
+    const KestChunk *mine = w->chunk;
+    if (!mine->no_alloc && !mine->no_host && !mine->deterministic) {
+        return NULL;
+    }
+    bool no_alloc = false;
+    bool no_host = false;
+    bool deterministic = false;
+    if (of & EXACTLY) {
+        const KestChunk *callee = w->module->functions[of & ~EXACTLY];
+        no_alloc = callee->no_alloc;
+        no_host = callee->no_host;
+        deterministic = callee->deterministic;
+    } else {
+        const KestType *type = function_type(w->v, of);
+        if (type != NULL && type->tag == KEST_T_FN) {
+            no_alloc = type->no_alloc;
+            no_host = type->no_host;
+            deterministic = type->deterministic;
+        }
+    }
+    const char *broken = mine->no_alloc && !no_alloc ? "no.alloc"
+                         : mine->no_host && !no_host ? "no.host"
+                         : mine->deterministic && !deterministic
+                             ? "deterministic"
+                             : NULL;
+    if (broken == NULL) {
+        return NULL;
+    }
+    snprintf(w->said, w->room,
+             "`%s` at %u calls a function value that does not promise `%s`, "
+             "and `%s` promises it",
+             w->name, w->at, broken, w->name);
+    return "K0405";
+}
+
 // What one instruction does to what every slot holds, read off the machine's
 // handler for it the way `kest_op_stack` reads what it does to the depth.
 // Answers the refusal's code, with what was wrong in `said`, or NULL.
@@ -2718,6 +2771,9 @@ static const char *kinds_step(Kinds *w) {
             return wrong;
         }
         uint32_t of = LAID_OF(FROM_TOP(w, 1));
+        if ((wrong = called_as_promised(w, of)) != NULL) {
+            return wrong;
+        }
         if (of & EXACTLY) {
             const KestChunk *callee = module->functions[of & ~EXACTLY];
             uint32_t n = u[0] + 1;

@@ -197,6 +197,11 @@ static const char *PROGRAM =
     "    return Shape.Box(2, 3)\n"
     "}\n"
     "\n"
+    "fn rowed(k: i32) -> i32 {\n"
+    "    let xs: [i32; 4] = [k, k + 1, k + 2, k + 3]\n"
+    "    return xs[k]\n"
+    "}\n"
+    "\n"
     "fn weighed(pairs: [Pair], k: i32) -> i32 {\n"
     "    let ns: [i32] = array()\n"
     "    push(ns, len(pairs))\n"
@@ -514,6 +519,9 @@ int main(int argc, char **argv) {
          20, "K0411"},
         {"a run written past the last of the run it is in", "store.elem.run",
          0, 44, "K0411"},
+        // A run of no rows, which nothing compiles to: the walk of kinds
+        // read the first row's width of it all the same, past the frame.
+        {"a run of slots of no rows", "load.slots", 2, 0, "K0408"},
     };
     uint32_t refused = 0;
     uint32_t missed = 0;
@@ -1509,6 +1517,73 @@ int main(int argc, char **argv) {
             memcpy(chunk->code + from, turned, 3);
             chunk->made = claims;
             chunk->made_count = claim_count;
+        }
+    }
+    // A door handed one slot more than it takes, or giving one more than it
+    // gives. The stack has room for either, so only the door's declaration
+    // says it is wrong: the host would read the caller's value as an
+    // argument, or the caller a slot the host never wrote.
+    for (uint32_t operand = 1; operand <= 2; operand++) {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        if (!first_with(&build->module, "call.host", operand, false, NULL,
+                        &chunk, &at)) {
+            printf("refuse: no `call.host` in the program\n");
+            missed++;
+            continue;
+        }
+        uint32_t place = at + 1 + 2 * operand;
+        uint8_t low = chunk->code[place];
+        uint8_t high = chunk->code[place + 1];
+        uint32_t one_more = (uint32_t)(low | (high << 8)) + 1;
+        chunk->code[place] = (uint8_t)(one_more & 0xFF);
+        chunk->code[place + 1] = (uint8_t)(one_more >> 8);
+        if (refused_saying(build, "K0410",
+                           "hands a door other than what it takes or gives")) {
+            refused++;
+        } else {
+            printf("refuse: a door %s one slot more than it declares was "
+                   "held\n",
+                   operand == 1 ? "handed" : "giving");
+            missed++;
+        }
+        chunk->code[place] = low;
+        chunk->code[place + 1] = high;
+    }
+    // A body promising what the function value it calls does not: `handed`
+    // calls an `fn(i32) -> i32`, which promises nothing, and is marked as
+    // promising each in turn. The proof of what a body reaches follows
+    // `call` and not a value, so only the type the value is called as can
+    // say.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        if (!first_with(&build->module, "call.value", 0, false,
+                        "refused.handed", &chunk, &at)) {
+            printf("refuse: no `call.value` in `handed`\n");
+            missed++;
+        } else {
+            const char *promises[] = {"no.alloc", "no.host", "deterministic"};
+            for (uint32_t p = 0; p < 3; p++) {
+                chunk->no_alloc = p == 0;
+                chunk->no_host = p == 1;
+                chunk->deterministic = p == 2;
+                char saying[96];
+                snprintf(saying, sizeof saying,
+                         "calls a function value that does not promise `%s`",
+                         promises[p]);
+                if (refused_saying(build, "K0405", saying)) {
+                    refused++;
+                } else {
+                    printf("refuse: a body promising `%s` calling a "
+                           "function value that does not was held\n",
+                           promises[p]);
+                    missed++;
+                }
+            }
+            chunk->no_alloc = false;
+            chunk->no_host = false;
+            chunk->deterministic = false;
         }
     }
     if (!refused_with(build, NULL)) {

@@ -71,7 +71,7 @@ The promise is proved twice: once over the source, which is where the path above
 
 ## Promises through function values
 
-A promise is part of a function type, so a call through a function value is judged by the type. A type that promises nothing is not a body that allocates; it is one nothing is known about, and calling it from a promising function is `K0402`, with the fix of writing the promise into the type: `fn(i32) -> i32 no.alloc`. Only a function that keeps the promise fits that type. A host that writes a function index into a frame is checked by the machine at the call (`K0623`).
+A promise is part of a function type, so a call through a function value is judged by the type. A type that promises nothing is not a body that allocates; it is one nothing is known about, and calling it from a promising function is `K0402`, with the fix of writing the promise into the type: `fn(i32) -> i32 no.alloc`. Only a function that keeps the promise fits that type. A host that writes a function index into a frame is checked by the machine at the call (`K0623`), for each of the three promises.
 
 ## Promises on host doors
 

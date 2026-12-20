@@ -926,6 +926,16 @@ fn doubled(n: i32) -> i32 no.alloc {
     return n * 2
 }
 
+// The same through `deterministic`, which the machine asks of a function value
+// a host hands in as it asks the other two.
+fn applySteady(f: fn(i32) -> i32 deterministic, n: i32) -> i32 deterministic {
+    return f(n)
+}
+
+fn halved(n: i32) -> i32 deterministic {
+    return n / 2
+}
+
 fn grows(n: i32) -> i32 {
     let made: [i32] = array()
     push(made, n)
