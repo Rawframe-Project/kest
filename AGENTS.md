@@ -31,7 +31,7 @@ Run the `dev` workflow, long fuzzing and every benchmark through the workspace's
 - **Running the games headless and forgetting them.** `tetris` and `colony` under Xvfb take `--frames`; always pass it.
 - **Files a run writes.** Builds go to `out/`, and `examples/settlement.kest` writes `kest-settlement-day.txt` in the current directory; `.gitignore` names both and nothing else a run may leave. Every check works in a scratch directory under `TMPDIR` and gives it back; the gate's `room` and `tree` steps fail when anything else is left behind or a built file is committed.
 - **Copies held to their source.** `editors/vscode/LICENSE` is the same bytes as `LICENSE`. `bench/hosts/tetromino.lua` is a third party's file kept unchanged under its own license. `tools/fuzz_target.sh` is the organization's copy from its `.github` repository: change it there first.
-- **Benchmark results.** `bench/*.tsv` and `bench/chart-*.svg` are regenerated only when a release changes them, on a quiet machine; never commit a sitting taken on a busy one.
+- **Benchmark results.** `bench/*.tsv` and `bench/chart-*.svg` are regenerated only when a release changes them, on a quiet machine where there is one. Without one, a sitting that runs every engine once a round, with the load sampled and stated in every table's header and chart, may be committed; never commit a busy sitting that did not alternate.
 
 ## Invariants
 

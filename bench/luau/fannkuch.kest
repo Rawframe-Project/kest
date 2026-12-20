@@ -1,0 +1,134 @@
+module bench.luau.fannkuch
+
+import std.io
+import std.os
+import std.sort
+
+// Luau's own `bench/tests/shootout/fannkuch-redux.lua`, the Computer Language
+// Benchmarks Game's, in Kest: every permutation of eight flipped until its
+// first element is one, the whole of it timed. The arrays count from one, as
+// Luau's do, so each line is the line it was.
+
+struct Flips {
+    sum: i32
+    most: i32
+}
+
+fn fannkuch(n: i32) -> Flips {
+    let p = array(n + 1, 0)
+    let q = array(n + 1, 0)
+    let s = array(n + 1, 0)
+    let sign = 1
+    let maxflips = 0
+    let sum = 0
+    for i in 1..n + 1 {
+        p[i] = i
+        q[i] = i
+        s[i] = i
+    }
+    while true {
+        let q1 = p[1]
+        if q1 != 1 {
+            for i in 2..n + 1 {
+                q[i] = p[i]
+            }
+            let flips = 1
+            while true {
+                let qq = q[q1]
+                if qq == 1 {
+                    sum += sign * flips
+                    if flips > maxflips {
+                        maxflips = flips
+                    }
+                    break
+                }
+                q[q1] = q1
+                if q1 >= 4 {
+                    let i = 2
+                    let j = q1 - 1
+                    while true {
+                        let swapped = q[i]
+                        q[i] = q[j]
+                        q[j] = swapped
+                        i += 1
+                        j -= 1
+                        if i >= j {
+                            break
+                        }
+                    }
+                }
+                q1 = qq
+                flips += 1
+            }
+        }
+        if sign == 1 {
+            let swapped = p[2]
+            p[2] = p[1]
+            p[1] = swapped
+            sign = -1
+        } else {
+            let swapped = p[2]
+            p[2] = p[3]
+            p[3] = swapped
+            sign = 1
+            for i in 3..n + 1 {
+                let sx = s[i]
+                if sx != 1 {
+                    s[i] = sx - 1
+                    break
+                }
+                if i == n {
+                    return Flips(sum, maxflips)
+                }
+                s[i] = i
+                let t = p[1]
+                for j in 1..i + 1 {
+                    p[j] = p[j + 1]
+                }
+                p[i + 1] = t
+            }
+        }
+    }
+}
+
+fn test(saying: bool) -> bool {
+    let n = 8
+    let got = fannkuch(n)
+    if saying {
+        io.print("{got.sum}\t\nPfannkuchen(\t{n}\t) = \t{got.most}\t\n")
+    }
+    return got.sum == 1616 && got.most == 22
+}
+
+fn main() -> i32 {
+    // Without `time` it does the work once and says whether it came out
+    // right, which is what the gate asks of every program here: the same
+    // words from the machine and from the release engine, which a duration
+    // never is.
+    let timing = false
+    if let first = os.arg(0) {
+        timing = first == "time"
+    }
+    if !timing {
+        let right = test(false)
+        io.print(if right -> "fannkuch ran" else -> "fannkuch went wrong")
+        return if right -> 0 else -> 1
+    }
+    let times: [f64] = array()
+    for run in 0..24 {
+        let before = os.now()
+        if !test(true) {
+            return 1
+        }
+        push(times, f64(os.now() - before) / 1000.0)
+    }
+    sort.by(times, sort.ascending)
+    let said: [u8] = array()
+    push(said, "|><|fannkuchen-redux")
+    for i in 0..20 {
+        push(said, "|><|{times[i]}")
+    }
+    push(said, "||_||")
+    io.print(text(said))
+    return 0
+}

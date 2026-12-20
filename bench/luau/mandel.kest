@@ -1,0 +1,113 @@
+module bench.luau.mandel
+
+import std.io
+import std.math
+import std.os
+import std.sort
+
+// Luau's own `bench/tests/shootout/mandel.lua` in Kest: how many steps each
+// point of a sixty-four by sixty-four grid takes to leave the Mandelbrot set,
+// summed, the whole of it timed. Luau's complex number is a table with `+` and
+// `*` given by a metatable, made anew by every operation; here it is a struct,
+// a value, with the same functions, so each step does the same arithmetic.
+
+struct Complex {
+    re: f64
+    im: f64
+}
+
+fn conj(x: Complex) -> Complex {
+    return Complex(x.re, 0.0 - x.im)
+}
+
+fn add(x: Complex, y: Complex) -> Complex {
+    return Complex(x.re + y.re, x.im + y.im)
+}
+
+fn mul(x: Complex, y: Complex) -> Complex {
+    return Complex(x.re * y.re - x.im * y.im, x.re * y.im + x.im * y.re)
+}
+
+fn norm2(x: Complex) -> f64 {
+    return mul(x, conj(x)).re
+}
+
+fn abs(x: Complex) -> f64 {
+    return math.sqrt(norm2(x))
+}
+
+fn level(x: f64, y: f64) -> i32 {
+    let c = Complex(x, y)
+    let l = 0
+    let z = c
+    while true {
+        z = add(mul(z, z), c)
+        l += 1
+        if abs(z) > 2.0 || l > 255 {
+            return l - 1
+        }
+    }
+}
+
+// The milliseconds it took, or below nought if the sum came out wrong.
+fn test(saying: bool) -> f64 {
+    let before = os.now()
+    let xmin: f64 = -2.0
+    let xmax: f64 = 2.0
+    let ymin: f64 = -2.0
+    let ymax: f64 = 2.0
+    let n = 64
+    let dx = (xmax - xmin) / f64(n)
+    let dy = (ymax - ymin) / f64(n)
+    if saying {
+        io.print("P2")
+        io.print("# mandelbrot set\t{xmin}\t{xmax}\t{ymin}\t{ymax}\t{n}")
+        io.print("{n}\t{n}\t255")
+    }
+    let sum = 0
+    for i in 0..n {
+        let x = xmin + f64(i) * dx
+        for j in 0..n {
+            let y = ymin + f64(j) * dy
+            sum += level(x, y)
+        }
+    }
+    if saying {
+        io.print("{sum}")
+    }
+    let took = f64(os.now() - before) / 1000.0
+    return if sum == 109250 -> took else -> -1.0
+}
+
+fn main() -> i32 {
+    // Without `time` it does the work once and says whether it came out
+    // right, which is what the gate asks of every program here: the same
+    // words from the machine and from the release engine, which a duration
+    // never is.
+    let timing = false
+    if let first = os.arg(0) {
+        timing = first == "time"
+    }
+    if !timing {
+        let right = test(false) >= 0.0
+        io.print(if right -> "mandel ran" else -> "mandel went wrong")
+        return if right -> 0 else -> 1
+    }
+    let times: [f64] = array()
+    for run in 0..24 {
+        let took = test(true)
+        if took < 0.0 {
+            return 1
+        }
+        push(times, took)
+    }
+    sort.by(times, sort.ascending)
+    let said: [u8] = array()
+    push(said, "|><|mandel")
+    for i in 0..20 {
+        push(said, "|><|{times[i]}")
+    }
+    push(said, "||_||")
+    io.print(text(said))
+    return 0
+}

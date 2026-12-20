@@ -23,12 +23,13 @@
 # comparators are, `KEST_WASM3` and `KEST_WASI_CXX` wasm3 and the compiler that
 # makes the module it runs out of the C++ workload, and `KEST_CPP` a C++
 # compiler for the floor; a row whose engine is not there is left out rather
-# than guessed. `bench/rivals.sh` builds Luau, Lua 5.4 and wasm3 at the
-# releases it pins and says all of them.
+# than guessed. `bench/rivals.sh` builds Luau, Lua 5.4, LuaJIT, wasm3 and
+# daslang at the releases it pins and says all of them.
 #
-# A machine with no `perf` -- a WSL distribution, a container not allowed the
-# counters -- is measured by `bench/cpu.py` instead: the same processor time,
-# read from the kernel when the child exits, and `-` for instructions.
+# A machine with no `perf` command -- a WSL distribution, a container without
+# the tools -- is measured by `bench/cpu.py` instead, which opens the same two
+# counters itself, and says `-` for instructions where the kernel has no
+# counter for them.
 set -eu
 
 # What the build made: the preset's build directory, out/dev unless
@@ -43,14 +44,6 @@ trap 'rm -rf "$built"' EXIT
 out=${OUT:-bench/results.tsv}
 
 commit=$(git rev-parse --short HEAD)
-{
-    printf '# taken\t%s\n' "$(date -u +%Y-%m-%d)"
-    printf '# commit\t%s\n' "$commit"
-    printf '# machine\t%s\n' "$(awk -F': ' '/^model name/ { print $2; exit }' /proc/cpuinfo)"
-    printf '# load\t%s\n' "$(cut -d' ' -f1 /proc/loadavg)"
-    printf '# best of\t%s\n' "$best"
-    printf 'workload\tengine\tms\tinstructions\n'
-} >"$out"
 
 # A machine somebody else is using says what they were doing as much as what
 # this was, so wait a while for it to be quiet, and write down how busy it was.
@@ -91,11 +84,11 @@ once() {
         set -- "$@" "$word"
     done <"$built/row$which.argv"
     if [ -z "$perf" ]; then
-        if ! took=$(python3 bench/cpu.py "$@"); then
+        if ! took=$(python3 bench/cpu.py --instructions "$@"); then
             echo failed >>"$built/row$which.took"
             return
         fi
-        printf '%s -\n' "$took" >>"$built/row$which.took"
+        printf '%s\n' "$took" >>"$built/row$which.took"
         return
     fi
     if ! counted=$(perf stat -x, -e task-clock,instructions:u "$@" \
@@ -170,6 +163,7 @@ for one in kernel control graph words rules; do
 done
 
 quiet
+loaded=$(cut -d' ' -f1 /proc/loadavg)
 round=0
 while [ "$round" -lt "$best" ]; do
     ran=1
@@ -179,6 +173,23 @@ while [ "$round" -lt "$best" ]; do
     done
     round=$((round + 1))
 done
+
+# How busy the machine was as the rounds began and as they ended, and what
+# the command `KEST_BENCH_BUSY` names says it was doing that this kernel
+# cannot see: a WSL distribution's load is its own, and its Windows host's is
+# not in it. It is asked as the rounds end, so it can say what they ran beside.
+{
+    printf '# taken\t%s\n' "$(date -u +%Y-%m-%d)"
+    printf '# commit\t%s\n' "$commit"
+    printf '# machine\t%s\n' "$(awk -F': ' '/^model name/ { print $2; exit }' /proc/cpuinfo)"
+    printf '# load\t%s\n' "$loaded"
+    printf '# load after\t%s\n' "$(cut -d' ' -f1 /proc/loadavg)"
+    if [ -n "${KEST_BENCH_BUSY:-}" ]; then
+        printf '# busy\t%s\n' "$(sh -c "$KEST_BENCH_BUSY")"
+    fi
+    printf '# best of\t%s\n' "$best"
+    printf 'workload\tengine\tms\tinstructions\n'
+} >"$out"
 
 # The run with the least processor time, and the instructions of that run; a
 # row one of whose runs failed is said and left out rather than answered by the

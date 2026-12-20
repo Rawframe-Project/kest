@@ -1,0 +1,108 @@
+module bench.luau.binarytrees
+
+import std.io
+import std.os
+import std.sort
+
+// Luau's own `bench/tests/shootout/binary-trees.lua`, the Computer Language
+// Benchmarks Game's, in Kest: trees made bottom up and checked, to a depth of
+// ten, the whole of it timed. A node in Luau is a table of its item and its
+// two children, or of its item alone; here it is a struct holding its item and
+// an array of its children, empty at a leaf, so every node is one thing on the
+// heap in both.
+
+struct Node {
+    item: i32
+    kids: [Node]
+}
+
+fn bottomUp(item: i32, depth: i32) -> Node {
+    if depth > 0 {
+        let i = item + item
+        let kids: [Node] = array()
+        push(kids, bottomUp(i - 1, depth - 1))
+        push(kids, bottomUp(i, depth - 1))
+        return Node(item, kids)
+    }
+    return Node(item, array())
+}
+
+fn itemCheck(tree: Node) -> i32 {
+    if len(tree.kids) > 0 {
+        return tree.item + itemCheck(tree.kids[0]) - itemCheck(tree.kids[1])
+    }
+    return tree.item
+}
+
+// Whether every check came out as it should, and what it says along the way
+// when `saying`.
+fn test(saying: bool) -> bool {
+    let n = 10
+    let mindepth = 4
+    let maxdepth = mindepth + 2
+    if maxdepth < n {
+        maxdepth = n
+    }
+    let right = true
+    let stretchdepth = maxdepth + 1
+    let stretched = itemCheck(bottomUp(0, stretchdepth))
+    if saying {
+        io.print("stretch tree of depth {stretchdepth}\t check: {stretched}\n")
+    }
+    right = right && stretched == -1
+    let longlived = bottomUp(0, maxdepth)
+    let depth = mindepth
+    while depth <= maxdepth {
+        let shift = maxdepth - depth + mindepth
+        let iterations = 1 << shift
+        let check = 0
+        for i in 0..iterations {
+            check += itemCheck(bottomUp(1, depth)) +
+                itemCheck(bottomUp(-1, depth))
+        }
+        if saying {
+            io.print("{iterations * 2}\t trees of depth {depth}\t check: {check}\n")
+        }
+        right = right && check == -2 * iterations
+        depth += 2
+    }
+    let lived = itemCheck(longlived)
+    if saying {
+        io.print("long lived tree of depth {maxdepth}\t check: {lived}\n")
+    }
+    return right && lived == -1
+}
+
+fn main() -> i32 {
+    // Without `time` it does the work once and says whether it came out
+    // right, which is what the gate asks of every program here: the same
+    // words from the machine and from the release engine, which a duration
+    // never is.
+    let timing = false
+    if let first = os.arg(0) {
+        timing = first == "time"
+    }
+    if !timing {
+        let right = test(false)
+        io.print(if right -> "binary-trees ran"
+            else -> "binary-trees went wrong")
+        return if right -> 0 else -> 1
+    }
+    let times: [f64] = array()
+    for run in 0..24 {
+        let before = os.now()
+        if !test(true) {
+            return 1
+        }
+        push(times, f64(os.now() - before) / 1000.0)
+    }
+    sort.by(times, sort.ascending)
+    let said: [u8] = array()
+    push(said, "|><|binary-trees")
+    for i in 0..20 {
+        push(said, "|><|{times[i]}")
+    }
+    push(said, "||_||")
+    io.print(text(said))
+    return 0
+}
