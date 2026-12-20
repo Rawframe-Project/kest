@@ -1,0 +1,124 @@
+// Guards against declared functions having no width when stored in optionals
+// or returned from generic copies, and against wrapped function names losing
+// their compiled symbol.
+
+module test.regress.fnvaluegen
+
+struct Maybe<T> {
+    v: T?
+}
+
+fn halving(x: i32) -> i32 no.alloc deterministic {
+    return x / 2
+}
+
+fn doubling(x: i32) -> i32 no.alloc deterministic {
+    return x * 2
+}
+
+fn wrapped<T>(x: T) -> T? no.alloc deterministic {
+    return x
+}
+
+fn passedOn<T>(x: T) -> T no.alloc deterministic {
+    return x
+}
+
+fn callMaybe(m: Maybe<fn(i32) -> i32 no.alloc deterministic>, x: i32) -> i32 no.alloc deterministic {
+    if let f = m.v {
+        return f(x)
+    }
+    return 0 - 1
+}
+
+fn checkAssigned() -> i32 no.alloc deterministic {
+    let m: Maybe<fn(i32) -> i32 no.alloc deterministic> = Maybe(none)
+    if callMaybe(m, 14) != 0 - 1 {
+        return 1
+    }
+    m.v = halving
+    if callMaybe(m, 14) != 7 {
+        return 2
+    }
+    return 0
+}
+
+fn checkConstructed() -> i32 no.alloc deterministic {
+    let m: Maybe<fn(i32) -> i32 no.alloc deterministic> = Maybe(halving)
+    if callMaybe(m, 20) != 10 {
+        return 3
+    }
+    return 0
+}
+
+fn checkWrapped() -> i32 no.alloc deterministic {
+    let o = wrapped(halving)
+    if let f = o {
+        if f(18) != 9 {
+            return 4
+        }
+    } else {
+        return 5
+    }
+    let m: Maybe<fn(i32) -> i32 no.alloc deterministic> = Maybe(none)
+    m.v = doubling
+    if callMaybe(m, 6) != 12 {
+        return 6
+    }
+    return 0
+}
+
+fn callPlain(m: Maybe<fn(i32) -> i32>, x: i32) -> i32 {
+    if let f = m.v {
+        return f(x)
+    }
+    return 0 - 1
+}
+
+fn checkPassedOn() -> i32 no.alloc deterministic {
+    let f = passedOn(halving)
+    if f(22) != 11 {
+        return 7
+    }
+    let g = passedOn(doubling)
+    if g(8) != 16 {
+        return 8
+    }
+    return 0
+}
+
+fn checkPlain() -> i32 {
+    let m: Maybe<fn(i32) -> i32> = Maybe(none)
+    if callPlain(m, 14) != 0 - 1 {
+        return 9
+    }
+    m.v = halving
+    if callPlain(m, 14) != 7 {
+        return 10
+    }
+    let m2: Maybe<fn(i32) -> i32> = Maybe(doubling)
+    if callPlain(m2, 5) != 10 {
+        return 11
+    }
+    return 0
+}
+
+fn main() -> i32 {
+    let r = checkAssigned()
+    if r != 0 {
+        return r
+    }
+    r = checkConstructed()
+    if r != 0 {
+        return r
+    }
+    r = checkWrapped()
+    if r != 0 {
+        return r
+    }
+    r = checkPassedOn()
+    if r != 0 {
+        return r
+    }
+    return checkPlain()
+}

@@ -5428,7 +5428,17 @@ static KestType *check_expr(Checker *checker, KestExpr *expr,
     if (expected != NULL && expected->tag == KEST_T_OPTIONAL && type != NULL &&
         type->tag != KEST_T_ERROR && kest_type_equal(type, expected->element)) {
         expr->wrapped = true;
-        type = (KestType *)expected;
+        // Keep the function's own type inside the optional so the compiler
+        // still knows which compiled symbol it names.
+        if (type->tag == KEST_T_FN && type->symbol != NULL) {
+            KestType *wrapped = kest_optional_of(checker->program, type);
+            if (wrapped == NULL) {
+                checker->out_of_memory = true;
+            }
+            type = wrapped != NULL ? wrapped : (KestType *)expected;
+        } else {
+            type = (KestType *)expected;
+        }
     }
 
     expr->type = type;
@@ -5969,7 +5979,7 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
         if (vector_step &&
             vector_answer(stmt->assign.op, target, value) == target) {
             // One of the four, with what it may take.
-        } else if (!kest_type_equal(target, value)) {
+        } else if (!kest_type_equal(value, target)) {
             expected_but(checker, stmt->assign.value->span, target, value,
                          "this assignment");
         }

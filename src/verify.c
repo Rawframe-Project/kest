@@ -377,6 +377,11 @@ typedef enum {
     // says it is.
     HOLDS_TAG,
     HOLDS_PAYLOAD,
+    // The present flag of an optional holding a function, and that function
+    // slot carrying the forward distance to its flag so testing the flag
+    // proves the slot.
+    HOLDS_OPT_TAG,
+    HOLDS_OPT_FN,
     // One of several of those: moved and kept, never read as any of them.
     HOLDS_ANY,
 } Holds;
@@ -518,6 +523,8 @@ static const char *const HOLDS_NAMES[] = {
     "a function",
     "a tag",
     "what a case carries",
+    "a tag",
+    "an optional function",
     "one of several things",
 };
 
@@ -791,6 +798,8 @@ static Kind joined_with_zero(Verifying *v, Kind other) {
         return other;
     case HOLDS_TAG:
         return tag_as(other, BELOW_DEPTH(other) | case_bit(0), 0);
+    case HOLDS_OPT_TAG:
+        return HOLDS_NUMBER;
     case HOLDS_NUMBER:
         return STEPPED(other) <= 1 ? other : HOLDS_NUMBER;
     case HOLDS_LENGTH:
@@ -805,6 +814,7 @@ static Kind joined_with_zero(Verifying *v, Kind other) {
     case HOLDS_ADDRESS:
     case HOLDS_ANY:
     case HOLDS_FUNCTION:
+    case HOLDS_OPT_FN:
         return KIND(HOLDS_ANY, 0);
     }
     return KIND(HOLDS_ANY, 0);
@@ -848,6 +858,19 @@ static Kind joined(Verifying *v, Kind a, Kind b) {
     if ((x == HOLDS_TAG && y == HOLDS_NUMBER) ||
         (x == HOLDS_NUMBER && y == HOLDS_TAG)) {
         return HOLDS_NUMBER;
+    }
+    if (x == HOLDS_OPT_TAG && y == HOLDS_OPT_TAG) {
+        return HOLDS_OPT_TAG;
+    }
+    if ((x == HOLDS_OPT_TAG && (y == HOLDS_NUMBER || y == HOLDS_LENGTH)) ||
+        (y == HOLDS_OPT_TAG && (x == HOLDS_NUMBER || x == HOLDS_LENGTH))) {
+        return HOLDS_NUMBER;
+    }
+    if (x == HOLDS_OPT_FN && y == HOLDS_OPT_FN &&
+        BELOW_DEPTH(a) == BELOW_DEPTH(b)) {
+        uint32_t fn = functions_joined(v, LAID_OF(a), LAID_OF(b));
+        return fn != 0 ? KIND(HOLDS_OPT_FN, fn) | ((Kind)BELOW_DEPTH(a) << 32)
+                       : KIND(HOLDS_ANY, 0);
     }
     if (x == y && (x == HOLDS_ARRAY || x == HOLDS_STORE)) {
         return deeper_of(same_laid(module, LAID_OF(a), LAID_OF(b)) ? a
@@ -905,15 +928,25 @@ static void typed(Verifying *v, const KestType *type, Kind *into, uint32_t *at,
     case KEST_T_OPTIONAL: {
         // What is not there is nought, which text and a handle read safely,
         // so the value's slots are what the value's type says -- but for a
-        // function, whose nought is the first one there is.
+        // function, whose nought is the first one there is. Link each function
+        // slot to the present flag beside it so testing the flag proves the
+        // slot.
         uint32_t from = *at;
         typed(v, type->element, into, at, flat);
-        for (uint32_t s = from; s < *at; s++) {
+        uint32_t end = *at;
+        bool has_fn = false;
+        for (uint32_t s = from; s < end; s++) {
             if (HOLDS_OF(into[s]) == HOLDS_FUNCTION) {
-                into[s] = HOLDS_ANY;
+                if (flat || end - s > ALL_CASES) {
+                    into[s] = HOLDS_ANY;
+                } else {
+                    into[s] = KIND(HOLDS_OPT_FN, LAID_OF(into[s])) |
+                              ((Kind)(end - s) << 32);
+                    has_fn = true;
+                }
             }
         }
-        into[(*at)++] = HOLDS_NUMBER;
+        into[(*at)++] = has_fn ? HOLDS_OPT_TAG : HOLDS_NUMBER;
         return;
     }
     case KEST_T_FN: {
@@ -1162,7 +1195,7 @@ static bool will_do(const Verifying *v, Kind has, Needs wants, uint32_t of) {
     switch (wants) {
     case NEEDS_NUMBER:
         return is == HOLDS_ZERO || is == HOLDS_NUMBER || is == HOLDS_LENGTH ||
-               is == HOLDS_FUNCTION || is == HOLDS_TAG;
+               is == HOLDS_FUNCTION || is == HOLDS_TAG || is == HOLDS_OPT_TAG;
     case NEEDS_ZERO:
         return is == HOLDS_ZERO;
     case NEEDS_TEXT:
@@ -1227,6 +1260,12 @@ static Kind alone(Kind kind) {
     if (is == HOLDS_TEXT || is == HOLDS_LENGTH) {
         return kind & ~((Kind)PAIRED << 8);
     }
+    if (is == HOLDS_OPT_FN) {
+        return KIND(HOLDS_ANY, 0);
+    }
+    if (is == HOLDS_OPT_TAG) {
+        return HOLDS_NUMBER;
+    }
     return kind;
 }
 
@@ -1271,6 +1310,7 @@ static Needs wanted_by(Kind laid, uint32_t *of) {
     case HOLDS_STORE:
         return NEEDS_STORE;
     case HOLDS_ANY:
+    case HOLDS_OPT_FN:
         return NEEDS_ANYTHING;
     case HOLDS_ADDRESS:
         return NEEDS_ADDRESS;
@@ -1280,6 +1320,7 @@ static Needs wanted_by(Kind laid, uint32_t *of) {
         return NEEDS_ZERO;
     case HOLDS_TAG:
     case HOLDS_PAYLOAD:
+    case HOLDS_OPT_TAG:
     case HOLDS_JUNK:
     case HOLDS_NUMBER:
         break;
@@ -1372,6 +1413,38 @@ static const char *fits_enum(Kinds *w, uint32_t laid, uint32_t pos) {
     return NULL;
 }
 
+// Whether a slot expected to hold an optional function agrees with the flag
+// `BELOW_DEPTH(laid)` slots after it: absent accepts nought, a linked flag
+// accepts a matching linked function, and anything else must already be a
+// matching function.
+static const char *fits_opt_fn(Kinds *w, uint32_t slots, uint32_t n_from_top,
+                               uint32_t base, uint32_t s) {
+    Kind laid = w->laid[s];
+    uint32_t dist = BELOW_DEPTH(laid);
+    Kind has = resolved(w->v, w->now, w->chunk->slot_count, base + s);
+    if (s + dist >= slots || HOLDS_OF(w->laid[s + dist]) != HOLDS_OPT_TAG) {
+        return wrong_kind(w, "the slot from the top", n_from_top - s, has,
+                          NEEDS_FUNCTION);
+    }
+    Kind tag = resolved(w->v, w->now, w->chunk->slot_count, base + s + dist);
+    if (HOLDS_OF(tag) == HOLDS_ZERO) {
+        return will_do(w->v, has, NEEDS_ZERO, 0)
+                   ? NULL
+                   : wrong_kind(w, "the slot from the top", n_from_top - s, has,
+                                NEEDS_ZERO);
+    }
+    if (HOLDS_OF(tag) == HOLDS_OPT_TAG && HOLDS_OF(has) == HOLDS_OPT_FN &&
+        BELOW_DEPTH(has) == dist && LAID_OF(has) != 0 &&
+        (LAID_OF(laid) == 0 ||
+         function_as(w->v, LAID_OF(has), function_type(w->v, LAID_OF(laid))))) {
+        return NULL;
+    }
+    return will_do(w->v, has, NEEDS_FUNCTION, LAID_OF(laid))
+               ? NULL
+               : wrong_kind(w, "the slot from the top", n_from_top - s, has,
+                            NEEDS_FUNCTION);
+}
+
 // Whether the slots from `n_from_top` down to the top match the `slots` kinds
 // already written into `w->laid`.
 static const char *fits_laid(Kinds *w, uint32_t slots, uint32_t n_from_top) {
@@ -1387,6 +1460,13 @@ static const char *fits_laid(Kinds *w, uint32_t slots, uint32_t n_from_top) {
             // `fits_enum` does not touch `laid`, so what is left of it is
             // still this layout's.
             s += w->v->enums[of - 1]->slots - 1u;
+            continue;
+        }
+        if (HOLDS_OF(laid) == HOLDS_OPT_FN) {
+            const char *wrong = fits_opt_fn(w, slots, n_from_top, base, s);
+            if (wrong != NULL) {
+                return wrong;
+            }
             continue;
         }
         uint32_t of = 0;
@@ -1419,9 +1499,18 @@ static void carried_over(Kinds *w, uint32_t from, uint32_t from_region,
                          uint32_t to, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
         Kind kind = w->now[from + i];
-        w->spare[i] = HOLDS_OF(kind) == HOLDS_PAYLOAD && BELOW_DEPTH(kind) <= i
-                          ? kind
-                          : resolved(w->v, w->now, from_region, from + i);
+        if (HOLDS_OF(kind) == HOLDS_PAYLOAD && BELOW_DEPTH(kind) <= i) {
+            w->spare[i] = kind;
+        } else if (HOLDS_OF(kind) == HOLDS_OPT_FN) {
+            uint32_t dist = BELOW_DEPTH(kind);
+            w->spare[i] =
+                i + dist < count &&
+                        HOLDS_OF(w->now[from + i + dist]) == HOLDS_OPT_TAG
+                    ? kind
+                    : KIND(HOLDS_ANY, 0);
+        } else {
+            w->spare[i] = resolved(w->v, w->now, from_region, from + i);
+        }
     }
     // Text whose length did not come along, and a length whose text did not,
     // are halves of nothing where they land.
@@ -1955,8 +2044,8 @@ static const char *kinds_step(Kinds *w) {
         }
         // Two slots side by side are what they were side by side.
         if (u[1] == u[0] + 1) {
-            push(w, resolved(v, w->now, 0, u[0]));
-            push(w, resolved(v, w->now, 0, u[1]));
+            carried_over(w, u[0], 0, chunk->slot_count + w->depth, 2);
+            w->depth += 2;
         } else {
             push(w, alone(resolved(v, w->now, 0, u[0])));
             push(w, alone(resolved(v, w->now, 0, u[1])));
@@ -2020,7 +2109,10 @@ static const char *kinds_step(Kinds *w) {
         }
         uint32_t base = chunk->slot_count + w->depth - u[0];
         for (uint32_t i = 0; i < u[0]; i++) {
-            w->spare[i] = resolved(v, w->now, chunk->slot_count, base + i);
+            Kind one = resolved(v, w->now, chunk->slot_count, base + i);
+            Holds is = HOLDS_OF(one);
+            w->spare[i] =
+                is == HOLDS_OPT_FN || is == HOLDS_OPT_TAG ? alone(one) : one;
         }
         memcpy(w->now + base, w->spare, sizeof(Kind) * u[0]);
         Kind tag = w->now[chunk->slot_count + w->depth - 1];
@@ -3249,6 +3341,19 @@ static const char *made_claim(Verifying *v, const KestChunk *chunk, uint32_t at,
     return NULL;
 }
 
+// Once a branch confirms an optional's present flag is non-zero, any linked
+// function slot directly below where the flag sat is proved to hold that
+// function.
+static void promote_opt_fn(Kind *now, uint32_t frame, uint32_t depth) {
+    for (uint32_t d = 1; d <= depth; d++) {
+        uint32_t pos = frame + depth - d;
+        Kind one = now[pos];
+        if (HOLDS_OF(one) == HOLDS_OPT_FN && BELOW_DEPTH(one) == d) {
+            now[pos] = KIND(HOLDS_FUNCTION, LAID_OF(one));
+        }
+    }
+}
+
 static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                                        const uint32_t *depth, Kind *laid,
                                        uint32_t laid_room, KestArena *scratch,
@@ -3355,6 +3460,9 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
             if (asked != NULL && at == asked->at) {
                 tell_asked(v, asked, now, chunk->slot_count);
             }
+            bool opt_tag_on_top =
+                (op == KEST_OP_JUMP_FALSE || op == KEST_OP_JUMP_TRUE) &&
+                w.depth > 0 && HOLDS_OF(FROM_TOP(&w, 1)) == HOLDS_OPT_TAG;
             wrong = kinds_step(&w);
             if (wrong != NULL) {
                 break;
@@ -3442,13 +3550,22 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                         NULL) {
                     break;
                 }
-                if (place != UINT32_MAX &&
-                    fold_into(v, kept, place, now,
-                              (uint32_t)chunk->slot_count + depth[place], wide,
-                              chunk->slot_count, scratch, &starved) &&
-                    !queued[place]) {
-                    queued[place] = 1;
-                    place_push(work, &waiting, place);
+                if (place != UINT32_MAX) {
+                    Kind *sent = now;
+                    if (opt_tag_on_top && op == KEST_OP_JUMP_TRUE) {
+                        memcpy(spare, now,
+                               sizeof(Kind) *
+                                   ((size_t)chunk->slot_count + w.depth));
+                        promote_opt_fn(spare, chunk->slot_count, w.depth);
+                        sent = spare;
+                    }
+                    if (fold_into(v, kept, place, sent,
+                                  (uint32_t)chunk->slot_count + depth[place],
+                                  wide, chunk->slot_count, scratch, &starved) &&
+                        !queued[place]) {
+                        queued[place] = 1;
+                        place_push(work, &waiting, place);
+                    }
                 }
             }
             if (wrong != NULL || op == KEST_OP_JUMP || op == KEST_OP_LOOP) {
@@ -3459,6 +3576,9 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
             }
             if (tag_slot != UINT32_MAX) {
                 now[tag_slot] = leaves_on_equal ? on_other : on_equal;
+            }
+            if (opt_tag_on_top && op == KEST_OP_JUMP_FALSE) {
+                promote_opt_fn(now, chunk->slot_count, w.depth);
             }
             uint32_t next = at + size;
             if (lands[next]) {

@@ -5219,6 +5219,11 @@ static bool declare_functions(KestProgram *program, const KestUnit *unit) {
         if (type == NULL) {
             return false;
         }
+        // A declared function takes the same single slot as a written function
+        // type, because generic copies and optionals measure what it carries.
+        type->slots = 1;
+        type->byte_size = 8;
+        type->byte_align = 8;
 
         // The signature of a generic function mentions names that stand for
         // themselves until a call says what they are.
