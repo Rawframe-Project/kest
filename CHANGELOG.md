@@ -2,6 +2,22 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.12.1](https://github.com/Rawframe-Project/kest/compare/v0.12.0...v0.12.1) (2026-12-20)
+
+
+### Fixed
+
+* **compiler:** keep INT64_MIN magnitude in signed mod range ([#398](https://github.com/Rawframe-Project/kest/issues/398)) ([afedf2f](https://github.com/Rawframe-Project/kest/commit/afedf2f7e56a73745f4c094d941f0ffe8c001e65))
+* **compiler:** refuse enum-wrapped containers in scratch ([#396](https://github.com/Rawframe-Project/kest/issues/396)) ([1277232](https://github.com/Rawframe-Project/kest/commit/1277232288e516d75124b8fd6980806e22434fb5))
+* **promises:** walk call callee expression in contract proof ([#400](https://github.com/Rawframe-Project/kest/issues/400)) ([b4a9d67](https://github.com/Rawframe-Project/kest/commit/b4a9d67da5f5c8f5142e0817a041d572650a2da6))
+* **std:** guard empty table compact/refill and bytes.take overflow ([#401](https://github.com/Rawframe-Project/kest/issues/401)) ([1e825f1](https://github.com/Rawframe-Project/kest/commit/1e825f10c3febebbd8843dd86ac0917d227cbee0))
+
+
+### Changed
+
+* **compiler:** allocate ir gives arrays outside per-body arena ([#402](https://github.com/Rawframe-Project/kest/issues/402)) ([84d97de](https://github.com/Rawframe-Project/kest/commit/84d97de8b4b510720249550ee11618c23f970c10))
+* **compiler:** index module layouts and chunk constants by hash ([#403](https://github.com/Rawframe-Project/kest/issues/403)) ([d2898e6](https://github.com/Rawframe-Project/kest/commit/d2898e6823a70a0becf60659131053a1561707fe))
+
 ## [0.12.0](https://github.com/Rawframe-Project/kest/compare/v0.11.3...v0.12.0) (2026-12-20)
 
 This release makes a failure something a program has to look at. A call that answers whether it worked can no longer be written on its own and forgotten, and `try` passes a failure on to the caller in one word. **That is a breaking change:** a program that dropped such an answer is now refused where it is written, and has to look at the answer or say it drops it with `let _ = `. Below 1.0 a break lands in place, so the edition stays 2026. `KEST_ABI_VERSION` (5), the JSON schema (4) and the determinism profile (`kest-det 6`) are unchanged: a host built against 0.11 keeps working without a change, and every example prints and answers what it did in 0.11.3, so `test/conformance.trace` is the same. It also closes a hole in the verifier's check of the compiler's own output, which no host could reach (see Fixed).
