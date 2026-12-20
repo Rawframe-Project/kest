@@ -1061,6 +1061,14 @@ struct KestRuntime {
     // budget that grows for a program that does the same thing every time.
     // The link is the block pointer, which an ended lend has no use for.
     Array *spare_lends;
+    // The elements of every array `kest_array_new` makes with nothing in it,
+    // which is how compiled code and a host make one: a header in front of no
+    // room, which is never read, because an array is read only below its
+    // length. It is not on the heap, so no walk follows it, no array grows
+    // into it, and the first push takes a block of its own. So an empty array
+    // is one place, its header, rather than that and a block of no elements
+    // for every small array a program makes.
+    uint64_t no_room[4];
     // Where a host asked the heap to be put back to, newest last, and the
     // number each was handed out under. A mark is a place in this list and the
     // number that says which time it was: a host that keeps one past a rewind
@@ -1173,6 +1181,14 @@ typedef struct {
     // type a payload slot holds depends on the tag beside it.
     bool loose;
 } Elems;
+
+_Static_assert(sizeof(Elems) + 1 <= sizeof(((KestRuntime *)0)->no_room),
+               "the elements of an empty array are a header and a byte");
+
+// Where the elements of an array with no room in it start.
+static unsigned char *no_room_in(Vm *rt) {
+    return (unsigned char *)(void *)rt->no_room + sizeof(Elems);
+}
 
 static void follow(Vm *rt, const void *at);
 
@@ -3115,10 +3131,14 @@ static KestValue *resolve_ref(Store *store, int64_t handle) {
     return store->elements + (size_t)index * store->stride;
 }
 
-// Room for the elements of an array, with what they are in front of them. The
-// one extra byte is what an array of nothing is: a block of nought bytes is a
-// place nothing was handed out at, and two arrays with no elements would be
-// the same array.
+// Room for the elements of an array, with what they are in front of them and
+// one byte more. Every count of what a place holds takes the byte off again,
+// and it stays because that count is what a grown array holds, which `fit`
+// answers. An array `kest_array_new` makes with nothing in it does not come
+// here: it points at the runtime's `no_room`, which any number of arrays share
+// safely, because an array is its header and not its elements. Nothing reads
+// an element below a length of nought, nothing writes or frees that block, no
+// walk follows it, and growing never grows in place into it.
 static unsigned char *elements_for(Vm *rt, KestValue *reach,
                                    const KestLaid *layout, uint32_t places) {
     size_t span = sizeof(Elems) + (size_t)places * layout->size + 1;
@@ -3138,21 +3158,45 @@ static unsigned char *elements_for(Vm *rt, KestValue *reach,
 // built by pushing costs what it holds rather than twice that, which is what
 // this is for: the place a run of a hundred and twenty-eight bytes sits in
 // holds two hundred and fifty-six.
+static uint32_t all_it_holds(Vm *rt, unsigned char *bytes,
+                             const KestLaid *layout, uint32_t asked);
+
+static uint32_t places_of(const unsigned char *bytes) {
+    return (((const Elems *)(const void *)bytes) - 1)->places;
+}
+
+// Room for `capacity` elements of `array`, where it stands when its place has
+// the room and in a fresh block when not, with what is there copied over.
+// `whole` asks for all a place holds, which is what growing by doubling wants:
+// a fresh block is then the whole width of its place from the start, so
+// nothing has to look up later how much more it could have had. Without it
+// the block holds exactly `capacity`, which `room` asks for. How many it holds
+// is the `places` of its header, which is where a caller reads it.
 static unsigned char *elements_grown(Vm *rt, KestValue *reach, Array *array,
-                                     const KestLaid *layout,
-                                     uint32_t capacity) {
+                                     const KestLaid *layout, uint32_t capacity,
+                                     bool whole) {
+    uint32_t holds = capacity;
     size_t want = sizeof(Elems) + (size_t)capacity * layout->size + 1;
-    if (array->bytes != NULL) {
+    if (array->bytes != NULL && array->bytes != no_room_in(rt)) {
         Elems *head = ((Elems *)(void *)array->bytes) - 1;
         size_t had = sizeof(Elems) + (size_t)array->capacity * layout->size + 1;
         if (kest_ground_grow(rt->ground, head, had, want) != NULL) {
-            head->places = capacity;
+            if (whole) {
+                holds = all_it_holds(rt, array->bytes, layout, capacity);
+            }
+            head->places = holds;
             return array->bytes;
         }
     }
+    if (whole && layout->size != 0) {
+        size_t width = kest_ground_width(want);
+        size_t fits = (width - sizeof(Elems) - 1) / layout->size;
+        if (fits > capacity && fits <= UINT32_MAX) {
+            holds = (uint32_t)fits;
+        }
+    }
     uint32_t hands = rt->hands;
-    unsigned char *fresh =
-        in_hand(rt, elements_for(rt, reach, layout, capacity));
+    unsigned char *fresh = in_hand(rt, elements_for(rt, reach, layout, holds));
     hands_off(rt, hands);
     if (fresh == NULL) {
         return NULL;
@@ -4852,8 +4896,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 // loop of pushes pays for a run of them.
                 if (wanted > (int64_t)array->capacity) {
                     uint32_t capacity = (uint32_t)wanted;
-                    unsigned char *grown =
-                        elements_grown(rt, reach, array, layout, capacity);
+                    unsigned char *grown = elements_grown(
+                        rt, reach, array, layout, capacity, false);
                     if (grown == NULL) {
                         no_room(vmp, frame, instruction, rt);
                         return false;
@@ -4951,8 +4995,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     // What is still live while this may walk: the array and the
                     // piece, both of which are above where the stack now ends.
                     unsigned char *was = array->bytes;
-                    unsigned char *grown =
-                        elements_grown(rt, top + 3, array, layout, capacity);
+                    unsigned char *grown = elements_grown(
+                        rt, top + 3, array, layout, capacity, false);
                     if (grown == NULL) {
                         no_room_growing(vmp, frame, instruction, rt, "an array",
                                         array->length, layout->size, capacity);
@@ -10400,8 +10444,9 @@ bool kest_array_new(KestRuntime *rt, uint16_t layout, int64_t count,
     }
     uint32_t hands = rt->hands;
     unsigned char *bytes =
-        count > (int64_t)UINT32_MAX
-            ? NULL
+        count > (int64_t)UINT32_MAX ? NULL
+        : count == 0
+            ? no_room_in(rt)
             : in_hand(rt, elements_for(rt, NULL, what, (uint32_t)count));
     Array *array =
         bytes == NULL ? NULL : take(rt, NULL, sizeof(Array), KEST_GROUND_ARRAY);
@@ -10479,10 +10524,10 @@ bool kest_array_push(KestRuntime *rt, KestValue handle, uint16_t layout,
         // which is what a loop filling one array is. Then there is no copy
         // and no place left behind.
         unsigned char *was = array->bytes;
-        unsigned char *grown = elements_grown(rt, NULL, array, what, capacity);
+        unsigned char *grown =
+            elements_grown(rt, NULL, array, what, capacity, true);
         if (grown != NULL) {
-            capacity = all_it_holds(rt, grown, what, capacity);
-            (((Elems *)(void *)grown) - 1)->places = capacity;
+            capacity = places_of(grown);
         }
         if (grown == NULL) {
             no_room_growing_at(rt, where_from(rt), where_asked(rt, where), rt,
@@ -10550,7 +10595,8 @@ bool kest_array_room(KestRuntime *rt, KestValue handle, uint16_t layout,
     if (wanted > (int64_t)array->capacity) {
         const KestLaid *what = &rt->module->layouts[layout];
         uint32_t capacity = (uint32_t)wanted;
-        unsigned char *grown = elements_grown(rt, NULL, array, what, capacity);
+        unsigned char *grown =
+            elements_grown(rt, NULL, array, what, capacity, false);
         if (grown == NULL) {
             no_room_growing_at(rt, where_from(rt), where_asked(rt, where), rt,
                                "an array", array->length, what->size, capacity);
@@ -10699,14 +10745,14 @@ bool kest_array_push_text(KestRuntime *rt, KestValue handle, uint16_t layout,
             capacity *= 2;
         }
         unsigned char *was = array->bytes;
-        unsigned char *grown = elements_grown(rt, NULL, array, what, capacity);
+        unsigned char *grown =
+            elements_grown(rt, NULL, array, what, capacity, true);
         if (grown == NULL) {
             no_room_growing_at(rt, where_from(rt), where_asked(rt, where), rt,
                                "an array", array->length, what->size, capacity);
             return false;
         }
-        capacity = all_it_holds(rt, grown, what, capacity);
-        (((Elems *)(void *)grown) - 1)->places = capacity;
+        capacity = places_of(grown);
         if (grown != was) {
             kest_fuel_spend(rt, array->length);
         }
