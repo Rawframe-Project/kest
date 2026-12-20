@@ -991,8 +991,11 @@ int main(int argc, char **argv) {
     }
     // A case an enum has not got. `shaped` gives `Shape.Box(2, 3)`, whose
     // tag is the constant 1, and the constant is rewritten to 7: `Shape` has
-    // two cases, so what is given is not a `Shape`.
-    {
+    // two cases, so what is given is not a `Shape`. And to 0x1000001, whose
+    // low three bytes say case 1: a number's case is all of it, and only a
+    // length's is the three bytes under its depth.
+    const int64_t not_had[] = {7, 0x1000001};
+    for (size_t n = 0; n < sizeof(not_had) / sizeof(not_had[0]); n++) {
         KestChunk *chunk = NULL;
         for (uint32_t f = 0; f < build->module.count; f++) {
             const char *wrote = build->module.functions[f]->wrote;
@@ -1011,13 +1014,17 @@ int main(int argc, char **argv) {
             printf("refuse: no tag of 1 in `shaped`\n");
             missed++;
         } else {
-            chunk->constants[tag].integer = 7;
-            if (refused_saying(build, "K0411",
-                               "makes a value of an enum with case 7, which it "
-                               "has not got")) {
+            char saying[96];
+            snprintf(saying, sizeof saying,
+                     "makes a value of an enum with case %lld, which it has "
+                     "not got",
+                     (long long)not_had[n]);
+            chunk->constants[tag].integer = not_had[n];
+            if (refused_saying(build, "K0411", saying)) {
                 refused++;
             } else {
-                printf("refuse: a `Shape` of case 7 was held\n");
+                printf("refuse: a `Shape` of case %lld was held\n",
+                       (long long)not_had[n]);
                 missed++;
             }
             chunk->constants[tag].integer = 1;
