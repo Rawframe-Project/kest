@@ -1298,7 +1298,9 @@ typedef struct {
     KEST_STRUCT_C(KEST_LEDGER_FIELDS, KestLedger)
 
 // Which shapes of the three above, and of the doors in `vm.h` a generated file
-// calls, a file was written for. It moves whenever any of them changes.
-#define KEST_NATIVE_SHAPES 1u
+// calls, a file was written for. It moves whenever any of them changes, and
+// whenever where a file finds one of them does: the ledger is read as the
+// first thing a machine holds.
+#define KEST_NATIVE_SHAPES 2u
 
 #endif

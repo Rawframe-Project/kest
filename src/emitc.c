@@ -2918,11 +2918,11 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             // differently are two numbers a host is told to find.
             say(c, out,
                 "    {\n        KV *stands = %s;\n"
-                "        if (stands + %s > led.limit) {\n"
+                "        if (stands + %s > led->limit) {\n"
                 "            return kest_native_crowded(rt, %u, %u, false);\n"
                 "        }\n"
-                "        if (stands + %s > *led.reached) {\n"
-                "            *led.reached = stands + %s;\n"
+                "        if (stands + %s > *led->reached) {\n"
+                "            *led->reached = stands + %s;\n"
                 "        }\n",
                 handed, needs, which, op->span.offset, needs, needs);
             leave_arguments(walk, out, which, base, reads);
@@ -2944,30 +2944,30 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         // it no frame: the frames have room for one more, and a carried body
         // calls nothing, so one is all it can take.
         say(c, out,
-            "    {\n        uint32_t was = *led.many;\n"
+            "    {\n        uint32_t was = *led->many;\n"
             "        if (was > 0) {\n"
-            "            led.calls[was - 1].said_at = %u;\n"
+            "            led->calls[was - 1].said_at = %u;\n"
             "        }\n",
             op->span.offset);
         if (!carried) {
             say(c, out,
-                "        if (was == led.most) {\n"
+                "        if (was == led->most) {\n"
                 "            return kest_native_crowded(rt, %u, %u, true);\n"
                 "        }\n",
                 which, op->span.offset);
         }
         say(c, out,
             "        KV *stands = %s;\n"
-            "        if (stands + %s > led.limit) {\n"
+            "        if (stands + %s > led->limit) {\n"
             "            return kest_native_crowded(rt, %u, %u, false);\n"
             "        }\n"
-            "        led.calls[was].chunk = led.chunks[%u];\n"
-            "        led.calls[was].ip = NULL;\n"
-            "        led.calls[was].base = stands;\n"
-            "        led.calls[was].said_at = 0;\n"
-            "        *led.many = was + 1;\n"
-            "        if (stands + %s > *led.reached) {\n"
-            "            *led.reached = stands + %s;\n"
+            "        led->calls[was].chunk = led->chunks[%u];\n"
+            "        led->calls[was].ip = NULL;\n"
+            "        led->calls[was].base = stands;\n"
+            "        led->calls[was].said_at = 0;\n"
+            "        *led->many = was + 1;\n"
+            "        if (stands + %s > *led->reached) {\n"
+            "            *led->reached = stands + %s;\n"
             "        }\n",
             handed, needs, which, op->span.offset, which, needs, needs);
         leave_arguments(walk, out, which, base, reads);
@@ -2978,7 +2978,7 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             say(c, out, "%s%s", k == 0 ? "" : ", ", second);
         }
         say(c, out,
-            "));\n        *led.many = was;\n"
+            "));\n        *led->many = was;\n"
             "        if (!went) {\n            return false;\n        }\n"
             "    }\n");
         break;
@@ -3338,11 +3338,13 @@ bool kest_emitc_body(void *writing, const KestIrBody *body) {
             // Where the machine keeps what is standing, read once. Every
             // call below writes its own ledger entry rather than asking a
             // door to: three comparisons and four stores, which a call is a
-            // wall in front of.
+            // wall in front of. The ledger is the first thing a machine
+            // holds, so it is read where it is rather than asked for: a door
+            // asked on the way into every body that calls was a sixth of
+            // compiled `trig`, which calls the sine through two of them.
             say(c, &into->wrote,
-                "    KestLedger led;\n"
-                "    if (!kest_ledger(rt, &led)) {\n"
-                "        return false;\n    }\n");
+                "    const KestLedger *led = (const KestLedger *)(const void "
+                "*)rt;\n");
         }
         // A body on the machine's stack is handed the frame its caller
         // left the arguments in -- the machine, the wrapper it enters one
@@ -3723,7 +3725,6 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "                            uint32_t where);\n"
         "bool kest_elem_count(KestRuntime *runtime, KestValue handle,\n"
         "                     uint32_t where, int64_t *into);\n"
-        "bool kest_ledger(KestRuntime *runtime, KestLedger *into);\n"
         "bool kest_native_crowded(KestRuntime *runtime, uint32_t which,\n"
         "                         uint32_t where, bool deep);\n"
         "bool kest_store_new(KestRuntime *runtime, uint16_t layout,\n"

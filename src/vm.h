@@ -285,12 +285,6 @@ bool kest_region_close(KestRuntime *runtime, int64_t was, uint32_t where);
 bool kest_run_at(KestRuntime *runtime, int64_t index, uint32_t count,
                  uint32_t where);
 
-// The ledger of a machine, read once by a body the host's compiler compiled
-// that makes calls: what that body then writes for each call is what
-// `kest_native_room` writes, and the two are the same sequence because one of
-// them is the other written out. False for a machine with no program.
-bool kest_ledger(KestRuntime *runtime, KestLedger *into);
-
 // And what a call says when there is no room for it: too deep, or past the
 // end of the slots. Answers false, so a body can give back what it gives
 // back. `deep` says which of the two it is.
