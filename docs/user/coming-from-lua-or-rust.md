@@ -48,7 +48,7 @@ fn main() -> i32 {
 
 **No closures.** A function value names a function, and what a closure would capture is passed as an argument. For a body written at the call site, use a [block](functions.md#blocks): `xs.countWhere(|x| x > floor)` reads `floor` where it is written.
 
-**No exceptions, no `Result`, no `?` operator.** A function that can fail answers `T?`, `bool` or an enum of its own. See [Failures](failures.md).
+**No exceptions and no `Result`.** A function that can fail answers `T?`, `bool` or an enum of its own, and `try` in front of the answer passes a failure on to the caller, as Rust's `?` does, written first and only as a statement, a `let`'s value or a `return`'s. See [Failures](failures.md).
 
 **No lifetimes, no borrow checker, no `unsafe`.** Memory is collected. Entities that point at each other live in a `store<T>` and hold `ref<T>`s, which go stale safely when what they named is removed. See [Data](data.md#stores-and-references).
 

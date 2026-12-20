@@ -119,7 +119,7 @@
       "patterns": [
         {
           "name": "keyword.control.kest",
-          "match": "\\b(break|continue|else|for|if|in|match|return|while|defer)\\b"
+          "match": "\\b(break|continue|else|for|if|in|match|return|while|defer|try)\\b"
         },
         {
           "name": "keyword.declaration.kest",

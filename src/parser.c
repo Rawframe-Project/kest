@@ -1529,6 +1529,24 @@ static KestExpr *parse_unary(Parser *parser) {
         expr->unary.operand = operand;
         return expr;
     }
+    // `try e` binds as a sign does, so `try f() + 1` adds to what was opened,
+    // and is read here rather than as a statement because what it opens is a
+    // value the rest of the expression goes on with.
+    if (check(parser, KEST_TOK_TRY)) {
+        KestToken word = advance(parser);
+        KestExpr *operand = parse_unary(parser);
+        if (operand == NULL) {
+            return NULL;
+        }
+        KestExpr *expr = new_expr(parser, KEST_EXPR_TRY,
+                                  span_between(word.span, operand->span));
+        if (expr == NULL) {
+            return NULL;
+        }
+        expr->unary.op = word.kind;
+        expr->unary.operand = operand;
+        return expr;
+    }
     return parse_postfix(parser);
 }
 
@@ -2431,6 +2449,13 @@ static KestDecl *parse_declaration(Parser *parser) {
             if (variant == NULL) {
                 parser->out_of_memory = true;
                 return NULL;
+            }
+            // `ok` is a word only in front of a case's name, so a case may
+            // still be called `ok`.
+            if (is_word(parser, 0, "ok") &&
+                peek_at(parser, 1).kind == KEST_TOK_IDENT) {
+                advance(parser);
+                variant->ok = true;
             }
             variant->name = current_span(parser);
             if (!expect(parser, KEST_TOK_IDENT)) {

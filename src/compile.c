@@ -199,6 +199,9 @@ typedef struct {
     uint16_t resume_slot;
     uint16_t resume_size;
     const KestType *resume_type;
+    // What the body being compiled gives back, which a `try` that leaves
+    // makes one of.
+    const KestType *gives;
     uint16_t resume_tag_slot;
     uint32_t resume_jumps[MOST_WAITS + 1];
 } Compiler;
@@ -3550,6 +3553,252 @@ static void compile_call(Compiler *compiler, const KestExpr *expr) {
                result_slots);
 }
 
+// An optional is what it holds with a tag after it, so the missing case is
+// that many slots of nothing and a tag that says so.
+static void push_none(Compiler *compiler, const KestType *type, KestSpan span) {
+    uint16_t size = value_slots(type);
+    KestValue zero = {0};
+    for (uint16_t i = 1; i < size; i++) {
+        emit_constant(compiler, zero, KEST_CONST_INT, whole_type(compiler),
+                      span);
+    }
+    stack_push(compiler, 1);
+    ir_emit(compiler, KEST_IR_FALSE, type, 0, type, 1, span);
+    if (size != 1) {
+        ir_emit(compiler, KEST_IR_MAKE, type, size, type, size, span);
+    }
+}
+
+// What `return` does once its answer, of `type` or none when NULL, is on
+// the stack. `try` leaves through here too.
+static void give_back(Compiler *compiler, const KestType *type, KestSpan span) {
+    uint16_t size = type == NULL ? 0 : value_slots(type);
+    // Inside a function written into where it was called, `return` is the
+    // end of that function: the answer goes where the call reads it, what the
+    // function opened is closed, and the rest of it is jumped over.
+    Expanding *here = compiler->expanding;
+    if (here != NULL && compiler->local_count >= here->base &&
+        compiler->visible_floor == here->base) {
+        if (type != NULL) {
+            if (here->result_size > 0) {
+                stack_pop(compiler, here->result_size);
+                store_slots(compiler, here->result_slot, here->result_size,
+                            here->result, span);
+            } else if (size > 0) {
+                stack_pop(compiler, size);
+                ir_emit(compiler, KEST_IR_DROP, type, 1, NULL, 0, span);
+            }
+        }
+        run_deferred(compiler, here->deferred, span);
+        close_regions(compiler, here->regions, true, span);
+        if (here->return_count == MAX_BREAKS) {
+            refuse_limit(compiler, span,
+                         "a function that takes a block returns in at most %d "
+                         "places",
+                         MAX_BREAKS);
+            return;
+        }
+        here->returns[here->return_count++] = ir_go(compiler, span);
+        return;
+    }
+    // The answer is worked out first and then everything outstanding is
+    // run, so what a deferred call sees is what the function decided -- and
+    // it works itself out above that answer, which is still on the stack for
+    // the `return` to take. Counted the other way round, a body that defers
+    // asked for its answer's width less room than it uses.
+    run_deferred(compiler, 0, span);
+    close_regions(compiler, 0, true, span);
+    // And held to what it ensures, after everything it deferred: what the
+    // caller is handed is what the body is in once it has gone.
+    if (compiler->ensured != NULL) {
+        hold_ensures(compiler, compiler->ensured, type, size, span);
+    }
+    stack_pop(compiler, size);
+    uint32_t at =
+        ir_emit(compiler, KEST_IR_GIVE, type, size > 0 ? 1 : 0, NULL, 0, span);
+    ir_carries(compiler, at, size, 0, 0);
+}
+
+// The tag of the value in `slot` against one case, asked: the branch is taken
+// when it is that case or, with `when` false, when it is not.
+static uint32_t ask_case(Compiler *compiler, uint16_t slot, uint32_t which,
+                         bool when, KestSpan span) {
+    stack_push(compiler, 1);
+    load_slots(compiler, slot, 1, whole_type(compiler), span);
+    KestValue tag = {0};
+    tag.integer = (int64_t)which;
+    emit_constant(compiler, tag, KEST_CONST_INT, whole_type(compiler), span);
+    stack_pop(compiler, 1);
+    ir_emit(compiler, KEST_IR_EQ, whole_type(compiler), 2, truth_type(compiler),
+            1, span);
+    stack_pop(compiler, 1);
+    return ir_ask(compiler, when, span);
+}
+
+// `try` on a `failure` enum, whose value is on the stack. The `ok` case's one
+// value goes on; any other leaves. Given back as the same type it is the value
+// as it is. Given back as another copy of the shape it is built again, a case
+// at a time, the way a case is built where it is written: what a failure
+// carries is not one of the shape's types, so it is the same in both copies,
+// and only the room the `ok` case needs differs.
+static void try_failure(Compiler *compiler, const KestExpr *expr,
+                        const KestType *made, const KestType *gives) {
+    uint32_t ok = made->case_count;
+    for (uint32_t c = 0; c < made->case_count; c++) {
+        if (made->cases[c].ok) {
+            ok = c;
+        }
+    }
+    if (ok == made->case_count || made->cases[ok].payload_count != 1 ||
+        gives->tag != KEST_T_ENUM || gives->case_count != made->case_count) {
+        fault(compiler, expr->span, "`try` on an enum with no `ok` case");
+        return;
+    }
+    // Kept for the rest of the body rather than given back after the value
+    // is read out: what a case carries is known by the tag beside it, and a
+    // name put where the tag was reads as any of the cases.
+    uint16_t held = reserve_slot(compiler, made->slots);
+    stack_pop(compiler, made->slots);
+    store_slots(compiler, held, made->slots, made, expr->span);
+    // The `ok` case falls through and the failures are where the branch
+    // goes, the way a `match` is laid out: a branch taken when the tag is
+    // not the case is the one the verifier reads the case off.
+    uint32_t failed = ask_case(compiler, held, ok, false, expr->span);
+    const KestType *value = made->cases[ok].payload[0];
+    uint16_t wide = value_slots(value);
+    stack_push(compiler, wide);
+    load_slots(compiler, (uint16_t)(held + made->cases[ok].offsets[0]), wide,
+               value, expr->span);
+    KestIrRef opened = ir_top(compiler, 0);
+    uint32_t depth = compiler->stack_depth;
+    uint32_t values = compiler->value_count;
+    uint32_t done = ir_go(compiler, expr->span);
+    ir_lands(compiler, failed);
+    stack_pop(compiler, wide);
+    compiler->value_count = values - 1;
+    if (kest_type_equal(made, gives)) {
+        stack_push(compiler, made->slots);
+        load_slots(compiler, held, made->slots, made, expr->span);
+        give_back(compiler, gives, expr->span);
+    } else {
+        for (uint32_t c = 0; c < made->case_count; c++) {
+            if (c == ok) {
+                continue;
+            }
+            const KestVariantType *from = &made->cases[c];
+            const KestVariantType *to = &gives->cases[c];
+            // The last failure is the one left once the others were asked.
+            bool last = true;
+            for (uint32_t later = c + 1; later < made->case_count; later++) {
+                last = last && later == ok;
+            }
+            uint32_t other = 0;
+            if (!last) {
+                other = ask_case(compiler, held, c, false, expr->span);
+            }
+            uint16_t carried = 0;
+            for (uint32_t p = 0; p < from->payload_count; p++) {
+                uint16_t piece = value_slots(from->payload[p]);
+                stack_push(compiler, piece);
+                load_slots(compiler, (uint16_t)(held + from->offsets[p]), piece,
+                           from->payload[p], expr->span);
+                carried = (uint16_t)(carried + piece);
+            }
+            uint16_t slack = (uint16_t)(gives->slots - 1 - carried);
+            KestValue zero = {0};
+            for (uint16_t i = 0; i < slack; i++) {
+                emit_constant(compiler, zero, KEST_CONST_INT,
+                              whole_type(compiler), expr->span);
+            }
+            KestValue tag = {0};
+            tag.integer = (int64_t)c;
+            emit_constant(compiler, tag, KEST_CONST_INT, whole_type(compiler),
+                          expr->span);
+            stack_pop(compiler, (uint32_t)(carried + slack + 1));
+            stack_push(compiler, gives->slots);
+            ir_emit(compiler, KEST_IR_MAKE, gives,
+                    (uint16_t)(to->payload_count + slack + 1), gives,
+                    gives->slots, expr->span);
+            uint32_t turned = ir_emit(compiler, KEST_IR_TURN, gives, 1, gives,
+                                      gives->slots, expr->span);
+            ir_carries(compiler, turned, gives->slots, 0, 0);
+            give_back(compiler, gives, expr->span);
+            if (!last) {
+                ir_lands(compiler, other);
+            }
+        }
+    }
+    ir_lands(compiler, done);
+    compiler->stack_depth = depth;
+    compiler->value_count = values - 1;
+    ir_leaves(compiler, opened);
+}
+
+// `try e`. The checker lets it stand only as the whole of what a statement
+// works out, so nothing is under it here that the way out would have to
+// carry. The way on is the branch: the failure falls through to a `return`
+// of the function's own, and that is what a reader of the body would have
+// written by hand.
+static void compile_try(Compiler *compiler, const KestExpr *expr) {
+    const KestExpr *operand = expr->unary.operand;
+    const KestType *made = operand->type;
+    compile_expr(compiler, operand);
+    if (made == NULL) {
+        return;
+    }
+    // The function a `return` written here would leave, which inside one
+    // written into where it was called is that one.
+    const KestType *gives = compiler->gives;
+    Expanding *here = compiler->expanding;
+    if (here != NULL && compiler->local_count >= here->base &&
+        compiler->visible_floor == here->base) {
+        gives = here->result;
+    }
+    if (gives == NULL) {
+        fault(compiler, expr->span, "`try` in a body that gives nothing back");
+        return;
+    }
+    uint32_t depth = compiler->stack_depth;
+    uint32_t values = compiler->value_count;
+    if (made->tag == KEST_T_OPTIONAL) {
+        // What the optional holds stays on the stack either way; the tag is
+        // what is asked.
+        uint16_t held = (uint16_t)(value_slots(made) - 1);
+        stack_pop(compiler, 1);
+        uint32_t has =
+            ir_ask_leaving(compiler, true, made->element, held, expr->span);
+        KestIrRef bound = held > 0 ? ir_top(compiler, 0) : KEST_IR_NONE;
+        uint32_t holding = compiler->stack_depth;
+        if (held > 0) {
+            stack_pop(compiler, held);
+            ir_emit(compiler, KEST_IR_DROP, NULL, 1, NULL, 0, expr->span);
+        }
+        push_none(compiler, gives, expr->span);
+        give_back(compiler, gives, expr->span);
+        ir_lands(compiler, has);
+        compiler->stack_depth = holding;
+        compiler->value_count = values - 1;
+        if (held > 0) {
+            ir_leaves(compiler, bound);
+        }
+        return;
+    }
+    if (made->tag == KEST_T_ENUM) {
+        try_failure(compiler, expr, made, gives);
+        return;
+    }
+    // A `bool` saying whether a call worked, in a function whose own `bool`
+    // says that: `false` is handed on as it is.
+    stack_pop(compiler, 1);
+    uint32_t worked = ir_ask(compiler, true, expr->span);
+    stack_push(compiler, 1);
+    ir_emit(compiler, KEST_IR_FALSE, gives, 0, gives, 1, expr->span);
+    give_back(compiler, gives, expr->span);
+    ir_lands(compiler, worked);
+    compiler->stack_depth = depth - 1;
+    compiler->value_count = values - 1;
+}
+
 static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
     switch (expr->kind) {
     // Compiled where the function it is handed to calls it, and nowhere
@@ -3604,24 +3853,12 @@ static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
                 expr->type, 0, expr->type, 1, expr->span);
         break;
 
-    case KEST_EXPR_NONE: {
-        // An optional is what it holds with a tag after it, so the missing
-        // case is that many slots of nothing and a tag that says so.
-        uint16_t size = value_slots(expr->type);
-        KestValue zero = {0};
-        for (uint16_t i = 1; i < size; i++) {
-            emit_constant(compiler, zero, KEST_CONST_INT, whole_type(compiler),
-                          expr->span);
-        }
-        stack_push(compiler, 1);
-        ir_emit(compiler, KEST_IR_FALSE, expr->type, 0, expr->type, 1,
-                expr->span);
-        if (size != 1) {
-            ir_emit(compiler, KEST_IR_MAKE, expr->type, size, expr->type, size,
-                    expr->span);
-        }
+    case KEST_EXPR_NONE:
+        push_none(compiler, expr->type, expr->span);
         break;
-    }
+    case KEST_EXPR_TRY:
+        compile_try(compiler, expr);
+        break;
     case KEST_EXPR_NAME: {
         Local *local = find_local(compiler, expr->span);
         if (local == NULL) {
@@ -6054,66 +6291,13 @@ static void compile_stmt_kind(Compiler *compiler, const KestStmt *stmt) {
         break;
     }
 
-    case KEST_STMT_RETURN: {
-        uint16_t size = 0;
-        // Inside a function written into where it was called, `return` is
-        // the end of that function: the answer goes where the call reads it,
-        // what the function opened is closed, and the rest of it is jumped
-        // over.
-        Expanding *here = compiler->expanding;
-        if (here != NULL && compiler->local_count >= here->base &&
-            compiler->visible_floor == here->base) {
-            if (stmt->result != NULL) {
-                compile_expr(compiler, stmt->result);
-                size = value_slots(stmt->result->type);
-                if (here->result_size > 0) {
-                    stack_pop(compiler, here->result_size);
-                    store_slots(compiler, here->result_slot, here->result_size,
-                                here->result, stmt->span);
-                } else if (size > 0) {
-                    stack_pop(compiler, size);
-                    ir_emit(compiler, KEST_IR_DROP, stmt->result->type, 1, NULL,
-                            0, stmt->span);
-                }
-            }
-            run_deferred(compiler, here->deferred, stmt->span);
-            close_regions(compiler, here->regions, true, stmt->span);
-            if (here->return_count == MAX_BREAKS) {
-                refuse_limit(
-                    compiler, stmt->span,
-                    "a function that takes a block returns in at most %d "
-                    "places",
-                    MAX_BREAKS);
-                break;
-            }
-            here->returns[here->return_count++] = ir_go(compiler, stmt->span);
-            break;
-        }
+    case KEST_STMT_RETURN:
         if (stmt->result != NULL) {
             compile_expr(compiler, stmt->result);
-            size = value_slots(stmt->result->type);
         }
-        // The answer is worked out first and then everything outstanding is
-        // run, so what a deferred call sees is what the function decided --
-        // and it works itself out above that answer, which is still on the
-        // stack for the `return` to take. Counted the other way round, a body
-        // that defers asked for its answer's width less room than it uses.
-        run_deferred(compiler, 0, stmt->span);
-        close_regions(compiler, 0, true, stmt->span);
-        // And held to what it ensures, after everything it deferred: what
-        // the caller is handed is what the body is in once it has gone.
-        if (compiler->ensured != NULL) {
-            hold_ensures(compiler, compiler->ensured,
-                         stmt->result == NULL ? NULL : stmt->result->type, size,
-                         stmt->span);
-        }
-        stack_pop(compiler, size);
-        uint32_t at = ir_emit(compiler, KEST_IR_GIVE,
-                              stmt->result == NULL ? NULL : stmt->result->type,
-                              size > 0 ? 1 : 0, NULL, 0, stmt->span);
-        ir_carries(compiler, at, size, 0, 0);
+        give_back(compiler, stmt->result == NULL ? NULL : stmt->result->type,
+                  stmt->span);
         break;
-    }
 
     case KEST_STMT_WAIT: {
         // Where it is waiting written into what it resumes from, that given
@@ -6328,6 +6512,7 @@ static bool open_body(Compiler *compiler, KestChunk *chunk, uint32_t function,
     body->deterministic = chunk->deterministic;
     compiler->body = body;
     compiler->compiling = chunk;
+    compiler->gives = signature == NULL ? NULL : signature->result;
     // The stack of values this walk keeps is in the bodies' arena too, so a
     // body that has been let go takes it with it: what is left over from the
     // last one is a pointer into memory that has been handed back.

@@ -542,6 +542,11 @@ fn nearest(steps: [i32], want: i32) -> i32? {
     return none
 }
 
+fn halved(steps: [i32], want: i32) -> i32? {
+    let found = try nearest(steps, want)
+    return found / 2
+}
+
 // An `if` and a `match` that give a value, written where something follows
 // them. The arm takes as much as it can, so the brackets are part of what the
 // program means: without them `(if c -> a else -> b) - 2` is an `else` arm of
@@ -591,6 +596,9 @@ fn main() -> i32 {
     let said = "a line"
     if let found = nearest(array(), 1) {
         return found
+    }
+    if let half = halved(array(), 1) {
+        return half
     }
     if hurt(moving) {
         return 1

@@ -234,7 +234,8 @@ For an expected failure, a function answers with a value instead. [Failures](fai
 ```
 break   const   continue  defer   else    enum    extern
 false   fn      for       if      import  in      let
-match   module  none      return  struct  true    while
+match   module  none      return  struct  true    try
+while
 ```
 
-`flags`, `scratch`, `own`, `compares`, `orders`, `resumes`, `wait`, `block`, `failure` and `fails` mean something only where they stand (a declaration, a block, a field, a type parameter, a signature) and are ordinary names everywhere else. `type` is not reserved.
+`flags`, `scratch`, `own`, `compares`, `orders`, `resumes`, `wait`, `block`, `failure`, `fails` and `ok` mean something only where they stand (a declaration, a block, a field, a type parameter, a signature) and are ordinary names everywhere else. `type` is not reserved.

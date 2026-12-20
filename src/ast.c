@@ -170,6 +170,7 @@ static void print_expr(const KestExpr *expr, const KestSource *source,
         fputc(')', out);
         break;
     case KEST_EXPR_UNARY:
+    case KEST_EXPR_TRY:
         fputc('(', out);
         print_op(expr->unary.op, out);
         fputc(' ', out);

@@ -112,6 +112,11 @@ typedef struct {
     uint32_t *waited;
     uint32_t waits;
     uint32_t scratch_depth;
+    // The one expression a `try` may be written as here: the whole of what a
+    // statement works out. Anywhere inside one, something else is half worked
+    // out beneath it, and a function written into where it is called has no
+    // way to leave with that still there.
+    const KestExpr *may_try;
 } Checker;
 
 static KestType *check_expr(Checker *checker, KestExpr *expr,
@@ -529,19 +534,31 @@ static bool let_discards(Checker *checker, const KestStmt *stmt) {
            span_text(checker, stmt->let.name)[0] == '_';
 }
 
-// A call whose answer says whether it worked, written as a statement on its
-// own, which is the commonest way a failure goes unseen: an optional, an enum
+// Whether this is a call whose `bool` says whether it worked: one to `fit`,
+// or to a function marked `fails`.
+static bool says_it_worked(const KestExpr *value) {
+    if (value == NULL || value->kind != KEST_EXPR_CALL) {
+        return false;
+    }
+    const KestType *callee = value->call.callee->type;
+    return value->fails ||
+           (callee != NULL && callee->tag == KEST_T_FN && callee->fails);
+}
+
+// An answer that says whether it worked, written as a statement on its own,
+// which is the commonest way a failure goes unseen: an optional, an enum
 // marked `failure`, or a `bool` from a function marked `fails` or from `fit`.
+// Asked of the answer's type and not of what wrote it: a `try` opens one
+// answer and may give another, `try found(n)` on an `i32??` an `i32?`.
 // Only those, because most of what a call gives back is a thing worth
 // ignoring and a plain `bool` is mostly an answer to a question. Refused
 // rather than warned about, because a warning is what a failure going unseen
 // already looked like.
 static void dropped_failure(Checker *checker, const KestExpr *value,
                             const KestType *made) {
-    if (value == NULL || value->kind != KEST_EXPR_CALL || is_error(made)) {
+    if (value == NULL || is_error(made)) {
         return;
     }
-    const KestType *callee = value->call.callee->type;
     if (made->tag == KEST_T_OPTIONAL) {
         report(checker, value->span, "K0370",
                "this gives back `%s` and nothing looks at whether it is "
@@ -556,9 +573,7 @@ static void dropped_failure(Checker *checker, const KestExpr *value,
                type_name(checker, made));
         suggest(checker, "look with `match`, or write `let _ = ` in front to "
                          "drop it on purpose");
-    } else if (made->tag == KEST_T_BOOL &&
-               (value->fails || (callee != NULL && callee->tag == KEST_T_FN &&
-                                 callee->fails))) {
+    } else if (made->tag == KEST_T_BOOL && says_it_worked(value)) {
         report(checker, value->span, "K0370",
                "this gives back whether it worked, and nothing looks at it");
         suggest(checker, "look with `if`, or write `let _ = ` in front to "
@@ -5061,9 +5076,105 @@ static int64_t byte_of(Checker *checker, KestSpan span) {
     return (unsigned char)inside[0];
 }
 
+// The case of a `failure` enum that says it worked, or NULL.
+static const KestVariantType *ok_case(const KestType *choice) {
+    for (uint32_t c = 0; c < choice->case_count; c++) {
+        if (choice->cases[c].ok) {
+            return &choice->cases[c];
+        }
+    }
+    return NULL;
+}
+
+// `try e`: what `e` holds when it worked, and the function left with the
+// failure when it did not. Which failure it leaves with is the function's
+// own shape, so the shape is checked here rather than where it returns.
+static KestType *check_try(Checker *checker, KestExpr *expr) {
+    bool placed = checker->may_try == expr;
+    KestExpr *operand = expr->unary.operand;
+    // `try try e` opens twice, and is still nothing but what the statement
+    // works out.
+    checker->may_try = placed ? operand : NULL;
+    // Nothing is wanted of it: a `T` where a `T?` is wanted becomes one, and
+    // `try` would then open a value that was never missing.
+    KestType *made = check_expr(checker, operand, NULL);
+    checker->may_try = NULL;
+    if (is_error(made)) {
+        return error_type(checker);
+    }
+    if (checker->in_a_block) {
+        report(checker, expr->span, "K0367",
+               "a block runs inside the function it is handed to, so `try` "
+               "has nowhere to return to");
+        suggest(checker, "look with `if let` or `if` inside the block");
+        return error_type(checker);
+    }
+    if (!placed) {
+        report(checker, expr->span, "K0372",
+               "`try` is written as the whole of a statement, a `let`'s value "
+               "or a `return`'s, and here something else is worked out "
+               "around it");
+        suggest(checker, "write `let x = try ...` on a line of its own, and "
+                         "use `x` here");
+    }
+    const KestType *gives = checker->result;
+    if (made->tag == KEST_T_OPTIONAL) {
+        if (gives == NULL || gives->tag != KEST_T_OPTIONAL) {
+            report(checker, expr->span, "K0373",
+                   "`try` on `%s` gives back `none` when there is none, and "
+                   "this function gives back `%s`",
+                   type_name(checker, made),
+                   gives == NULL ? "nothing" : type_name(checker, gives));
+            suggest(checker, "look with `if let`, or give back an optional");
+            return error_type(checker);
+        }
+        return made->element;
+    }
+    if (made->tag == KEST_T_ENUM && made->failure) {
+        const KestVariantType *ok = ok_case(made);
+        // Refused where the enum was declared.
+        if (ok == NULL || ok->payload_count != 1) {
+            return error_type(checker);
+        }
+        bool same = gives != NULL && gives->tag == KEST_T_ENUM &&
+                    (kest_type_equal(gives, made) ||
+                     (made->shape != NULL && gives->shape == made->shape));
+        if (!same) {
+            report(checker, expr->span, "K0373",
+                   "`try` on `%s` hands its failure to the caller as it is, "
+                   "and this function gives back `%s`",
+                   type_name(checker, made),
+                   gives == NULL ? "nothing" : type_name(checker, gives));
+            suggest(checker, "look with `match`, or give back the same enum");
+            return error_type(checker);
+        }
+        return ok->payload[0];
+    }
+    if (made->tag == KEST_T_BOOL && says_it_worked(operand)) {
+        const KestDecl *function = checker->function;
+        if (function == NULL || function->kind != KEST_DECL_FN ||
+            !function->function.fails) {
+            report(checker, expr->span, "K0373",
+                   "`try` on whether a call worked gives back `false` when "
+                   "it did not, and this function is not marked `fails`");
+            suggest(checker, "look with `if`, or give back `bool fails`");
+            return error_type(checker);
+        }
+        return builtin(checker, "void");
+    }
+    report(checker, expr->span, "K0373",
+           "`try` opens an optional, an enum marked `failure`, or the `bool` "
+           "of a call marked `fails`, and this is `%s`",
+           type_name(checker, made));
+    suggest(checker, "an answer that says whether it worked is one of those");
+    return error_type(checker);
+}
+
 static KestType *check_expr_kind(Checker *checker, KestExpr *expr,
                                  const KestType *expected) {
     switch (expr->kind) {
+    case KEST_EXPR_TRY:
+        return check_try(checker, expr);
     // A block is handed to what takes one, which checks it there; anywhere
     // else it is a value, which it is not.
     case KEST_EXPR_BLOCK:
@@ -5623,6 +5734,7 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
             declared = kest_resolve_type_ref(checker->program, stmt->let.type);
         }
         uint32_t said = checker->program->diags->count;
+        checker->may_try = stmt->let.value;
         KestType *value = check_expr(checker, stmt->let.value, declared);
         if (declared != NULL && !kest_type_equal(value, declared)) {
             expected_but(checker, stmt->let.value->span, declared, value,
@@ -5803,8 +5915,11 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
         // and leaves it lying there, which is `a == b` written where `a = b`
         // was meant, and every other slip of that shape.
         const KestExpr *value = stmt->value;
+        // A `try` does: it may leave, and what it opened is dropped the way a
+        // call's answer is.
         bool does_something =
             value == NULL || value->kind == KEST_EXPR_CALL ||
+            value->kind == KEST_EXPR_TRY ||
             (value->kind == KEST_EXPR_MATCH && !value->choose->gives) ||
             (value->kind == KEST_EXPR_IF && value->branch != NULL &&
              !value->branch->gives);
@@ -5814,19 +5929,25 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
         // than against nothing: `none` has a type there, and a reader who
         // forgot the word is not also told that the value they meant to give
         // back is not a value at all.
+        if (stmt->kind == KEST_STMT_EXPR) {
+            checker->may_try = stmt->value;
+        }
         KestType *made = check_expr(
             checker, stmt->value,
             !does_something && stmt->kind == KEST_STMT_EXPR ? checker->result
                                                             : NULL);
-        if (!does_something && !is_error(made) &&
-            (made == NULL || made->tag != KEST_T_VOID) && !stmt->passed_over) {
+        bool idle = !does_something && !is_error(made) &&
+                    (made == NULL || made->tag != KEST_T_VOID) &&
+                    !stmt->passed_over;
+        if (idle) {
             report(checker, stmt->span, "K0345",
                    "this works out a value and nothing takes it");
             kest_diags_suggest(checker->program->diags,
                                "give it a name with `let`, return it, or "
                                "write the call that does something");
         }
-        if (stmt->kind == KEST_STMT_EXPR && !stmt->passed_over) {
+        // Said once: a value nothing takes is that already.
+        if (!idle && stmt->kind == KEST_STMT_EXPR && !stmt->passed_over) {
             dropped_failure(checker, stmt->value, made);
         }
         break;
@@ -6007,6 +6128,7 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
             }
             break;
         }
+        checker->may_try = stmt->result;
         KestType *value = check_expr(checker, stmt->result, want);
         if (want != NULL && want->tag == KEST_T_VOID) {
             report(checker, stmt->result->span, "K0310",
@@ -6120,6 +6242,7 @@ static bool expr_leaves(const KestExpr *expr) {
     case KEST_EXPR_BLOCK:
         return false;
     case KEST_EXPR_UNARY:
+    case KEST_EXPR_TRY:
         return expr_leaves(expr->unary.operand);
     case KEST_EXPR_BINARY:
         return expr_leaves(expr->binary.left) ||

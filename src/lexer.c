@@ -33,24 +33,25 @@ static const Keyword KEYWORDS[] = {
     {"return", KEST_TOK_RETURN},
     {"struct", KEST_TOK_STRUCT},
     {"true", KEST_TOK_TRUE},
+    {"try", KEST_TOK_TRY},
     {"while", KEST_TOK_WHILE},
 };
 
 static const char *const TOKEN_NAMES[] = {
-    "end of file", "end of line",   "identifier", "integer",  "float",
-    "string",      "byte",          "`break`",    "`const`",  "`continue`",
-    "`defer`",     "`else`",        "`enum`",     "`extern`", "`false`",
-    "`fn`",        "`for`",         "`if`",       "`import`", "`in`",
-    "`let`",       "`match`",       "`module`",   "`none`",   "`return`",
-    "`struct`",    "`true`",        "`while`",    "`(`",      "`)`",
-    "`{`",         "`}`",           "`[`",        "`]`",      "`,`",
-    "`;`",         "`.`",           "`..`",       "`:`",      "`?`",
-    "`->`",        "`=`",           "`==`",       "`!=`",     "`<`",
-    "`<=`",        "`>`",           "`>=`",       "`+`",      "`-`",
-    "`*`",         "`/`",           "`%`",        "`!`",      "`&&`",
-    "`||`",        "`&`",           "`|`",        "`^`",      "`~`",
-    "`<<`",        "`>>`",          "`+=`",       "`-=`",     "`*=`",
-    "`/=`",        "invalid token",
+    "end of file", "end of line", "identifier",    "integer",  "float",
+    "string",      "byte",        "`break`",       "`const`",  "`continue`",
+    "`defer`",     "`else`",      "`enum`",        "`extern`", "`false`",
+    "`fn`",        "`for`",       "`if`",          "`import`", "`in`",
+    "`let`",       "`match`",     "`module`",      "`none`",   "`return`",
+    "`struct`",    "`true`",      "`try`",         "`while`",  "`(`",
+    "`)`",         "`{`",         "`}`",           "`[`",      "`]`",
+    "`,`",         "`;`",         "`.`",           "`..`",     "`:`",
+    "`?`",         "`->`",        "`=`",           "`==`",     "`!=`",
+    "`<`",         "`<=`",        "`>`",           "`>=`",     "`+`",
+    "`-`",         "`*`",         "`/`",           "`%`",      "`!`",
+    "`&&`",        "`||`",        "`&`",           "`|`",      "`^`",
+    "`~`",         "`<<`",        "`>>`",          "`+=`",     "`-=`",
+    "`*=`",        "`/=`",        "invalid token",
 };
 
 // What an escape is written as and what it stands for. One list: what a piece
@@ -548,6 +549,7 @@ bool kest_lexer_ends_statement(KestTokenKind kind) {
     case KEST_TOK_MATCH:
     case KEST_TOK_MODULE:
     case KEST_TOK_STRUCT:
+    case KEST_TOK_TRY:
     case KEST_TOK_WHILE:
     case KEST_TOK_LPAREN:
     case KEST_TOK_LBRACE:

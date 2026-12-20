@@ -2811,6 +2811,7 @@ KestType *kest_struct_of(KestProgram *program, KestType *shape, KestType **args,
             uint32_t held = shape->cases[c].payload_count;
             cases[c].name = shape->cases[c].name;
             cases[c].span = shape->cases[c].span;
+            cases[c].ok = shape->cases[c].ok;
             cases[c].payload_count = held;
             cases[c].payload = KEST_ARENA_ARRAY(program->arena, KestType *,
                                                 held == 0 ? 1 : held);
@@ -4411,6 +4412,71 @@ static bool resolve_flags_cases(KestProgram *program, const KestUnit *unit) {
     return true;
 }
 
+// A `failure` enum has one case marked `ok`, carrying the one thing that
+// worked, which `try` opens. Every other case is a failure, which `try` hands
+// to the caller as it is, into the copy of the shape the caller gives back:
+// so what a failure carries cannot be one of the shape's own types, or it
+// would have to become another type on the way. An enum not marked `failure`
+// has no `ok` case, since nothing opens it.
+static void held_to_failure(KestProgram *program, const KestType *type,
+                            const char *name) {
+    KestDiags *diags = program->diags;
+    const KestVariantType *ok = NULL;
+    for (uint32_t c = 0; c < type->case_count; c++) {
+        const KestVariantType *one = &type->cases[c];
+        if (one->ok && !type->failure) {
+            kest_diags_add(diags, KEST_SEVERITY_ERROR, "K0374", one->span,
+                           "`ok` marks the case of a `failure` enum that "
+                           "says it worked, and `%s` is not one",
+                           name);
+            kest_diags_suggest(diags, "write `failure` after the enum's name, "
+                                      "or leave `ok` off");
+            continue;
+        }
+        if (!type->failure) {
+            continue;
+        }
+        if (one->ok) {
+            if (ok != NULL) {
+                kest_diags_add(diags, KEST_SEVERITY_ERROR, "K0374", one->span,
+                               "`%s` has a second case marked `ok`", name);
+                kest_diags_note(diags, NULL, ok->span, "the first one");
+                continue;
+            }
+            ok = one;
+            if (one->payload_count != 1) {
+                kest_diags_add(diags, KEST_SEVERITY_ERROR, "K0374", one->span,
+                               "the `ok` case carries the one thing that "
+                               "worked, and `%s` carries %u",
+                               one->name, one->payload_count);
+                kest_diags_suggest(diags,
+                                   "carry a struct that holds them, or `bool` "
+                                   "when nothing was made");
+            }
+            continue;
+        }
+        for (uint32_t p = 0; p < one->payload_count; p++) {
+            if (kest_mentions_name(one->payload[p])) {
+                kest_diags_add(diags, KEST_SEVERITY_ERROR, "K0374", one->span,
+                               "`try` hands `%s` to the caller as it is, so "
+                               "what it carries cannot be one of `%s`'s own "
+                               "types",
+                               one->name, name);
+                kest_diags_suggest(diags, "carry a type that does not depend "
+                                          "on what the enum was made with");
+                break;
+            }
+        }
+    }
+    if (type->failure && ok == NULL) {
+        kest_diags_add(diags, KEST_SEVERITY_ERROR, "K0374", type->span,
+                       "`%s` is marked `failure` and no case is marked `ok`",
+                       name);
+        kest_diags_suggest(diags, "write `ok` in front of the case that says "
+                                  "it worked: `ok Done(T)`");
+    }
+}
+
 static bool resolve_enum_cases(KestProgram *program, const KestUnit *unit) {
     for (uint32_t i = 0; i < unit->count; i++) {
         const KestDecl *decl = unit->items[i];
@@ -4487,6 +4553,7 @@ static bool resolve_enum_cases(KestProgram *program, const KestUnit *unit) {
             uint32_t held = written->payload_count;
             cases[used].name = case_name;
             cases[used].span = written->name;
+            cases[used].ok = written->ok;
             cases[used].payload_count = held;
             cases[used].payload = KEST_ARENA_ARRAY(program->arena, KestType *,
                                                    held == 0 ? 1 : held);
@@ -4506,6 +4573,7 @@ static bool resolve_enum_cases(KestProgram *program, const KestUnit *unit) {
         }
         type->cases = cases;
         type->case_count = used;
+        held_to_failure(program, type, name);
         kest_unbind_types(program);
     }
     return true;
@@ -5696,7 +5764,8 @@ bool kest_program_dump(const KestProgram *program, KestArena *arena,
                     type->slots == 1 ? "" : "s", type->byte_size,
                     type->byte_size == 1 ? "" : "s", type->byte_align);
             for (uint32_t c = 0; c < type->case_count; c++) {
-                fprintf(out, "  %u %s", c, type->cases[c].name);
+                fprintf(out, "  %u %s%s", c, type->cases[c].ok ? "ok " : "",
+                        type->cases[c].name);
                 for (uint32_t p = 0; p < type->cases[c].payload_count; p++) {
                     fprintf(
                         out, " slot +%u byte +%u %s", type->cases[c].offsets[p],
@@ -6034,8 +6103,9 @@ bool kest_program_dump_json(const KestProgram *program, KestArena *arena,
                 fputs(c == 0 ? "" : ",", out);
                 fputs("{\"name\":", out);
                 kest_json_text(type->cases[c].name, out);
-                fprintf(out, ",\"tag\":%u,\"named\":%s,\"carries\":[", c,
-                        type->cases[c].named ? "true" : "false");
+                fprintf(out, ",\"tag\":%u,\"named\":%s,\"ok\":%s,\"carries\":[",
+                        c, type->cases[c].named ? "true" : "false",
+                        type->cases[c].ok ? "true" : "false");
                 for (uint32_t p = 0; p < type->cases[c].payload_count; p++) {
                     fputs(p == 0 ? "" : ",", out);
                     fputs("{\"type\":", out);
