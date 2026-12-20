@@ -12,12 +12,12 @@ Nothing under `bench/` is part of the gate: a duration is not a pass or a fail. 
 
 | Script | Measures | Writes |
 | --- | --- | --- |
-| `bench/rivals.sh` | nothing: it fetches Luau, Lua 5.4, wasm3 and the WebAssembly toolchain at the releases it pins, checks each against its checksum, builds them under `out/rivals` and writes `out/rivals/env.sh` with the variables below | `out/rivals` |
+| `bench/rivals.sh` | nothing: it fetches Luau, Lua 5.4, LuaJIT, wasm3, daslang and the WebAssembly toolchain at the releases it pins, checks each against its checksum, builds them under `out/rivals` and writes `out/rivals/env.sh` with the variables below | `out/rivals` |
 | `bench/compare.sh` | the five workloads (`control`, `graph`, `kernel`, `rules`, `words`) in every mode of Kest and of each comparator found, by processor time and instructions; wasm3 runs the C++ workload compiled to WebAssembly ahead of time | `results.tsv`, drawn as `chart-interpreters.svg` and `chart-engines.svg` |
 | `bench/run.sh` | four workloads in Kest and the two languages beside it, best of five; the quick comparison while working | standard output |
 | `bench/hosts.sh` | each engine's own C API over the same frame of twenty thousand bodies: a crossing each way, bodies in a 60 fps frame, reload of the Tetris clone, footprint, frame tails under garbage, budget cost, threads | `hosts.tsv`, drawn as `chart-crossing.svg`, `chart-frame.svg`, `chart-footprint.svg`, `chart-tails.svg`, `chart-sandbox.svg`, `chart-threads.svg` |
 | `bench/compile.sh` | source to the first line of `main` for the long program `bench/compile/write.py` writes in every language, and one generic used 3,200 ways | `compile.tsv`, drawn as `chart-compile.svg` |
-| `bench/luau.sh` | Luau's own benchmarks beside the same work written in Kest (`bench/luau/`) | `luau.tsv`, drawn as `chart-luau.svg` |
+| `bench/luau.sh` | Luau's own benchmarks and five of the Benchmarks Game's from Luau's `tests/shootout`, beside the same work written in Kest (`bench/luau/`): Luau's interpreter and native code, Lua 5.4 and LuaJIT where a test runs on them, Kest's machine and its release engine, every engine once a round | `luau.tsv`, drawn as `chart-luau.svg` |
 | `bench/determinism.sh` | one simulation (`bench/determinism/sim`) in every language present, one line per engine and platform | the file `$OUT` names; CI joins them |
 | `bench/families.sh` | where the time goes inside Kest, through `bench/measure`: the micro bodies of `bench/micro.kest`, the reference programs, the boundary and a world under pressure | standard output |
 | `bench/tails.sh` | one program both ways, the machine and the C backend, with the middle, the tails and the worst | standard output |
@@ -26,13 +26,13 @@ Nothing under `bench/` is part of the gate: a duration is not a pass or a fail. 
 
 ## Comparators
 
-Comparators are found, not built, by the scripts that measure: a row whose engine is not given is left out. `bench/rivals.sh` builds the ones a game would embed instead, Luau, Lua 5.4 and wasm3, at one release each, so a comparison is taken against the same engines every time:
+Comparators are found, not built, by the scripts that measure: a row whose engine is not given is left out. `bench/rivals.sh` builds the ones a game would embed instead, Luau, Lua 5.4, LuaJIT, wasm3 and daslang, at one release each, so a comparison is taken against the same engines every time:
 
 ```sh
 sh bench/rivals.sh && . out/rivals/env.sh && sh bench/compare.sh
 ```
 
-It is run on demand and never by CI: it downloads about 200 MB, builds three engines, and nothing it makes is a pass or a fail. A release of a rival moves by changing its version and checksum together in `bench/rivals.sh`.
+It is run on demand and never by CI: it downloads about 400 MB, most of it the LLVM daslang's `-exe` compiles with, builds five engines, and nothing it makes is a pass or a fail. A release of a rival moves by changing its version and checksum together in `bench/rivals.sh`.
 
 | Variable | Is |
 | --- | --- |
@@ -50,9 +50,9 @@ It is run on demand and never by CI: it downloads about 200 MB, builds three eng
 - `bench/measure`, in every build, is the host with a monotonic clock that keeps every sample and reports the middle, the tails, the worst and the spread. Read it when a number moved; `run.sh` cannot say where a millisecond went.
 - `bench/frame`, in every build, is the boundary host: one crossing a frame, one a body, and the same arithmetic in C, all answering one checksum, run once by the machine and once by the generated C.
 - `cmake --build --preset dev --target time` prints the frame step, the crossing, a reference read and the inward crossing (`tools/frame.kest`, `tools/crossing.kest`, `tools/reference.kest`, `tools/inward.c`), each with the spread beside it.
-- `bench/cpu.py` is what `compare.sh` and `compile.sh` measure with on a machine with no `perf`, such as a WSL distribution: the child's processor time as the kernel accounts it when it exits, and `-` for instructions.
+- `bench/cpu.py` is what `compare.sh` and `compile.sh` measure with on a machine with no `perf` command, such as a WSL distribution: it opens the two counters `perf stat` reads, the task clock and the instructions retired in user space, on the child itself. Where the kernel will not open them it falls back to the processor time the kernel accounts to the child, which WSL's kernel keeps in ticks, so a short run reads as nothing.
 - `KEST_DEEP=1` under `kest-debug` counts every instruction; an instruction count is the same on any machine and is the number to compare across commits.
 
 ## Taking them
 
-On the workspace's machine every benchmark goes through the workspace's heavy-job wrapper, and a sitting is taken on a quiet machine: a row records how busy the machine was, and a busy row is retaken rather than kept. `.github/workflows/determinism.yml` runs `determinism.sh` on every CI platform and writes `bench/determinism.tsv`, drawn as `chart-determinism.svg`.
+On the workspace's machine every benchmark goes through the workspace's heavy-job wrapper, and a sitting is taken on a quiet machine where there is one. `compare.sh` and `luau.sh` run every engine once a round and keep each engine's least, so what a neighbour does falls on every engine alike, and both write the load as the rounds began and as they ended. Where no quiet machine is to be had, a sitting like that may be committed, with the load sampled and stated in every table's header and on every chart; a sitting on a busy machine that did not run the engines in turn is retaken rather than kept. `KEST_BENCH_BUSY` names a command whose answer goes in the header beside them, for what the measuring kernel cannot see: a WSL distribution's load is its own, and its Windows host's is not in it. `.github/workflows/determinism.yml` runs `determinism.sh` on every CI platform and writes `bench/determinism.tsv`, drawn as `chart-determinism.svg`.

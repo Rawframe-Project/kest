@@ -47,6 +47,19 @@ ABOUT = {
 FONT = ("font-family=\"-apple-system,Segoe UI,Helvetica,Arial,sans-serif\"")
 
 
+def loads(stamp):
+    """How busy the machine was, as the table says it: the load as the runs
+    began and ended, and what the kernel that measured could not see."""
+    said = ""
+    if "load" in stamp:
+        said = ", load %s" % stamp["load"]
+        if "load after" in stamp:
+            said += " to %s" % stamp["load after"]
+    if "busy" in stamp:
+        said += ", %s" % stamp["busy"]
+    return said
+
+
 def read(path):
     stamp = {}
     rows = {}
@@ -101,7 +114,7 @@ def footer(stamp, width, y, by="by processor time; lower is better",
     said = ("Measured %s at commit %s on %s%s. %s."
             % (stamp.get("taken", "?"), stamp.get("commit", "?"),
                stamp.get("machine", "?"),
-               ", load %s" % stamp["load"] if "load" in stamp else "",
+               loads(stamp),
                chosen))
     return text(width / 2, y, said, size=11, fill="#868e96", anchor="middle")
 
@@ -178,7 +191,7 @@ def interpreters(stamp, rows):
             parts.append(text(left + bar + 6, by + 12, "%.2f×" % share,
                               size=12, weight="bold" if engine == "Kest"
                               else "normal"))
-    parts.append(footer(stamp, width, height - 20))
+    parts.append(footer(stamp, width, height - 20, by=ROUNDS))
     return svg(width, height, parts)
 
 
@@ -222,7 +235,7 @@ def everything(stamp, rows):
                               else "%.0f ms" % took, size=12))
             y += row
         y += 14
-    parts.append(footer(stamp, width, height - 18))
+    parts.append(footer(stamp, width, height - 18, by=ROUNDS))
     return svg(width, height, parts)
 
 
@@ -245,6 +258,8 @@ def panel(parts, y, title, about, rows, most, said, left=190, span=520):
     return y + 18
 
 
+ROUNDS = ("by processor time, in rounds that run every engine in turn; lower "
+          "is better")
 MIDDLE = "runs of the middle of 200 frames by the monotonic clock"
 
 
@@ -428,9 +443,9 @@ def luau_own(stamp, rows):
     beside the same work written in Kest."""
     width = 860
     parts = [text(28, 38, "Luau's own benchmarks", size=20, weight="bold"),
-             text(28, 62, "Five tests from Luau's repository, run by its own "
-                  "harness, beside the same work in Kest; milliseconds, "
-                  "lower is better.", size=13,
+             text(28, 62, "Tests from Luau's repository and the benchmarks "
+                  "game's, run by Luau's harness, beside the same work in "
+                  "Kest; milliseconds, lower is better.", size=13,
                   fill="#495057")]
     about = {
         "life": "Conway's life on a grid of cells",
@@ -438,11 +453,18 @@ def luau_own(stamp, rows):
         "pcmmix": "mixing sound into a run of 16-bit samples",
         "qsort": "sorting, with a comparison handed in",
         "trig": "sines and cosines in a transform",
+        "binary-trees": "making and walking trees, one node at a time",
+        "fannkuch-redux": "flipping every permutation of eight",
+        "mandel": "the Mandelbrot set, a complex number at a time; Kest's "
+                  "is a value, where Luau's is a table with metamethods",
+        "n-body": "five planets pulling at each other",
+        "spectral-norm": "the power method over an implicit matrix",
     }
     y = 76
-    for test in ["life", "matrixmult", "pcmmix", "qsort", "trig"]:
+    for test in about:
         found = [(e, rows[test][e]) for e in
-                 ["Kest", "Kest, compiled", "Luau", "Luau, native"]
+                 ["Kest", "Kest, compiled", "Luau", "Luau, native",
+                  "Lua 5.4", "LuaJIT"]
                  if e in rows.get(test, {})]
         if not found:
             continue
@@ -451,7 +473,8 @@ def luau_own(stamp, rows):
     height = y + 30
     parts.append(footer(stamp, width, height - 18,
                         how="The middle of twenty runs each, as Luau's "
-                        "harness takes it"))
+                        "harness takes it, and the least of %s rounds that "
+                        "run every engine in turn" % stamp.get("best of", "?")))
     return svg(width, height, parts)
 
 

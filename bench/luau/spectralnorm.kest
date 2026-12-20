@@ -1,0 +1,100 @@
+module bench.luau.spectralnorm
+
+import std.io
+import std.math
+import std.os
+import std.sort
+
+// Luau's own `bench/tests/shootout/spectral-norm.lua`, the Computer Language
+// Benchmarks Game's, in Kest: the spectral norm of an infinite matrix, a
+// hundred by a hundred of it, by ten rounds of the power method, the whole of
+// it timed. `i` and `j` count from one, as there, so `a` is the same formula.
+
+fn a(i: i32, j: i32) -> f64 {
+    let ij = i + j - 1
+    return 1.0 / (f64(ij * (ij - 1)) * 0.5 + f64(i))
+}
+
+fn av(x: [f64], y: [f64], n: i32) {
+    for i in 0..n {
+        let sum: f64 = 0.0
+        for j in 0..n {
+            sum = sum + x[j] * a(i + 1, j + 1)
+        }
+        y[i] = sum
+    }
+}
+
+fn atv(x: [f64], y: [f64], n: i32) {
+    for i in 0..n {
+        let sum: f64 = 0.0
+        for j in 0..n {
+            sum = sum + x[j] * a(j + 1, i + 1)
+        }
+        y[i] = sum
+    }
+}
+
+fn atav(x: [f64], y: [f64], t: [f64], n: i32) {
+    av(x, t, n)
+    atv(t, y, n)
+}
+
+// The milliseconds it took, or below nought if the norm came out wrong.
+fn test(saying: bool) -> f64 {
+    let before = os.now()
+    let n = 100
+    let u = array(n, f64(1.0))
+    let v = array(n, f64(0.0))
+    let t = array(n, f64(0.0))
+    for i in 0..10 {
+        atav(u, v, t, n)
+        atav(v, u, t, n)
+    }
+    let vbv: f64 = 0.0
+    let vv: f64 = 0.0
+    for i in 0..n {
+        vbv = vbv + u[i] * v[i]
+        vv = vv + v[i] * v[i]
+    }
+    let result = math.sqrt(vbv / vv)
+    if saying {
+        io.print("{result}\n")
+    }
+    let took = f64(os.now() - before) / 1000.0
+    return if math.abs(result - 1.274219991) < 1e-6 -> took else -> -1.0
+}
+
+fn main() -> i32 {
+    // Without `time` it does the work once and says whether it came out
+    // right, which is what the gate asks of every program here: the same
+    // words from the machine and from the release engine, which a duration
+    // never is.
+    let timing = false
+    if let first = os.arg(0) {
+        timing = first == "time"
+    }
+    if !timing {
+        let right = test(false) >= 0.0
+        io.print(if right -> "spectral-norm ran"
+            else -> "spectral-norm went wrong")
+        return if right -> 0 else -> 1
+    }
+    let times: [f64] = array()
+    for run in 0..24 {
+        let took = test(true)
+        if took < 0.0 {
+            return 1
+        }
+        push(times, took)
+    }
+    sort.by(times, sort.ascending)
+    let said: [u8] = array()
+    push(said, "|><|spectral-norm")
+    for i in 0..20 {
+        push(said, "|><|{times[i]}")
+    }
+    push(said, "||_||")
+    io.print(text(said))
+    return 0
+}

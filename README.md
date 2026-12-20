@@ -103,7 +103,7 @@ Linux on x86-64 and arm64 with GCC or Clang, macOS on arm64, Windows on x86-64 w
 
 ## Performance
 
-Measured on one 8-processor machine against Luau, Lua 5.4, LuaJIT, QuickJS-ng and daslang. Kest's interpreter is ahead of Luau's on all five workloads, and its release engine ahead of Luau's native code on all five; a host calling into Kest is cheaper than into any other engine measured. [Performance](docs/internals/performance.md) has the rest and what it does not win, and [Benchmarks](docs/operations/benchmarks.md) says how to take the numbers again.
+Measured on one machine against Luau, Lua 5.4, LuaJIT, QuickJS-ng, daslang and C++. Kest's interpreter is ahead of Luau's on all five workloads, and its release engine ahead of Luau's native code on all five; a host calling into Kest is cheaper than into any other engine measured. [Performance](docs/internals/performance.md) has the rest and what it does not win, and [Benchmarks](docs/operations/benchmarks.md) says how to take the numbers again.
 
 <p align="center">
   <img src="bench/chart-interpreters.svg" alt="Interpreters: Kest, Luau, Lua 5.4, LuaJIT's interpreter and daslang, time as a share of Luau's" width="820">
