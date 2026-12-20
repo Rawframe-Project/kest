@@ -393,6 +393,29 @@ typedef uint64_t Kind;
 // case and every case after it: a set is never narrowed past what it knows.
 #define ALL_CASES 0xFFFFFFu
 #define LAST_CASE 23u
+// A tag is laid as which enum it is, in the low nine bits (the verifier keeps
+// at most `MOST_ENUMS` of them), and above that one more than the case it is
+// exactly, or nought: what a test against a case past the last bit says on
+// the way it was equal, and what a value made with that case is, which the
+// set alone cannot say.
+#define MOST_ENUMS 256u
+_Static_assert(MOST_ENUMS < 0x200u, "an enum's number fits in nine bits");
+#define ENUM_OF(kind) (LAID_OF(kind) & 0x1FFu)
+#define EXACT_OF(kind) (LAID_OF(kind) >> 9)
+#define MOST_EXACT 0x7FFEu
+
+// The bit that says a tag can be case `c`.
+static uint32_t case_bit(uint32_t c) {
+    return 1u << (c < LAST_CASE ? c : LAST_CASE);
+}
+
+// A tag of the same enum as `tag`, as deep, that can be `cases` and is
+// exactly `exact`.
+static Kind tag_as(Kind tag, uint32_t cases, uint32_t exact) {
+    Kind kept = tag & ~((Kind)ALL_CASES << 32) & ~((Kind)0x7FFFu << 17);
+    return kept | ((Kind)(cases & ALL_CASES) << 32) |
+           ((Kind)(exact & 0x7FFFu) << 17);
+}
 // Where a piece of text is and how long it is, with `PAIRED` beside each where
 // the two are one piece's: the length in the slot after the text, both marked,
 // and marked only where both were made or moved together. A slot moved on its
@@ -639,6 +662,66 @@ static uint32_t laid_for(const KestModule *module, const KestType *type) {
     return 0;
 }
 
+static Kind case_holds(Verifying *v, const KestType *type, uint32_t c,
+                       uint32_t k);
+
+// Whether nought in slot `k` of an enum is what that slot is read as through
+// any case: a number, text, a length, an array, a store or a tag of an enum
+// inside it are each nought; a function value is the first function and an
+// address is none.
+static bool zero_carried(Verifying *v, uint32_t laid, uint32_t k,
+                         uint32_t deep) {
+    const KestType *type =
+        laid == 0 || laid > v->enum_count ? NULL : v->enums[laid - 1];
+    if (type == NULL || deep == 0) {
+        return false;
+    }
+    for (uint32_t c = 0; c < type->case_count; c++) {
+        Kind one = case_holds(v, type, c, k);
+        Holds is = HOLDS_OF(one);
+        if (is == HOLDS_FUNCTION || is == HOLDS_ADDRESS ||
+            (is == HOLDS_PAYLOAD &&
+             !zero_carried(v, ENUM_OF(one), BELOW_DEPTH(one), deep - 1))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Nought on one way and `other` on the other. Nought is case 0, the number
+// 0, a length of 0 and an empty piece of text, array or store, so what
+// `other` says beyond its kind is kept only where nought is that too: a tag
+// can be case 0 as well and is no case exactly, and a number or a length
+// keeps its value only where that is 0.
+static Kind joined_with_zero(Verifying *v, Kind other) {
+    switch (HOLDS_OF(other)) {
+    case HOLDS_ZERO:
+    case HOLDS_TEXT:
+    case HOLDS_ARRAY:
+    case HOLDS_STORE:
+    case HOLDS_JUNK:
+        return other;
+    case HOLDS_TAG:
+        return tag_as(other, BELOW_DEPTH(other) | case_bit(0), 0);
+    case HOLDS_NUMBER:
+        return STEPPED(other) <= 1 ? other : HOLDS_NUMBER;
+    case HOLDS_LENGTH:
+        return BELOW_DEPTH(other) <= 1 ? other
+                                       : other & ~((Kind)ALL_CASES << 32);
+    case HOLDS_PAYLOAD:
+        return zero_carried(v, LAID_OF(other), BELOW_DEPTH(other), 8)
+                   ? other
+                   : KIND(HOLDS_ANY, 0);
+    // Nought is a function too -- the first one -- and nowhere near an
+    // address, so neither is read as one after this.
+    case HOLDS_ADDRESS:
+    case HOLDS_ANY:
+    case HOLDS_FUNCTION:
+        return KIND(HOLDS_ANY, 0);
+    }
+    return KIND(HOLDS_ANY, 0);
+}
+
 static Kind joined(Verifying *v, Kind a, Kind b) {
     const KestModule *module = v->module;
     if (a == b) {
@@ -650,13 +733,7 @@ static Kind joined(Verifying *v, Kind a, Kind b) {
         return HOLDS_JUNK;
     }
     if (x == HOLDS_ZERO || y == HOLDS_ZERO) {
-        Kind other = x == HOLDS_ZERO ? b : a;
-        Holds is = HOLDS_OF(other);
-        // Nought is a function too -- the first one -- and nowhere near an
-        // address, so neither is read as one after this.
-        return is == HOLDS_ADDRESS || is == HOLDS_ANY || is == HOLDS_FUNCTION
-                   ? KIND(HOLDS_ANY, 0)
-                   : other;
+        return joined_with_zero(v, x == HOLDS_ZERO ? b : a);
     }
     if ((x == HOLDS_NUMBER && y == HOLDS_LENGTH) ||
         (x == HOLDS_LENGTH && y == HOLDS_NUMBER) ||
@@ -664,9 +741,10 @@ static Kind joined(Verifying *v, Kind a, Kind b) {
         return HOLDS_NUMBER;
     }
     if (x == HOLDS_TAG && y == HOLDS_TAG &&
-        same_enum(v, LAID_OF(a), LAID_OF(b))) {
-        return deeper_of(KIND(HOLDS_TAG, LAID_OF(a)) |
-                             ((Kind)(BELOW_DEPTH(a) | BELOW_DEPTH(b)) << 32),
+        same_enum(v, ENUM_OF(a), ENUM_OF(b))) {
+        uint32_t exact = EXACT_OF(a) == EXACT_OF(b) ? EXACT_OF(a) : 0u;
+        return deeper_of(tag_as(KIND(HOLDS_TAG, ENUM_OF(a)),
+                                BELOW_DEPTH(a) | BELOW_DEPTH(b), exact),
                          DEPTH_OF(a) > DEPTH_OF(b) ? DEPTH_OF(a) : DEPTH_OF(b));
     }
     // The same thing made at two depths is what was made deeper, and text
@@ -867,14 +945,20 @@ static bool field_of(const KestModule *module, const KestType *whole,
     return false;
 }
 
-// The bit that says a tag can be case `c`.
-static uint32_t case_bit(uint32_t c) {
-    return 1u << (c < LAST_CASE ? c : LAST_CASE);
-}
-
 // Whether a tag that can be any of `cases` can be case `c`.
 static bool case_in(uint32_t cases, uint32_t c) {
     return (cases & case_bit(c)) != 0;
+}
+
+// The same, of a tag that may also say exactly which case it is.
+static bool can_be(uint32_t cases, uint32_t exact, uint32_t c) {
+    return exact != 0 ? c + 1u == exact : case_in(cases, c);
+}
+
+// What `exact` is for case `c`: nought where the set says it already, or it
+// is past what the bits beside the enum's number hold.
+static uint32_t exact_case(uint32_t c) {
+    return c >= LAST_CASE && c < MOST_EXACT ? c + 1u : 0u;
 }
 
 // What each slot after an enum's tag holds where the tag says case `c`, into
@@ -926,16 +1010,18 @@ static Kind resolved_as(Verifying *v, const Kind *now, uint32_t region,
         return HOLDS_ANY;
     }
     uint32_t cases = ALL_CASES;
+    uint32_t exact = 0;
     if (pos >= region + k) {
         Kind tag = resolved_as(v, now, region, pos - k, now[pos - k], deep - 1);
-        if (HOLDS_OF(tag) == HOLDS_TAG && same_enum(v, LAID_OF(tag), laid)) {
+        if (HOLDS_OF(tag) == HOLDS_TAG && same_enum(v, ENUM_OF(tag), laid)) {
             cases = BELOW_DEPTH(tag);
+            exact = EXACT_OF(tag);
         }
     }
     Kind all = HOLDS_JUNK;
     bool first = true;
     for (uint32_t c = 0; c < type->case_count; c++) {
-        if (!case_in(cases, c)) {
+        if (!can_be(cases, exact, c)) {
             continue;
         }
         Kind one = case_holds(v, type, c, k);
@@ -1119,9 +1205,11 @@ static const char *fits_enum(Kinds *w, uint32_t laid, uint32_t pos) {
     Kind tag = w->now[pos];
     Holds is = HOLDS_OF(tag);
     uint32_t cases = ALL_CASES;
+    uint32_t exact = 0;
     bool whole = false;
-    if (is == HOLDS_TAG && same_enum(v, LAID_OF(tag), laid)) {
+    if (is == HOLDS_TAG && same_enum(v, ENUM_OF(tag), laid)) {
         cases = BELOW_DEPTH(tag);
+        exact = EXACT_OF(tag);
         whole = true;
     } else if (is == HOLDS_ZERO) {
         cases = 1u;
@@ -1140,6 +1228,7 @@ static const char *fits_enum(Kinds *w, uint32_t laid, uint32_t pos) {
             return "K0411";
         }
         cases = case_bit(value);
+        exact = exact_case(value);
     } else if (!will_do(v, tag, NEEDS_NUMBER, 0)) {
         return wrong_kind(w, "the tag at", pos, tag, NEEDS_NUMBER);
     }
@@ -1154,7 +1243,7 @@ static const char *fits_enum(Kinds *w, uint32_t laid, uint32_t pos) {
         return NULL;
     }
     for (uint32_t c = 0; c < type->case_count; c++) {
-        if (!case_in(cases, c)) {
+        if (!can_be(cases, exact, c)) {
             continue;
         }
         Kind carried[64];
@@ -1166,11 +1255,11 @@ static const char *fits_enum(Kinds *w, uint32_t laid, uint32_t pos) {
         for (uint32_t k = 1; k <= payload; k++) {
             Kind want = carried[k - 1];
             if (HOLDS_OF(want) == HOLDS_TAG) {
-                const char *wrong = fits_enum(w, LAID_OF(want), pos + k);
+                const char *wrong = fits_enum(w, ENUM_OF(want), pos + k);
                 if (wrong != NULL) {
                     return wrong;
                 }
-                k += v->enums[LAID_OF(want) - 1]->slots - 1u;
+                k += v->enums[ENUM_OF(want) - 1]->slots - 1u;
                 continue;
             }
             Kind has = resolved(v, w->now, region, pos + k);
@@ -1197,7 +1286,7 @@ static const char *fits_top(Kinds *w, uint32_t which, uint32_t n_from_top) {
     for (uint32_t s = 0; s < slots; s++) {
         Kind laid = w->laid[s];
         if (HOLDS_OF(laid) == HOLDS_TAG) {
-            uint32_t of = LAID_OF(laid);
+            uint32_t of = ENUM_OF(laid);
             const char *wrong = fits_enum(w, of, base + s);
             if (wrong != NULL) {
                 return wrong;
@@ -1283,6 +1372,7 @@ static const char *made_case(Kinds *w, uint32_t which) {
     Kind tag = resolved(w->v, w->now, region, base);
     Holds is = HOLDS_OF(tag);
     uint32_t cases = ALL_CASES;
+    uint32_t exact = 0;
     uint32_t value = UINT32_MAX;
     if (is == HOLDS_ZERO) {
         value = 0;
@@ -1292,9 +1382,11 @@ static const char *made_case(Kinds *w, uint32_t which) {
         value = BELOW_DEPTH(tag) - 1u;
     } else if (is == HOLDS_TAG) {
         cases = BELOW_DEPTH(tag);
+        exact = EXACT_OF(tag);
     }
     if (value != UINT32_MAX) {
         cases = case_bit(value);
+        exact = exact_case(value);
     }
     // As deep as the deepest thing in it the heap made: the top byte of a
     // number is part of the number.
@@ -1307,8 +1399,7 @@ static const char *made_case(Kinds *w, uint32_t which) {
     w->depth -= slots;
     push_laid_at(w, which, made);
     if (HOLDS_OF(w->now[base]) == HOLDS_TAG) {
-        w->now[base] = (w->now[base] & ~((Kind)ALL_CASES << 32)) |
-                       ((Kind)(cases & ALL_CASES) << 32);
+        w->now[base] = tag_as(w->now[base], cases, exact);
     }
     return NULL;
 }
@@ -3098,8 +3189,10 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
             // A tag weighed against a case is that case on the way it was
             // and every other on the way it was not.
             uint32_t tag_slot = UINT32_MAX;
-            uint32_t equal = 0;
-            uint32_t other = 0;
+            Kind on_equal = HOLDS_JUNK;
+            Kind on_other = HOLDS_JUNK;
+            bool equal_never = false;
+            bool other_never = false;
             uint32_t weighed = 0;
             int64_t against = 0;
             bool leaves_on_equal = false;
@@ -3107,29 +3200,38 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                               &leaves_on_equal) &&
                 weighed < chunk->slot_count) {
                 Kind tag = resolved(v, now, 0, weighed);
-                if (HOLDS_OF(tag) == HOLDS_TAG && against >= 0) {
-                    uint32_t c =
-                        against < LAST_CASE ? (uint32_t)against : LAST_CASE;
+                if (HOLDS_OF(tag) == HOLDS_TAG && against >= 0 &&
+                    against <= UINT32_MAX - 1) {
+                    uint32_t c = (uint32_t)against;
+                    uint32_t cases = BELOW_DEPTH(tag);
+                    uint32_t exact = EXACT_OF(tag);
                     tag_slot = weighed;
-                    equal = BELOW_DEPTH(tag) & case_bit(c);
-                    // Not the last bit's case may still be one after it.
-                    other = c < LAST_CASE ? BELOW_DEPTH(tag) & ~case_bit(c)
-                                          : BELOW_DEPTH(tag);
+                    if (exact != 0) {
+                        on_equal = tag;
+                        on_other = tag;
+                        equal_never = c + 1u != exact;
+                        other_never = c + 1u == exact;
+                    } else {
+                        uint32_t equal = cases & case_bit(c);
+                        // Not the last bit's case may still be one after it.
+                        uint32_t other =
+                            c < LAST_CASE ? cases & ~case_bit(c) : cases;
+                        on_equal = tag_as(tag, equal, exact_case(c));
+                        on_other = tag_as(tag, other, 0);
+                        equal_never = equal == 0;
+                        other_never = other == 0;
+                    }
                 }
             }
-            Kind weighed_tag = HOLDS_JUNK;
             // A way the tag can be no case on is a way nothing takes, which
             // is walked no further than code nothing jumps to: an arm for a
             // case a value made where it is written was not made as.
             bool jump_never = false;
             bool next_never = false;
             if (tag_slot != UINT32_MAX) {
-                weighed_tag =
-                    resolved(v, now, 0, tag_slot) & ~((Kind)ALL_CASES << 32);
-                now[tag_slot] = weighed_tag |
-                                ((Kind)(leaves_on_equal ? equal : other) << 32);
-                jump_never = (leaves_on_equal ? equal : other) == 0;
-                next_never = (leaves_on_equal ? other : equal) == 0;
+                now[tag_slot] = leaves_on_equal ? on_equal : on_other;
+                jump_never = leaves_on_equal ? equal_never : other_never;
+                next_never = leaves_on_equal ? other_never : equal_never;
             }
             for (uint32_t k = 0; k < (size - 1) / 2; k++) {
                 uint32_t value = kest_chunk_u16(chunk, at + 1 + 2 * k);
@@ -3162,8 +3264,7 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                 break;
             }
             if (tag_slot != UINT32_MAX) {
-                now[tag_slot] = weighed_tag |
-                                ((Kind)(leaves_on_equal ? other : equal) << 32);
+                now[tag_slot] = leaves_on_equal ? on_other : on_equal;
             }
             uint32_t next = at + size;
             if (lands[next]) {
@@ -3243,8 +3344,9 @@ bool kest_module_prove(const KestModule *module, KestArena *arena,
         scratch == NULL ? NULL : KEST_ARENA_ARRAY(scratch, Kind, widest);
     Verifying verifying = {module, NULL, 0, 0, diags};
     if (scratch != NULL) {
-        verifying.enums = KEST_ARENA_ARRAY(scratch, const KestType *, 256);
-        verifying.enum_room = verifying.enums == NULL ? 0 : 256;
+        verifying.enums =
+            KEST_ARENA_ARRAY(scratch, const KestType *, MOST_ENUMS);
+        verifying.enum_room = verifying.enums == NULL ? 0 : MOST_ENUMS;
     }
 
     bool held = true;
@@ -3456,10 +3558,12 @@ KestProved kest_module_proved(const KestModule *module, uint32_t which,
     uint32_t *depth = KEST_ARENA_ARRAY(scratch, uint32_t, count);
     uint32_t *work = KEST_ARENA_ARRAY(scratch, uint32_t, count);
     Kind *laid = KEST_ARENA_ARRAY(scratch, Kind, widest);
-    const KestType **enums = KEST_ARENA_ARRAY(scratch, const KestType *, 256);
+    const KestType **enums =
+        KEST_ARENA_ARRAY(scratch, const KestType *, MOST_ENUMS);
     KestDiags diags;
     kest_diags_init(&diags, scratch);
-    Verifying verifying = {module, enums, 0, enums == NULL ? 0 : 256, &diags};
+    Verifying verifying = {module, enums, 0, enums == NULL ? 0 : MOST_ENUMS,
+                           &diags};
     Asked asked = {at, slot, {HOLDS_JUNK, HOLDS_JUNK}, false};
     char said[200];
     KestProved proved = KEST_PROVED_UNKNOWN;

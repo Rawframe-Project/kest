@@ -273,7 +273,7 @@ static const char *PROGRAM =
     "    A20\n"
     "    A21\n"
     "    A22\n"
-    "    A23\n"
+    "    Count(i32)\n"
     "    Late(text)\n"
     "}\n"
     "\n"
@@ -302,8 +302,39 @@ static const char *PROGRAM =
     "        A20 -> 20\n"
     "        A21 -> 21\n"
     "        A22 -> 22\n"
-    "        A23 -> 23\n"
+    "        Count(n) -> n\n"
     "        Late(t) -> 4242\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "enum Pick {\n"
+    "    Num(i32)\n"
+    "    Other(i32)\n"
+    "}\n"
+    "\n"
+    "fn zeroed(c: bool, name: text) -> i32 {\n"
+    "    let it = if c -> Lots.A0 else -> Lots.Late(\"x\")\n"
+    "    return match it {\n"
+    "        A0 -> 7171\n"
+    "        Late(t) -> len(t)\n"
+    "        else -> 0\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn zeroedSet(c: bool, d: bool, name: text) -> i32 {\n"
+    "    let late = if d -> Lots.Count(1) else -> Lots.Late(\"x\")\n"
+    "    let it = if c -> Lots.A0 else -> late\n"
+    "    return match it {\n"
+    "        A0 -> 7272\n"
+    "        else -> 0\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn picked(c: bool, n: i32, name: text) -> i32 {\n"
+    "    let e = if c -> Pick.Num(n) else -> Pick.Other(n + 1)\n"
+    "    return match e {\n"
+    "        Num(k) -> 6161\n"
+    "        Other(k) -> k + len(name)\n"
     "    }\n"
     "}\n";
 
@@ -1340,7 +1371,10 @@ int main(int argc, char **argv) {
     // each case in turn, and past the test of the twenty-fourth the tag can
     // still be the twenty-fifth: the arm for `Late` runs, and is walked. Its
     // `4242` is rewritten to a load of the slot after the tag, which holds
-    // `Late`'s text and is handed back as a number.
+    // `Late`'s text and is handed back as a number. That the program as it
+    // was compiled is held says the other half: the arm for `Count`, the
+    // twenty-fourth, reads its `i32` where `Late` has text, through that one
+    // case alone.
     {
         KestChunk *chunk = body_named(&build->module, "refused.late");
         uint32_t at = UINT32_MAX;
@@ -1372,6 +1406,109 @@ int main(int argc, char **argv) {
                 missed++;
             }
             memcpy(chunk->code + at, was, 3);
+        }
+    }
+    // A tag that is nought on one way, case 0 as a constant with nothing
+    // said about it, meeting a tag that says more on the other. Nought is
+    // case 0, so what they meet as can be case 0, and an arm for it is
+    // walked. Each arm's marker is rewritten to hand a parameter's text back
+    // as a number, which a walk of it refuses.
+    //
+    // `zeroed`: `Lots.A0`'s run of noughts, its claim taken away, meets a
+    // `Late` made where it is written, which is exactly `Late`.
+    // `zeroedSet`: the same, meeting a `Count` or a `Late`, which is the
+    // last bit of the set and no exact case.
+    // `picked`: `Num`'s `rotate` made a jump to `Other`'s, its claim taken
+    // away, so a tag of nought and a tag of 1 meet before the value is made,
+    // and what is made is not said to be `Other`.
+    {
+        struct {
+            const char *body;
+            int64_t marker;
+            uint16_t text;
+            bool jumps;
+        } meets[] = {
+            {"refused.zeroed", 7171, 1, false},
+            {"refused.zeroedSet", 7272, 2, false},
+            {"refused.picked", 6161, 2, true},
+        };
+        for (size_t m = 0; m < sizeof(meets) / sizeof(meets[0]); m++) {
+            KestChunk *chunk = body_named(&build->module, meets[m].body);
+            uint32_t marker = UINT32_MAX;
+            for (uint32_t i = 0; chunk != NULL && i < chunk->code_count;
+                 i += kest_op_wide(chunk->code[i])) {
+                if (chunk->code[i] == KEST_OP_CONST) {
+                    uint32_t k = kest_chunk_u16(chunk, i + 1);
+                    if (k < chunk->constant_count &&
+                        chunk->constant_classes[k] == KEST_CONST_INT &&
+                        chunk->constants[k].integer == meets[m].marker) {
+                        marker = i;
+                    }
+                }
+            }
+            // The claim taken away: the run of noughts, or the first
+            // `rotate`, which the second is where it jumps to.
+            uint32_t dropped = UINT32_MAX;
+            for (uint32_t c = 0; chunk != NULL && c < chunk->made_count;
+                 c++) {
+                uint8_t op = chunk->code[chunk->made[c].at];
+                if (dropped == UINT32_MAX &&
+                    (meets[m].jumps ? op == KEST_OP_ROTATE
+                                    : op == KEST_OP_CONST_RUN)) {
+                    dropped = c;
+                }
+            }
+            if (marker == UINT32_MAX || dropped == UINT32_MAX ||
+                (meets[m].jumps && dropped + 1 >= chunk->made_count)) {
+                printf("refuse: `%s` is not laid out as this asks\n",
+                       meets[m].body);
+                missed++;
+                continue;
+            }
+            KestMadeCase *claims = chunk->made;
+            uint32_t claim_count = chunk->made_count;
+            KestMadeCase kept[8];
+            uint32_t left = 0;
+            for (uint32_t c = 0; c < claim_count && left < 8; c++) {
+                if (c != dropped) {
+                    kept[left++] = claims[c];
+                }
+            }
+            uint32_t from = claims[dropped].at;
+            uint8_t turned[3];
+            memcpy(turned, chunk->code + from, 3);
+            if (meets[m].jumps) {
+                uint32_t to = claims[dropped + 1].at;
+                uint32_t over = to - (from + 3u);
+                chunk->code[from] = KEST_OP_JUMP;
+                chunk->code[from + 1] = (uint8_t)(over & 0xFF);
+                chunk->code[from + 2] = (uint8_t)(over >> 8);
+            }
+            uint8_t was[3];
+            memcpy(was, chunk->code + marker, 3);
+            chunk->made = kept;
+            chunk->made_count = left;
+            if (!refused_with(build, NULL)) {
+                printf("refuse: `%s` with nought meeting its tag was not "
+                       "held before its arm was rewritten\n",
+                       meets[m].body);
+                missed++;
+            }
+            chunk->code[marker] = KEST_OP_LOAD;
+            chunk->code[marker + 1] = (uint8_t)(meets[m].text & 0xFF);
+            chunk->code[marker + 2] = (uint8_t)(meets[m].text >> 8);
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: `%s` handing text back as a number in the "
+                       "arm for case 0 was held\n",
+                       meets[m].body);
+                missed++;
+            }
+            memcpy(chunk->code + marker, was, 3);
+            memcpy(chunk->code + from, turned, 3);
+            chunk->made = claims;
+            chunk->made_count = claim_count;
         }
     }
     if (!refused_with(build, NULL)) {
