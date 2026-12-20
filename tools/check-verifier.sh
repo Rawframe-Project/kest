@@ -383,6 +383,10 @@ static const char *PROGRAM =
     "    return heldBy(halving, n)\n"
     "}\n"
     "\n"
+    "fn viaWrite(fs: [fn(i32) -> i32 deterministic]) {\n"
+    "    fs[0] = halving\n"
+    "}\n"
+    "\n"
     "fn viaJoin(c: bool, n: i32) -> i32 {\n"
     "    let f: fn(i32) -> i32 deterministic = if c -> halving else -> quartering\n"
     "    return steadied(f, n)\n"
@@ -1706,6 +1710,68 @@ int main(int argc, char **argv) {
                 missed++;
             }
             chunk->constants[named].integer = (int64_t)was;
+        }
+    }
+    // And by a write that says it writes something else. `viaWrite` puts
+    // `halving` into an element of an array of functions promising
+    // `deterministic`; turned to `calm`, and with the write saying it writes
+    // a plain `fn(i32) -> i32`, the value fits what the write says and what
+    // the write says fits a read of the element. Only asking whether what is
+    // written may be held where it goes refuses it.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        uint32_t calm = UINT32_MAX;
+        uint32_t halving = UINT32_MAX;
+        uint32_t plain = UINT32_MAX;
+        for (uint32_t f = 0; f < build->module.count; f++) {
+            const char *wrote = build->module.functions[f]->wrote;
+            if (wrote != NULL && strcmp(wrote, "refused.calm") == 0) {
+                calm = f;
+            } else if (wrote != NULL && strcmp(wrote, "refused.halving") == 0) {
+                halving = f;
+            }
+        }
+        for (uint32_t l = 0; l < build->module.layout_count; l++) {
+            const KestType *type = build->module.layout_types[l];
+            if (type != NULL && type->tag == KEST_T_FN &&
+                type->param_count == 1 && !type->no_alloc &&
+                !type->no_host && !type->deterministic) {
+                plain = l;
+            }
+        }
+        uint32_t named = UINT32_MAX;
+        if (first_with(&build->module, "store.elem", 1, false,
+                       "refused.viaWrite", &chunk, &at)) {
+            for (uint32_t c = 0; c < chunk->constant_count; c++) {
+                if (chunk->constant_classes[c] == KEST_CONST_FN &&
+                    chunk->constants[c].integer == (int64_t)halving) {
+                    named = c;
+                }
+            }
+        }
+        if (chunk == NULL || calm == UINT32_MAX || plain == UINT32_MAX ||
+            named == UINT32_MAX) {
+            printf("refuse: no write of `halving` into an element in "
+                   "`viaWrite`\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[at + 3];
+            uint8_t high = chunk->code[at + 4];
+            chunk->constants[named].integer = (int64_t)calm;
+            chunk->code[at + 3] = (uint8_t)(plain & 0xFF);
+            chunk->code[at + 4] = (uint8_t)(plain >> 8);
+            if (refused_saying(build, "K0411", "writes layout")) {
+                refused++;
+            } else {
+                printf("refuse: a function promising nothing written into an "
+                       "element promising `deterministic`, as a plain "
+                       "function, was held\n");
+                missed++;
+            }
+            chunk->code[at + 3] = low;
+            chunk->code[at + 4] = high;
+            chunk->constants[named].integer = (int64_t)halving;
         }
     }
     if (!refused_with(build, NULL)) {

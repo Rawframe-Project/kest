@@ -1,0 +1,47 @@
+// Guards against the verifier refusing a function value met with another of
+// a type that promises more: `if c -> plain else -> h`, where `h` promises
+// `deterministic` and `plain` nothing, is typed as `plain`'s type, and a call
+// through it is a call that promises nothing.
+module test.regress.joinedcalls
+
+fn plain(n: i32) -> i32 {
+    return n + 1
+}
+
+fn steady(n: i32) -> i32 deterministic {
+    return n * 2
+}
+
+fn picked(c: bool, h: fn(i32) -> i32 deterministic) -> i32 {
+    let f = if c -> plain else -> h
+    return f(1)
+}
+
+enum Way {
+    Plain
+    Steady
+}
+
+fn matched(w: Way, h: fn(i32) -> i32 deterministic) -> i32 {
+    let f = match w {
+        Plain -> plain
+        Steady -> h
+    }
+    return f(5)
+}
+
+fn main() -> i32 {
+    if picked(true, steady) != 2 {
+        return 1
+    }
+    if picked(false, steady) != 2 {
+        return 2
+    }
+    if matched(Way.Plain, steady) != 6 {
+        return 3
+    }
+    if matched(Way.Steady, steady) != 10 {
+        return 4
+    }
+    return 0
+}
