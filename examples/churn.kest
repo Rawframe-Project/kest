@@ -76,7 +76,7 @@ fn build(many: i32) -> store<Thing> {
         if let one = get(world, made[i]) {
             let linked = one
             linked.next = made[(i + 1) % len(made)]
-            set(world, made[i], linked)
+            let _ = set(world, made[i], linked)
         }
     }
     return world
@@ -96,7 +96,7 @@ fn replacing(world: store<Thing>, round: i32) -> i32 {
                 push(tags, one.id * round + i)
             }
             changed.tags = tags
-            set(world, r, changed)
+            let _ = set(world, r, changed)
             touched += 1
         }
     }
@@ -120,7 +120,7 @@ fn nesting(world: store<Thing>, round: i32) -> i32 {
                 push(marks, Tag(text.repeat("tag {one.id}.{i} ", 1 + i), i))
             }
             changed.marks = marks
-            set(world, r, changed)
+            let _ = set(world, r, changed)
             touched += 1
         }
     }
@@ -141,7 +141,7 @@ fn bursting(world: store<Thing>, round: i32) -> i32 {
         }
     }
     for r in gone {
-        remove(world, r)
+        let _ = remove(world, r)
     }
     let made = 0
     for i in 0..len(gone) {
@@ -252,7 +252,7 @@ fn turning(world: store<Thing>, round: i32) -> i32 {
         if let one = get(world, r) {
             let id = one.id
             let after = one.next
-            remove(world, r)
+            let _ = remove(world, r)
             let said: [u8] = array(NAME, u8(32))
             clear(said)
             let marks: [Tag] = array()
@@ -270,7 +270,7 @@ fn turning(world: store<Thing>, round: i32) -> i32 {
                         if get(world, names) == none {
                             let mended = holder
                             mended.next = again
-                            set(world, other, mended)
+                            let _ = set(world, other, mended)
                         }
                     }
                 }

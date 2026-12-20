@@ -7967,6 +7967,13 @@ int main(int argc, char **argv) {
         kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
         return 1;
     }
+    // `remove` answers whether the reference still named something, and the
+    // program hands that on: this one was named until now.
+    if (engine.frame[0].integer < 0) {
+        fprintf(stderr,
+                "the program was told a live reference named nothing\n");
+        return 1;
+    }
     engine.frame[0] = engine.world;
     engine.frame[1].integer = kept_ref;
     if (!kest_call(engine.runtime, engine.entry[HEALTH_OF], engine.frame,
@@ -9358,13 +9365,13 @@ int main(int argc, char **argv) {
         }
         // And where that is as a file and a line, which is what a host's
         // debugger shows a person and puts a breakpoint on. `doubled` is
-        // written on line 922 and its one statement on the line after.
+        // written on line 925 and its one statement on the line after.
         uint32_t line = 0;
         uint32_t column = 0;
         const char *file = kest_entry_source(watched, doubled);
         if (file == NULL || strstr(file, "embed.kest") == NULL ||
             !kest_locate(watched, doubled, origin, &line, &column) ||
-            line != 923 || kest_entry_source(watched, -1) != NULL ||
+            line != 926 || kest_entry_source(watched, -1) != NULL ||
             kest_locate(watched, doubled, UINT32_MAX, &line, &column)) {
             fprintf(stderr, "a stopped machine said the wrong place: %s:%u\n",
                     file == NULL ? "?" : file, line);

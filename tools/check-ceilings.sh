@@ -903,7 +903,7 @@ fn main() -> i32 {
     let s: store<Thing> = store()
     for i in 0..1001 {
         let one = add(s, Thing(i))
-        remove(s, one)
+        let _ = remove(s, one)
     }
     return len(s)
 }

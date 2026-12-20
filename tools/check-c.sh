@@ -332,7 +332,7 @@ fn build(many: i32) -> store<Thing> {
         if let one = get(all, made[i]) {
             let linked = one
             linked.next = made[(i + 1) % len(made)]
-            set(all, made[i], linked)
+            let _ = set(all, made[i], linked)
         }
     }
     return all
@@ -358,7 +358,7 @@ fn thin(all: store<Thing>, every: i32) -> i32 no.host {
     for r in all {
         if let one = get(all, r) {
             if one.worth % every == 0 {
-                remove(all, r)
+                let _ = remove(all, r)
                 gone += 1
             }
         }

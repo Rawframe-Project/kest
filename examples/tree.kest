@@ -65,7 +65,9 @@ fn main() -> i32 {
 
     // A branch that is gone reads as nothing, and the walk carries on rather
     // than following a handle to somewhere that was freed.
-    remove(forest, two)
+    if !remove(forest, two) {
+        return 5
+    }
     if total(forest, root) != 4 {
         return 4
     }

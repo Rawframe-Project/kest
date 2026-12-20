@@ -66,7 +66,7 @@ fn round(colony: world.Colony, asking: fn(world.Colonist) -> bool no.alloc no.ho
                 missed += if table.fit(one.carrying, "food", left) -> 0
                     else -> 1
             }
-            set(colony.people, who, one)
+            let _ = set(colony.people, who, one)
         }
     }
     colony.tick += 1

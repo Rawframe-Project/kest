@@ -7,14 +7,14 @@ How a function says that what it was asked to do did not happen, and how the com
 There are no exceptions and no built-in result type. A function that can fail picks one of three shapes, by what the caller can do about it:
 
 - **`T?`** when there is nothing to say beyond "there is none": `get`, `find`, `os.read`, `text.number`.
-- **`bool`** when the caller only needs to know whether it worked: `fit`, `table.fit`, `os.write`. A function whose `bool` says that, rather than answering a question, is marked `fails` after it: `fn save(w: World) -> bool fails`.
+- **`bool`** when the caller only needs to know whether it worked: `fit`, `table.fit`, `os.write`, and `set` and `remove` on a store, which answer whether the reference still named something. A function whose `bool` says that, rather than answering a question, is marked `fails` after it: `fn save(w: World) -> bool fails`.
 - **An enum** when the caller handles different reasons differently. One that says whether something worked is marked `failure` after its name. An enum may take types, `enum Answer<T> failure { Held(T) Trouble(text) }`, and `match` makes the caller answer every case.
 
 None of them stops the program. A fault is reserved for what the machine cannot make sense of.
 
 ## Looking at the answer
 
-A call that gives back an optional, an enum marked `failure`, or a `bool` from a function marked `fails` or from `fit`, written as a statement on its own, is refused (`K0370`), because it is the commonest way a failure goes unseen. `let _ = ...` drops the answer on purpose. `_` names nothing: it can be written again in the same scope, and a reading of it finds no name.
+A call that gives back an optional, an enum marked `failure`, or a `bool` from a function marked `fails` or from `fit`, or from `set` or `remove` on a store, written as a statement on its own, is refused (`K0370`), because it is the commonest way a failure goes unseen. `let _ = ...` drops the answer on purpose. `_` names nothing: it can be written again in the same scope, and a reading of it finds no name.
 
 ```kest
 module saving

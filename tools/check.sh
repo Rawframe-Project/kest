@@ -491,7 +491,7 @@ fn read(world: store<Thing>, who: ref<Thing>) -> i32 no.alloc no.host {
 }
 
 fn drop(world: store<Thing>, who: ref<Thing>) no.alloc no.host {
-    remove(world, who)
+    let _ = remove(world, who)
 }
 
 fn again(world: store<Thing>, value: i32) -> ref<Thing> no.host {
@@ -1200,7 +1200,7 @@ fn part(from: i32, upto: i32) -> i32 {
         let one = add(world, Thing("thing {i}", i))
         push(held, one)
         if i % 3 == 0 {
-            remove(world, one)
+            let _ = remove(world, one)
         }
     }
     for r in held {

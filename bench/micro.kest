@@ -305,7 +305,7 @@ fn storeWrite(rounds: i32) -> i64 {
     for i in 0..rounds {
         for who in world {
             if let one = get(world, who) {
-                set(world, who, Held(one.name, one.at + 1))
+                let _ = set(world, who, Held(one.name, one.at + 1))
                 sum += i64(one.at % 16)
             }
         }

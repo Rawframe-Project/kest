@@ -79,7 +79,7 @@ fn main() -> i32 {
     for round in 0..8 {
         for who in world {
             if let one = get(world, who) {
-                set(
+                let _ = set(
                     world,
                     who,
                     Thing(one.name, one.hp, marksFor(round + one.hp))

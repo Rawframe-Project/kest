@@ -1928,6 +1928,10 @@ static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
         // A store answers `remove` too, and with a reference rather than a
         // position, so which one is meant is settled by what is handed in.
         if (taking && !is_error(array) && array->tag == KEST_T_STORE) {
+            // Whether the reference still named something: one that did not
+            // was stale, and dropping that is how a stale reference goes
+            // unseen.
+            expr->fails = true;
             check_ref_argument(checker, expr, 1, array);
             return builtin(checker, "bool");
         }
@@ -2229,6 +2233,8 @@ static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
             expected_but(checker, expr->call.args[2]->span, store->element,
                          value, "this value");
         }
+        // As `remove`: a write through a stale reference writes nothing.
+        expr->fails = true;
         return builtin(checker, "bool");
     }
 

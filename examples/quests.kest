@@ -51,9 +51,9 @@ fn decay(world: store<Npc>, amount: i32) -> i32 no.alloc {
     for r in world {
         if let npc = get(world, r) {
             if npc.name == "guard" {
-                set(world, r, Npc(npc.name, npc.escort, npc.quest))
+                let _ = set(world, r, Npc(npc.name, npc.escort, npc.quest))
             } else {
-                remove(world, r)
+                let _ = remove(world, r)
                 removed += amount
             }
         }
@@ -72,8 +72,8 @@ fn cull(world: store<Npc>, ahead: ref<Npc>, behind: ref<Npc>) -> i32 no.alloc {
     for r in world {
         seen += 1
         if seen == 2 {
-            remove(world, ahead)
-            remove(world, behind)
+            let _ = remove(world, ahead)
+            let _ = remove(world, behind)
         }
     }
     return seen
@@ -112,7 +112,9 @@ fn main() -> i32 {
     }
     // A place handed out again is not the reference it was handed out under
     // before, which is the whole of what a stamp is for.
-    remove(named, sameOne)
+    if !remove(named, sameOne) {
+        return 43
+    }
     let reused = add(named, Npc("three", none, none))
     if sameOne == reused || get(named, sameOne) != none {
         return 41
@@ -132,11 +134,11 @@ fn main() -> i32 {
     let smith = add(world, Npc("smith", none, none))
 
     // A cycle. Neither owns the other, so neither has to be told about it.
-    set(world, guard, Npc("guard", smith, none))
-    set(world, smith, Npc("smith", guard, none))
+    let _ = set(world, guard, Npc("guard", smith, none))
+    let _ = set(world, smith, Npc("smith", guard, none))
 
     let errand = add(quests, Quest("fetch the anvil", smith, 20))
-    set(world, guard, Npc("guard", smith, errand))
+    let _ = set(world, guard, Npc("guard", smith, errand))
 
     if escortOf(world, guard) != "smith" {
         return 1
@@ -265,8 +267,9 @@ fn main() -> i32 {
     let oldest = add(order, Npc("1", none, none))
     let newer = add(order, Npc("2", none, none))
     add(order, Npc("3", none, none))
-    remove(order, oldest)
-    remove(order, newer)
+    if !remove(order, oldest) || !remove(order, newer) {
+        return 44
+    }
     add(order, Npc("4", none, none))
     add(order, Npc("5", none, none))
     let read = ""
