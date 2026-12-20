@@ -1446,6 +1446,37 @@ static const char *kept_in(Kinds *w, Kind container, uint32_t n,
     return NULL;
 }
 
+// Whether a payload slot of an enum could hold a container that keeps
+// something past a block of working memory.
+static bool payload_can_keep(Kinds *w, Kind raw, uint32_t deep) {
+    uint32_t laid = LAID_OF(raw);
+    uint32_t slot = BELOW_DEPTH(raw);
+    if (deep == 0 || laid == 0 || laid > w->v->enum_count) {
+        return true;
+    }
+    const KestType *type = w->v->enums[laid - 1];
+    if (type == NULL || type->tag != KEST_T_ENUM) {
+        return true;
+    }
+    for (uint32_t c = 0; c < type->case_count; c++) {
+        Kind carried[64];
+        uint32_t payload = case_payload(w->v, type, c, carried);
+        if (slot == 0 || slot > payload) {
+            continue;
+        }
+        Kind one = carried[slot - 1];
+        Holds is = HOLDS_OF(one);
+        if (is == HOLDS_ARRAY || is == HOLDS_STORE) {
+            if (LAID_OF(one) == 0 || can_keep(w, LAID_OF(one) - 1)) {
+                return true;
+            }
+        } else if (is == HOLDS_PAYLOAD && payload_can_keep(w, one, deep - 1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Whether a call is handed something made in a block of working memory beside
 // something older that could keep it: what the body called does with what it
 // is handed is not this body's to know.
@@ -1453,9 +1484,14 @@ static const char *handed_to_keep(Kinds *w, uint32_t n) {
     uint32_t oldest_keeper = 0xFFu + 1u;
     uint32_t deepest = 0;
     for (uint32_t k = 1; k <= n; k++) {
-        Kind has = resolved(w->v, w->now, w->chunk->slot_count,
-                            w->chunk->slot_count + w->depth - k);
+        uint32_t pos = w->chunk->slot_count + w->depth - k;
+        Kind raw = w->now[pos];
+        Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
         Holds is = HOLDS_OF(has);
+        if (HOLDS_OF(raw) == HOLDS_PAYLOAD && payload_can_keep(w, raw, 8) &&
+            DEPTH_OF(raw) < oldest_keeper) {
+            oldest_keeper = DEPTH_OF(raw);
+        }
         if (!made_on_the_heap(is)) {
             continue;
         }

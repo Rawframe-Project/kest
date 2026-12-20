@@ -441,6 +441,15 @@ static bool can_grow(const KestType *type, uint32_t depth) {
             }
         }
         return false;
+    case KEST_T_ENUM:
+        for (uint32_t c = 0; c < type->case_count; c++) {
+            for (uint32_t p = 0; p < type->cases[c].payload_count; p++) {
+                if (can_grow(type->cases[c].payload[p], depth + 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     case KEST_T_OPTIONAL:
     case KEST_T_FIXED:
         return can_grow(type->element, depth + 1);
