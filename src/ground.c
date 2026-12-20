@@ -612,7 +612,8 @@ static void give_back(KestGround *ground, Plot *plot, uint32_t place) {
 }
 
 static void *room_in_a_plot(KestGround *ground, size_t bytes,
-                            KestGroundKind kind, Plot **held);
+                            KestGroundKind kind, Plot **held,
+                            uint32_t *held_at);
 
 // Writes down how much of a plain place was asked for, in the place: its last
 // byte is how many bytes short of the width that is, up to 255, and past that
@@ -675,9 +676,9 @@ size_t kest_ground_width(size_t bytes) {
 
 void *kest_ground_take(KestGround *ground, size_t bytes, KestGroundKind kind) {
     Plot *plot = NULL;
-    void *at = room_in_a_plot(ground, bytes, kind, &plot);
+    uint32_t place = 0;
+    void *at = room_in_a_plot(ground, bytes, kind, &plot, &place);
     if (at != NULL) {
-        uint32_t place = place_of(plot, at);
         if (kind == KEST_GROUND_PLAIN) {
             say_asked(plot, place, bytes);
         } else {
@@ -694,21 +695,11 @@ void *kest_ground_take(KestGround *ground, size_t bytes, KestGroundKind kind) {
     return at;
 }
 
-KestGroundKind kest_ground_kind(const KestGround *ground, const void *at) {
-    if (ground == NULL) {
-        return KEST_GROUND_PLAIN;
-    }
-    const Plot *plot = plot_holding(ground, at);
-    if (plot == NULL) {
-        return KEST_GROUND_PLAIN;
-    }
-    return kind_of(plot, place_of(plot, at));
-}
-
 // A place of at least `bytes`, marked as holding `kind`, and the plot it is
 // in: the one asking has no need to look up what this has just chosen.
 static void *room_in_a_plot(KestGround *ground, size_t bytes,
-                            KestGroundKind kind, Plot **held) {
+                            KestGroundKind kind, Plot **held,
+                            uint32_t *held_at) {
     if (ground == NULL || bytes == 0) {
         return NULL;
     }
@@ -737,6 +728,7 @@ static void *room_in_a_plot(KestGround *ground, size_t bytes,
             return NULL;
         }
         *held = plot;
+        *held_at = 0;
         return plot->data;
     }
     size_t which = width_index(bytes);
@@ -805,6 +797,7 @@ static void *room_in_a_plot(KestGround *ground, size_t bytes,
         return NULL;
     }
     *held = plot;
+    *held_at = place;
     return at;
 }
 
@@ -816,7 +809,8 @@ void *kest_ground_grow(KestGround *ground, void *was, size_t had, size_t want) {
     if (plot == NULL) {
         return NULL;
     }
-    if (plot->data + (size_t)place_of(plot, was) * plot->stride != was) {
+    uint32_t place = place_of(plot, was);
+    if (plot->data + (size_t)place * plot->stride != was) {
         return NULL;
     }
     if (want > plot->stride) {
@@ -827,7 +821,6 @@ void *kest_ground_grow(KestGround *ground, void *was, size_t had, size_t want) {
     // value that used to be there left behind.
     OPEN((unsigned char *)was + had, want - had);
     memset((unsigned char *)was + had, 0, want - had);
-    uint32_t place = place_of(plot, was);
     if (kind_of(plot, place) == KEST_GROUND_PLAIN) {
         say_asked(plot, place, want);
     }

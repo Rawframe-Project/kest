@@ -120,10 +120,6 @@ void *kest_ground_take(KestGround *ground, size_t bytes, KestGroundKind kind);
 // Nought for nought.
 size_t kest_ground_width(size_t bytes);
 
-// What the place an address is in holds, and PLAIN for an address this did not
-// hand out -- which is safe to read as nothing to follow, because it is.
-KestGroundKind kest_ground_kind(const KestGround *ground, const void *at);
-
 // Makes the last thing this handed out bigger where the place it is in has the
 // room, which is what a run of bytes growing one element at a time wants: a
 // place of two hundred and fifty-six bytes holds a hundred and twenty-eight
