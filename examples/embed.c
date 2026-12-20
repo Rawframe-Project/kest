@@ -5528,9 +5528,9 @@ int main(int argc, char **argv) {
     if (!said_that(engine.runtime, "K0623", "no.alloc")) {
         return 1;
     }
-    // And `deterministic`, the third promise, which this question did not ask
-    // until a function value handed in by a host could reach outside the
-    // simulation profile from inside a body that promised it would not.
+    // And `deterministic`, the third promise: a function index a host hands a
+    // body that promises it has to name a function that promises it too, or
+    // the call is refused rather than reaching outside the simulation profile.
     int32_t steady = -1;
     int32_t halving = -1;
     if (!kest_entry(engine.runtime, "applySteady", &steady) ||

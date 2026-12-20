@@ -341,6 +341,51 @@ static const char *PROGRAM =
     "        Num(k) -> 6161\n"
     "        Other(k) -> k + len(name)\n"
     "    }\n"
+    "}\n"
+    "\n"
+    "struct Holder {\n"
+    "    f: fn(i32) -> i32 deterministic\n"
+    "}\n"
+    "\n"
+    "fn halving(n: i32) -> i32 deterministic {\n"
+    "    return n / 2\n"
+    "}\n"
+    "\n"
+    "fn quartering(n: i32) -> i32 deterministic {\n"
+    "    return n / 4\n"
+    "}\n"
+    "\n"
+    "fn steadied(f: fn(i32) -> i32 deterministic, n: i32) -> i32 deterministic {\n"
+    "    return f(n)\n"
+    "}\n"
+    "\n"
+    "fn heldBy<T>(x: T, n: i32) -> i32 {\n"
+    "    let kept: [T] = array()\n"
+    "    push(kept, x)\n"
+    "    return n + len(kept)\n"
+    "}\n"
+    "\n"
+    "fn viaArgument(n: i32) -> i32 {\n"
+    "    return steadied(halving, n)\n"
+    "}\n"
+    "\n"
+    "fn viaField() -> Holder {\n"
+    "    return Holder(halving)\n"
+    "}\n"
+    "\n"
+    "fn viaElement() -> [fn(i32) -> i32 deterministic] {\n"
+    "    let fs: [fn(i32) -> i32 deterministic] = array()\n"
+    "    push(fs, halving)\n"
+    "    return fs\n"
+    "}\n"
+    "\n"
+    "fn viaGeneric(n: i32) -> i32 {\n"
+    "    return heldBy(halving, n)\n"
+    "}\n"
+    "\n"
+    "fn viaJoin(c: bool, n: i32) -> i32 {\n"
+    "    let f: fn(i32) -> i32 deterministic = if c -> halving else -> quartering\n"
+    "    return steadied(f, n)\n"
     "}\n";
 
 // The layout of the type of this name, or UINT16_MAX.
@@ -1584,6 +1629,83 @@ int main(int argc, char **argv) {
             chunk->no_alloc = false;
             chunk->no_host = false;
             chunk->deterministic = false;
+        }
+    }
+    // A function that promises nothing made a value of a type that promises
+    // `deterministic`, by every road a value takes that a program can be
+    // written to take: handed to a call, put in a field or an element,
+    // through a generic copy, and where two ways meet. (An optional of a
+    // function is a road too, and `function_as` holds it the same way, but
+    // the compiler cannot yet put a function value in an optional. A generic
+    // copy here takes the function and keeps it, rather than giving it back,
+    // for the same reason: a copy that gives back a function is compiled as
+    // giving nothing.) Each body names `halving` (or `quartering`) as a constant,
+    // and the constant is turned to `calm`, which is called alike and
+    // promises nothing. A call through the type is proved by what the type
+    // promises, so the value has to be held to it where it becomes one.
+    {
+        uint32_t calm = UINT32_MAX;
+        uint32_t halving = UINT32_MAX;
+        uint32_t quartering = UINT32_MAX;
+        for (uint32_t f = 0; f < build->module.count; f++) {
+            const char *wrote = build->module.functions[f]->wrote;
+            if (wrote == NULL) {
+                continue;
+            }
+            if (strcmp(wrote, "refused.calm") == 0) {
+                calm = f;
+            } else if (strcmp(wrote, "refused.halving") == 0) {
+                halving = f;
+            } else if (strcmp(wrote, "refused.quartering") == 0) {
+                quartering = f;
+            }
+        }
+        const struct {
+            const char *body;
+            const char *what;
+        } roads[] = {
+            {"refused.viaArgument", "handed to a call"},
+            {"refused.viaField", "put in a field"},
+            {"refused.viaElement", "pushed onto an array"},
+            {"refused.viaGeneric", "handed through a generic copy"},
+            {"refused.viaJoin", "met with another where two ways join"},
+        };
+        for (size_t r = 0; r < sizeof roads / sizeof roads[0]; r++) {
+            KestChunk *chunk = NULL;
+            for (uint32_t f = 0; f < build->module.count; f++) {
+                const char *wrote = build->module.functions[f]->wrote;
+                if (wrote != NULL && strcmp(wrote, roads[r].body) == 0) {
+                    chunk = build->module.functions[f];
+                }
+            }
+            uint32_t named = UINT32_MAX;
+            uint32_t was = strcmp(roads[r].body, "refused.viaJoin") == 0
+                               ? quartering
+                               : halving;
+            for (uint32_t c = 0; chunk != NULL && c < chunk->constant_count;
+                 c++) {
+                if (chunk->constant_classes[c] == KEST_CONST_FN &&
+                    chunk->constants[c].integer == (int64_t)was) {
+                    named = c;
+                }
+            }
+            if (calm == UINT32_MAX || named == UINT32_MAX) {
+                printf("refuse: no constant naming a promising function in "
+                       "`%s`\n",
+                       roads[r].body);
+                missed++;
+                continue;
+            }
+            chunk->constants[named].integer = (int64_t)calm;
+            if (!refused_with(build, NULL)) {
+                refused++;
+            } else {
+                printf("refuse: a function promising nothing %s as one "
+                       "promising `deterministic` was held\n",
+                       roads[r].what);
+                missed++;
+            }
+            chunk->constants[named].integer = (int64_t)was;
         }
     }
     if (!refused_with(build, NULL)) {
