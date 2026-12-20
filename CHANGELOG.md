@@ -2,6 +2,31 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.12.0](https://github.com/Rawframe-Project/kest/compare/v0.11.3...v0.12.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* **checker:** a program that defers a call answering whether it worked is refused (`K0370`). It writes `defer let _ = ` instead, or defers a function that looks. No Kest file in this tree did (every file surveyed, and the gate's own programs). Per the ruling, this lands in place in edition 2026, as a break does below 1.0. No version moves: the ABI, JSON and profile are unchanged.
+* **checker:** 
+* **checker:** a program that calls `set` or `remove` on a store as a statement on its own is refused (`K0370`). It looks at the answer, or writes `let _ = ` in front. Per the manager's ruling, this lands in place in edition 2026, as a break does below 1.0. `KEST_ABI_VERSION`, `KEST_JSON_SCHEMA` and the determinism profile don't move. Every example prints and answers what it did, so `test/conformance.trace` is unchanged.
+* **checker:** refuse a dropped failure; `let _` drops one on purpose ([#385](https://github.com/Rawframe-Project/kest/issues/385))
+
+### Added
+
+* **checker:** `try` passes a failure on to the caller ([#391](https://github.com/Rawframe-Project/kest/issues/391)) ([6c7ccae](https://github.com/Rawframe-Project/kest/commit/6c7ccae81f7fdcee3243289bc20971ffabf0ae38))
+* **checker:** a deferred call is held to whether it worked ([#395](https://github.com/Rawframe-Project/kest/issues/395)) ([f9129db](https://github.com/Rawframe-Project/kest/commit/f9129dbec455d60838b74a23647994e39449ed0b))
+* **checker:** a dropped `set` or `remove` on a store is refused ([#393](https://github.com/Rawframe-Project/kest/issues/393)) ([3e70755](https://github.com/Rawframe-Project/kest/commit/3e707553bb12e8b2716ed01e7cb20d22c086bfae))
+* **checker:** refuse a dropped failure; `let _` drops one on purpose ([#385](https://github.com/Rawframe-Project/kest/issues/385)) ([e7739b4](https://github.com/Rawframe-Project/kest/commit/e7739b4dbfe36cb46c4105515e212255f06260e3))
+
+
+### Fixed
+
+* **tools:** keep every file LF, and refuse one committed with CR ([#386](https://github.com/Rawframe-Project/kest/issues/386)) ([126c92a](https://github.com/Rawframe-Project/kest/commit/126c92a6d5e54662c784449f3ebd6a67f6fe1ccd))
+* **verifier:** read a case tag that shares a constant with a length ([#388](https://github.com/Rawframe-Project/kest/issues/388)) ([f8c8cad](https://github.com/Rawframe-Project/kest/commit/f8c8cad7960a6045f1206ecf15ac8202732498cb))
+* **verifier:** read a made enum value through its layout ([#390](https://github.com/Rawframe-Project/kest/issues/390)) ([3b60367](https://github.com/Rawframe-Project/kest/commit/3b603674b74fdd5516ee6bb1f4ada10f934bab33))
+* **verifier:** read later enum cases alone and join a 0 as what it is ([#394](https://github.com/Rawframe-Project/kest/issues/394)) ([c67f382](https://github.com/Rawframe-Project/kest/commit/c67f382b7cfa24ece1f9920bf3ca0d96629258b5))
+
 ## [0.11.3](https://github.com/Rawframe-Project/kest/compare/v0.11.2...v0.11.3) (2026-12-19)
 
 This release makes the machine faster at two things every frame does: checking `i32` arithmetic for overflow, and moving a struct of 64-bit fields between an array and a function's locals. What a program prints and answers, every stop and where it is said, and the words of every diagnostic, are the same as in 0.11.2, in both engines. Programs compiled to C are unchanged: `kest emit --c` writes the same bytes as 0.11.2 for every benchmark. `KEST_ABI_VERSION` (5), the determinism profile (`kest-det 6`), the edition (2026) and the JSON the command line writes (schema 4) are unchanged.
