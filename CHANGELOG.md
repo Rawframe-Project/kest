@@ -2,6 +2,28 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.12.1](https://github.com/Rawframe-Project/kest/compare/v0.12.0...v0.12.1) (2026-12-20)
+
+This release closes a hole through which a program could read and write memory its own `scratch` block had already given back, so a host that runs programs it does not trust should take it. It also fixes compiled code that wrapped where the machine stops, valid calls through a function value that were refused, a broken promise that reached the compiler before it was refused, and two parts of the standard library at their edges, and it compiles large programs faster. A correct program runs and answers as it did: `KEST_ABI_VERSION` (5), the JSON schema (4), the determinism profile (`kest-det 6`) and the edition are those of 0.12.0, and `test/conformance.trace` is the same.
+
+### Security
+
+- **Memory from a `scratch` block could outlive it inside an enum** ([#396](https://github.com/Rawframe-Project/kest/issues/396)), in 0.12.0 and earlier releases. Inside `scratch { }`, a call could be handed an array or a store from outside, wrapped in a case of an enum. That call could grow it, or put memory from the block in it. When the block closed, that memory was given back while the array from outside still pointed into it. Reading the array read freed memory, and writing it (`xs[i] = v`, `push`) wrote into memory a later block would hand out again: a release build could crash. An array or a store handed over directly, or in a struct or an optional, was already refused; one in an enum's case is now refused the same way, with `K0507`. The verifier checks it too, as defense in depth. A program refused now was never correct: what it read and wrote was memory it no longer had.
+
+### Fixed
+
+- **Compiled code could wrap where the machine stops** ([#398](https://github.com/Rawframe-Project/kest/issues/398)), since 0.11.2. The range walk that takes proved overflow checks out of C took `a % b`, when `b` is the least `i64`, to stay from two above the least `i64` to one below the most, where it can be anything from one above the least to the most. So `r - 2` or `r + 1` on such a remainder wrapped silently in a release build, where `kest run` and `KEST_NOOPT=1` stop with `K0671`. Compiled code now stops there too.
+- **A valid call through a function value was refused** ([#399](https://github.com/Rawframe-Project/kest/issues/399)), in 0.12.0 and earlier releases. A function value taking an enum whose cases carry something, called as `f(shape)`, made the verifier refuse the compiler's own output with `K0411`, so the program would not build. It builds and runs now. No program ran wrongly: it did not run.
+- **A promise broken inside what is called** ([#400](https://github.com/Rawframe-Project/kest/issues/400)), such as `make().cb()` in a function that promises `no.alloc`, `no.host` or `deterministic`, passed `kest check`, and the build then stopped with the compiler fault `K0405`. It is now refused where it is written, with `K0401`. No program that broke its promise ever ran: the check of the compiled code caught it.
+- **`std.table` and `std.bytes` at their edges** ([#401](https://github.com/Rawframe-Project/kest/issues/401)):
+  - `table.compact` of an empty table, or `table.refill(t, 0)`, left the table with no slots, and the next `get`, `has`, `set` or `remove` stopped with a division by nought (`K0601`). Both now keep room.
+  - `table.refill` with less room than the table holds dropped entries from its index. It now keeps room for at least what the table holds.
+  - `bytes.take` of a count past what is left stopped with an overflow when the count was near the most an `i32` holds, and a negative count moved the reader back. Both now mark the reader short and answer -1.
+
+### Changed
+
+- **Compiling large programs is faster** ([#402](https://github.com/Rawframe-Project/kest/issues/402), [#403](https://github.com/Rawframe-Project/kest/issues/403)). A program of 107,135 lines takes a quarter fewer instructions to compile, and one generic used 3,200 ways nearly half. The bytecode, the C and the diagnostics are the same bytes.
+
 ## [0.12.0](https://github.com/Rawframe-Project/kest/compare/v0.11.3...v0.12.0) (2026-12-20)
 
 This release makes a failure something a program has to look at. A call that answers whether it worked can no longer be written on its own and forgotten, and `try` passes a failure on to the caller in one word. **That is a breaking change:** a program that dropped such an answer is now refused where it is written, and has to look at the answer or say it drops it with `let _ = `. Below 1.0 a break lands in place, so the edition stays 2026. `KEST_ABI_VERSION` (5), the JSON schema (4) and the determinism profile (`kest-det 6`) are unchanged: a host built against 0.11 keeps working without a change, and every example prints and answers what it did in 0.11.3, so `test/conformance.trace` is the same. It also closes a hole in the verifier's check of the compiler's own output, which no host could reach (see Fixed).
