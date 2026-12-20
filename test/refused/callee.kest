@@ -1,0 +1,25 @@
+// Refused with K0401. Guards against a call whose callee expression allocates or calls the host escaping the promise proof.
+
+module test.refused.callee
+
+struct Holder {
+    cb: fn() -> i32 no.alloc no.host deterministic
+}
+
+fn pure() -> i32 no.alloc no.host deterministic {
+    return 1
+}
+
+fn make_holder() -> Holder {
+    let tmp: [i32] = [1, 2, 3]
+    let _ = len(tmp)
+    return Holder(pure)
+}
+
+fn promised() -> i32 no.alloc {
+    return make_holder().cb()
+}
+
+fn main() -> i32 {
+    return promised() - 1
+}
