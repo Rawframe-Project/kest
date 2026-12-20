@@ -270,6 +270,95 @@ print("; ".join(wrong))
 fi
 rm -rf "$scratch"/doc
 
+# A brace inside a comment, string literal or byte literal before a function's
+# body must not cut the signature `doc` prints short.
+mkdir -p "$scratch"/doc-brace
+cat >"$scratch"/doc-brace/braces.kest <<'EOF_DOC_BRACE'
+module braces
+
+// Adds two ints.
+fn add_two(
+    a: i32, // {first}
+    b: i32
+) -> i32 {
+    return a + b
+}
+
+// Single line.
+fn one(x: i32) -> i32 {
+    return x
+}
+
+// Plain multi-line.
+fn plain_ml(
+    x: i32,
+    y: i32
+) -> i32 {
+    return x + y
+}
+
+// Comment brace before a promise.
+fn promised(
+    a: i32 // {arg}
+) -> i32 no.alloc {
+    return a
+}
+
+// Comment brace before a contract.
+fn comment_before_req(
+    a: i32, // {first}
+    b: i32
+) -> i32 // {ret}
+    requires a >= 0 {
+    return a + b
+}
+
+// Escaped brace string and comment brace in contracts.
+fn has_brace(s: text) -> bool
+    requires s != "\{" // {after}
+    requires s != "\"\{" {
+    return true
+}
+
+// Byte literal brace in a contract.
+fn byte_brace(c: u8) -> bool
+    requires c != '{' {
+    return true
+}
+EOF_DOC_BRACE
+if ! $kest doc --json "$scratch"/doc-brace/braces.kest \
+        >"$scratch"/doc-brace/said 2>&1 </dev/null; then
+    complain "doc: a file with braces in signature comments was refused: \
+$(head -1 "$scratch"/doc-brace/said)"
+else
+    wrongly=$(python3 -c '
+import json
+import sys
+
+held = json.load(open(sys.argv[1]))
+wanted = {
+    "add_two": "fn add_two(\n    a: i32, // {first}\n    b: i32\n) -> i32",
+    "one": "fn one(x: i32) -> i32",
+    "plain_ml": "fn plain_ml(\n    x: i32,\n    y: i32\n) -> i32",
+    "promised": "fn promised(\n    a: i32 // {arg}\n) -> i32 no.alloc",
+    "comment_before_req": "fn comment_before_req(\n    a: i32, // {first}\n"
+                          "    b: i32\n) -> i32 // {ret}\n    requires a >= 0",
+    "has_brace": "fn has_brace(s: text) -> bool\n"
+                 "    requires s != \"\\{\" // {after}\n"
+                 "    requires s != \"\\\"\\{\"",
+    "byte_brace": "fn byte_brace(c: u8) -> bool\n    requires c != \x27{\x27",
+}
+got = {one["name"]: one["written"] for one in held["declarations"]}
+wrong = [name + ": " + repr(got.get(name))
+         for name in wanted if got.get(name) != wanted[name]]
+print("; ".join(wrong))
+' "$scratch"/doc-brace/said)
+    if [ -n "$wrongly" ]; then
+        complain "doc: cut a signature short at a non-body brace: $wrongly"
+    fi
+fi
+rm -rf "$scratch"/doc-brace
+
 # `hostile --json` is one object like every command's, holding as `text` the
 # file the words form writes and as `calls` the count it says beside it; and
 # `debug`, a conversation, refuses `--json` in JSON rather than mixing the two.
