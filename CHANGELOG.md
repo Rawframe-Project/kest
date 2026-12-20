@@ -4,7 +4,7 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.13.0](https://github.com/Rawframe-Project/kest/compare/v0.12.1...v0.13.0) (2026-12-20)
 
-This release makes the heap faster, and lets a host say how much a machine is handed before it first walks its heap. Measured from 0.12.1 in instructions, `binary-trees` takes a third fewer in the machine and 43% fewer compiled, and `agents`, a world that makes garbage every frame, 5% and 15% fewer. It also stops two generics that asked for copies without end from hanging `kest check`. The new setting is added at the end of `KestStartOptions`, so a host built against 0.12 keeps working unchanged. One thing it will notice: a machine started with no setting now waits for 4 MB rather than 1 MB before it walks, so a program with a small heap holds up to about 3 MB more. `KEST_ABI_VERSION` (5), the JSON schema (4), the determinism profile (`kest-det 6`) and the edition are those of 0.12.1, and `test/conformance.trace` is the same: every program prints and answers what it did.
+This release makes the heap faster, and lets a host say how much a machine is handed before it first walks its heap. Measured from 0.12.1 in instructions, `binary-trees` takes a third fewer in the machine and 43% fewer compiled, and `agents`, a world that makes garbage every frame, 5% and 15% fewer. It also stops two generics that asked for copies without end from hanging `kest check`. The new setting is added at the end of `KestStartOptions`, so a host built against 0.12 keeps working unchanged. Two things it will notice. A machine started with no setting now waits for 4 MB rather than 1 MB before it walks, so a program with a small heap holds up to about 3 MB more. And an empty array takes no place on the heap and a growing one takes its place's whole width at once, so what `kest_heap_used` and the pauses `kest_collected` reports count differs for a program that makes small or empty arrays. `KEST_ABI_VERSION` (5), the JSON schema (4), the determinism profile (`kest-det 6`) and the edition are those of 0.12.1, and `test/conformance.trace` is the same: every program prints and answers what it did.
 
 ### Added
 
@@ -16,6 +16,7 @@ This release makes the heap faster, and lets a host say how much a machine is ha
 ### Fixed
 
 - **A generic that asked for itself over a bigger type hung `kest check`** ([#417](https://github.com/Rawframe-Project/kest/pull/417)): `fn f<T>(x: T)` calling `f([x])`, for one, asked for copies without end. A type more than 32 deep is now refused where it is asked for (`K0375`), and so is a program making more than 16,384 copies of generics, functions and structs together (`K0376`). Each is said once. The largest program in the compile benchmark makes 3,200.
+- **A refused program's later errors could change from one run to the next** ([#417](https://github.com/Rawframe-Project/kest/pull/417)). A call to a generic over a type the checker had already refused looked for an existing copy to reuse. A refused type agrees with every type, so it took whichever copy its place in a table reached first, and that place depended on addresses. What was said after the first error could then differ between two runs of the same command. Such a call is now not copied or looked up at all, since its error has been said.
 - **The door compiled code makes a store reference through read past the store** ([#418](https://github.com/Rawframe-Project/kest/pull/418)) when handed a place the store never had. A loop over a store never hands it one, so no program compiled from source did; C changed by hand after `kest emit --c` could. Such a place now stops with `K0604`.
 
 ### Changed
@@ -33,7 +34,7 @@ This release makes the heap faster, and lets a host say how much a machine is ha
   | `agents` | 4,212.8M → 4,000.9M (-5.0%) | 2,263.2M → 1,918.2M (-15.2%) |
   | `words` | 124.0M → 119.6M (-3.6%) | 91.3M → 86.8M (-4.9%) |
 
-  No other benchmark moves by as much as one percent. Places are handed out in the same order as before, decided by the program alone, and `fit` answers as it did.
+  No other benchmark moves by as much as one percent. A take still searches for its place in the order it did, which the program alone decides, and `fit` answers as it did.
 
 ## [0.12.1](https://github.com/Rawframe-Project/kest/compare/v0.12.0...v0.12.1) (2026-12-20)
 
