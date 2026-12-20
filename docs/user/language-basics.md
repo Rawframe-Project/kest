@@ -221,7 +221,7 @@ closed the first
 after
 ```
 
-A `defer` takes a call and nothing else, and the call sees the names as they are when the block ends, not when the `defer` was written. What a deferred call does counts against the function's [promises](promises.md).
+A `defer` takes a call and nothing else, and the call sees the names as they are when the block ends, not when the `defer` was written. Nothing runs after a deferred call to look at what it answers, so one that says whether it worked is refused (`K0370`) unless it is dropped on purpose: `defer let _ = remove(world, r)`, the one `let` a `defer` takes. What a deferred call does counts against the function's [promises](promises.md).
 
 ## When a program faults
 

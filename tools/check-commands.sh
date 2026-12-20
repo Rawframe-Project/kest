@@ -4431,6 +4431,7 @@ K0207|fn main() -> i32 {\n    let s = "{}"\n    return len(s)\n}|hole is empty
 K0209|extern fn Host.of<T>(one: T) -> T\n\nfn main() -> i32 {\n    return 0\n}|takes no types
 K0210|fn main() -> i32 {\n    defer 1\n    return 0\n}|and this is not a call
 K0210|fn main() -> i32 {\n    defer {\n        return 1\n    }\n    return 0\n}|and this is not a call
+K0210|fn main() -> i32 {\n    let xs: [i32] = array()\n    defer let last = pop(xs)\n    return 0\n}|so the one `let` it takes is `let _ = `
 K0102|fn main() -> i32 {\n    let a = 1 $ 2\n    return a\n}|unexpected character
 K0104|fn main() -> i32 {\n    let a = 0x\n    return a\n}|literal has no digits
 K0107|fn main() -> i32 {\n    let s = "\0377"\n    return len(s)\n}|starts no character
@@ -5236,6 +5237,8 @@ K0370|check|struct Box {\n    n: i32\n}\n\nfn saved(b: Box) -> bool fails {\n   
 K0370|check|import std.os\n\nfn main() -> i32 {\n    os.write("kest-dropped.txt", "x")\n    return 0\n}|write `let _ = ` in front to drop it on purpose
 K0370|check|fn main() -> i32 {\n    let out: [u8] = array(4, u8(0))\n    clear(out)\n    fit(out, "five!")\n    return len(out)\n}|this gives back whether it worked, and nothing looks at it
 K0370|check|import std.text\n\nfn main() -> i32 {\n    let out: [u8] = array(4, u8(0))\n    clear(out)\n    text.fitting(out, "five!")\n    return len(out)\n}|look with `if`, or write `let _ = ` in front
+K0370|check|struct Npc {\n    hp: i32\n}\n\nfn main() -> i32 {\n    let npcs: store<Npc> = store()\n    let a = add(npcs, Npc(1))\n    defer remove(npcs, a)\n    return 0\n}|this runs on the way out and gives back whether it worked
+K0370|check|import std.os\n\nfn main() -> i32 {\n    defer os.write("kest-deferred.txt", "x")\n    return 0\n}|write `defer let _ = ` to drop it on purpose
 K0370|check|struct Npc {\n    hp: i32\n}\n\nfn main() -> i32 {\n    let npcs: store<Npc> = store()\n    let a = add(npcs, Npc(1))\n    set(npcs, a, Npc(2))\n    return len(npcs) - 1\n}|this gives back whether it worked, and nothing looks at it
 K0370|check|struct Npc {\n    hp: i32\n}\n\nfn main() -> i32 {\n    let npcs: store<Npc> = store()\n    let a = add(npcs, Npc(1))\n    remove(npcs, a)\n    return len(npcs)\n}|write `let _ = ` in front to drop it on purpose
 K0370|check|fn found(n: i32) -> i32?? {\n    if n > 1 {\n        return none\n    }\n    return n\n}\n\nfn look(n: i32) -> i32? {\n    try found(n)\n    return n\n}\n\nfn main() -> i32 {\n    let _ = look(1)\n    return 0\n}|this gives back `i32?` and nothing looks at whether it is `none`

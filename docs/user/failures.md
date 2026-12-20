@@ -14,7 +14,7 @@ None of them stops the program. A fault is reserved for what the machine cannot 
 
 ## Looking at the answer
 
-A call that gives back an optional, an enum marked `failure`, or a `bool` from a function marked `fails` or from `fit`, or from `set` or `remove` on a store, written as a statement on its own, is refused (`K0370`), because it is the commonest way a failure goes unseen. So is a `try` on its own whose answer is one of those: `try found(n)` on an `i32??` opens one optional and drops the other. `let _ = ...` drops the answer on purpose. `_` names nothing: it can be written again in the same scope, and a reading of it finds no name.
+A call that gives back an optional, an enum marked `failure`, or a `bool` from a function marked `fails` or from `fit`, or from `set` or `remove` on a store, written as a statement on its own, is refused (`K0370`), because it is the commonest way a failure goes unseen. So is a `try` on its own whose answer is one of those: `try found(n)` on an `i32??` opens one optional and drops the other. `let _ = ...` drops the answer on purpose. A deferred call is held to the same rule, and `defer let _ = ...` drops its answer. `_` names nothing: it can be written again in the same scope, and a reading of it finds no name.
 
 ```kest
 module saving

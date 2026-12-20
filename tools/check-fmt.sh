@@ -572,6 +572,7 @@ fn walk(p: Point, times: i32) -> i32 {
     let shut = false
     let steps: [i32] = array()
     defer push(steps, 0)
+    defer let _ = pop(steps)
     for i in 0..times {
         push(steps, i)
     }

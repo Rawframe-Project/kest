@@ -285,6 +285,9 @@ struct KestStmt {
     // Beside the kind for the reason the same bit is beside an expression's:
     // a `bool` after a span is padding on every statement a program has.
     bool passed_over;
+    // `defer let _ = f()`: a deferred call whose answer is dropped on
+    // purpose, which is the one `let` a `defer` takes.
+    bool drops;
     KestSpan span;
     union {
         struct {

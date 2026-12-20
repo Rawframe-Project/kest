@@ -342,7 +342,7 @@ static void print_stmt(const KestStmt *stmt, const KestSource *source,
         fputc('\n', out);
         break;
     case KEST_STMT_DEFER:
-        fputs("(defer ", out);
+        fputs(stmt->drops ? "(defer let _ = " : "(defer ", out);
         print_expr(stmt->value, source, depth, out);
         fputs(")\n", out);
         break;

@@ -1,0 +1,30 @@
+// Guards against `defer let _ = ` dropping the answer of a call it defers
+// and running it on every way out, and against what the call answers
+// standing on the stack after it ran.
+
+module test.regress.deferdrop
+
+struct Npc {
+    hp: i32
+}
+
+fn hurt(npcs: store<Npc>, r: ref<Npc>, log: [i32]) -> i32 {
+    defer let _ = remove(npcs, r)
+    defer push(log, 1)
+    if let one = get(npcs, r) {
+        return one.hp
+    }
+    return 0
+}
+
+fn main() -> i32 {
+    let npcs: store<Npc> = store()
+    let log: [i32] = array()
+    let a = add(npcs, Npc(4))
+    let first = hurt(npcs, a, log)
+    let second = hurt(npcs, a, log)
+    if first != 4 || second != 0 || len(npcs) != 0 || len(log) != 2 {
+        return 1
+    }
+    return 0
+}
