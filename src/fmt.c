@@ -230,9 +230,11 @@ static bool holds_a_body(const KestExpr *expr) {
     // long as that value.
     case KEST_EXPR_BLOCK:
         return expr->lambda->value == NULL || holds_a_body(expr->lambda->value);
+    // An `if` of blocks is lines of its own however few statements are in
+    // them: asking whether they held any lifted the comments out of an empty
+    // one, which is all such a block holds.
     case KEST_EXPR_IF:
-        return expr->branch->then_body.count > 0 ||
-               expr->branch->else_body.count > 0 ||
+        return expr->branch->then_value == NULL ||
                holds_a_body(expr->branch->condition) ||
                holds_a_body(expr->branch->then_value) ||
                holds_a_body(expr->branch->else_value) ||
@@ -951,6 +953,11 @@ static void print_stmt(Printer *printer, const KestStmt *stmt, bool bare) {
         for (uint32_t i = 0; i < stmt->block.count; i++) {
             print_stmt(printer, stmt->block.items[i], false);
         }
+        // What was written inside the block after its last statement, as
+        // every other block keeps it: without this it was put out after the
+        // brace, between blank lines, about nothing.
+        flush_comments(printer, rest_of_line(printer, stmt->span.offset +
+                                                          stmt->span.length));
         printer->depth--;
         indent(printer);
         put(printer, "}\n");
@@ -1026,7 +1033,41 @@ static void print_type_params(Printer *printer, const KestDecl *decl) {
     put_char(printer, '>');
 }
 
+// Where a function's signature ends: the last of its parameters' types, its
+// result and its contracts, whichever is furthest on.
+static uint32_t signature_ends(const KestDecl *decl) {
+    uint32_t ends = decl->name.offset + decl->name.length;
+    for (uint32_t i = 0; i < decl->function.param_count; i++) {
+        const KestTypeRef *type = decl->function.params[i]->type;
+        if (type != NULL && type->span.offset + type->span.length > ends) {
+            ends = type->span.offset + type->span.length;
+        }
+    }
+    const KestTypeRef *result = decl->function.result;
+    if (result != NULL && result->span.offset + result->span.length > ends) {
+        ends = result->span.offset + result->span.length;
+    }
+    KestContracts held = kest_contracts(decl);
+    for (uint32_t c = 0; c < held.count; c++) {
+        KestSpan span = held.items[c]->span;
+        if (span.offset + span.length > ends) {
+            ends = span.offset + span.length;
+        }
+    }
+    return ends;
+}
+
 static void print_signature(Printer *printer, const KestDecl *decl) {
+    // What was written between the pieces of a signature broken over lines
+    // was written about the function, and goes above it. Left where it was,
+    // the signature joined onto one line and the comments came out at the
+    // top of the body, after a blank line nobody wrote.
+    uint32_t ends = signature_ends(decl);
+    if (printer->comment_next < printer->comment_count &&
+        printer->comments[printer->comment_next].offset < ends) {
+        flush_comments(printer, ends);
+        indent(printer);
+    }
     put(printer, decl->function.is_extern ? "extern fn " : "fn ");
     if (decl->function.receiver.length > 0) {
         print_span(printer, decl->function.receiver);

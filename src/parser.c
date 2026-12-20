@@ -1911,6 +1911,11 @@ static KestStmt *parse_statement(Parser *parser) {
             return NULL;
         }
         parse_block(parser, &stmt->block);
+        // To the brace that closes it, as a loop's is: what was written
+        // after the last statement inside is the block's, and a span that
+        // stopped at the word put it after the block.
+        stmt->span =
+            span_between(start, parser->tokens[parser->position - 1].span);
         return stmt;
     }
 
@@ -1920,6 +1925,8 @@ static KestStmt *parse_statement(Parser *parser) {
             return NULL;
         }
         parse_block(parser, &stmt->block);
+        stmt->span =
+            span_between(start, parser->tokens[parser->position - 1].span);
         return stmt;
     }
 

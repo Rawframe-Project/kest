@@ -296,6 +296,20 @@ done
 
 rm -f "$backup"
 
+# Whether a file once formatted comes back the same formatted again. The
+# files of the tree are asked this by being in the one form already; the
+# files written here are not, so each is asked after its first formatting --
+# a comment moved once has to stay where it was moved.
+again() {
+    cp "$2" "$scratch"/fmt-again.kest
+    if ! "$kest" fmt "$scratch"/fmt-again.kest > "$scratch"/fmt-again-1 \
+        2>/dev/null || ! cmp -s "$2" "$scratch"/fmt-again-1; then
+        echo "the $1 formatted again changed"
+        failed=1
+    fi
+    rm -f "$scratch"/fmt-again.kest "$scratch"/fmt-again-1
+}
+
 # A file nobody has formatted yet, with a comment in every place one can be
 # written: at the end of a line, inside a signature, inside the value of a
 # match arm, in an empty block, and after the last statement. Every file in
@@ -322,6 +336,13 @@ fn quiet() {
     // nothing to do yet
 }
 
+fn spread(
+    low: i32, // the least it may be
+    high: i32 // the most
+) -> i32 {
+    return high - low
+}
+
 fn main() -> i32 {
     let x = act(Door.Open(1)) // one open door
     // a string may hold two slashes that begin nothing
@@ -331,7 +352,7 @@ fn main() -> i32 {
     // and a hole holding a string of its own, whose quotes are not this one's
     let held = "{act(Door.Shut)}: {"// still not a comment"}"
     // the last thing
-    return x - len(where) + len(quoted) + len(held) - 35
+    return x - len(where) + len(quoted) + len(held) - 35 + spread(1, 1)
 }
 EOF
 if ! "$kest" fmt "$commented" > "$scratch"/fmt-commented-1 2>/dev/null; then
@@ -356,6 +377,7 @@ else
     # belongs above whatever it was already above. A comment left where the
     # thing it was about used to be reads as a comment about the next thing.
     where "$commented" "$scratch"/fmt-commented-1 || failed=1
+    again "file with comments in it" "$scratch"/fmt-commented-1
 fi
 rm -f "$commented" "$scratch"/fmt-commented-1
 
@@ -421,11 +443,30 @@ fn area(s: Shape) -> i32 {
     }
 }
 
+// Blocks with nothing in them but what was said, and blocks whose last line
+// is a comment: the comments are the block's, however little else is.
+fn held(a: i32) -> i32 {
+    if a > 0 {
+        // nothing yet when it is more
+    } else {
+        // nor when it is not
+    }
+    scratch {
+        let b = a + 1
+        // the end of a block of working memory
+    }
+    {
+        let c = a + 2
+        // the end of a bare block
+    }
+    return a
+}
+
 fn main() -> i32 {
     let picked = pick(12) + pick(7) + pick(4) + pick(3) + pick(2) + pick(0)
     let dot = area(Shape.Dot)
     let measured = dot + area(Shape.Line(3)) + area(Shape.Box(2, 4))
-    return picked - 17 + measured - 11
+    return picked - 17 + measured - 11 + held(0)
 }
 EOF
 if ! "$kest" fmt "$chained" > "$scratch"/fmt-chained-1 2>/dev/null; then
@@ -481,6 +522,7 @@ for before, after in zip(was, now):
         failed = 1
 sys.exit(failed)
 INSIDE
+    again "file with arms in it" "$scratch"/fmt-chained-1
 fi
 rm -f "$chained" "$scratch"/fmt-chained-1
 
