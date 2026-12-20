@@ -4,12 +4,27 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.13.1](https://github.com/Rawframe-Project/kest/compare/v0.13.0...v0.13.1) (2026-12-20)
 
+This release closes ways a module that was not compiled from source could get past the verifier. A host that loads bytecode it did not build should take it. It also makes a hot reload hold each door the host calls to the types it takes and gives, and keeps the formatter from moving comments out of empty blocks, block ends and signatures. Nothing the compiler writes changes. `KEST_ABI_VERSION` (5), the JSON schema (4), the determinism profile (`kest-det 6`) and the edition are those of 0.13.0, and `test/conformance.trace` is the same.
+
+### Security
+
+- **A module could break a promise through a function value and pass the verifier** ([#421](https://github.com/Rawframe-Project/kest/pull/421)), in 0.13.0 and earlier releases. A body promising `no.alloc`, `no.host` or `deterministic` is proved to keep it through a call through a function value by the type the value is called as. That type was compared with what the value held by shape alone, so a module could hold a function promising nothing as one promising `deterministic`. The routes were an argument, a field, an element, a generic copy, two ways meeting, a write into memory that said it wrote another type, and a push onto or a handle to an array of functions. The machine still refused a call breaking `no.alloc` or `no.host` with `K0623`, but not one breaking `deterministic`. The verifier now holds every function value to the promises of the type it is held as, and refuses such a module with `K0405` or `K0411`. The machine also refuses a broken `deterministic` with `K0623`. Nothing the compiler writes is refused: these modules were changed by hand or written by something else.
 
 ### Fixed
 
-* **fmt:** keep comments in empty blocks, block ends and signatures ([#423](https://github.com/Rawframe-Project/kest/issues/423)) ([a2b4856](https://github.com/Rawframe-Project/kest/commit/a2b485646d5a2ed61ac0e5401e27cbb7224a475f))
-* **reload:** hold a door to the layouts it takes and gives ([#424](https://github.com/Rawframe-Project/kest/issues/424)) ([05be0d7](https://github.com/Rawframe-Project/kest/commit/05be0d717d64bd35c72a9c9d578d9f6d2274e42c))
-* **verifier:** check host-call widths, empty runs and value calls ([#421](https://github.com/Rawframe-Project/kest/issues/421)) ([3dbb8ca](https://github.com/Rawframe-Project/kest/commit/3dbb8caf3c4ed6020f5078fa92aaefa9418abf4c))
+- **The verifier let through a host call or a run of slots that did not match** ([#421](https://github.com/Rawframe-Project/kest/pull/421)). A call into the host is now held to handing over and taking back exactly the widths its declaration says, and refused with `K0410` otherwise. A run of slots read or written with no rows is refused with `K0408`.
+- **A hot reload took a door that now takes or gives another type** ([#424](https://github.com/Rawframe-Project/kest/pull/424)). `kest_held_reload` held each door the host had called only to how many slots it took after the world. So a door whose parameter or result went from `i32` to `f32`, from `[i32]` to `[f64]`, or to a function promising less was reloaded, and the host went on writing and reading the same bits as the other type. The same held anywhere inside a struct's fields or an enum's cases. A door is now held to every type reachable from what it takes after the world and what it gives. A door that gave the world is held to giving the new world. Such a reload is refused with "takes something other than it took" or the new "gives something other than it gave", and the running machine is kept.
+- **A hot reload refused a world that grew** ([#424](https://github.com/Rawframe-Project/kest/pull/424)). The width a door took after the world was counted in arguments, less the world's slots. Once a field was added to the world, every door taking anything after it was refused although nothing it took had changed. It is now counted in slots.
+- **`kest fmt` moved some comments away from what they were written about** ([#423](https://github.com/Rawframe-Project/kest/pull/423)). Three places were affected:
+  - A comment in an empty `if` or `else` block was lifted above the `if`.
+  - One after the last statement of a `scratch` or bare `{ }` block came out after the block.
+  - One inside a signature broken over lines came out at the top of the body.
+  
+  Each now stays where it was written, or above the `fn` for a signature. A file holding one of them formats differently from 0.13.0.
+
+### Changed
+
+- **A diagnostic at a `scratch` statement spans the whole block** ([#423](https://github.com/Rawframe-Project/kest/pull/423)), as one at a loop already did. These are the `no.alloc` refusal of a scratch and `K0502` for scratches nested too deep. The code, message, line and column are the same; the JSON `length` and an editor's underline now cover the block.
 
 ## [0.13.0](https://github.com/Rawframe-Project/kest/compare/v0.12.1...v0.13.0) (2026-12-20)
 
