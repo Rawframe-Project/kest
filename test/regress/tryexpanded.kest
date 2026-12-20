@@ -1,0 +1,63 @@
+// Guards against a `try` inside a function that takes a block, which is
+// written into where it is called: giving back has to leave that copy, not
+// the function it was written into.
+
+module test.regress.tryexpanded
+
+fn half(n: i32) -> i32? {
+    if n % 2 == 0 {
+        return n / 2
+    }
+    return none
+}
+
+// Written into where it is called, so its `try` leaves that copy and not
+// the caller.
+fn firstHalf(xs: [i32], keep: block(i32) -> bool) -> i32? {
+    for x in xs {
+        if keep(x) {
+            let h = try half(x)
+            return h + 100
+        }
+    }
+    return none
+}
+
+fn appendAll(out: [u8], pieces: [text], keep: block(text) -> bool) -> bool fails {
+    for p in pieces {
+        if keep(p) {
+            try fit(out, p)
+        }
+    }
+    return true
+}
+
+fn main() -> i32 {
+    let xs = [3, 5, 8, 7]
+    let floor = 6
+    let got = firstHalf(xs, |x| x > floor)
+    if let g = got {
+        if g != 104 {
+            return 1
+        }
+    } else {
+        return 1
+    }
+    if firstHalf(xs, |x| x > 6 && x % 2 == 1) != none {
+        return 2
+    }
+    let out: [u8] = array(4, u8(0))
+    clear(out)
+    let pieces = ["ab", "x", "cd", "ef"]
+    if appendAll(out, pieces, |p| len(p) == 2) {
+        return 3
+    }
+    if len(out) != 4 {
+        return 4
+    }
+    clear(out)
+    if !appendAll(out, pieces, |p| p == "x") {
+        return 5
+    }
+    return 0
+}

@@ -186,6 +186,7 @@ static bool holds_a_body(const KestExpr *expr) {
     case KEST_EXPR_NONE:
         return false;
     case KEST_EXPR_UNARY:
+    case KEST_EXPR_TRY:
         return holds_a_body(expr->unary.operand);
     case KEST_EXPR_BINARY:
         return holds_a_body(expr->binary.left) ||
@@ -436,7 +437,8 @@ static void print_operand(Printer *printer, const KestExpr *expr, int limit) {
     int holds = 0;
     if (expr != NULL && expr->kind == KEST_EXPR_BINARY) {
         holds = precedence_of(expr->binary.op);
-    } else if (expr != NULL && expr->kind == KEST_EXPR_UNARY) {
+    } else if (expr != NULL &&
+               (expr->kind == KEST_EXPR_UNARY || expr->kind == KEST_EXPR_TRY)) {
         holds = KEST_UNARY_PRECEDENCE;
     }
     bool needs = (holds != 0 && holds < limit) || takes_what_follows(expr);
@@ -509,6 +511,10 @@ static void print_expr(Printer *printer, const KestExpr *expr, int outer) {
         break;
     case KEST_EXPR_UNARY:
         print_operator(printer, expr->unary.op);
+        print_operand(printer, expr->unary.operand, KEST_UNARY_PRECEDENCE);
+        break;
+    case KEST_EXPR_TRY:
+        put(printer, "try ");
         print_operand(printer, expr->unary.operand, KEST_UNARY_PRECEDENCE);
         break;
     case KEST_EXPR_BINARY: {
@@ -1215,6 +1221,9 @@ static void print_decl(Printer *printer, const KestDecl *decl,
             }
             lead(printer, variant->name.offset);
             indent(printer);
+            if (variant->ok) {
+                put(printer, "ok ");
+            }
             print_span(printer, variant->name);
             if (variant->payload_count > 0) {
                 put_char(printer, '(');

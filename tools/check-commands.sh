@@ -712,7 +712,8 @@ def how_it_lies(one):
         carries = "".join(" slot +%d byte +%d %s"
                           % (what["slot"], what["byte"], what["type"])
                           for what in case["carries"])
-        said.append("%d %s%s" % (case["tag"], case["name"], carries))
+        said.append("%d %s%s%s" % (case["tag"], "ok " if case["ok"] else "",
+                                   case["name"], carries))
     return said
 
 for one in json.loads(written or "{}").get("types", []):
@@ -4531,6 +4532,7 @@ K0307|fn main() -> i32 {\n    let v = vec3(3.0, 4.0, 0.0)\n    return i32(v.leng
 K0367|fn main() -> i32 {\n    let f = \0174x\0174 x\n    return 0\n}|a block is handed to a function that takes one, and is nothing anywhere else
 K0367|fn each(xs: [i32], body: block(i32)) {\n    let g = body\n}\n\nfn main() -> i32 {\n    return 0\n}|`body` is a block, which is called or handed on and nothing else
 K0367|fn each(xs: [i32], body: block(i32)) {\n    for x in xs {\n        body(x)\n    }\n}\n\nfn main() -> i32 {\n    let xs: [i32] = array()\n    each(xs, \0174x\0174 {\n        return 1\n    })\n    return 0\n}|so `return` has nowhere to go
+K0367|fn half(n: i32) -> i32? {\n    if n % 2 == 0 {\n        return n / 2\n    }\n    return none\n}\n\nfn each(xs: [i32], body: block(i32)) {\n    for x in xs {\n        body(x)\n    }\n}\n\nfn total(xs: [i32]) -> i32? {\n    let t = 0\n    each(xs, \0174x\0174 {\n        let h = try half(x)\n        t += h\n    })\n    return t\n}\n\nfn main() -> i32 {\n    let _ = total([2, 4])\n    return 0\n}|so `try` has nowhere to return to
 K0313|fn each(xs: [i32], body: block(i32)) {\n    for x in xs {\n        body(x)\n    }\n}\n\nfn main() -> i32 {\n    let xs: [i32] = array()\n    for y in xs {\n        each(xs, \0174x\0174 {\n            break\n        })\n    }\n    return 0\n}|`break` is outside a loop
 K0367|fn each(xs: [i32], body: block(i32)) {\n    for x in xs {\n        body(x)\n    }\n}\n\nfn main() -> i32 {\n    let xs: [i32] = array()\n    each(xs, \0174x, y\0174 x)\n    return 0\n}|this block takes 2, and it is called with 1
 K0367|fn pick(keep: block(i32) -> bool) -> bool {\n    return keep(1)\n}\n\nfn main() -> i32 {\n    let a = pick(\0174x\0174 {\n        let y = x\n    })\n    return 0\n}|a block that gives `bool` gives it as `|x| value`
@@ -4562,6 +4564,17 @@ K0369|fn main() -> i32 {\n    for v in fields(3) {\n    }\n    return 0\n}|`fiel
 K0369|struct P {\n    x: i32\n}\n\nfn make() -> P {\n    return P(1)\n}\n\nfn main() -> i32 {\n    for v in fields(make()) {\n    }\n    return 0\n}|`fields` walks a struct a name holds
 K0371|fn odd() -> i32 fails {\n    return 1\n}\n\nfn main() -> i32 {\n    return odd()\n}|`fails` marks a `bool` saying whether the call worked, and this gives back `i32`
 K0371|fn quiet() fails {\n}\n\nfn main() -> i32 {\n    quiet()\n    return 0\n}|an optional or an enum marked `failure` says whether it worked without it
+K0372|fn half(n: i32) -> i32? {\n    if n % 2 == 0 {\n        return n / 2\n    }\n    return none\n}\n\nfn quarter(n: i32) -> i32? {\n    return (try half(n)) / 2\n}\n\nfn main() -> i32 {\n    let _ = quarter(8)\n    return 0\n}|`try` is written as the whole of a statement
+K0373|fn half(n: i32) -> i32? {\n    if n % 2 == 0 {\n        return n / 2\n    }\n    return none\n}\n\nfn main() -> i32 {\n    let h = try half(4)\n    return h\n}|gives back `none` when there is none, and this function gives back `i32`
+K0373|enum Answer<T> failure {\n    ok Held(T)\n    Trouble(text)\n}\n\nfn parse(t: text) -> Answer<i32> {\n    return Answer.Held(len(t))\n}\n\nfn main() -> i32 {\n    let n = try parse("abc")\n    return n\n}|hands its failure to the caller as it is, and this function gives back `i32`
+K0373|enum Answer<T> failure {\n    ok Held(T)\n    Trouble(text)\n}\n\nfn parse(t: text) -> Answer<i32> {\n    return Answer.Held(len(t))\n}\n\nenum Other<T> failure {\n    ok Held(T)\n    Lost\n}\n\nfn twice(t: text) -> Other<i32> {\n    let n = try parse(t)\n    return Other.Held(n * 2)\n}\n\nfn main() -> i32 {\n    let _ = twice("ab")\n    return 0\n}|hands its failure to the caller as it is
+K0373|fn main() -> i32 {\n    let out: [u8] = array(4, u8(0))\n    clear(out)\n    try fit(out, "ab")\n    return len(out)\n}|this function is not marked `fails`
+K0373|fn main() -> i32 {\n    let n = try 3\n    return n\n}|and this is `i32`
+K0374|enum Plain {\n    ok Done(i32)\n    Not\n}\n\nfn main() -> i32 {\n    return 0\n}|`ok` marks the case of a `failure` enum that says it worked, and `Plain` is not one
+K0374|enum Saved failure {\n    ok Done(i32)\n    ok Also(i32)\n}\n\nfn main() -> i32 {\n    return 0\n}|has a second case marked `ok`
+K0374|enum Saved failure {\n    ok Done(i32, i32)\n    Full\n}\n\nfn main() -> i32 {\n    return 0\n}|the `ok` case carries the one thing that worked, and `Done` carries 2
+K0374|enum Kept<T> failure {\n    ok Done(T)\n    Spoiled(T)\n}\n\nfn main() -> i32 {\n    return 0\n}|what it carries cannot be one of
+K0374|enum Saved failure {\n    Done(i32)\n    Full\n}\n\nfn main() -> i32 {\n    return 0\n}|is marked `failure` and no case is marked `ok`
 K0327|struct Big {\n    cells: [i32; 20000]\n}\n\nfn take(b: Big) -> i32 {\n    return b.cells[0]\n}\n\nfn main() -> i32 {\n    return 0\n}|is 80000 bytes, and a value is at most 65535
 K0327|struct Big {\n    cells: [i64; 8000]\n    more: [i64; 8000]\n}\n\nfn take(b: Big) -> i64 {\n    return b.cells[0]\n}\n\nfn main() -> i32 {\n    return 0\n}|Big` is 128000 bytes, and a value is at most 65535
 K0327|enum Held {\n    Two([i64; 5000], [i64; 5000])\n    None\n}\n\nfn take(h: Held) -> i32 {\n    return 0\n}\n\nfn main() -> i32 {\n    return 0\n}|Held` is 80008 bytes, and a value is at most 65535
@@ -5218,13 +5231,15 @@ K0302|check|struct Plain {\n    n: i32\n}\n\nfn take(p: Plain<i32>) -> i32 {\n  
 K0347|check|fn main() -> i32 {\n    let xs: [i32] = array()\n    fit(xs, 1)\n    return len(xs)\n}|has no room, so every `fit` into it writes nothing
 K0347|check|fn main() -> i32 {\n    let xs: [i32] = array()\n    fit(xs, 1)\n    return len(xs)\n}|make room for what is coming
 K0370|check|fn found(n: i32) -> i32? {\n    if n > 0 {\n        return n\n    }\n    return none\n}\n\nfn main() -> i32 {\n    found(1)\n    return 0\n}|nothing looks at whether it is `none`
-K0370|check|enum Answer<T> failure {\n    Held(T)\n    Trouble(text)\n}\n\nfn parse(t: text) -> Answer<i32> {\n    return Answer.Held(len(t))\n}\n\nfn main() -> i32 {\n    parse("abc")\n    return 0\n}|`Answer<i32>`, which says whether it worked
+K0370|check|enum Answer<T> failure {\n    ok Held(T)\n    Trouble(text)\n}\n\nfn parse(t: text) -> Answer<i32> {\n    return Answer.Held(len(t))\n}\n\nfn main() -> i32 {\n    parse("abc")\n    return 0\n}|`Answer<i32>`, which says whether it worked
 K0370|check|struct Box {\n    n: i32\n}\n\nfn saved(b: Box) -> bool fails {\n    return b.n > 0\n}\n\nfn main() -> i32 {\n    Box(1).saved()\n    return 0\n}|this gives back whether it worked, and nothing looks at it
 K0370|check|import std.os\n\nfn main() -> i32 {\n    os.write("kest-dropped.txt", "x")\n    return 0\n}|write `let _ = ` in front to drop it on purpose
 K0370|check|fn main() -> i32 {\n    let out: [u8] = array(4, u8(0))\n    clear(out)\n    fit(out, "five!")\n    return len(out)\n}|this gives back whether it worked, and nothing looks at it
 K0370|check|import std.text\n\nfn main() -> i32 {\n    let out: [u8] = array(4, u8(0))\n    clear(out)\n    text.fitting(out, "five!")\n    return len(out)\n}|look with `if`, or write `let _ = ` in front
 K0370|check|struct Npc {\n    hp: i32\n}\n\nfn main() -> i32 {\n    let npcs: store<Npc> = store()\n    let a = add(npcs, Npc(1))\n    set(npcs, a, Npc(2))\n    return len(npcs) - 1\n}|this gives back whether it worked, and nothing looks at it
 K0370|check|struct Npc {\n    hp: i32\n}\n\nfn main() -> i32 {\n    let npcs: store<Npc> = store()\n    let a = add(npcs, Npc(1))\n    remove(npcs, a)\n    return len(npcs)\n}|write `let _ = ` in front to drop it on purpose
+K0370|check|fn found(n: i32) -> i32?? {\n    if n > 1 {\n        return none\n    }\n    return n\n}\n\nfn look(n: i32) -> i32? {\n    try found(n)\n    return n\n}\n\nfn main() -> i32 {\n    let _ = look(1)\n    return 0\n}|this gives back `i32?` and nothing looks at whether it is `none`
+K0370|check|enum Inner failure {\n    ok Fine(i32)\n    Broke\n}\n\nenum Outer failure {\n    ok Held(Inner)\n    Lost\n}\n\nfn fetch(n: i32) -> Outer {\n    return Outer.Held(Inner.Fine(n))\n}\n\nfn look(n: i32) -> Outer {\n    try fetch(n)\n    return Outer.Lost\n}\n\nfn main() -> i32 {\n    let _ = look(1)\n    return 0\n}|this gives back `Inner`, which says whether it worked
 K0346|check|struct P {\n    x: i32\n}\n\nfn touch(p: P) {\n    p.x = 1\n}\n\nfn main() -> i32 {\n    let q = P(0)\n    touch(q)\n    return q.x\n}|is a value here, so this is discarded
 K0346|check|struct W {\n    tick: i32\n}\n\nfn bump(w: W) -> i32 {\n    w.tick += 1\n    return w.tick\n}\n\nfn main() -> i32 {\n    let w = W(0)\n    bump(w)\n    return w.tick\n}|is a value here, so this is discarded
 K0627|call count 3|fn count<T>(n: i32) -> i32 {\n    return n\n}\n\nfn main() -> i32 {\n    return 0\n}|takes types, and a copy of it exists where one is called
@@ -5504,6 +5519,42 @@ if seen != 14:
 raise SystemExit(wrong)
 '; then
     complain "check: what a run says about a declaration is not what is so"
+fi
+
+# And which case of a `failure` enum says it worked, which `try` reads and a
+# tool laying the enum out beside its own needs as much: the words mark it
+# `ok` and so does the object, and no file the run above reads has one.
+mkdir -p "$scratch"/worked
+cat > "$scratch"/worked/worked.kest <<'KEST'
+module worked
+
+enum Read<T> failure {
+    Empty
+    ok Got(T)
+    Unknown(text)
+}
+
+fn main() -> i32 {
+    let r: Read<i32> = Read.Got(1)
+    return match r {
+        Got(n) -> n - 1
+        else -> 1
+    }
+}
+KEST
+if ! "$kest" check "$scratch"/worked/worked.kest 2>/dev/null </dev/null |
+        grep -q '^  1 ok Got slot' ||
+   ! "$kest" check "$scratch"/worked/worked.kest --json 2>/dev/null </dev/null |
+        python3 -c '
+import json
+import sys
+
+said = json.load(sys.stdin)
+oks = [[case["ok"] for case in one["cases"]]
+       for one in said.get("types", []) if one["name"] == "worked.Read<i32>"]
+raise SystemExit(oks != [[False, True, False]])
+'; then
+    complain "check: the case of a failure enum that says it worked is not marked ok"
 fi
 
 # And a file with no `module` line, which only another file can find out: a

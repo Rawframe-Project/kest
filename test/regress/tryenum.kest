@@ -1,0 +1,69 @@
+// Guards against `try` on a failure enum whose value was made in a function
+// carried into the caller, which made its cases on ways that meet: the
+// failures are given back as they are, into the same enum or the same enum
+// of another type, and the case that worked is what `try` gives.
+
+module test.regress.tryenum
+
+struct Spot {
+    x: i32
+    name: text
+}
+
+enum Looked<T> failure {
+    ok Held(T)
+    Missing
+    Trouble(text)
+}
+
+fn look(n: i32) -> Looked<i32> {
+    if n < 0 {
+        return Looked.Trouble("below")
+    }
+    if n == 0 {
+        return Looked.Missing
+    }
+    return Looked.Held(n)
+}
+
+fn same(n: i32) -> Looked<i32> {
+    let h = try look(n)
+    return Looked.Held(h * 2)
+}
+
+fn spot(n: i32) -> Looked<Spot> {
+    let h = try look(n)
+    return Looked.Held(Spot(h, "s{h}"))
+}
+
+fn said(s: Looked<Spot>) -> text {
+    return match s {
+        Held(spot) -> "{spot.x} {spot.name}"
+        Missing -> "missing"
+        Trouble(t) -> "trouble {t}"
+    }
+}
+
+fn twice(s: Looked<i32>) -> i32 {
+    return match s {
+        Held(n) -> n
+        Missing -> -1
+        Trouble(t) -> if t == "below" -> -2 else -> -3
+    }
+}
+
+fn main() -> i32 {
+    if said(spot(-1)) != "trouble below" {
+        return 1
+    }
+    if said(spot(0)) != "missing" {
+        return 2
+    }
+    if said(spot(4)) != "4 s4" {
+        return 3
+    }
+    if twice(same(3)) != 6 || twice(same(0)) != -1 || twice(same(-5)) != -2 {
+        return 4
+    }
+    return 0
+}

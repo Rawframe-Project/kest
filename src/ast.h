@@ -62,6 +62,9 @@ typedef enum {
     // `|x| x * 2` and `|x| { total += x }`: a body handed to a function that
     // takes a `block`, which runs where it was written.
     KEST_EXPR_BLOCK,
+    // `try e`: what `e` holds when it worked, and a return from the function
+    // when it did not. Kept in `unary`, whose operator is the word.
+    KEST_EXPR_TRY,
 } KestExprKind;
 
 typedef struct KestExpr KestExpr;
@@ -350,6 +353,10 @@ typedef struct {
     KestSpan name;
     KestTypeRef **payload;
     uint32_t payload_count;
+    // `ok Held(T)`: the case of a `failure` enum that says it worked, which
+    // `try` opens. A word rather than a place among the cases, because a
+    // reader of one case can see it and reordering them changes nothing.
+    bool ok;
 } KestVariant;
 
 typedef enum {

@@ -90,6 +90,8 @@ typedef struct {
     // one place where a name inside a shape can go unwritten while the shape
     // itself is held everywhere.
     bool named;
+    // `ok`: the case of a `failure` enum that says it worked.
+    bool ok;
 } KestVariantType;
 
 struct KestType {
