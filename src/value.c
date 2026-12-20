@@ -4,6 +4,7 @@
 #include <float.h>
 #include <limits.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -149,6 +150,9 @@ void kest_module_init(KestModule *module, KestArena *arena) {
     module->layout_types = NULL;
     module->layout_count = 0;
     module->layout_capacity = 0;
+    module->layout_places = NULL;
+    module->layout_place_capacity = 0;
+    module->layout_index_off = false;
 }
 
 static uint32_t name_hash(const char *name) {
@@ -1053,10 +1057,78 @@ static const KestMoving *walk_of(KestArena *arena, const KestType *type) {
     return walk;
 }
 
-int32_t kest_module_layout(KestModule *module, const KestType *type) {
+// Tiny lists finish faster with a linear scan and skip hashing or allocating
+// a lookup table for short modules and functions.
+#define LAYOUT_INDEX_AT 16
+
+static uint32_t mix_u64(uint64_t x) {
+    x ^= x >> 33;
+    x *= 0xff51afd7ed558ccdULL;
+    x ^= x >> 33;
+    x *= 0xc4ceb9fe1a85ec53ULL;
+    x ^= x >> 33;
+    return (uint32_t)x;
+}
+
+static uint32_t layout_place_of(const KestModule *module,
+                                const KestType *type) {
+    uint32_t mask = module->layout_place_capacity - 1;
+    uint32_t at = mix_u64((uint64_t)(uintptr_t)type) & mask;
+    while (module->layout_places[at] != 0 &&
+           module->layout_types[module->layout_places[at] - 1] != type) {
+        at = (at + 1) & mask;
+    }
+    return at;
+}
+
+static bool layout_places_grown(KestModule *module) {
+    if (module->layout_place_capacity > UINT32_MAX / 2) {
+        module->layout_places = NULL;
+        module->layout_place_capacity = 0;
+        module->layout_index_off = true;
+        return false;
+    }
+    uint32_t wanted = module->layout_place_capacity == 0
+                          ? 64
+                          : module->layout_place_capacity * 2;
+    while (wanted / 2 < module->layout_count) {
+        if (wanted > UINT32_MAX / 2) {
+            module->layout_places = NULL;
+            module->layout_place_capacity = 0;
+            module->layout_index_off = true;
+            return false;
+        }
+        wanted *= 2;
+    }
+    uint32_t *places = KEST_ARENA_ARRAY(module->arena, uint32_t, wanted);
+    if (places == NULL) {
+        module->layout_places = NULL;
+        module->layout_place_capacity = 0;
+        module->layout_index_off = true;
+        return false;
+    }
+    memset(places, 0, sizeof(uint32_t) * wanted);
+    module->layout_places = places;
+    module->layout_place_capacity = wanted;
     for (uint32_t i = 0; i < module->layout_count; i++) {
-        if (module->layout_types[i] == type) {
-            return (int32_t)i;
+        module
+            ->layout_places[layout_place_of(module, module->layout_types[i])] =
+            i + 1;
+    }
+    return true;
+}
+
+int32_t kest_module_layout(KestModule *module, const KestType *type) {
+    if (module->layout_places != NULL) {
+        uint32_t slot = module->layout_places[layout_place_of(module, type)];
+        if (slot != 0) {
+            return (int32_t)(slot - 1);
+        }
+    } else {
+        for (uint32_t i = 0; i < module->layout_count; i++) {
+            if (module->layout_types[i] == type) {
+                return (int32_t)i;
+            }
         }
     }
     if (module->layout_count == module->layout_capacity) {
@@ -1121,7 +1193,19 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
     layout->align =
         type == NULL || type->byte_align == 0 ? 8 : type->byte_align;
     module->layout_types[module->layout_count] = type;
-    return (int32_t)module->layout_count++;
+    uint32_t index = module->layout_count++;
+    if (!module->layout_index_off) {
+        if (module->layout_places == NULL) {
+            if (module->layout_count >= LAYOUT_INDEX_AT) {
+                layout_places_grown(module);
+            }
+        } else if (module->layout_count > module->layout_place_capacity / 2) {
+            layout_places_grown(module);
+        } else {
+            module->layout_places[layout_place_of(module, type)] = index + 1;
+        }
+    }
+    return (int32_t)index;
 }
 
 // The machine's layout behind one a host hands back. Read through `own`
@@ -1373,23 +1457,167 @@ bool kest_chunk_emit_u16(KestModule *module, KestChunk *chunk, uint16_t value,
            kest_chunk_emit(module, chunk, (uint8_t)(value >> 8), origin);
 }
 
+_Static_assert(sizeof(KestValue) == 8,
+               "constant hashing reads all eight bytes of KestValue");
+
+// Tiny chunks finish faster with a linear scan and skip allocating a lookup
+// table for every short function.
+#define CONST_INDEX_AT 16
+#define CONST_PLACES_FLOOR 64
+
+static uint32_t const_hash(uint8_t kind, const KestValue *value) {
+    uint64_t x = 0;
+    memcpy(&x, value, sizeof x);
+    return mix_u64(x ^ ((uint64_t)kind * 0x9e3779b97f4a7c15ULL));
+}
+
+static inline bool const_same_at(const KestChunk *chunk, uint32_t index,
+                                 uint8_t kind, const KestValue *value) {
+    return chunk->constant_classes[index] == kind &&
+           memcmp(&chunk->constants[index], value, sizeof(KestValue)) == 0;
+}
+
+static uint32_t const_place_of(const KestChunk *chunk, uint8_t kind,
+                               const KestValue *value) {
+    uint32_t mask = chunk->constant_place_capacity - 1;
+    uint32_t at = const_hash(kind, value) & mask;
+    while (chunk->constant_places[at].first != 0 &&
+           !const_same_at(chunk, chunk->constant_places[at].first - 1, kind,
+                          value)) {
+        at = (at + 1) & mask;
+    }
+    return at;
+}
+
+static inline bool const_run_same(const KestChunk *chunk, uint32_t start,
+                                  const KestValue *values,
+                                  const uint8_t *classes, uint32_t count) {
+    if (count > chunk->constant_count ||
+        start > chunk->constant_count - count) {
+        return false;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        if (!const_same_at(chunk, start + i, classes[i], &values[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void drop_const_index(KestChunk *chunk) {
+    chunk->constant_next = NULL;
+    chunk->constant_places = NULL;
+    chunk->constant_place_capacity = 0;
+    chunk->constant_distinct = 0;
+    chunk->constant_index_off = true;
+}
+
+static void const_places_insert(KestChunk *chunk, uint32_t index) {
+    uint32_t at = const_place_of(chunk, chunk->constant_classes[index],
+                                 &chunk->constants[index]);
+    KestConstPlace *place = &chunk->constant_places[at];
+    chunk->constant_next[index] = 0;
+    if (place->first == 0) {
+        place->first = index + 1;
+        place->last = index + 1;
+        chunk->constant_distinct++;
+    } else {
+        chunk->constant_next[place->last - 1] = index + 1;
+        place->last = index + 1;
+    }
+}
+
+static bool const_places_grown(KestModule *module, KestChunk *chunk,
+                               uint32_t existing) {
+    if (chunk->constant_place_capacity > UINT32_MAX / 2) {
+        return false;
+    }
+    uint32_t wanted = chunk->constant_place_capacity == 0
+                          ? CONST_PLACES_FLOOR
+                          : chunk->constant_place_capacity * 2;
+    if (chunk->constant_place_capacity == 0) {
+        while (wanted / 2 < existing) {
+            if (wanted > UINT32_MAX / 2) {
+                return false;
+            }
+            wanted *= 2;
+        }
+    }
+    KestConstPlace *places =
+        KEST_ARENA_ARRAY(module->arena, KestConstPlace, wanted);
+    if (places == NULL) {
+        return false;
+    }
+    memset(places, 0, sizeof(KestConstPlace) * wanted);
+    chunk->constant_places = places;
+    chunk->constant_place_capacity = wanted;
+    chunk->constant_distinct = 0;
+    for (uint32_t i = 0; i < existing; i++) {
+        const_places_insert(chunk, i);
+    }
+    return true;
+}
+
+static void const_index_append(KestModule *module, KestChunk *chunk,
+                               uint32_t index) {
+    if (chunk->constant_index_off) {
+        return;
+    }
+    if (chunk->constant_places == NULL) {
+        if (chunk->constant_count < CONST_INDEX_AT) {
+            return;
+        }
+        uint32_t *next =
+            KEST_ARENA_ARRAY(module->arena, uint32_t, chunk->constant_capacity);
+        if (next == NULL) {
+            drop_const_index(chunk);
+            return;
+        }
+        chunk->constant_next = next;
+        if (!const_places_grown(module, chunk, chunk->constant_count)) {
+            drop_const_index(chunk);
+        }
+        return;
+    }
+    if (chunk->constant_distinct >= chunk->constant_place_capacity / 2 &&
+        !const_places_grown(module, chunk, index)) {
+        drop_const_index(chunk);
+        return;
+    }
+    const_places_insert(chunk, index);
+}
+
 uint32_t kest_chunk_constant_run(KestModule *module, KestChunk *chunk,
                                  const KestValue *values,
                                  const uint8_t *classes, uint32_t count) {
+    if (count == 0) {
+        return 0;
+    }
     // Looked up as a run rather than a value at a time: the entries have to
     // be together and in order, so what is compared is the whole run. A table
     // read in ten places is stored once.
-    for (uint32_t start = 0; count <= chunk->constant_count &&
-                             start + count <= chunk->constant_count;
-         start++) {
-        bool same = true;
-        for (uint32_t i = 0; i < count && same; i++) {
-            same = chunk->constant_classes[start + i] == classes[i] &&
-                   memcmp(&chunk->constants[start + i], &values[i],
-                          sizeof(KestValue)) == 0;
+    if (chunk->constant_places != NULL) {
+        const KestConstPlace *place = &chunk->constant_places[const_place_of(
+            chunk, classes[0], &values[0])];
+        for (uint32_t cur = place->first; cur != 0;
+             cur = chunk->constant_next[cur - 1]) {
+            uint32_t start = cur - 1;
+            if (count > chunk->constant_count ||
+                start > chunk->constant_count - count) {
+                break;
+            }
+            if (count == 1 || const_run_same(chunk, start + 1, values + 1,
+                                             classes + 1, count - 1)) {
+                return start;
+            }
         }
-        if (same) {
-            return start;
+    } else {
+        for (uint32_t start = 0; count <= chunk->constant_count &&
+                                 start <= chunk->constant_count - count;
+             start++) {
+            if (const_run_same(chunk, start, values, classes, count)) {
+                return start;
+            }
         }
     }
 
@@ -1410,11 +1638,23 @@ uint32_t kest_chunk_constant_run(KestModule *module, KestChunk *chunk,
             }
             chunk->constants = held;
             chunk->constant_classes = kinds;
+            if (chunk->constant_places != NULL) {
+                uint32_t next_capacity = chunk->constant_capacity;
+                void *next = grow_from(module->arena, chunk->constant_next,
+                                       chunk->constant_count, &next_capacity,
+                                       sizeof(uint32_t), FLOOR_CONSTANTS);
+                if (next == NULL) {
+                    drop_const_index(chunk);
+                } else {
+                    chunk->constant_next = next;
+                }
+            }
             chunk->constant_capacity = capacity;
         }
-        chunk->constant_classes[chunk->constant_count] = classes[i];
-        chunk->constants[chunk->constant_count] = values[i];
-        chunk->constant_count++;
+        uint32_t index = chunk->constant_count++;
+        chunk->constant_classes[index] = classes[i];
+        chunk->constants[index] = values[i];
+        const_index_append(module, chunk, index);
     }
     return first;
 }
