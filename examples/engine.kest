@@ -84,7 +84,7 @@ fn begin(many: i32) -> World {
         if let one = get(bodies, made[i]) {
             let linked = one
             linked.chases = made[(i + 1) % len(made)]
-            set(bodies, made[i], linked)
+            let _ = set(bodies, made[i], linked)
         }
     }
     return World(bodies, many)
@@ -108,7 +108,7 @@ fn step(w: World, dt: f32) -> i32 no.alloc no.host deterministic {
             }
             body.x += body.vx * dt
             body.y += body.vy * dt
-            set(w.bodies, r, body)
+            let _ = set(w.bodies, r, body)
             moved += 1
         }
     }
@@ -201,7 +201,7 @@ fn restore(ids: [i32], xs: [f32], ys: [f32], vxs: [f32], vys: [f32], chases: [i3
             if let one = get(bodies, made[i]) {
                 let linked = one
                 linked.chases = made[j]
-                set(bodies, made[i], linked)
+                let _ = set(bodies, made[i], linked)
             }
             break
         }

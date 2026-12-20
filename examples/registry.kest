@@ -96,7 +96,7 @@ fn pass(registry: store<Asset>) -> i32 no.alloc no.host {
             if !one.built && ready(registry, r) {
                 let changed = one
                 changed.built = true
-                set(registry, r, changed)
+                let _ = set(registry, r, changed)
                 done += 1
             }
         }
@@ -167,7 +167,9 @@ fn main() -> i32 {
     // to a place, and the place is handed out again to somebody else -- so the
     // reference reads as nothing rather than as whoever is there now, which is
     // what makes taking things out of a live registry safe at all.
-    remove(registry, atlas)
+    if !remove(registry, atlas) {
+        return 14
+    }
     if ready(registry, screen) {
         return 8
     }
@@ -197,7 +199,7 @@ fn main() -> i32 {
         let back: [ref<Asset>] = array()
         push(back, second)
         changed.from = back
-        set(registry, first, changed)
+        let _ = set(registry, first, changed)
     }
     if depth(registry, first, MOST) >= 0 {
         return 13

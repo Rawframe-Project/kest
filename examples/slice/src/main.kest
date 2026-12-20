@@ -60,7 +60,7 @@ fn main() -> i32 {
         let who = world.join(colony, "colonist")
         if let one = get(colony.people, who) {
             table.set(one.carrying, "food", 3)
-            set(colony.people, who, one)
+            let _ = set(colony.people, who, one)
         }
     }
     if world.living(colony) != PEOPLE {
@@ -76,7 +76,7 @@ fn main() -> i32 {
     for i in 0..len(everybody) {
         if let one = get(colony.people, everybody[i]) {
             one.following = everybody[(i + 1) % len(everybody)]
-            set(colony.people, everybody[i], one)
+            let _ = set(colony.people, everybody[i], one)
         }
     }
 
@@ -105,7 +105,7 @@ fn main() -> i32 {
         born += 1
         if let one = get(colony.people, joined) {
             table.set(one.carrying, "food", 1)
-            set(colony.people, joined, one)
+            let _ = set(colony.people, joined, one)
         }
         push(everybody, joined)
     }

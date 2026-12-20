@@ -16,7 +16,7 @@ fn main() -> i32 no.host deterministic {
     let who = world.join(colony, "one")
     if let it = get(colony.people, who) {
         table.set(it.carrying, "food", 0)
-        set(colony.people, who, it)
+        let _ = set(colony.people, who, it)
     }
 
     // A colonist nobody calls hungry rests, then works, and the round says

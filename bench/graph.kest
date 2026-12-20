@@ -26,7 +26,7 @@ fn main() -> i32 {
         if let one = get(world, made[i]) {
             let linked = one
             linked.next = made[(i + 1) % MANY]
-            set(world, made[i], linked)
+            let _ = set(world, made[i], linked)
         }
     }
 
@@ -58,14 +58,14 @@ fn main() -> i32 {
                 if let one = get(world, made[i]) {
                     let value = one.value
                     let after = one.next
-                    remove(world, made[i])
+                    let _ = remove(world, made[i])
                     let again = add(world, Node(value, after))
                     // Whoever named the one that went names the new one.
                     let before = (i + MANY - 1) % MANY
                     if let holder = get(world, made[before]) {
                         let mended = holder
                         mended.next = again
-                        set(world, made[before], mended)
+                        let _ = set(world, made[before], mended)
                     }
                     made[i] = again
                 }

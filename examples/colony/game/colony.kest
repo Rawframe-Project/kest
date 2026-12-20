@@ -559,12 +559,12 @@ fn step(w: World, dt: f32) -> i32 {
                     }
                 }
             }
-            set(w.people, r, now)
+            let _ = set(w.people, r, now)
             alive += 1
         }
     }
     for r in dead {
-        remove(w.people, r)
+        let _ = remove(w.people, r)
         w.counts[DIED] += 1
     }
     // A newcomer every so often, while there is food to spare.

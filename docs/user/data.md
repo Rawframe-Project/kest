@@ -172,11 +172,13 @@ fn main() -> i32 {
     let npcs: store<Npc> = store()
     let a = add(npcs, Npc(10))
     let b = add(npcs, Npc(20))
-    remove(npcs, a)
+    if !remove(npcs, a) {
+        return 1
+    }
     if let one = get(npcs, b) {
         let hurt = one
         hurt.hp -= 5
-        set(npcs, b, hurt)
+        let _ = set(npcs, b, hurt)
     }
     let alive = 0
     for r in npcs {
@@ -193,7 +195,7 @@ fn main() -> i32 {
 1 true 15
 ```
 
-**Stale stays stale.** A reference is a place and a stamp, and every place a process hands out gets a stamp it never hands out again. A reference to something removed reads `none` even after its place is reused, and a reference from another store reads `none` in this one. Writing or removing through a stale reference does nothing and answers that it did nothing.
+**Stale stays stale.** A reference is a place and a stamp, and every place a process hands out gets a stamp it never hands out again. A reference to something removed reads `none` even after its place is reused, and a reference from another store reads `none` in this one. Writing or removing through a stale reference does nothing and answers that it did nothing: `set` and `remove` answer `false`, and the answer is a failure the caller looks at ([Failures](failures.md)). Right after a `get` of the same reference answered something, nothing can have made it stale, and `let _ = set(...)` says so.
 
 Removing during a walk of the store is safe; the walk does not go back. Adding during a walk lands wherever the store puts it, which the walk may or may not reach, so gather what to add and add it afterwards.
 

@@ -4056,7 +4056,7 @@ fn used(t: text) -> i32 {
     let r = add(s, Thing(len(t)))
     let a: [i32] = array()
     push(a, 1)
-    set(s, r, Thing(2))
+    let _ = set(s, r, Thing(2))
     let seen = 0
     if matches(t, 0, "ab") {
         seen += 0
@@ -4065,7 +4065,7 @@ fn used(t: text) -> i32 {
     if let held = get(s, r) {
         seen = held.n
     }
-    remove(s, r)
+    let _ = remove(s, r)
     let _ = pop(a)
     clear(a)
     return seen + len(a)
@@ -5223,6 +5223,8 @@ K0370|check|struct Box {\n    n: i32\n}\n\nfn saved(b: Box) -> bool fails {\n   
 K0370|check|import std.os\n\nfn main() -> i32 {\n    os.write("kest-dropped.txt", "x")\n    return 0\n}|write `let _ = ` in front to drop it on purpose
 K0370|check|fn main() -> i32 {\n    let out: [u8] = array(4, u8(0))\n    clear(out)\n    fit(out, "five!")\n    return len(out)\n}|this gives back whether it worked, and nothing looks at it
 K0370|check|import std.text\n\nfn main() -> i32 {\n    let out: [u8] = array(4, u8(0))\n    clear(out)\n    text.fitting(out, "five!")\n    return len(out)\n}|look with `if`, or write `let _ = ` in front
+K0370|check|struct Npc {\n    hp: i32\n}\n\nfn main() -> i32 {\n    let npcs: store<Npc> = store()\n    let a = add(npcs, Npc(1))\n    set(npcs, a, Npc(2))\n    return len(npcs) - 1\n}|this gives back whether it worked, and nothing looks at it
+K0370|check|struct Npc {\n    hp: i32\n}\n\nfn main() -> i32 {\n    let npcs: store<Npc> = store()\n    let a = add(npcs, Npc(1))\n    remove(npcs, a)\n    return len(npcs)\n}|write `let _ = ` in front to drop it on purpose
 K0346|check|struct P {\n    x: i32\n}\n\nfn touch(p: P) {\n    p.x = 1\n}\n\nfn main() -> i32 {\n    let q = P(0)\n    touch(q)\n    return q.x\n}|is a value here, so this is discarded
 K0346|check|struct W {\n    tick: i32\n}\n\nfn bump(w: W) -> i32 {\n    w.tick += 1\n    return w.tick\n}\n\nfn main() -> i32 {\n    let w = W(0)\n    bump(w)\n    return w.tick\n}|is a value here, so this is discarded
 K0627|call count 3|fn count<T>(n: i32) -> i32 {\n    return n\n}\n\nfn main() -> i32 {\n    return 0\n}|takes types, and a copy of it exists where one is called

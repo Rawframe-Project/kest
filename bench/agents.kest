@@ -119,7 +119,7 @@ fn post(w: World, many: i32) {
         }
         let task = add(w.tasks, Task(labels[at % 4], who, 3 + at % 5, at % 4))
         if let one = get(w.agents, who) {
-            set(
+            let _ = set(
                 w.agents,
                 who,
                 Agent(
@@ -151,7 +151,11 @@ fn works(w: World, round: i32) -> i64 {
             if left <= 0 {
                 push(done, which)
             } else {
-                set(w.tasks, which, Task(task.label, task.who, left, task.kind))
+                let _ = set(
+                    w.tasks,
+                    which,
+                    Task(task.label, task.who, left, task.kind)
+                )
             }
         }
     }
@@ -159,7 +163,7 @@ fn works(w: World, round: i32) -> i64 {
         if let task = get(w.tasks, which) {
             if let who = task.who {
                 if let one = get(w.agents, who) {
-                    set(
+                    let _ = set(
                         w.agents,
                         who,
                         Agent(
@@ -175,7 +179,7 @@ fn works(w: World, round: i32) -> i64 {
                 }
             }
         }
-        remove(w.tasks, which)
+        let _ = remove(w.tasks, which)
     }
     return sum
 }
@@ -235,7 +239,7 @@ fn lives(w: World, round: i32) -> i64 {
             if replacing {
                 marks = marksFor(round + hp)
             }
-            set(
+            let _ = set(
                 w.agents,
                 who,
                 Agent(
@@ -274,7 +278,7 @@ fn turnover(w: World, round: i32) -> i32 {
         at += 1
     }
     for who in doomed {
-        remove(w.agents, who)
+        let _ = remove(w.agents, who)
     }
     // Made again at once, so the world is the size it was.
     let stale = doomed

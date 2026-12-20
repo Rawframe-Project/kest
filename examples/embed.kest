@@ -509,8 +509,11 @@ fn healthOf(world: store<Npc>, who: ref<Npc>) -> i32 {
     return -1
 }
 
+// How many are left, or -1 when the reference the host kept named nothing.
 fn dropped(world: store<Npc>, who: ref<Npc>) -> i32 {
-    remove(world, who)
+    if !remove(world, who) {
+        return -1
+    }
     return len(world)
 }
 
@@ -570,7 +573,7 @@ fn churn(rounds: i32) -> i32 {
     let i = 0
     while i < rounds {
         for r in world {
-            remove(world, r)
+            let _ = remove(world, r)
         }
         add(world, Npc("one of many", 1))
         i += 1
@@ -830,9 +833,9 @@ fn step(world: store<Npc>) -> i32 no.alloc {
         if let npc = get(world, r) {
             let hit = Engine.decide(npc.health)
             if npc.health <= hit {
-                remove(world, r)
+                let _ = remove(world, r)
             } else {
-                set(world, r, Npc(npc.name, npc.health - hit))
+                let _ = set(world, r, Npc(npc.name, npc.health - hit))
                 alive += 1
             }
         }

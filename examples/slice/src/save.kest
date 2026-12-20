@@ -50,7 +50,7 @@ fn read(lines: [text]) -> trouble.Answer<world.Colony> {
                 else -> if pieces[1] == 2 -> world.Doing.Hungry
                 else -> world.Doing.Resting
             one.since = pieces[2]
-            set(colony.people, who, one)
+            let _ = set(colony.people, who, one)
         }
     }
     return trouble.Answer.Held(colony)

@@ -168,7 +168,9 @@ fn main() -> i32 {
     if !stillThere(held, where_it_is) {
         return 28
     }
-    remove(held, where_it_is)
+    if !remove(held, where_it_is) {
+        return 48
+    }
     if stillThere(held, where_it_is) {
         return 29
     }

@@ -249,11 +249,11 @@ fn worlds(many: i32) -> i32 {
             sum += one.what
             let changed = one
             changed.what += 1
-            set(all, r, changed)
+            let _ = set(all, r, changed)
         }
     }
     if len(made) > 0 {
-        remove(all, made[0])
+        let _ = remove(all, made[0])
     }
     return sum + len(all)
 }
