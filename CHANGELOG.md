@@ -4,19 +4,24 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.12.1](https://github.com/Rawframe-Project/kest/compare/v0.12.0...v0.12.1) (2026-12-20)
 
+This release closes a hole through which a program could read memory its own `scratch` block had already given back, so a host that runs programs it does not trust should take it. It also fixes compiled code that wrapped where the machine stops, a broken promise that reached the compiler before it was refused, and two parts of the standard library at their edges, and it compiles large programs faster. A correct program runs and answers as it did: `KEST_ABI_VERSION` (5), the JSON schema (4), the determinism profile (`kest-det 6`) and the edition are those of 0.12.0, and `test/conformance.trace` is the same.
+
+### Security
+
+- **Memory from a `scratch` block could outlive it inside an enum** ([#396](https://github.com/Rawframe-Project/kest/issues/396)), in 0.12.0 and earlier releases. Inside `scratch { }`, a call could be handed an array or a store from outside, wrapped in a case of an enum. That call could grow it, or put memory from the block in it. When the block closed, that memory was given back while the array from outside still pointed into it, and reading the array read freed memory: a release build could crash. An array or a store handed over directly, or in a struct or an optional, was already refused; one in an enum's case is now refused the same way, with `K0507`. The verifier checks it too, as defense in depth. A program refused now was never correct: what it read was memory it no longer had.
 
 ### Fixed
 
-* **compiler:** keep INT64_MIN magnitude in signed mod range ([#398](https://github.com/Rawframe-Project/kest/issues/398)) ([afedf2f](https://github.com/Rawframe-Project/kest/commit/afedf2f7e56a73745f4c094d941f0ffe8c001e65))
-* **compiler:** refuse enum-wrapped containers in scratch ([#396](https://github.com/Rawframe-Project/kest/issues/396)) ([1277232](https://github.com/Rawframe-Project/kest/commit/1277232288e516d75124b8fd6980806e22434fb5))
-* **promises:** walk call callee expression in contract proof ([#400](https://github.com/Rawframe-Project/kest/issues/400)) ([b4a9d67](https://github.com/Rawframe-Project/kest/commit/b4a9d67da5f5c8f5142e0817a041d572650a2da6))
-* **std:** guard empty table compact/refill and bytes.take overflow ([#401](https://github.com/Rawframe-Project/kest/issues/401)) ([1e825f1](https://github.com/Rawframe-Project/kest/commit/1e825f10c3febebbd8843dd86ac0917d227cbee0))
-
+- **Compiled code could wrap where the machine stops** ([#398](https://github.com/Rawframe-Project/kest/issues/398)), since 0.11.2. The range walk that takes proved overflow checks out of C took `a % b` to stay one inside each end of `i64` when `b` is the least `i64`, but it can reach both ends. So `r - 2` or `r + 1` on such a remainder wrapped silently in a release build, where `kest run` and `KEST_NOOPT=1` stop with `K0671`. Compiled code now stops there too.
+- **A promise broken inside what is called** ([#400](https://github.com/Rawframe-Project/kest/issues/400)), such as `make().cb()` in a function that promises `no.alloc`, `no.host` or `deterministic`, passed `kest check`, and the build then stopped with the compiler fault `K0405`. It is now refused where it is written, with `K0401`. No program that broke its promise ever ran: the check of the compiled code caught it.
+- **`std.table` and `std.bytes` at their edges** ([#401](https://github.com/Rawframe-Project/kest/issues/401)):
+  - `table.compact` of an empty table, or `table.refill(t, 0)`, left the table with no slots, and the next `get`, `has`, `set` or `remove` stopped with a division by nought (`K0601`). Both now keep room.
+  - `table.refill` with less room than the table holds dropped entries from its index. It now keeps room for at least what the table holds.
+  - `bytes.take` of a count past what is left stopped with an overflow when the count was near the most an `i32` holds, and a negative count moved the reader back. Both now mark the reader short and answer -1.
 
 ### Changed
 
-* **compiler:** allocate ir gives arrays outside per-body arena ([#402](https://github.com/Rawframe-Project/kest/issues/402)) ([84d97de](https://github.com/Rawframe-Project/kest/commit/84d97de8b4b510720249550ee11618c23f970c10))
-* **compiler:** index module layouts and chunk constants by hash ([#403](https://github.com/Rawframe-Project/kest/issues/403)) ([d2898e6](https://github.com/Rawframe-Project/kest/commit/d2898e6823a70a0becf60659131053a1561707fe))
+- **Compiling large programs is faster** ([#402](https://github.com/Rawframe-Project/kest/issues/402), [#403](https://github.com/Rawframe-Project/kest/issues/403)). A program of 107,135 lines takes a quarter fewer instructions to compile, and one generic used 3,200 ways nearly half. The bytecode, the C and the diagnostics are the same bytes.
 
 ## [0.12.0](https://github.com/Rawframe-Project/kest/compare/v0.11.3...v0.12.0) (2026-12-20)
 
