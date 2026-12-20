@@ -117,6 +117,8 @@ static const char *PROGRAM =
     "    io.print(\"{careful(total)} {heaped(total)} {worked(total)}\")\n"
     "    io.print(\"{guarded(total)} {stores(total)} {spelled(total)}\")\n"
     "    io.print(\"{called(total)} {handed(calm, total)}\")\n"
+    "    let tg = tagged(Tagged.Two(1, 2), Tagged.Word(\"ab\"))\n"
+    "    io.print(\"{tg}\")\n"
     "    io.print(\"{wide(shaped())} {weighed(xs, 0)} {kept(total)}\")\n"
     "    return total % 7\n"
     "}\n"
@@ -401,6 +403,25 @@ static const char *PROGRAM =
     "\n"
     "fn viaHandle(fs: [fn(i32) -> i32 deterministic]) {\n"
     "    handOnSteady(fs)\n"
+    "}\n"
+    "\n"
+    "enum Tagged {\n"
+    "    Word(text)\n"
+    "    Two(i64, i64)\n"
+    "}\n"
+    "\n"
+    "fn tagged(a: Tagged, b: Tagged) -> i64 {\n"
+    "    let c = a\n"
+    "    let d = b\n"
+    "    let one = match c {\n"
+    "        Word(t) -> i64(t[0])\n"
+    "        Two(x, y) -> x + y\n"
+    "    }\n"
+    "    let two = match d {\n"
+    "        Word(t) -> i64(len(t))\n"
+    "        Two(x, y) -> x * y\n"
+    "    }\n"
+    "    return one + two\n"
     "}\n"
     "\n"
     "fn viaJoin(c: bool, n: i32) -> i32 {\n"
@@ -1874,6 +1895,67 @@ int main(int argc, char **argv) {
             }
             chunk->code[at + 1] = low;
             chunk->code[at + 2] = high;
+        }
+    }
+    // A tag moved without what its cases carry. `tagged` copies `a` into
+    // `c` and `b` into `d`, three slots each, then matches each copy. The
+    // second copy is made to move one slot or two of `b` -- its tag, or its
+    // tag and the first slot of what it carries -- onto `c`, and the second
+    // match to read `b` itself. `c`'s tag then says `Word` while what `c`
+    // carries is `a`'s `Two(1, 2)`, and the match reads it as text: a run of
+    // two numbers read as where text is. Moved whole, all three slots of
+    // `b` onto `c`, it is `b`, and is held.
+    {
+        KestChunk *chunk = body_named(&build->module, "refused.tagged");
+        uint32_t stores[2] = {UINT32_MAX, UINT32_MAX};
+        uint32_t found = 0;
+        for (uint32_t at = 0; chunk != NULL && at < chunk->code_count;
+             at += kest_op_wide(chunk->code[at])) {
+            if (found < 2 &&
+                strcmp(kest_op_name(chunk->code[at]), "store.n") == 0) {
+                stores[found++] = at;
+            }
+        }
+        uint32_t second_load = found == 2 ? stores[1] - 5u : UINT32_MAX;
+        uint32_t reads_d = UINT32_MAX;
+        for (uint32_t at = found == 2 ? stores[1] : UINT32_MAX;
+             chunk != NULL && at < chunk->code_count;
+             at += kest_op_wide(chunk->code[at])) {
+            if (strcmp(kest_op_name(chunk->code[at]), "load.n") == 0 &&
+                chunk->code[at + 1] == chunk->code[stores[1] + 1]) {
+                reads_d = at;
+                break;
+            }
+        }
+        if (reads_d == UINT32_MAX ||
+            strcmp(kest_op_name(chunk->code[second_load]), "load.n") != 0) {
+            printf("refuse: no two copies and a match of the second in "
+                   "`tagged`\n");
+            missed++;
+        } else {
+            uint8_t kept[10];
+            memcpy(kept, chunk->code + second_load, 10);
+            uint8_t was_read = chunk->code[reads_d + 1];
+            uint8_t c_slot = chunk->code[stores[0] + 1];
+            const uint8_t moved[] = {1, 2, 3};
+            for (size_t m = 0; m < sizeof moved; m++) {
+                chunk->code[second_load + 3] = moved[m];
+                chunk->code[stores[1] + 1] = c_slot;
+                chunk->code[stores[1] + 3] = moved[m];
+                chunk->code[reads_d + 1] = chunk->code[second_load + 1];
+                bool whole = moved[m] == 3;
+                if (whole ? refused_with(build, NULL)
+                          : refused_with(build, "K0411")) {
+                    refused += whole ? 0u : 1u;
+                } else {
+                    printf("refuse: %u slot(s) of an enum moved onto "
+                           "another's tag was %s\n",
+                           moved[m], whole ? "refused" : "held");
+                    missed++;
+                }
+                memcpy(chunk->code + second_load, kept, 10);
+                chunk->code[reads_d + 1] = was_read;
+            }
         }
     }
     if (!refused_with(build, NULL)) {
