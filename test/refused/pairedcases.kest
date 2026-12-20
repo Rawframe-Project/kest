@@ -1,0 +1,21 @@
+// Refused with K0377. Guards against a generic enum with a case that holds a copy of itself over a pair of what it was given, the same doubling through cases, which hung `kest check`.
+
+module test.refused.pairedcases
+
+enum P<A, B> {
+    L(A)
+    R(B)
+}
+
+enum E<T> {
+    End
+    More(E<P<T, T>>)
+}
+
+fn main() -> i32 {
+    let e: E<i32> = E.End
+    return match e {
+        End -> 0
+        More(_) -> 1
+    }
+}

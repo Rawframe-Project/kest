@@ -125,16 +125,29 @@ if [ -z "$eight" ] || [ -z "$ten" ] || [ "$ten" -lt $((eight * 3)) ]; then
              "units where eight took \`${eight:-nothing}\`, so the count" \
              "does not see what doubles"
 fi
-# And one deep enough that nobody waits for it, stopped by the ceiling a
-# host that compiles what it was sent would give: refused, in words, at the
-# units it was given, and before it had done anything like the whole.
+# And the ten-deep one stopped by the ceiling a host that compiles what it
+# was sent would give: refused, in words, at the units it was given, half of
+# what it takes.
+half=$((${ten:-2} / 2))
+said=$($build_dir/kest check --json --work "$half" "$scratch/deep10.kest" \
+           2>/dev/null </dev/null)
+case "$said" in
+*'"code":"K0666"'*"\"work\":$half"*) ;;
+*)
+    complain "a copy ten deep under $half units said" \
+             "\`$(printf '%s' "$said" | cut -c1-120)\`"
+    ;;
+esac
+# And one deep enough that nobody would wait for it, with no ceiling at all:
+# what it is copied over is written with more types than a copy may be, and
+# that ends it long before the doubling would.
 deep 22
-said=$($build_dir/kest check --json --work 1000000 "$scratch/deep22.kest" 2>/dev/null \
+said=$($build_dir/kest check --json "$scratch/deep22.kest" 2>/dev/null \
            </dev/null)
 case "$said" in
-*'"code":"K0666"'*'"work":1000000'*) ;;
+*'"code":"K0377"'*) ;;
 *)
-    complain "a copy twenty-two deep under a million units said" \
+    complain "a copy twenty-two deep with no ceiling said" \
              "\`$(printf '%s' "$said" | cut -c1-120)\`"
     ;;
 esac
@@ -163,7 +176,7 @@ if [ $failed -eq 0 ]; then
          "program(s) each counted the same twice, let through at their own" \
          "count and refused one under it, $rungs rung(s) between nought and" \
          "done each refused in words at the units it was given, a copy" \
-         "doubling with every level counted $eight then $ten, and one" \
-         "twenty-two deep stopped at a million units"
+         "doubling with every level counted $eight then $ten and stopped" \
+         "at $half, and one twenty-two deep refused for its size"
 fi
 exit $failed

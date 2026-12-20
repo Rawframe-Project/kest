@@ -1,0 +1,20 @@
+// Refused with K0377. Guards against two generic functions that call each other over a pair of what they were given, which doubles the type each copy is made over within the depth, and hung `kest check`.
+
+module test.refused.pairedfunction
+
+struct P<A, B> {
+    a: A
+    b: B
+}
+
+fn a<T>(x: T) -> i32 {
+    return b(P(x, x))
+}
+
+fn b<T>(x: T) -> i32 {
+    return a(x)
+}
+
+fn main() -> i32 {
+    return a(1)
+}

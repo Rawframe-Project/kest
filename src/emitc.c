@@ -3340,8 +3340,8 @@ bool kest_emitc_body(void *writing, const KestIrBody *body) {
             // door to: three comparisons and four stores, which a call is a
             // wall in front of. The ledger is the first thing a machine
             // holds, so it is read where it is rather than asked for: a door
-            // asked on the way into every body that calls was a sixth of
-            // compiled `trig`, which calls the sine through two of them.
+            // asked on the way into every body that calls is a call per
+            // call, and a body as short as a sine is short enough to show it.
             say(c, &into->wrote,
                 "    const KestLedger *led = (const KestLedger *)(const void "
                 "*)rt;\n");

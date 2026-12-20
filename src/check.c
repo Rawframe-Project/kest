@@ -206,6 +206,19 @@ static bool too_deep(Checker *checker, KestSpan where, KestType **bindings,
                              "than it was given asks for copies without end");
             return true;
         }
+        if (kest_type_size(bindings[i]) > KEST_MOST_TYPE_SIZE) {
+            if (checker->program->size_said) {
+                return true;
+            }
+            checker->program->size_said = true;
+            report(checker, where, "K0377",
+                   "this copies a generic over a type written with more than "
+                   "%d types, which is past the most a generic is copied over",
+                   KEST_MOST_TYPE_SIZE);
+            suggest(checker, "a generic that calls itself over a pair of what "
+                             "it was given doubles it at every copy");
+            return true;
+        }
     }
     // Over a type that is an error, or is made of one, which has said why:
     // an error type agrees with every type, so the copy found would be

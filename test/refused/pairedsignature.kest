@@ -1,0 +1,12 @@
+// Refused with K0377. Guards against a generic struct that holds a copy of itself over a function of what it was given, which names it twice and doubles each copy within the depth, and hung `kest check`.
+
+module test.refused.pairedsignature
+
+struct S<T> {
+    f: fn(T) -> T
+    next: S<fn(T) -> T>
+}
+
+fn main() -> i32 {
+    return 0
+}

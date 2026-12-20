@@ -106,6 +106,7 @@ A few numbers are limits because an instruction holds them in two bytes or a fra
 | 8 | things one `match` chooses between at once |
 | 256 | combinations one `match` answers before it needs an `else` |
 | 32 | types one inside another in a type a generic is copied over, `[[i32]]` being three (`K0375`) |
+| 4096 | types a type a generic is copied over is written with, each mention counted, `P<[i32], [i32]>` being five (`K0377`) |
 | 16384 | copies of generics one program makes, functions and structs together (`K0376`) |
 | 65535 | elements in a `[T; N]`, and at least one |
 | 65535 | bytes, and slots, in one value: a struct, an enum, a `[T; N]`, or an optional, which is what it holds and one byte more (`K0327`) |
