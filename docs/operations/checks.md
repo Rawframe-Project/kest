@@ -8,7 +8,7 @@ Every check is a ctest test of the build it runs against, labeled with its tier 
 
 | Command | What it runs | Time on a desktop |
 | --- | --- | --- |
-| `cmake --workflow --preset dev-fast` | the build, then the `fast` label: every example run for its answer, the library resolving, the one form over every Kest file, a diagnostic in text and JSON, a fuel budget stopping a loop, the example host, the guide, the regression programs and the conformance trace | about a minute |
+| `cmake --workflow --preset dev-fast` | the build, then the `fast` label: every example run for its answer, the library resolving, the one form over every Kest file, LF line endings in every committed file, a diagnostic in text and JSON, a fuel budget stopping a loop, the example host, the guide, the regression programs and the conformance trace | about a minute |
 | `cmake --workflow --preset dev` | the build, then every test below | several minutes |
 | `ctest --preset dev -R fuzzing` | the seeded fuzzer, eight seeds of 400 inputs over each boundary, under the sanitizers | under a minute |
 

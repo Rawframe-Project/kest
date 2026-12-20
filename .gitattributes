@@ -1,8 +1,7 @@
-# The trace every platform has to print byte for byte, kept with LF endings in
-# every checkout, Windows' included, so it is compared with the bytes it holds.
-test/conformance.trace text eol=lf
-
-# Shell scripts and hooks keep LF endings in every checkout, so Git's bash
-# on Windows runs them as written.
-*.sh text eol=lf
-tools/hooks/* text eol=lf
+# Every text file keeps LF endings in the repository and in every checkout,
+# Windows' included, whatever `core.autocrlf` says: the build reads them,
+# `test/conformance.trace` is compared byte for byte with what every platform
+# prints, Git's bash on Windows runs the scripts as written, and a file
+# committed with CR endings is a diff of every line. `tools/fast.sh` refuses
+# one that got in around this.
+* text=auto eol=lf

@@ -86,11 +86,13 @@ done
 say library "$resolved file(s) resolve"
 
 # The one form. A file that is not in it is a file the next command reads
-# differently from the one that wrote it. The same five trees the whole gate
-# reads, and found the same way: this said `examples/*.kest lib/std/*.kest
-# tools/*.kest` and a task file out of form went unseen here and stopped a gate
-# thirty minutes later, which is the opposite of what a fast gate is for; and
-# it left out `bench`, where a file out of form went unseen for two releases.
+# differently from the one that wrote it. The four trees the gate's formatting
+# step reads, `bench examples lib tools`, found the same way, and `test` beside
+# them, whose programs the gate runs but does not format: this said `examples/*.kest
+# lib/std/*.kest tools/*.kest` and a task file out of form went unseen here and
+# stopped a gate thirty minutes later, which is the opposite of what a fast
+# gate is for; and it left out `bench`, where a file out of form went unseen
+# for two releases.
 if ! $build_dir/kest fmt --check $(find bench examples lib test tools -name '*.kest' | sort) \
         >"$scratch"/formed 2>&1 </dev/null; then
     say formatting "these are not in the one form:"
@@ -98,6 +100,27 @@ if ! $build_dir/kest fmt --check $(find bench examples lib test tools -name '*.k
     failed=1
 else
     say formatting "every file is in the one form"
+fi
+
+# And every line of every file committed ends in one character. Git is told to
+# keep text with LF endings (`.gitattributes`), but a file staged around that
+# is committed as it was: the 0.11.3 changelog went in with CR endings, every
+# line of it one changed line. Asked of what is committed rather than of what
+# is on disk, which a checkout on Windows may write either way; and of nothing
+# where there is no Git, which is what a release archive is.
+if command -v git >/dev/null 2>&1 &&
+        git rev-parse --git-dir >/dev/null 2>&1; then
+    git ls-files --eol |
+        awk -F '\t' '{ split($1, how, " ") }
+            how[1] == "i/crlf" || how[1] == "i/mixed" { print "    " $2 }' \
+        >"$scratch"/endings
+    if [ -s "$scratch"/endings ]; then
+        say endings "these are committed with CR in their line endings:"
+        cat "$scratch"/endings
+        failed=1
+    else
+        say endings "every line of every file committed ends in LF"
+    fi
 fi
 
 # A diagnostic, said both ways. What is held here is that the compiler still
