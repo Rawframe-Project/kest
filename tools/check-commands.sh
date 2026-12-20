@@ -7414,6 +7414,122 @@ case " $adapted " in
 console or did not end with 1"
     ;;
 esac
+# A second `launch` in one adapter session frees the prior session and resets
+# its read offset and exit status, including when the replacement program does
+# not exist.
+cat > "$scratch"/adapting/short.kest <<'KEST'
+import std.io
+
+fn main() {
+    io.print("hi")
+}
+KEST
+relaunched=$(timeout 300 python3 - "$build_dir"/kest-debug \
+    "$scratch"/adapting/walk.kest "$scratch"/adapting/short.kest \
+    "$scratch"/adapting/missing.kest <<'PYEOF_DAP_RELAUNCH'
+import json
+import subprocess
+import sys
+
+command, first, second, missing = sys.argv[1:5]
+
+
+def framed(obj):
+    body = json.dumps(obj).encode()
+    return b"Content-Length: %d\r\n\r\n" % len(body) + body
+
+
+def heard(out):
+    said, at = [], 0
+    while True:
+        head = out.find(b"Content-Length: ", at)
+        blank = out.find(b"\r\n\r\n", head)
+        if head < 0 or blank < 0:
+            return said
+        many = int(out[head + 16:blank])
+        said.append(json.loads(out[blank + 4:blank + 4 + many]))
+        at = blank + 4 + many
+
+
+def exchange(messages):
+    ran = subprocess.run([command, "dap"], capture_output=True, timeout=60,
+                         input=b"".join(framed(one) for one in messages))
+    return ran, heard(ran.stdout)
+
+
+wrong = []
+ran, said = exchange([
+    {"seq": 1, "type": "request", "command": "initialize",
+     "arguments": {"adapterID": "kest"}},
+    {"seq": 2, "type": "request", "command": "launch",
+     "arguments": {"program": first}},
+    {"seq": 3, "type": "request", "command": "configurationDone"},
+    {"seq": 4, "type": "request", "command": "launch",
+     "arguments": {"program": second}},
+    {"seq": 5, "type": "request", "command": "configurationDone"},
+    {"seq": 6, "type": "request", "command": "disconnect"},
+])
+if ran.returncode != 0 or b"Sanitizer" in ran.stderr or \
+        b"runtime error" in ran.stderr:
+    wrong.append("relaunch-sanitizer")
+launches = [one for one in said if one.get("command") == "launch"]
+console = "".join(one["body"]["output"] for one in said
+                  if one.get("event") == "output")
+ended = [one["body"]["exitCode"] for one in said
+         if one.get("event") == "exited"]
+if len(launches) != 2 or not all(one["success"] for one in launches):
+    wrong.append("relaunch-status")
+if "hi" not in console or ended != [4, 0]:
+    wrong.append("relaunch-reset")
+
+ran, said = exchange([
+    {"seq": 1, "type": "request", "command": "initialize",
+     "arguments": {"adapterID": "kest"}},
+    {"seq": 2, "type": "request", "command": "launch",
+     "arguments": {"program": first}},
+    {"seq": 3, "type": "request", "command": "launch",
+     "arguments": {"program": missing}},
+    {"seq": 4, "type": "request", "command": "configurationDone"},
+    {"seq": 5, "type": "request", "command": "disconnect"},
+])
+if ran.returncode != 0 or b"Sanitizer" in ran.stderr or \
+        b"runtime error" in ran.stderr:
+    wrong.append("missing-sanitizer")
+launches = [one for one in said if one.get("command") == "launch"]
+ended = [one for one in said if one.get("event") == "exited"]
+if len(launches) != 2 or not launches[0]["success"] or launches[1]["success"]:
+    wrong.append("missing-status")
+if ended:
+    wrong.append("missing-stale")
+sys.stdout.write(" ".join(wrong + ["finished"]))
+PYEOF_DAP_RELAUNCH
+)
+case " $relaunched " in
+*" finished "*) ;;
+*)
+    complain "dap: the relaunch conversation did not run to its end"
+    ;;
+esac
+case " $relaunched " in
+*" relaunch-sanitizer "* | *" missing-sanitizer "*)
+    complain "dap: relaunching a session leaked or tripped the sanitizer"
+    ;;
+esac
+case " $relaunched " in
+*" relaunch-status "* | *" missing-status "*)
+    complain "dap: a relaunch did not report whether it succeeded"
+    ;;
+esac
+case " $relaunched " in
+*" relaunch-reset "*)
+    complain "dap: a relaunch kept the prior session's read offset or exit code"
+    ;;
+esac
+case " $relaunched " in
+*" missing-stale "*)
+    complain "dap: a failed relaunch left the prior program runnable"
+    ;;
+esac
 # A list in a message cut where a whole character ends. A name is any UTF-8,
 # and the shapes a call's candidates take were cut at the last byte of 256
 # that fit, in the middle of an `e` with an accent, and the message was not
