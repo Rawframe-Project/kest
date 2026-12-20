@@ -1,0 +1,16 @@
+// Refused with K0377. Guards against a generic struct that holds a copy of itself over a pair of what it was given, which stays within the depth while each copy's name doubles, and hung `kest check`.
+
+module test.refused.pairedshape
+
+struct P<A, B> {
+    a: A
+    b: B
+}
+
+struct Boom<T> {
+    next: Boom<P<T, T>>
+}
+
+fn main() -> i32 {
+    return 0
+}

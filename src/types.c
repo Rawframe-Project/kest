@@ -2701,6 +2701,41 @@ uint32_t kest_type_depth(KestType *type) {
     return type->depth;
 }
 
+// Kept on the type for the reason its depth is, and counted as written rather
+// than as kept: what it costs to name a type is how many mentions it has.
+uint32_t kest_type_size(KestType *type) {
+    if (type == NULL) {
+        return 0;
+    }
+    if (type->size != 0) {
+        return type->size;
+    }
+    const uint32_t most = KEST_MOST_TYPE_SIZE + 1u;
+    uint32_t size = 1;
+    bool whole = true;
+    KestType *under[2] = {type->element, type->result};
+    for (uint32_t i = 0; i < 2 && size < most; i++) {
+        size += kest_type_size(under[i]);
+    }
+    for (uint32_t i = 0; i < type->param_count && size < most; i++) {
+        whole = whole && type->params[i] != NULL;
+        size += kest_type_size(type->params[i]);
+    }
+    for (uint32_t i = 0; i < type->type_arg_count && size < most; i++) {
+        whole = whole && type->type_args[i] != NULL;
+        size += kest_type_size(type->type_args[i]);
+    }
+    if (size > most) {
+        size = most;
+    }
+    // A signature filled in one parameter at a time is counted again once it
+    // is whole; a count past the most stays past it.
+    if (whole || size == most) {
+        type->size = (uint16_t)size;
+    }
+    return size;
+}
+
 static bool mentions_tag(const KestType *type, KestTypeTag tag);
 
 bool kest_type_mentions_error(const KestType *type) {
@@ -2728,6 +2763,22 @@ KestType *kest_struct_of(KestProgram *program, KestType *shape, KestType **args,
                 kest_diags_suggest(program->diags,
                                    "a struct that holds a copy of itself over "
                                    "a bigger type asks for copies without end");
+            }
+            return error_type(program);
+        }
+        if (kest_type_size(args[i]) > KEST_MOST_TYPE_SIZE) {
+            if (!program->size_said) {
+                program->size_said = true;
+                kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0377",
+                               shape->span,
+                               "`%s` is copied here over a type written with "
+                               "more than %d types, which is past the most a "
+                               "generic is copied over",
+                               shape->name, KEST_MOST_TYPE_SIZE);
+                kest_diags_suggest(program->diags,
+                                   "a struct that holds a copy of itself over "
+                                   "a pair of what it was given doubles it at "
+                                   "every copy");
             }
             return error_type(program);
         }

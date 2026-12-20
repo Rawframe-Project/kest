@@ -4667,6 +4667,8 @@ K0374|enum Kept<T> failure {\n    ok Done(T)\n    Spoiled(T)\n}\n\nfn main() -> 
 K0374|enum Saved failure {\n    Done(i32)\n    Full\n}\n\nfn main() -> i32 {\n    return 0\n}|is marked `failure` and no case is marked `ok`
 K0375|fn boom<T>(x: T) -> i32 {\n    return boom([x])\n}\n\nfn main() -> i32 {\n    return boom(1)\n}|past the most a generic is copied over
 K0375|struct Box<T> {\n    inner: Box<Box<T>>\n}\n\nfn main() -> i32 {\n    return 0\n}|`Box` is copied here over a type more than 32 deep
+K0377|struct P<A, B> {\n    a: A\n    b: B\n}\n\nstruct Boom<T> {\n    next: Boom<P<T, T>>\n}\n\nfn main() -> i32 {\n    return 0\n}|`Boom` is copied here over a type written with more than 4096 types
+K0377|struct P<A, B> {\n    a: A\n    b: B\n}\n\nfn a<T>(x: T) -> i32 {\n    return b(P(x, x))\n}\n\nfn b<T>(x: T) -> i32 {\n    return a(x)\n}\n\nfn main() -> i32 {\n    return a(1)\n}|doubles it at every copy
 K0376|fn boom<T>(x: T) -> i32 {\n    let o: T? = x\n    return boom([x]) + boom(o)\n}\n\nfn main() -> i32 {\n    return boom(1)\n}|more than the 16384 a program may make
 K0376|struct Two<A, B> {\n    a: A\n    b: B\n}\n\nfn boom<T>(x: T) -> i32 {\n    let left = Two([x], 1)\n    let right = Two(1, [x])\n    return len(left.a) + len(right.b) + boom(Two(x, 1)) + boom(Two(1, x))\n}\n\nfn main() -> i32 {\n    return boom(1)\n}|`Two` would be one copy of a generic more than
 K0327|struct Big {\n    cells: [i32; 20000]\n}\n\nfn take(b: Big) -> i32 {\n    return b.cells[0]\n}\n\nfn main() -> i32 {\n    return 0\n}|is 80000 bytes, and a value is at most 65535

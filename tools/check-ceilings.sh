@@ -291,6 +291,23 @@ def holds_deeper():
             "fn main() -> i32 {\n    return 0\n}\n")
 
 
+# And a struct that holds a copy of itself over a pair of what it was given,
+# which stays within the depth and doubles what each copy is written with.
+def holds_wider():
+    return ("struct P<A, B> {\n    a: A\n    b: B\n}\n\n"
+            "struct Boom<T> {\n    next: Boom<P<T, T>>\n}\n\n"
+            "fn main() -> i32 {\n    return 0\n}\n")
+
+
+# The same through a function that calls another over a pair of what it was
+# given.
+def wider():
+    return ("struct P<A, B> {\n    a: A\n    b: B\n}\n\n"
+            "fn a<T>(x: T) -> i32 {\n    return b(P(x, x))\n}\n\n"
+            "fn b<T>(x: T) -> i32 {\n    return a(x)\n}\n\n"
+            "fn main() -> i32 {\n    return a(1)\n}\n")
+
+
 # And one that asks for two bigger copies of itself, each within the depth:
 # two to the thirty-second of them, so what ends it is how many there may be.
 def copies():
@@ -401,6 +418,8 @@ PROBES = [
     ("types one inside another in a type a generic", deeper, "K0375", "emit"),
     ("types one inside another in a type a generic", holds_deeper, "K0375",
      "emit"),
+    ("types a type a generic is copied over", holds_wider, "K0377", "emit"),
+    ("types a type a generic is copied over", wider, "K0377", "emit"),
     ("copies of generics one program makes", copies, "K0376", "emit"),
     ("copies of generics one program makes", struct_copies, "K0376", "emit"),
     ("combinations one `match` answers", combinations, "K0333", "emit"),
@@ -435,6 +454,8 @@ rows = [
     ("8", "things one `match` chooses between at once"),
     ("256", "combinations one `match` answers, before it needs an `else`"),
     ("32", "types one inside another in a type a generic is copied over"),
+    ("4096", "types a type a generic is copied over is written with, each "
+             "mention counted"),
     ("16384", "copies of generics one program makes, functions and structs "
               "together"),
     ("65535", "elements a `[T; N]` holds, and at least one"),
@@ -476,6 +497,8 @@ DEFINED = [
      {}),
     ("types one inside another in a type a generic", "src/types.h",
      "KEST_MOST_TYPE_DEPTH", {}),
+    ("types a type a generic is copied over", "src/types.h",
+     "KEST_MOST_TYPE_SIZE", {}),
     ("copies of generics one program makes", "src/types.h", "KEST_MOST_COPIES",
      {}),
 ]

@@ -196,6 +196,9 @@ struct KestType {
     // How deep this type is, counted the first time it is asked and kept:
     // nought until then. See `kest_type_depth`.
     uint8_t depth;
+    // How many types it is written with, counted the first time it is asked
+    // and kept: nought until then. See `kest_type_size`.
+    uint16_t size;
 };
 
 // How deep the types a generic is copied for may be, a type one deep and
@@ -204,6 +207,13 @@ struct KestType {
 // of itself over a bigger type, asks for copies without end, and this is
 // where that stops (`K0375`).
 #define KEST_MOST_TYPE_DEPTH 32
+
+// How many types the types a generic is copied for may be written with, each
+// mention counted: `P<[i32], [i32]>` is five. Depth alone does not bound it:
+// a struct that holds a copy of itself over a pair of what it was given
+// doubles it at every step within the depth, and the name of the copy, which
+// is what a copy is found by, with it (`K0377`).
+#define KEST_MOST_TYPE_SIZE 4096
 
 // How many copies of generics a program may make, functions and structs
 // together. Depth alone does not end a generic that asks for two bigger
@@ -405,6 +415,7 @@ typedef struct {
     // The same for a copy over a type too deep: a generic that asks for two
     // bigger copies of itself reaches the depth at every branch.
     bool depth_said;
+    bool size_said;
     // Where every name was written and what it named. Filled by the checker,
     // read by whatever asks about a place in a file.
     KestUse *uses;
@@ -613,6 +624,11 @@ KestType *kest_struct_of(KestProgram *program, KestType *shape, KestType **args,
 // never more than one past `KEST_MOST_TYPE_DEPTH`. A struct's fields are not
 // what it is made of here, because a field may name the struct again.
 uint32_t kest_type_depth(KestType *type);
+
+// How many types `type` is written with: one, and every mention of each type
+// it is made of, counted the way `kest_type_depth` walks and never more than
+// one past `KEST_MOST_TYPE_SIZE`.
+uint32_t kest_type_size(KestType *type);
 
 // Whether `type` is an error or is made of one, read down what
 // `kest_type_depth` reads. An error type agrees with every type, so a copy
