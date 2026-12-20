@@ -524,6 +524,11 @@ typedef struct {
 } KestMadeCase;
 
 typedef struct {
+    uint32_t first;
+    uint32_t last;
+} KestConstPlace;
+
+typedef struct {
     const char *name;
     // The same name as it was written, which is the name without what tells
     // one copy of a generic from another: `shapes.kept` for
@@ -559,8 +564,18 @@ typedef struct {
     uint32_t next_instruction;
     KestValue *constants;
     uint8_t *constant_classes;
+    // Open-addressed index keyed by each constant's class and raw bytes,
+    // holding the earliest and latest matching slot (`index + 1`) with
+    // `constant_next` chaining duplicates in ascending order. Allocated once a
+    // chunk outgrows a short scan, and falls back to a scan if allocation
+    // fails.
+    uint32_t *constant_next;
+    KestConstPlace *constant_places;
     uint32_t constant_count;
     uint32_t constant_capacity;
+    uint32_t constant_place_capacity;
+    uint32_t constant_distinct;
+    bool constant_index_off;
     // How many of this function's values were worked out where they stand
     // rather than built by instructions every time it runs: a case written in
     // a body, a hash of a piece of text, a run of numbers. It is the
@@ -848,6 +863,11 @@ typedef struct {
     const KestType **layout_types;
     uint32_t layout_count;
     uint32_t layout_capacity;
+    // Open-addressed index of `layout_types`, storing `index + 1` so nought
+    // marks an empty slot. Falls back to a linear scan if allocation fails.
+    uint32_t *layout_places;
+    uint32_t layout_place_capacity;
+    bool layout_index_off;
 } KestModule;
 
 // The least a machine can be given: the deepest run of frames any call can
