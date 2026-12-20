@@ -1,0 +1,47 @@
+// Guards against empty table compact dividing by zero, table.refill dropping
+// existing keys when told fewer than it holds, and bytes.take overflowing or
+// accepting a negative count.
+
+module test.regress.stdlibbounds
+
+import std.bytes
+import std.table
+
+fn main() -> i32 {
+    let empty: table.Table<text, i32> = table.empty()
+    let compacted = table.compact(empty)
+    if table.has(compacted, "none") {
+        return 1
+    }
+    table.set(compacted, "ok", 1)
+    if table.orElse(compacted, "ok", 0) != 1 {
+        return 2
+    }
+
+    let kept: table.Table<text, i32> = table.empty()
+    table.set(kept, "a", 1)
+    table.set(kept, "b", 2)
+    table.set(kept, "c", 3)
+    table.refill(kept, 1)
+    if table.count(kept) != 3 {
+        return 3
+    }
+    if !table.has(kept, "a") || !table.has(kept, "b") || !table.has(kept, "c") {
+        return 4
+    }
+
+    let buf: [u8] = [u8(1), u8(2), u8(3), u8(4)]
+    let r1 = bytes.reader(buf)
+    if bytes.readU8(r1) != u8(1) {
+        return 5
+    }
+    if bytes.take(r1, 2147483647) >= 0 || !bytes.short(r1) {
+        return 6
+    }
+
+    let r2 = bytes.reader(buf)
+    if bytes.take(r2, 0 - 1) >= 0 || !bytes.short(r2) {
+        return 7
+    }
+    return 0
+}

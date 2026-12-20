@@ -201,9 +201,16 @@ fn refill<K: compares, V>(t: Table<K, V>, howMany: i32) no.host deterministic {
     // many were coming still doubled two of its three arrays on the way up
     // and cost half of what one told nothing cost, where an array told the
     // same thing costs nothing at all.
-    room(t.keys, howMany)
-    room(t.values, howMany)
-    let places = howMany * 2
+    let want = howMany
+    if want < len(t.keys) {
+        want = len(t.keys)
+    }
+    room(t.keys, want)
+    room(t.values, want)
+    let places = want * 2
+    if places < 8 {
+        places = 8
+    }
     room(t.slots, places)
     clear(t.slots)
     for i in 0..places {

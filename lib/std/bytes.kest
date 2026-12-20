@@ -118,7 +118,7 @@ fn left(r: Reader) -> i32 no.alloc no.host deterministic {
 // left, which marks the reader short and reads nothing.
 fn take(r: Reader, many: i32) -> i32 no.alloc no.host deterministic {
     let at = r.state[0]
-    if at + many > len(r.bytes) {
+    if many < 0 || many > len(r.bytes) - at {
         r.state[1] = 1
         r.state[0] = len(r.bytes)
         return 0 - 1
