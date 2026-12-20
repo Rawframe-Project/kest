@@ -651,27 +651,36 @@ static bool type_fits_chunk(const KestModule *module, const KestType *type,
     return type->result == NULL || type->result->tag == KEST_T_VOID;
 }
 
-// Whether one function of the program keeps every promise another does.
-static bool promises_as_much(const KestChunk *one, const KestChunk *two) {
-    return (one->no_alloc || !two->no_alloc) &&
-           (one->no_host || !two->no_host) &&
-           (one->deterministic || !two->deterministic);
-}
-
-// Whether two functions of the program take and give the same.
-static bool chunks_alike(const KestModule *module, const KestChunk *one,
-                         const KestChunk *two) {
+// Whether one function of the program may be held as another: it keeps every
+// promise the other does, takes whatever the other takes, and gives what the
+// other gives. It is `function_fits` between two functions of the program, so
+// what a join of two of them is said to be is what the checker typed it as.
+// What fits differs only in the promises of a function type inside it, which
+// is a handle either way, so a call laid out for one is laid out for both.
+static bool chunk_fits(const KestModule *module, const KestChunk *one,
+                       const KestChunk *two) {
     if (one->takes_count != two->takes_count ||
         one->result_slots != two->result_slots) {
         return false;
     }
+    if ((two->no_alloc && !one->no_alloc) || (two->no_host && !one->no_host) ||
+        (two->deterministic && !one->deterministic)) {
+        return false;
+    }
     for (uint32_t p = 0; p < one->takes_count; p++) {
-        if (!same_laid(module, one->takes[p] + 1u, two->takes[p] + 1u)) {
+        const KestType *wanted = module->layout_types[two->takes[p]];
+        const KestType *taken = module->layout_types[one->takes[p]];
+        if (wanted == NULL || taken == NULL ||
+            !kest_type_equal(wanted, taken)) {
             return false;
         }
     }
-    return one->result_slots == 0 ||
-           same_laid(module, one->gives + 1u, two->gives + 1u);
+    if (one->result_slots == 0) {
+        return true;
+    }
+    const KestType *given = module->layout_types[one->gives];
+    const KestType *wanted = module->layout_types[two->gives];
+    return given != NULL && wanted != NULL && kest_type_equal(given, wanted);
 }
 
 // What two slots holding functions are between them: the one both are called
@@ -686,18 +695,21 @@ static uint32_t functions_joined(const Verifying *v, uint32_t a, uint32_t b) {
     // be the one that promises more, a call through the other was proved
     // against promises it does not make. Two that each promise what the
     // other does not are nothing a call can be made through.
+    // Two functions of the program are the one the other fits, which is the
+    // one that promises less and takes the least: a call proved for that one
+    // is proved for the other.
     if ((a & EXACTLY) && (b & EXACTLY)) {
         uint32_t one = a & ~EXACTLY;
         uint32_t two = b & ~EXACTLY;
-        if (one >= module->count || two >= module->count ||
-            !chunks_alike(module, module->functions[one],
-                          module->functions[two])) {
+        if (one >= module->count || two >= module->count) {
             return 0;
         }
-        if (promises_as_much(module->functions[two], module->functions[one])) {
+        if (chunk_fits(module, module->functions[two],
+                       module->functions[one])) {
             return a;
         }
-        return promises_as_much(module->functions[one], module->functions[two])
+        return chunk_fits(module, module->functions[one],
+                          module->functions[two])
                    ? b
                    : 0;
     }

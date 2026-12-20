@@ -1035,9 +1035,9 @@ static void print_type_params(Printer *printer, const KestDecl *decl) {
 
 // Where a function's signature ends: the brace its body opens with, or the
 // end of an `extern` -- past the `)`, the words after it, and every comment
-// written among them. Measured from the last of its parameters' types, its
-// result and its contracts, a comment after the last parameter, or before an
-// empty list's `)`, was past it and came out at the top of the body.
+// written among them. The last of its parameters' types, its result and its
+// contracts are not the end: a comment after the last parameter, or before an
+// empty list's `)`, is past all of them and is still the signature's.
 static uint32_t signature_ends(const Printer *printer, const KestDecl *decl) {
     uint32_t ends = decl->name.offset + decl->name.length;
     for (uint32_t i = 0; i < decl->function.param_count; i++) {

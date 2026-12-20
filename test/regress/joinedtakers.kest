@@ -1,0 +1,59 @@
+// Guards against the verifier refusing two functions met where one takes a
+// function that promises more than the other's does: `if c -> takes_steady
+// else -> takes_plain` is typed as `takes_steady`'s type, which
+// `takes_plain` fits, and the verifier asked the two to take exactly the
+// same and refused the call through it (K0411).
+module test.regress.joinedtakers
+
+fn steady(n: i32) -> i32 deterministic {
+    return n * 2
+}
+
+fn plain(n: i32) -> i32 {
+    return n + 1
+}
+
+fn takes_steady(g: fn(i32) -> i32 deterministic) -> i32 {
+    return g(10)
+}
+
+fn takes_plain(g: fn(i32) -> i32) -> i32 {
+    return g(20)
+}
+
+fn picked(c: bool) -> i32 {
+    let f = if c -> takes_steady else -> takes_plain
+    return f(steady)
+}
+
+// And a result: a function that gives one that promises more fits where one
+// that gives a plain one is wanted, so the join is the plain one's.
+fn gives_steady() -> fn(i32) -> i32 deterministic {
+    return steady
+}
+
+fn gives_plain() -> fn(i32) -> i32 {
+    return plain
+}
+
+fn given(c: bool) -> i32 {
+    let f = if c -> gives_plain else -> gives_steady
+    let g = f()
+    return g(3)
+}
+
+fn main() -> i32 {
+    if picked(true) != 20 {
+        return 1
+    }
+    if picked(false) != 40 {
+        return 2
+    }
+    if given(true) != 4 {
+        return 3
+    }
+    if given(false) != 6 {
+        return 4
+    }
+    return 0
+}
