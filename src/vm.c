@@ -804,6 +804,14 @@ typedef struct {
 } Grey;
 
 struct KestRuntime {
+    // Where the calls stand, which a body the host's compiler compiled reads
+    // on its way in when it makes calls: what that body then writes for each
+    // call is what `kest_native_room` writes, and the two are the same
+    // sequence because one of them is the other written out. First, so that a
+    // generated file, which knows nothing else of this struct, reads it at
+    // the machine's own address. Written once the machine is made; nothing in
+    // it moves after that.
+    KestLedger ledger;
     // What this machine is made of, in an arena of its own: the stack, the
     // frames, the table of what the host provides, and this struct. It goes
     // when the machine goes, rather than sitting on the build's arena until
@@ -817,7 +825,6 @@ struct KestRuntime {
     void **contexts;
     KestDiags *diags;
     KestValue *stack;
-    KestValue *limit;
     // Separate from the arena the compiler used, so what a running program
     // allocates is visibly its own. What is on it is what lasts as long as the
     // machine does and is never given back a piece at a time: the frames of a
@@ -942,7 +949,6 @@ struct KestRuntime {
     Frame *frames;
     uint32_t frame_count;
     uint32_t stack_slots;
-    uint32_t call_depth;
 #if KEST_CHECKED
     // The deepest this machine ever got, in slots and in frames, which only
     // the build that checks itself counts. The same is asked of each body;
@@ -1044,16 +1050,16 @@ struct KestRuntime {
     // report and is not reported twice.
     uint32_t said_before;
     uint32_t reported;
-    // And whether this machine has said the one thing a run with no memory
-    // can say, which is not in the list because making a list entry is what
-    // there was no room for.
-    bool starve_said;
     // Where the machine is while a host function it called is running. A host
     // may call back in from there, and what it starts has to stand above what
     // is already on the stack rather than on top of it. NULL when nothing of
     // the program's is running.
     KestValue *running_top;
     uint32_t running_frames;
+    // And whether this machine has said the one thing a run with no memory
+    // can say, which is not in the list because making a list entry is what
+    // there was no room for.
+    bool starve_said;
     // Which instruction the machine was running when it last asked a door
     // for something. A door takes where it was asked from so that a refusal
     // inside it is reported where the machine would have reported it, and
@@ -2990,7 +2996,7 @@ static void what_it_needed(Vm *vm, const KestRuntime *rt, int32_t called) {
         kest_diags_suggest(vm->diags,
                            "this program needs %u slots and %u frames, and "
                            "this machine was given %u and %u",
-                           slots, deep, rt->stack_slots, rt->call_depth);
+                           slots, deep, rt->stack_slots, rt->ledger.most);
         // And what the call a host made needs on its own, at the declaration
         // of the function it called. The number above is the worst of
         // everything the program defines, so a host sized for the functions it
@@ -3050,8 +3056,8 @@ static void what_it_needed(Vm *vm, const KestRuntime *rt, int32_t called) {
                        &off_the_turns);
     bool by_turns =
         in_a_turn > 0 &&
-        (uint64_t)off_the_turns + (uint64_t)in_a_turn * rt->call_depth <
-            (uint64_t)widest * rt->call_depth;
+        (uint64_t)off_the_turns + (uint64_t)in_a_turn * rt->ledger.most <
+            (uint64_t)widest * rt->ledger.most;
     uint32_t a_frame = by_turns ? in_a_turn : widest;
     uint32_t besides = by_turns ? off_the_turns : 0;
     if (widest == 0) {
@@ -3061,14 +3067,15 @@ static void what_it_needed(Vm *vm, const KestRuntime *rt, int32_t called) {
         kest_arena_rewind(rt->heap, before);
         return;
     }
-    kest_diags_suggest(
-        vm->diags,
-        "there is no number to ask for: `%s` %s, and this "
-        "machine was given %u frame(s) of %u slot(s) each and "
-        "%u besides, so twice the frames is %llu slots",
-        why.where == NULL ? "something here" : why.where,
-        kest_reach_name(why.reach), rt->call_depth, a_frame, besides,
-        (unsigned long long)(besides + (uint64_t)a_frame * rt->call_depth * 2));
+    kest_diags_suggest(vm->diags,
+                       "there is no number to ask for: `%s` %s, and this "
+                       "machine was given %u frame(s) of %u slot(s) each and "
+                       "%u besides, so twice the frames is %llu slots",
+                       why.where == NULL ? "something here" : why.where,
+                       kest_reach_name(why.reach), rt->ledger.most, a_frame,
+                       besides,
+                       (unsigned long long)(besides + (uint64_t)a_frame *
+                                                          rt->ledger.most * 2));
     kest_arena_rewind(rt->heap, before);
 }
 
@@ -4085,8 +4092,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
     KestValue *floor = rt->running_top != NULL ? rt->running_top : rt->stack;
     uint32_t under = rt->running_frames;
     if (!carrying_on &&
-        (under >= rt->call_depth ||
-         floor + chunk->slot_count + chunk->stack_needed > rt->limit)) {
+        (under >= rt->ledger.most ||
+         floor + chunk->slot_count + chunk->stack_needed > rt->ledger.limit)) {
         KestSpan nowhere = {0, 0};
         kest_diags_in(rt->diags, NULL);
         kest_diags_add(rt->diags, KEST_SEVERITY_ERROR, "K0602", nowhere,
@@ -7172,9 +7179,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     rt->entered[index]++;
                 }
 
-                if (rt->frame_count == rt->call_depth) {
+                if (rt->frame_count == rt->ledger.most) {
                     fail(vmp, frame, instruction, "K0602",
-                         "calls nest more than %u deep", rt->call_depth);
+                         "calls nest more than %u deep", rt->ledger.most);
                     what_it_needed(vmp, rt, entry);
                     return false;
                 }
@@ -7246,7 +7253,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 }
 #endif
                 if (base + callee->slot_count + callee->stack_needed >
-                    rt->limit) {
+                    rt->ledger.limit) {
                     // With the number, because `out of stack` on its own tells
                     // a reader nothing about how much there was: the two ways
                     // to answer it are fewer frames and a host that asks for
@@ -7326,15 +7333,15 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     return false;
                 }
 
-                if (rt->frame_count == rt->call_depth) {
+                if (rt->frame_count == rt->ledger.most) {
                     fail(vmp, frame, instruction, "K0602",
-                         "calls nest more than %u deep", rt->call_depth);
+                         "calls nest more than %u deep", rt->ledger.most);
                     what_it_needed(vmp, rt, entry);
                     return false;
                 }
                 KestValue *base = top - argument_slots;
                 if (base + callee->slot_count + callee->stack_needed >
-                    rt->limit) {
+                    rt->ledger.limit) {
                     // The same sentence in front of the other call instruction,
                     // so the two read alike.
                     fail(
@@ -7645,9 +7652,9 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
     if (rt->host_measured && reached + rt->host_slots > 0) {
         wants_frames = deep + rt->host_frames;
     }
-    rt->call_depth = limits == NULL || limits->call_depth == 0
-                         ? wants_frames
-                         : limits->call_depth;
+    rt->ledger.most = limits == NULL || limits->call_depth == 0
+                          ? wants_frames
+                          : limits->call_depth;
 
     uint32_t wants_slots = STACK_SLOTS;
 #if KEST_CHECKED
@@ -7675,7 +7682,7 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
         // slots for. The usual number when even this is more, because that is
         // what it was before and no worse. The frames are settled first,
         // because the slots are worked out from them.
-        uint64_t a_frame_each = (uint64_t)walked->widest * rt->call_depth;
+        uint64_t a_frame_each = (uint64_t)walked->widest * rt->ledger.most;
         // And the same chain read the other way round: the frames that go
         // round cost the widest body that does, and the ones that do not can
         // each stand in the chain once, because twice would be a run of calls
@@ -7685,7 +7692,7 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
         // one whose loop is narrow and whose bodies are many is smaller by
         // the second. Both are true, so the smaller is.
         uint64_t a_turn_each = (uint64_t)walked->off_the_turns +
-                               (uint64_t)walked->in_a_turn * rt->call_depth;
+                               (uint64_t)walked->in_a_turn * rt->ledger.most;
         if (walked->in_a_turn > 0 && a_turn_each < a_frame_each) {
             a_frame_each = a_turn_each;
         }
@@ -7701,7 +7708,7 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
     // machine carries, and that can stop the program, stands in a frame of its
     // own on top so that a stop says the call, and the machine gives it none,
     // so it is not counted. It calls nothing, so it is only ever one.
-    rt->frames = KEST_ARENA_ARRAY(own, Frame, (size_t)rt->call_depth + 1u);
+    rt->frames = KEST_ARENA_ARRAY(own, Frame, (size_t)rt->ledger.most + 1u);
     rt->natives = KEST_ARENA_ARRAY(own, KestNative, module->extern_count + 1);
     rt->contexts = KEST_ARENA_ARRAY(own, void *, module->extern_count + 1);
     rt->said_extern = KEST_ARENA_ARRAY(own, uint8_t, module->extern_count + 1);
@@ -7758,7 +7765,7 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
             kest_diags_add(diags, KEST_SEVERITY_ERROR, "K0638", nowhere,
                            "this host asked for calls %u deep and this machine "
                            "cannot have that many",
-                           rt->call_depth);
+                           rt->ledger.most);
         }
         if (rt->stack == NULL || rt->frames == NULL) {
             kest_diags_suggest(diags,
@@ -7770,7 +7777,11 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
         kest_arena_free(rt->heap);
         return NULL;
     }
-    rt->limit = rt->stack + rt->stack_slots;
+    rt->ledger.limit = rt->stack + rt->stack_slots;
+    rt->ledger.calls = (KestCall *)(void *)rt->frames;
+    rt->ledger.many = &rt->frame_count;
+    rt->ledger.reached = &rt->running_top;
+    rt->ledger.chunks = (const void *const *)rt->module->functions;
     // This machine's own, not the build's. It was the build's, so two machines
     // started from one build wrote the same counter from whatever threads they
     // were on -- a data race, and the one piece of mutable state a build had
@@ -7894,7 +7905,8 @@ bool kest_runtime_free(KestRuntime *runtime) {
     if (getenv("KEST_DEEP") != NULL && runtime->went_slots > 0) {
         fprintf(stderr, "run %s asked %u slots %u frames went %u %u\n",
                 runtime->had_least ? "least" : "bound", runtime->stack_slots,
-                runtime->call_depth, runtime->went_slots, runtime->went_frames);
+                runtime->ledger.most, runtime->went_slots,
+                runtime->went_frames);
         // And what it ran on the way, the ones it ran at all and in the order
         // the machine holds them, because an order chosen here would be a
         // second thing to keep in step with the list. Whoever reads this can
@@ -8071,7 +8083,7 @@ void kest_allowed(const KestRuntime *runtime, KestLimits *limits) {
         return;
     }
     limits->stack_slots = runtime->stack_slots;
-    limits->call_depth = runtime->call_depth;
+    limits->call_depth = runtime->ledger.most;
     limits->heap_bytes = runtime->heap_bytes;
     limits->fuel = runtime->fuel_given;
 }
@@ -9851,8 +9863,9 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
     // protecting had already been written over. The arithmetic is the same as
     // the one below it, and it is here because a check after a write is not a
     // check.
-    if (runtime->running_frames >= runtime->call_depth ||
-        floor + chunk->slot_count + chunk->stack_needed > runtime->limit) {
+    if (runtime->running_frames >= runtime->ledger.most ||
+        floor + chunk->slot_count + chunk->stack_needed >
+            runtime->ledger.limit) {
         kest_diags_in(runtime->diags, NULL);
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0602", nowhere,
                        "there is no room to call in from here");
@@ -9998,19 +10011,6 @@ bool kest_elem_count(KestRuntime *runtime, KestValue handle, uint32_t where,
     return true;
 }
 
-bool kest_ledger(KestRuntime *rt, KestLedger *into) {
-    if (rt == NULL || rt->module == NULL || into == NULL) {
-        return false;
-    }
-    into->calls = (KestCall *)(void *)rt->frames;
-    into->many = &rt->frame_count;
-    into->most = rt->call_depth;
-    into->limit = rt->limit;
-    into->reached = &rt->running_top;
-    into->chunks = (const void *const *)rt->module->functions;
-    return true;
-}
-
 bool kest_native_crowded(KestRuntime *rt, uint32_t which, uint32_t where,
                          bool deep) {
     if (rt == NULL || rt->module == NULL || which >= rt->module->count) {
@@ -10018,7 +10018,7 @@ bool kest_native_crowded(KestRuntime *rt, uint32_t which, uint32_t where,
     }
     if (deep) {
         stopped_saying(rt, where, "K0602", "calls nest more than %u deep",
-                       rt->call_depth);
+                       rt->ledger.most);
     } else {
         stopped_saying(rt, where, "K0602",
                        "this call wants more than the %u slots of stack there "
@@ -10039,11 +10039,11 @@ bool kest_native_crowded(KestRuntime *rt, uint32_t which, uint32_t where,
 // cannot keep a counter in a register or inline across a call.
 static bool kest_native_room(KestRuntime *runtime, KestValue *base,
                              uint32_t which, uint32_t where, uint32_t *was) {
-    KestLedger led;
     if (runtime == NULL || runtime->module == NULL || was == NULL ||
-        which >= runtime->module->count || !kest_ledger(runtime, &led)) {
+        which >= runtime->module->count) {
         return false;
     }
+    KestLedger led = runtime->ledger;
     const KestChunk *callee = runtime->module->functions[which];
     uint32_t needs =
         (uint32_t)callee->slot_count + (uint32_t)callee->stack_needed;
