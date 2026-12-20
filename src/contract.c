@@ -534,6 +534,8 @@ static void walk_expr(Graph *graph, Function *function, const KestExpr *expr) {
         if (index >= 0) {
             record_call(graph, function, (uint32_t)index, expr->span);
         }
+        // Computing the callee can itself run code before the call happens.
+        walk_expr(graph, function, callee);
         for (uint32_t i = 0; i < expr->call.arg_count; i++) {
             walk_expr(graph, function, expr->call.args[i]);
         }
