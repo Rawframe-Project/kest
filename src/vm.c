@@ -10966,8 +10966,13 @@ bool kest_store_ref(KestRuntime *rt, KestValue handle, int64_t index,
     const Store *store =
         rt == NULL ? NULL
                    : the_handle(rt, handle, KEST_IS_STORE, "a store", where);
-    if (store == NULL || into == NULL || index < 0) {
+    if (store == NULL || into == NULL) {
         return false;
+    }
+    if (index < 0 || store->serials == NULL || (uint64_t)index >= store->high) {
+        return stopped_saying(rt, where, "K0604",
+                              "index %lld is outside a store of %u",
+                              (long long)index, store->high);
     }
     *into = pack_ref(store->serials[(uint32_t)index], (uint32_t)index);
     return true;
