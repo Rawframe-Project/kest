@@ -4,22 +4,36 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.13.0](https://github.com/Rawframe-Project/kest/compare/v0.12.1...v0.13.0) (2026-12-20)
 
+This release makes the heap faster, and lets a host say how much a machine is handed before it first walks its heap. Measured from 0.12.1 in instructions, `binary-trees` takes a third fewer in the machine and 43% fewer compiled, and `agents`, a world that makes garbage every frame, 5% and 15% fewer. It also stops two generics that asked for copies without end from hanging `kest check`. The new setting is added at the end of `KestStartOptions`, so a host built against 0.12 keeps working unchanged. One thing it will notice: a machine started with no setting now waits for 4 MB rather than 1 MB before it walks, so a program with a small heap holds up to about 3 MB more. `KEST_ABI_VERSION` (5), the JSON schema (4), the determinism profile (`kest-det 6`) and the edition are those of 0.12.1, and `test/conformance.trace` is the same: every program prints and answers what it did.
 
 ### Added
 
-* **api:** let a host set the heap a machine takes before it walks ([#420](https://github.com/Rawframe-Project/kest/issues/420)) ([dc56eaf](https://github.com/Rawframe-Project/kest/commit/dc56eafc431437735356d2e6ede41981364092f1))
-
+- **`KestStartOptions.walk_floor`** ([#420](https://github.com/Rawframe-Project/kest/pull/420)): how many bytes a machine may hand out before it first walks its heap on its own, and the least it waits after each walk.
+  - Nought means `KEST_WALK_FLOOR`, which is 4 MB; it was a fixed 1 MB. A small heap that makes and drops a great deal walked once a megabyte: `binary-trees` walked 32 times, and now walks 8 and takes 9% fewer instructions.
+  - A host running many small machines, or one short of memory, sets less. Less than `KEST_LEAST_WALK_FLOOR` (64 KB) is refused with `K0672` in the build's report, and no machine starts.
+  - When a walk happens is never something a program can read.
 
 ### Fixed
 
-* **checker:** bound the depth and the count of generic copies ([#417](https://github.com/Rawframe-Project/kest/issues/417)) ([2fe852e](https://github.com/Rawframe-Project/kest/commit/2fe852ef1d74face7509de501dd1bcfcb9d621fb))
-* **vm:** bound the index kest_store_ref reads a count at ([#418](https://github.com/Rawframe-Project/kest/issues/418)) ([2bed3e4](https://github.com/Rawframe-Project/kest/commit/2bed3e4540c6cb40f699fd358d7eacd102a3588b))
-
+- **A generic that asked for itself over a bigger type hung `kest check`** ([#417](https://github.com/Rawframe-Project/kest/pull/417)): `fn f<T>(x: T)` calling `f([x])`, for one, asked for copies without end. A type more than 32 deep is now refused where it is asked for (`K0375`), and so is a program making more than 16,384 copies of generics, functions and structs together (`K0376`). Each is said once. The largest program in the compile benchmark makes 3,200.
+- **The door compiled code makes a store reference through read past the store** ([#418](https://github.com/Rawframe-Project/kest/pull/418)) when handed a place the store never had. A loop over a store never hands it one, so no program compiled from source did; C changed by hand after `kest emit --c` could. Such a place now stops with `K0604`.
 
 ### Changed
 
-* **heap:** ask the ground once for what a walk and a take know ([#419](https://github.com/Rawframe-Project/kest/issues/419)) ([222e6eb](https://github.com/Rawframe-Project/kest/commit/222e6eb638b3cd359ae0a5578974bec8b3771f00))
-* **heap:** grow arrays at their place's width and share an empty block ([#415](https://github.com/Rawframe-Project/kest/issues/415)) ([4f7f4ba](https://github.com/Rawframe-Project/kest/commit/4f7f4bab8d3c03d5c7cd83ec8226b964e2fe4492))
+- **The heap is faster** ([#415](https://github.com/Rawframe-Project/kest/pull/415), [#419](https://github.com/Rawframe-Project/kest/pull/419), [#420](https://github.com/Rawframe-Project/kest/pull/420)):
+  - An empty array shares one block until something is pushed onto it.
+  - A growing array takes the whole width of its place at once.
+  - The collector asks the heap about each value once, not twice.
+  
+  In instructions, from 0.12.1, built with clang 20:
+
+  | | machine | compiled |
+  | --- | ---: | ---: |
+  | `binary-trees` | 524.4M → 346.9M (-33.9%) | 432.8M → 246.9M (-43.0%) |
+  | `agents` | 4,212.8M → 4,000.9M (-5.0%) | 2,263.2M → 1,918.2M (-15.2%) |
+  | `words` | 124.0M → 119.6M (-3.6%) | 91.3M → 86.8M (-4.9%) |
+
+  No other benchmark moves by as much as one percent. Places are handed out in the same order as before, decided by the program alone, and `fit` answers as it did.
 
 ## [0.12.1](https://github.com/Rawframe-Project/kest/compare/v0.12.0...v0.12.1) (2026-12-20)
 
