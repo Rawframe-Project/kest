@@ -296,7 +296,7 @@ static const char *stack_on_every_path(const KestModule *module,
                 }
                 break;
             }
-            if (op == KEST_OP_STOP) {
+            if (op == KEST_OP_STOP || op == KEST_OP_BROKEN) {
                 break;
             }
             // Where it may go besides the next instruction, and whether the
@@ -3373,7 +3373,8 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                 wrong = "K0411";
                 break;
             }
-            if (op == KEST_OP_RETURN || op == KEST_OP_STOP) {
+            if (op == KEST_OP_RETURN || op == KEST_OP_STOP ||
+                op == KEST_OP_BROKEN) {
                 break;
             }
             if (made[at] != 0 &&

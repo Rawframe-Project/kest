@@ -3619,6 +3619,22 @@ static void give_back(Compiler *compiler, const KestType *type, KestSpan span) {
     ir_carries(compiler, at, size, 0, 0);
 }
 
+// The verifier folds case 23 and every case after it into one bit of a tag's
+// set, so ruling out earlier cases never singles out a late case once an enum
+// has more than 24. Testing it directly lets the verifier record the exact
+// case on the fallthrough path.
+static bool needs_late_tag_test(const KestType *choice, uint32_t index) {
+    return choice->case_count > 24 && index >= 23;
+}
+
+// Reached only if a value held a tag outside the cases of its enum.
+static void emit_unreachable_case(Compiler *compiler, KestSpan span) {
+    uint32_t at = ir_emit(compiler, KEST_IR_BROKEN, NULL, 0, NULL, 0, span);
+    if (!compiler->out_of_memory) {
+        ir_carries(compiler, at, 2, 0, 0);
+    }
+}
+
 // The tag of the value in `slot` against one case, asked: the branch is taken
 // when it is that case or, with `when` false, when it is not.
 static uint32_t ask_case(Compiler *compiler, uint16_t slot, uint32_t which,
@@ -3687,13 +3703,15 @@ static void try_failure(Compiler *compiler, const KestExpr *expr,
             }
             const KestVariantType *from = &made->cases[c];
             const KestVariantType *to = &gives->cases[c];
-            // The last failure is the one left once the others were asked.
+            // The last failure is the one left once the others were asked,
+            // except past case 22 in an enum of more than 24 cases.
             bool last = true;
             for (uint32_t later = c + 1; later < made->case_count; later++) {
                 last = last && later == ok;
             }
+            bool test = !last || needs_late_tag_test(made, c);
             uint32_t other = 0;
-            if (!last) {
+            if (test) {
                 other = ask_case(compiler, held, c, false, expr->span);
             }
             uint16_t carried = 0;
@@ -3723,8 +3741,11 @@ static void try_failure(Compiler *compiler, const KestExpr *expr,
                                       gives->slots, expr->span);
             ir_carries(compiler, turned, gives->slots, 0, 0);
             give_back(compiler, gives, expr->span);
-            if (!last) {
+            if (test) {
                 ir_lands(compiler, other);
+                if (last) {
+                    emit_unreachable_case(compiler, expr->span);
+                }
             }
         }
     }
@@ -4384,13 +4405,14 @@ static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
             // not answer every combination, and a tag is a case of its type
             // wherever it came from -- a host's is asked at the crossing and
             // one read out of memory where it is read -- so a run that got
-            // past every other arm is in this one.
+            // past every other arm is in this one. A late case in an enum of
+            // more than 24 is still tested so the verifier sees its exact case.
             bool last = a + 1 == choose->arm_count;
             uint32_t nexts[8];
             uint32_t next_count = 0;
             bool unknown = false;
-            for (uint32_t p = 0;
-                 !blanket && !last && p < arm->part_count && p < count; p++) {
+            for (uint32_t p = 0; !blanket && p < arm->part_count && p < count;
+                 p++) {
                 const KestArmPart *part = &arm->parts[p];
                 if (part->name.length == 0) {
                     continue;
@@ -4402,11 +4424,15 @@ static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
                     unknown = true;
                     break;
                 }
+                uint32_t index = (uint32_t)(variant - chosen[p]->cases);
+                if (last && !needs_late_tag_test(chosen[p], index)) {
+                    continue;
+                }
                 stack_push(compiler, 1);
                 load_slots(compiler, subject[p], 1, whole_type(compiler),
                            expr->span);
                 KestValue tag = {0};
-                tag.integer = (int64_t)(variant - chosen[p]->cases);
+                tag.integer = (int64_t)index;
                 emit_constant(compiler, tag, KEST_CONST_INT,
                               whole_type(compiler), expr->span);
                 stack_pop(compiler, 1);
@@ -4456,6 +4482,14 @@ static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
             // the operation after itself.
             if (!last && leave_count < MAX_BREAKS) {
                 leaves[leave_count++] = ir_go(compiler, expr->span);
+            } else if (last && next_count > 0) {
+                uint32_t past = ir_go(compiler, expr->span);
+                for (uint32_t i = 0; i < next_count; i++) {
+                    ir_lands(compiler, nexts[i]);
+                }
+                emit_unreachable_case(compiler, expr->span);
+                ir_lands(compiler, past);
+                next_count = 0;
             }
             for (uint32_t i = 0; i < next_count; i++) {
                 ir_lands(compiler, nexts[i]);

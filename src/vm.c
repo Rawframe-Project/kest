@@ -7410,8 +7410,11 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t which = READ_U16();
                 // The words the C backend writes too, so a broken contract
                 // reads the same from either engine.
+                const char *what = which == 0   ? "a `requires`"
+                                   : which == 1 ? "an `ensures`"
+                                                : "an enum tag";
                 fail(vmp, frame, instruction, "K0670", "%s does not hold",
-                     which == 0 ? "a `requires`" : "an `ensures`");
+                     what);
                 return false;
             }
         case KEST_OP_STOP:

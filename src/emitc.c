@@ -3110,10 +3110,13 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
     case KEST_IR_BROKEN:
         // In the machine's words, so a contract broken in compiled code
         // reads as one broken in the instructions.
+        const char *what = op->imm[0] == 0   ? "a `requires`"
+                           : op->imm[0] == 1 ? "an `ensures`"
+                                             : "an enum tag";
         say(c, out,
             "    return kest_native_stopped(rt, %u, \"K0670\",\n"
             "        \"%s does not hold\");\n",
-            op->span.offset, op->imm[0] == 0 ? "a `requires`" : "an `ensures`");
+            op->span.offset, what);
         break;
     default:
         // Everything else: the heap, text, stores, the host, working memory,
