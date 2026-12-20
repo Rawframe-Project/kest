@@ -191,10 +191,15 @@ bool kest_build_emit(KestBuild *build) {
     // and what they held at their widest is what the build cost.
     KestIrProgram ir;
     KestArena *bodies = kest_arena_new_under(build->arena);
+    KestArena *kept = bodies != NULL && build->c_writer != NULL
+                          ? kest_arena_new_under(build->arena)
+                          : NULL;
     KestLower *writes =
-        bodies == NULL ? NULL
-                       : kest_lower_new(build->program, &build->module, bodies);
+        bodies == NULL || (build->c_writer != NULL && kept == NULL)
+            ? NULL
+            : kest_lower_new(build->program, &build->module, bodies);
     if (writes == NULL) {
+        kest_arena_free(kept);
         kest_arena_free(bodies);
         kest_diags_starve(&build->diags);
         return false;
@@ -207,12 +212,13 @@ bool kest_build_emit(KestBuild *build) {
     if (build->c_writer != NULL) {
         both.c = build->c_writer->begin(build->arena, &build->module);
         if (both.c == NULL) {
+            kest_arena_free(kept);
             kest_arena_free(bodies);
             kest_diags_starve(&build->diags);
             return false;
         }
     }
-    kest_ir_program_init(&ir, bodies, write_body, &both);
+    kest_ir_program_init(&ir, bodies, kept, write_body, &both);
     ir.proves = both.c != NULL;
     ir.now = build->now;
     ir.now_context = build->now_context;
@@ -275,6 +281,7 @@ bool kest_build_emit(KestBuild *build) {
     } else if (both.c != NULL) {
         build->c_writer->drop(both.c);
     }
+    kest_arena_free(kept);
     kest_arena_free(bodies);
     if (!compiled || build->module.out_of_room) {
         kest_diags_starve(&build->diags);

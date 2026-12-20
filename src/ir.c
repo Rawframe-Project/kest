@@ -152,9 +152,11 @@ static void *grow(KestArena *arena, void *items, uint32_t count,
 }
 
 void kest_ir_program_init(KestIrProgram *program, KestArena *arena,
-                          KestIrWritten written, void *backend) {
+                          KestArena *kept, KestIrWritten written,
+                          void *backend) {
     memset(program, 0, sizeof *program);
     program->arena = arena;
+    program->kept = kept;
     program->written = written;
     program->backend = backend;
 }
@@ -167,10 +169,15 @@ KestIrBody *kest_ir_body_begin(KestIrProgram *program) {
 }
 
 bool kest_ir_program_functions(KestIrProgram *program, uint32_t count) {
+    if (!program->proves) {
+        program->function_count = 0;
+        return true;
+    }
+    KestArena *arena = program->kept != NULL ? program->kept : program->arena;
     uint32_t room = count == 0 ? 1 : count;
-    program->gives_least = KEST_ARENA_ARRAY(program->arena, int64_t, room);
-    program->gives_most = KEST_ARENA_ARRAY(program->arena, int64_t, room);
-    program->gives_known = KEST_ARENA_ARRAY(program->arena, bool, room);
+    program->gives_least = KEST_ARENA_ARRAY(arena, int64_t, room);
+    program->gives_most = KEST_ARENA_ARRAY(arena, int64_t, room);
+    program->gives_known = KEST_ARENA_ARRAY(arena, bool, room);
     if (program->gives_least == NULL || program->gives_most == NULL ||
         program->gives_known == NULL) {
         program->out_of_memory = true;
