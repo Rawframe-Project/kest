@@ -30,6 +30,13 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
                               bool untrusted, uint64_t walk_floor);
 bool kest_runtime_free(KestRuntime *runtime);
 
+// The type of the argument at `which` of the function at `entry`, or of what
+// it gives when `which` is past the last argument; NULL where there is none.
+// What `kest_frame_layout` and `kest_frame_gives` answer is the layout, which
+// is the same for every handle and every function value.
+const KestType *kest_frame_type(KestRuntime *runtime, int32_t entry,
+                                uint32_t which);
+
 // How many times this machine has said it had no room: a take no walk could
 // make room for, a lend or a piece of text it had nowhere to write down, or a
 // call deeper or wider than the frames and stack slots it was given.

@@ -1024,6 +1024,29 @@ bool kest_type_holds_own(const KestType *type, const KestType **what);
 
 // The spelling used in diagnostics: `i32`, `[Player]`, `ref<Npc>?`.
 const char *kest_type_name(KestArena *arena, const KestType *type);
+
+// The declared types a fold has met, in the order it met them, so that one met
+// again -- a struct holding an array of itself, or two fields of one shape --
+// is folded as which one it was rather than walked again. Start it zeroed;
+// `kest_type_walk_free` gives back what it grew.
+typedef struct {
+    const KestType **met;
+    size_t count;
+    size_t room;
+} KestTypeWalk;
+
+// Everything a type is made of folded into `*mark`: the whole graph reachable
+// from it, not only its name -- every field of a struct and its name, every
+// case of an enum or a set of bits with what each carries, the element of a
+// handle, and what a function type takes, gives and promises. A declared type
+// met before in the same walk is folded as its place in `walk`, so a type that
+// reaches itself is folded once and the fold ends. A layout's mark says how a
+// value is laid out and not what a handle in it points at or what a function
+// in it is, and a host holding two programs to one shape needs every bit of
+// it. False when there was no room to remember a type, and then `*mark` says
+// nothing.
+bool kest_type_mark(uint64_t *mark, const KestType *type, KestTypeWalk *walk);
+void kest_type_walk_free(KestTypeWalk *walk);
 // Whether a name it gave back is one: false for the one it gives when there was
 // no room to write it, which reads as `?` and is no type's.
 bool kest_type_named(const char *name);
