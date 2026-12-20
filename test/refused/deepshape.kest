@@ -1,0 +1,11 @@
+// Refused with K0375. Guards against a generic struct that holds a copy of itself over a bigger type asking for copies without end, even with nothing made of it, which hung `kest check`.
+
+module test.refused.deepshape
+
+struct Box<T> {
+    inner: Box<Box<T>>
+}
+
+fn main() -> i32 {
+    return 0
+}

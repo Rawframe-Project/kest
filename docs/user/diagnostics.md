@@ -105,6 +105,8 @@ A few numbers are limits because an instruction holds them in two bytes or a fra
 | 64 | `scratch { }` blocks one machine holds open at once |
 | 8 | things one `match` chooses between at once |
 | 256 | combinations one `match` answers before it needs an `else` |
+| 32 | types one inside another in a type a generic is copied over, `[[i32]]` being three (`K0375`) |
+| 16384 | copies of generics one program makes, functions and structs together (`K0376`) |
 | 65535 | elements in a `[T; N]`, and at least one |
 | 65535 | bytes, and slots, in one value: a struct, an enum, a `[T; N]`, or an optional, which is what it holds and one byte more (`K0327`) |
 | 65535 | slots a function's names hold at once, and slots of values it works on at once, such as two values of 32768 slots side by side in an array being made |

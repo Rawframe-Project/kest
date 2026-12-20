@@ -4576,6 +4576,10 @@ K0374|enum Saved failure {\n    ok Done(i32)\n    ok Also(i32)\n}\n\nfn main() -
 K0374|enum Saved failure {\n    ok Done(i32, i32)\n    Full\n}\n\nfn main() -> i32 {\n    return 0\n}|the `ok` case carries the one thing that worked, and `Done` carries 2
 K0374|enum Kept<T> failure {\n    ok Done(T)\n    Spoiled(T)\n}\n\nfn main() -> i32 {\n    return 0\n}|what it carries cannot be one of
 K0374|enum Saved failure {\n    Done(i32)\n    Full\n}\n\nfn main() -> i32 {\n    return 0\n}|is marked `failure` and no case is marked `ok`
+K0375|fn boom<T>(x: T) -> i32 {\n    return boom([x])\n}\n\nfn main() -> i32 {\n    return boom(1)\n}|past the most a generic is copied over
+K0375|struct Box<T> {\n    inner: Box<Box<T>>\n}\n\nfn main() -> i32 {\n    return 0\n}|`Box` is copied here over a type more than 32 deep
+K0376|fn boom<T>(x: T) -> i32 {\n    let o: T? = x\n    return boom([x]) + boom(o)\n}\n\nfn main() -> i32 {\n    return boom(1)\n}|more than the 16384 a program may make
+K0376|struct Two<A, B> {\n    a: A\n    b: B\n}\n\nfn boom<T>(x: T) -> i32 {\n    let left = Two([x], 1)\n    let right = Two(1, [x])\n    return len(left.a) + len(right.b) + boom(Two(x, 1)) + boom(Two(1, x))\n}\n\nfn main() -> i32 {\n    return boom(1)\n}|`Two` would be one copy of a generic more than
 K0327|struct Big {\n    cells: [i32; 20000]\n}\n\nfn take(b: Big) -> i32 {\n    return b.cells[0]\n}\n\nfn main() -> i32 {\n    return 0\n}|is 80000 bytes, and a value is at most 65535
 K0327|struct Big {\n    cells: [i64; 8000]\n    more: [i64; 8000]\n}\n\nfn take(b: Big) -> i64 {\n    return b.cells[0]\n}\n\nfn main() -> i32 {\n    return 0\n}|Big` is 128000 bytes, and a value is at most 65535
 K0327|enum Held {\n    Two([i64; 5000], [i64; 5000])\n    None\n}\n\nfn take(h: Held) -> i32 {\n    return 0\n}\n\nfn main() -> i32 {\n    return 0\n}|Held` is 80008 bytes, and a value is at most 65535

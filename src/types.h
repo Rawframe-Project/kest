@@ -193,7 +193,26 @@ struct KestType {
     bool fails;
     // ENUM only: `enum E failure`, and every copy of a shape marked so.
     bool failure;
+    // How deep this type is, counted the first time it is asked and kept:
+    // nought until then. See `kest_type_depth`.
+    uint8_t depth;
 };
+
+// How deep the types a generic is copied for may be, a type one deep and
+// each type it is made of one more: `[[i32]]` is three. A generic that calls
+// itself with a bigger type than it was given, or a struct that holds a copy
+// of itself over a bigger type, asks for copies without end, and this is
+// where that stops (`K0375`).
+#define KEST_MOST_TYPE_DEPTH 32
+
+// How many copies of generics a program may make, functions and structs
+// together. Depth alone does not end a generic that asks for two bigger
+// copies of itself, `f([x])` and `f(o)` with `o: T?` inside `f<T>`: that is
+// two to the thirty-second copies, each within the depth (`K0376`). It is five
+// times what the largest program the compile benchmark writes makes, and low
+// enough that reaching it is quick in every build, the sanitised one too,
+// whose arena checks itself at every allocation.
+#define KEST_MOST_COPIES 16384u
 
 typedef struct KestInstance KestInstance;
 
@@ -376,6 +395,16 @@ typedef struct {
     // was.
     uint32_t *instances_by_use;
     uint32_t instances_by_use_slots;
+    // Copies of generic structs and enums made so far, which with
+    // `instance_count` is what `KEST_MOST_COPIES` holds.
+    uint32_t struct_copies;
+    // Set when a copy was refused for being one too many, so the refusal is
+    // said once rather than at every call that would have made another.
+    bool copies_full;
+    bool copies_said;
+    // The same for a copy over a type too deep: a generic that asks for two
+    // bigger copies of itself reaches the depth at every branch.
+    bool depth_said;
     // Where every name was written and what it named. Filled by the checker,
     // read by whatever asks about a place in a file.
     KestUse *uses;
@@ -578,6 +607,19 @@ const KestSymbol *kest_first_under(KestProgram *program, const char *name,
 // is written and found again after that.
 KestType *kest_struct_of(KestProgram *program, KestType *shape, KestType **args,
                          uint32_t count);
+
+// How deep `type` is: one, and one more than the deepest type it is made of --
+// what it holds, what it takes and gives, and what it is a copy over -- and
+// never more than one past `KEST_MOST_TYPE_DEPTH`. A struct's fields are not
+// what it is made of here, because a field may name the struct again.
+uint32_t kest_type_depth(KestType *type);
+
+// Whether `type` is an error or is made of one, read down what
+// `kest_type_depth` reads. An error type agrees with every type, so a copy
+// asked for over one would be found as whichever copy its slot reached first:
+// a copy is never made or found over one. Bounded by the depth, so it is asked
+// after the depth is.
+bool kest_type_mentions_error(const KestType *type);
 
 // Whether a type mentions a name that is standing for itself.
 bool kest_mentions_name(const KestType *type);

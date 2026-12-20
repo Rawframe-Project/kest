@@ -277,6 +277,39 @@ def jumps():
             "    }\n    return 0\n}\n" % body)
 
 
+# A generic that calls itself over a bigger type: one copy asks for the next,
+# each one deeper, so only the ceiling ends it.
+def deeper():
+    return ("fn boom<T>(x: T) -> i32 {\n    return boom([x])\n}\n\n"
+            "fn main() -> i32 {\n    return boom(1)\n}\n")
+
+
+# And a struct that holds a copy of itself over a bigger type, which asks for
+# copies even when nothing is made of it.
+def holds_deeper():
+    return ("struct Box<T> {\n    inner: Box<Box<T>>\n}\n\n"
+            "fn main() -> i32 {\n    return 0\n}\n")
+
+
+# And one that asks for two bigger copies of itself, each within the depth:
+# two to the thirty-second of them, so what ends it is how many there may be.
+def copies():
+    return ("fn boom<T>(x: T) -> i32 {\n    let o: T? = x\n"
+            "    return boom([x]) + boom(o)\n}\n\n"
+            "fn main() -> i32 {\n    return boom(1)\n}\n")
+
+
+# The same through a struct: each copy of the function makes more copies of
+# the struct than of itself, so the one past the ceiling is a struct's.
+def struct_copies():
+    return ("struct Two<A, B> {\n    a: A\n    b: B\n}\n\n"
+            "fn boom<T>(x: T) -> i32 {\n"
+            "    let left = Two([x], 1)\n    let right = Two(1, [x])\n"
+            "    return len(left.a) + len(right.b) + boom(Two(x, 1)) + "
+            "boom(Two(1, x))\n}\n\n"
+            "fn main() -> i32 {\n    return boom(1)\n}\n")
+
+
 def subjects():
     return ("fn main() -> i32 {\n    let a = true\n    return match %s {\n"
             "        %s -> 0\n    }\n}\n"
@@ -365,6 +398,11 @@ PROBES = [
     ("`scratch { }` blocks one inside another", blocks, "K0502", "emit"),
     ("`scratch { }` blocks one machine holds open", held, "K0656", "run"),
     ("things one `match` chooses between", subjects, "K0339", "emit"),
+    ("types one inside another in a type a generic", deeper, "K0375", "emit"),
+    ("types one inside another in a type a generic", holds_deeper, "K0375",
+     "emit"),
+    ("copies of generics one program makes", copies, "K0376", "emit"),
+    ("copies of generics one program makes", struct_copies, "K0376", "emit"),
     ("combinations one `match` answers", combinations, "K0333", "emit"),
     ("elements a `[T; N]` holds", elements, "K0326", "emit"),
     ("slots a function's names hold", named_slots, "K0502", "emit"),
@@ -396,6 +434,9 @@ rows = [
     ("64", "`scratch { }` blocks one machine holds open at once"),
     ("8", "things one `match` chooses between at once"),
     ("256", "combinations one `match` answers, before it needs an `else`"),
+    ("32", "types one inside another in a type a generic is copied over"),
+    ("16384", "copies of generics one program makes, functions and structs "
+              "together"),
     ("65535", "elements a `[T; N]` holds, and at least one"),
     ("65535", "slots a function's names hold at once, and slots of values it "
               "works on at once"),
@@ -432,6 +473,10 @@ DEFINED = [
     ("slots a function's names hold", "src/compile.c", "MOST_SLOTS",
      {"UINT16_MAX": "65535"}),
     ("constant values in one function", "src/value.h", "KEST_MOST_CONSTANTS",
+     {}),
+    ("types one inside another in a type a generic", "src/types.h",
+     "KEST_MOST_TYPE_DEPTH", {}),
+    ("copies of generics one program makes", "src/types.h", "KEST_MOST_COPIES",
      {}),
 ]
 for phrase, path, define, written_as in DEFINED:

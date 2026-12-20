@@ -1,0 +1,18 @@
+// Refused with K0376. Guards against a generic that asks for more copies of a struct than of itself, each over bigger types, refused where the struct is copied, which hung `kest check` and then reported a missing field for every refused copy.
+
+module test.refused.manyshapes
+
+struct Two<A, B> {
+    a: A
+    b: B
+}
+
+fn boom<T>(x: T) -> i32 {
+    let left = Two([x], 1)
+    let right = Two(1, [x])
+    return len(left.a) + len(right.b) + boom(Two(x, 1)) + boom(Two(1, x))
+}
+
+fn main() -> i32 {
+    return boom(1)
+}

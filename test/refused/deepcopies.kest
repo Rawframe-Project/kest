@@ -1,0 +1,11 @@
+// Refused with K0375. Guards against a generic function that calls itself over a bigger type than it was given asking for copies without end, which hung `kest check` until the arena ran out.
+
+module test.refused.deepcopies
+
+fn boom<T>(x: T) -> i32 {
+    return boom([x])
+}
+
+fn main() -> i32 {
+    return boom(1)
+}
