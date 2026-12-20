@@ -858,16 +858,6 @@ struct KestRuntime {
     uint64_t handout_next;
     uint64_t handout_upto;
     size_t walk_at;
-    // Whether to walk before every allocation rather than when enough has
-    // been taken. It is how a handle held somewhere a walk does not read is
-    // found: under it, the first allocation after such a handle is made
-    // gives the handle's memory away, and the program reads something else
-    // where it was. `KEST_WALK_EVERY` asks for it.
-    bool walk_every;
-    // How many times what it is holding may be handed out before that is
-    // worth a walk. One by default, which is the shortest pause; a host that
-    // is not budgeting a frame says otherwise.
-    uint32_t walk_after;
     // The most this machine was ever holding at once, which is what says a
     // world has settled where the number above says only what it holds now.
     size_t most;
@@ -879,6 +869,12 @@ struct KestRuntime {
     uint32_t grey_count;
     uint32_t grey_room;
     bool walk_broke;
+    // Whether to walk before every allocation rather than when enough has
+    // been taken. It is how a handle held somewhere a walk does not read is
+    // found: under it, the first allocation after such a handle is made
+    // gives the handle's memory away, and the program reads something else
+    // where it was. `KEST_WALK_EVERY` asks for it.
+    bool walk_every;
     // What the machine has just made and has not yet written anywhere a walk
     // can read. Making a store is four runs and a header, and until the last
     // of them is there the first four are named by nothing but a local
@@ -888,6 +884,13 @@ struct KestRuntime {
     // elements of an array in front of its header.
     const void *in_hand[6];
     uint32_t hands;
+    // How many times what it is holding may be handed out before that is
+    // worth a walk. One by default, which is the shortest pause; a host that
+    // is not budgeting a frame says otherwise.
+    uint32_t walk_after;
+    // The least a walk waits for: what the host's options said, or
+    // `KEST_WALK_FLOOR`.
+    size_t walk_floor;
     // What the host allowed the heap, kept so a reset gets the same ceiling
     // and so a refusal can say which of the two it was.
     size_t heap_bytes;
@@ -1159,15 +1162,6 @@ struct KestRuntime {
 
 typedef struct KestRuntime Vm;
 
-// How much may be taken before a walk of what can still be reached is worth
-// doing. Under this a program that makes almost nothing would walk on every
-// other allocation, and what it would find is nothing. A megabyte rather than
-// the quarter it was: `bench/words` holds a fifth of one and walked it every
-// quarter, which was a tenth of what it ran, and a game's heap is megabytes
-// before its first frame. A host that sets a ceiling is walked for at the
-// ceiling whatever this says.
-#define WALK_FLOOR (1024u * 1024u)
-
 // What sits in front of the elements of an array, so that a walk that met
 // those elements without meeting the header can still read them. An address of
 // an element is a thing a program holds -- that is what `KEST_OP_ELEM_ADDR`
@@ -1423,7 +1417,7 @@ static bool gather(Vm *rt, KestValue *reach) {
     kest_ground_sweep(rt->ground);
     size_t standing = kest_ground_used(rt->ground);
     size_t want = standing * (rt->walk_after == 0 ? 1 : rt->walk_after);
-    rt->walk_at = want < WALK_FLOOR ? WALK_FLOOR : want;
+    rt->walk_at = want < rt->walk_floor ? rt->walk_floor : want;
     uint64_t ended = rt->clock == NULL ? 0 : rt->clock(rt->clock_context);
     if (rt->clock != NULL) {
         uint64_t took = ended - began;
@@ -7600,7 +7594,7 @@ static bool execute(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
                               const KestHost *host, KestDiags *diags,
                               const KestLimits *limits, const KestWalk *walked,
-                              bool untrusted) {
+                              bool untrusted, uint64_t walk_floor) {
     // The machine's own arena, made by whoever asked for the machine: the
     // report is in it and the report is written before there is a machine to
     // hold it, so the two cannot be made in that order here.
@@ -7716,7 +7710,8 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
     // said knowing the room had gone, as everything its own arena holds is.
     kest_arena_watched_by(rt->heap, own);
     rt->ground = kest_ground_new();
-    rt->walk_at = WALK_FLOOR;
+    rt->walk_floor = walk_floor > SIZE_MAX ? SIZE_MAX : (size_t)walk_floor;
+    rt->walk_at = rt->walk_floor;
     rt->walk_after = 1;
     rt->walk_every = getenv("KEST_WALK_EVERY") != NULL;
     rt->heap_bytes = limits == NULL ? 0 : limits->heap_bytes;
@@ -8678,7 +8673,7 @@ bool kest_heap_reset(KestRuntime *runtime) {
     // same ground, emptied, for the reason the line above keeps the same
     // arena.
     kest_ground_empty(runtime->ground);
-    runtime->walk_at = WALK_FLOOR;
+    runtime->walk_at = runtime->walk_floor;
     runtime->most = 0;
     runtime->held_count = 0;
     runtime->handed_count = 0;

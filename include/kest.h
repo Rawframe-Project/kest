@@ -2065,7 +2065,27 @@ typedef struct {
     // where it does: a `bool` here left seven bytes a setting added after it
     // would have fitted in.
     uint64_t untrusted;
+    // How many bytes the program may be handed before the machine first walks
+    // its heap on its own, and the least it waits for after each walk; after
+    // a walk it otherwise waits for `kest_collect_after` times what the walk
+    // left standing. Nought is `KEST_WALK_FLOOR`. A host on a console, or one
+    // running many small worlds, sets less and walks more often; less than
+    // `KEST_LEAST_WALK_FLOOR` is refused with `K0672` in the build's report.
+    // It does not change what a program answers, for the reason
+    // `kest_collect` does not.
+    uint64_t walk_floor;
 } KestStartOptions;
+
+// The bytes a machine is handed before it walks its heap, when its options do
+// not say, and the least they may say. Under the floor a program that makes
+// almost nothing would walk at every other allocation and find nothing, and a
+// small world that makes and drops a great deal walks for every floor's worth
+// of it: `bench/luau/binarytrees.kest` holds well under a megabyte and walked
+// thirty-two times at one, which four took to eight. A game's heap is
+// megabytes before its first frame. A host that sets `KestLimits.heap_bytes`
+// is walked for at that ceiling whatever this says.
+#define KEST_WALK_FLOOR (4u * 1024u * 1024u)
+#define KEST_LEAST_WALK_FLOOR (64u * 1024u)
 
 // The same for a machine: `kest_start(build, host,
 // KEST_START_OPTIONS(.limits = &limits, .untrusted = true))`.
