@@ -5451,6 +5451,17 @@ static void compile_stmt_kind(Compiler *compiler, const KestStmt *stmt) {
         const KestType *type =
             stmt->let.value == NULL ? NULL : stmt->let.value->type;
         uint16_t size = value_slots(type);
+        // `let _` names nothing, so its value is worked out and dropped the
+        // way a call written on its own is.
+        if (stmt->let.name.length == 1 &&
+            span_text(compiler, stmt->let.name)[0] == '_') {
+            compile_expr(compiler, stmt->let.value);
+            if (size > 0) {
+                stack_pop(compiler, size);
+                ir_emit(compiler, KEST_IR_DROP, type, 1, NULL, 0, stmt->span);
+            }
+            break;
+        }
         // A value worked out where it is written whose name nothing assigns
         // to is a value the chunk holds. A run of four numbers in a body was
         // four pushes and a store on every call, and the same run written as

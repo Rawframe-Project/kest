@@ -608,15 +608,18 @@ for line in text.splitlines():
     # `Pair<i32, text>`, and a name read to the first space is half of
     # one. No file in this tree had a copy over two types until one was
     # written, which is why a reading that could not spell one held.
-    what = re.match(r"(struct|enum|flags) (.+?)  (.*)$", line)
+    what = re.match(r"(struct|enum|flags) (.+?)( failure)?  (.*)$", line)
     if what:
         printed.add(what.group(2))
         # And what it is laid out as, which is the rest of that line, with
         # the lines under it kept in order beneath it: a field is a slot
         # and a byte and a name and a type, and a case is a tag and a name
         # and what it carries.
+        # An enum marked `failure` says so after its name, and is held to
+        # the field the object says it in with the rest of its layout.
         laid_out = what.group(2)
-        laid.setdefault(laid_out, []).append(what.group(3).rstrip())
+        laid.setdefault(laid_out, []).append(
+            ("failure, " if what.group(3) else "") + what.group(4).rstrip())
     under = re.match(r"  (slot |bit |\d+ )(.*)$", line)
     if under and laid_out is not None:
         laid[laid_out].append(re.sub(r"\s+", " ",
@@ -676,11 +679,12 @@ for one in json.loads(written or "{}").get("functions", []):
         continue
     gives = one["gives"]
     of_the_same_name.setdefault(one["name"], []).append(
-        "%s)%s%s%s%s" % (", ".join(one["parameters"]),
-                         "" if gives == "nothing" else " -> " + gives,
-                         " no.alloc" if one["noAlloc"] else "",
-                         " no.host" if one["noHost"] else "",
-                         " deterministic" if one["deterministic"] else ""))
+        "%s)%s%s%s%s%s" % (", ".join(one["parameters"]),
+                           "" if gives == "nothing" else " -> " + gives,
+                           " fails" if one["fails"] else "",
+                           " no.alloc" if one["noAlloc"] else "",
+                           " no.host" if one["noHost"] else "",
+                           " deterministic" if one["deterministic"] else ""))
 # And the same for a shape: what it is laid out as, and what is under it.
 # The words say it in a line and a run of lines beneath, and the object
 # says it in numbers and a list; a reader of one has never been held to
@@ -694,8 +698,9 @@ def how_it_lies(one):
         for bit in one["bits"]:
             said.append("bit %d %s" % (bit["bit"], bit["name"]))
         return said
-    said = ["%d slot%s, %d byte%s aligned %d"
-            % (one["slots"], "" if one["slots"] == 1 else "s",
+    said = ["%s%d slot%s, %d byte%s aligned %d"
+            % ("failure, " if one.get("failure") else "",
+               one["slots"], "" if one["slots"] == 1 else "s",
                one["bytes"], many, one["align"])]
     if one["kind"] == "struct":
         for field in one["fields"]:
@@ -2673,6 +2678,49 @@ for quietly in "a constant counted with:$scratch/quiet/counted.kest" \
     fi
 done
 
+# And where a dropped answer is quiet: one dropped with `let _`, twice in one
+# scope, a `bool` that answers a question, and an enum not marked `failure`.
+# Most of what a call gives back is worth ignoring, so only the three shapes
+# that say whether it worked are held to being looked at.
+cat > "$scratch"/quiet/dropped.kest <<'KEST'
+enum Side {
+    Left
+    Right
+}
+
+fn found(n: i32) -> i32? {
+    if n > 0 {
+        return n
+    }
+    return none
+}
+
+fn even(n: i32) -> bool {
+    return n % 2 == 0
+}
+
+fn side(n: i32) -> Side {
+    if even(n) {
+        return Side.Left
+    }
+    return Side.Right
+}
+
+fn main() -> i32 {
+    let _ = found(1)
+    let _ = found(2)
+    even(3)
+    side(4)
+    return 0
+}
+KEST
+said_about=$("$kest" check "$scratch"/quiet/dropped.kest 2>&1 </dev/null |
+             grep -E '^(warning|error)' | head -1)
+if [ -n "$said_about" ]; then
+    complain "check: an answer dropped on purpose or worth ignoring was \
+said about: \`$said_about\`"
+fi
+
 # How a failure while running says it got there. A note per call under the one
 # that failed, outermost first, so the notes read as the way in rather than as
 # the way back out -- and a run deeper than a diagnostic holds says how many
@@ -4018,7 +4066,7 @@ fn used(t: text) -> i32 {
         seen = held.n
     }
     remove(s, r)
-    pop(a)
+    let _ = pop(a)
     clear(a)
     return seen + len(a)
 }
@@ -4512,6 +4560,8 @@ K0368|enum At {\n    Start\n    Walking\n    Carrying(i32)\n    Done\n}\n\nstruc
 K0368|enum At {\n    Start\n    Walking\n    Carrying(i32)\n    Done\n}\n\nstruct C {\n    n: i32\n    at: At\n}\n\nfn f<T>(c: C, t: T) -> C resumes c.at {\n    return c\n}\n\nfn main() -> i32 {\n    return 0\n}|a body that resumes takes no types
 K0369|fn main() -> i32 {\n    for v in fields(3) {\n    }\n    return 0\n}|`fields` walks a struct, and this is `i32`
 K0369|struct P {\n    x: i32\n}\n\nfn make() -> P {\n    return P(1)\n}\n\nfn main() -> i32 {\n    for v in fields(make()) {\n    }\n    return 0\n}|`fields` walks a struct a name holds
+K0371|fn odd() -> i32 fails {\n    return 1\n}\n\nfn main() -> i32 {\n    return odd()\n}|`fails` marks a `bool` saying whether the call worked, and this gives back `i32`
+K0371|fn quiet() fails {\n}\n\nfn main() -> i32 {\n    quiet()\n    return 0\n}|an optional or an enum marked `failure` says whether it worked without it
 K0327|struct Big {\n    cells: [i32; 20000]\n}\n\nfn take(b: Big) -> i32 {\n    return b.cells[0]\n}\n\nfn main() -> i32 {\n    return 0\n}|is 80000 bytes, and a value is at most 65535
 K0327|struct Big {\n    cells: [i64; 8000]\n    more: [i64; 8000]\n}\n\nfn take(b: Big) -> i64 {\n    return b.cells[0]\n}\n\nfn main() -> i32 {\n    return 0\n}|Big` is 128000 bytes, and a value is at most 65535
 K0327|enum Held {\n    Two([i64; 5000], [i64; 5000])\n    None\n}\n\nfn take(h: Held) -> i32 {\n    return 0\n}\n\nfn main() -> i32 {\n    return 0\n}|Held` is 80008 bytes, and a value is at most 65535
@@ -5167,6 +5217,12 @@ K0361|check|fn f<T>(x: T) -> i32 {\n    let n = T\n    return n\n}\n\nfn main() 
 K0302|check|struct Plain {\n    n: i32\n}\n\nfn take(p: Plain<i32>) -> i32 {\n    return p.n\n}\n\nfn main() -> i32 {\n    return 0\n}|takes no types, and 1 is written here
 K0347|check|fn main() -> i32 {\n    let xs: [i32] = array()\n    fit(xs, 1)\n    return len(xs)\n}|has no room, so every `fit` into it writes nothing
 K0347|check|fn main() -> i32 {\n    let xs: [i32] = array()\n    fit(xs, 1)\n    return len(xs)\n}|make room for what is coming
+K0370|check|fn found(n: i32) -> i32? {\n    if n > 0 {\n        return n\n    }\n    return none\n}\n\nfn main() -> i32 {\n    found(1)\n    return 0\n}|nothing looks at whether it is `none`
+K0370|check|enum Answer<T> failure {\n    Held(T)\n    Trouble(text)\n}\n\nfn parse(t: text) -> Answer<i32> {\n    return Answer.Held(len(t))\n}\n\nfn main() -> i32 {\n    parse("abc")\n    return 0\n}|`Answer<i32>`, which says whether it worked
+K0370|check|struct Box {\n    n: i32\n}\n\nfn saved(b: Box) -> bool fails {\n    return b.n > 0\n}\n\nfn main() -> i32 {\n    Box(1).saved()\n    return 0\n}|this gives back whether it worked, and nothing looks at it
+K0370|check|import std.os\n\nfn main() -> i32 {\n    os.write("kest-dropped.txt", "x")\n    return 0\n}|write `let _ = ` in front to drop it on purpose
+K0370|check|fn main() -> i32 {\n    let out: [u8] = array(4, u8(0))\n    clear(out)\n    fit(out, "five!")\n    return len(out)\n}|this gives back whether it worked, and nothing looks at it
+K0370|check|import std.text\n\nfn main() -> i32 {\n    let out: [u8] = array(4, u8(0))\n    clear(out)\n    text.fitting(out, "five!")\n    return len(out)\n}|look with `if`, or write `let _ = ` in front
 K0346|check|struct P {\n    x: i32\n}\n\nfn touch(p: P) {\n    p.x = 1\n}\n\nfn main() -> i32 {\n    let q = P(0)\n    touch(q)\n    return q.x\n}|is a value here, so this is discarded
 K0346|check|struct W {\n    tick: i32\n}\n\nfn bump(w: W) -> i32 {\n    w.tick += 1\n    return w.tick\n}\n\nfn main() -> i32 {\n    let w = W(0)\n    bump(w)\n    return w.tick\n}|is a value here, so this is discarded
 K0627|call count 3|fn count<T>(n: i32) -> i32 {\n    return n\n}\n\nfn main() -> i32 {\n    return 0\n}|takes types, and a copy of it exists where one is called

@@ -365,7 +365,7 @@ fn walk(w: World, one: Colonist, dt: f32) -> Colonist no.alloc no.host determini
             moved.x = tx
             moved.y = ty
             left -= far
-            pop(moved.route)
+            let _ = pop(moved.route)
         } else {
             moved.x += dx / far * left
             moved.y += dy / far * left

@@ -2201,6 +2201,13 @@ static KestDecl *parse_function(Parser *parser, KestSpan start,
     if (match(parser, KEST_TOK_ARROW)) {
         decl->function.result = parse_type(parser);
     }
+    // `fails` straight after what it gives back, which it is about. Read
+    // whatever was given back, so a `fails` on something other than a `bool`
+    // is told what it is on rather than that a body was expected.
+    if (is_word(parser, 0, "fails")) {
+        advance(parser);
+        decl->function.fails = true;
+    }
     // `resumes c.at` before the promises: a word, and one that means this
     // only here, where nothing else can stand.
     if (!is_extern && is_word(parser, 0, "resumes") &&
@@ -2403,8 +2410,16 @@ static KestDecl *parse_declaration(Parser *parser) {
         // An enum takes types the way a struct does, and for the same reason:
         // `Answer<T>` is one shape written once, and the language already has
         // the other half of it in `T?`.
-        if (!parse_type_params(parser, decl) ||
-            !expect(parser, KEST_TOK_LBRACE)) {
+        if (!parse_type_params(parser, decl)) {
+            return NULL;
+        }
+        // `failure` between the name and the cases, a word that means this
+        // only here, where nothing else can stand.
+        if (is_word(parser, 0, "failure")) {
+            advance(parser);
+            decl->choice.failure = true;
+        }
+        if (!expect(parser, KEST_TOK_LBRACE)) {
             return NULL;
         }
 

@@ -43,6 +43,7 @@ These are what people and models new to Kest write most often, and what the comp
 | `store<Node>()` | `K0211` the type is not given where it is called | `let nodes: store<Node> = store()` |
 | `if (x < 3) { }` | `K0213` a condition is written without brackets round the whole of it | `if x < 3 { }` |
 | `match` over a number or text | `match` chooses between the cases of an enum | `if` |
+| `pop(xs)` or `fit(out, piece)` on a line of its own | `K0370` the answer says whether it worked, and nothing looks at it | look at it, or `let _ = pop(xs)` to drop it on purpose |
 
 Three mistakes the compiler cannot refuse: a field of a parameter written and not given back (it warns), `remove(xs, i)` inside `for i in 0..len(xs)`, which reads past the end once something is removed (walk a store instead, or gather what to remove and remove it after), and treating a struct as shared when it is a copy.
 

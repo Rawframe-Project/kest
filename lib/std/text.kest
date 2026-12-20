@@ -492,14 +492,14 @@ fn append(out: [u8], piece: text) no.host deterministic {
 // all of it goes in or none of it does, because a piece half written is a
 // piece nobody can take back. It used to go in a byte at a time and leave what
 // fitted, which is what a loop can do and a move cannot.
-fn fitting(out: [u8], piece: text) -> bool no.alloc no.host deterministic {
+fn fitting(out: [u8], piece: text) -> bool fails no.alloc no.host deterministic {
     return fit(out, piece)
 }
 
 // And a whole number written into one the same way, most significant digit
 // first, without making any text on the way. It is the piece a tally line is
 // mostly made of.
-fn fittingNumber(out: [u8], value: i32) -> bool no.alloc no.host deterministic {
+fn fittingNumber(out: [u8], value: i32) -> bool fails no.alloc no.host deterministic {
     if value == 0 {
         return fit(out, 48)
     }

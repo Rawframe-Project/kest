@@ -103,6 +103,9 @@ struct KestExpr {
     // Beside the kind rather than after the type, because a `bool` after two
     // words is seven bytes of padding on every node a program has.
     bool wrapped;
+    // Set by the checker on a call to a builtin whose `bool` says whether it
+    // worked, which has no declaration to say so with `fails`: `fit`.
+    bool fails;
     KestSpan span;
     KestType *type;
     union {
@@ -435,6 +438,9 @@ typedef struct {
             // because it is what a host sees and a ninth flag must not change
             // it quietly.
             KestTypeRef *width;
+            // `enum Answer<T> failure`: a value of it says whether something
+            // worked, so a call giving one back is not one to drop unread.
+            bool failure;
         } choice;
         struct {
             // `Clock` in `extern fn Clock.now()`. Zero length when absent.
@@ -454,6 +460,11 @@ typedef struct {
             bool no_alloc;
             bool no_host;
             bool deterministic;
+            // `-> bool fails`: the `bool` says whether the call worked rather
+            // than answering a question, so it is not one to drop unread
+            // either. A plain `bool` cannot say which it is, and most are
+            // answers.
+            bool fails;
             // What the promise's proof found about this body, whether or not
             // it promises anything. The proof walks the call graph three
             // times -- once for the heap, once for the host, once for what is

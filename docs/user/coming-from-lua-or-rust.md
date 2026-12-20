@@ -48,7 +48,7 @@ fn main() -> i32 {
 
 **No closures.** A function value names a function, and what a closure would capture is passed as an argument. For a body written at the call site, use a [block](functions.md#blocks): `xs.countWhere(|x| x > floor)` reads `floor` where it is written.
 
-**No exceptions, no `Result`, no `?` operator.** A function that can fail answers `T?`, `bool` or an enum of its own. See [Data](data.md#saying-that-something-failed).
+**No exceptions, no `Result`, no `?` operator.** A function that can fail answers `T?`, `bool` or an enum of its own. See [Failures](failures.md).
 
 **No lifetimes, no borrow checker, no `unsafe`.** Memory is collected. Entities that point at each other live in a `store<T>` and hold `ref<T>`s, which go stale safely when what they named is removed. See [Data](data.md#stores-and-references).
 
