@@ -1,0 +1,35 @@
+// Guards against calling a function value with an enum argument: the verifier
+// asked for each slot of the enum as a scalar instead of checking it through
+// its tag.
+
+module test.regress.callenum
+
+enum Shape {
+    None
+    Label(text)
+}
+
+fn describe(s: Shape) -> i64 {
+    match s {
+        None {
+            return 0
+        }
+        Label(t) {
+            return i64(len(t))
+        }
+    }
+}
+
+fn apply(f: fn(Shape) -> i64, s: Shape) -> i64 {
+    return f(s)
+}
+
+fn main() -> i32 {
+    if apply(describe, Shape.Label("hi")) != 2 {
+        return 1
+    }
+    if apply(describe, Shape.None) != 0 {
+        return 2
+    }
+    return 0
+}

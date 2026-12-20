@@ -1278,10 +1278,9 @@ static const char *fits_enum(Kinds *w, uint32_t laid, uint32_t pos) {
     return NULL;
 }
 
-// Whether the slots from `n_from_top` down to the top are a value of this
-// layout, which is what writing one into memory or handing it over asks.
-static const char *fits_top(Kinds *w, uint32_t which, uint32_t n_from_top) {
-    uint32_t slots = laid_out(w->v, which, w->laid);
+// Whether the slots from `n_from_top` down to the top match the `slots` kinds
+// already written into `w->laid`.
+static const char *fits_laid(Kinds *w, uint32_t slots, uint32_t n_from_top) {
     uint32_t base = w->chunk->slot_count + w->depth - n_from_top;
     for (uint32_t s = 0; s < slots; s++) {
         Kind laid = w->laid[s];
@@ -1310,6 +1309,13 @@ static const char *fits_top(Kinds *w, uint32_t which, uint32_t n_from_top) {
         }
     }
     return NULL;
+}
+
+// Whether the slots from `n_from_top` down to the top are a value of this
+// layout, which is what writing one into memory or handing it over asks.
+static const char *fits_top(Kinds *w, uint32_t which, uint32_t n_from_top) {
+    uint32_t slots = laid_out(w->v, which, w->laid);
+    return fits_laid(w, slots, n_from_top);
 }
 
 // A run of `count` slots copied from `from` to `to`, either of which may be in
@@ -2766,12 +2772,15 @@ static const char *kinds_step(Kinds *w) {
         for (uint32_t p = 0; p < type->param_count; p++) {
             uint32_t at = 0;
             typed(v, type->params[p], w->laid, &at, false);
-            for (uint32_t s = 0; s < at; s++) {
-                uint32_t inside = 0;
-                Needs wants = wanted_by(w->laid[s], &inside);
-                if ((wrong = needs_top_of(w, n - s, wants, inside)) != NULL) {
-                    return wrong;
-                }
+            if (at >= n) {
+                snprintf(w->said, w->room,
+                         "`%s` at %u hands over %u slot(s) to a function that "
+                         "takes more",
+                         w->name, w->at, u[0]);
+                return "K0411";
+            }
+            if ((wrong = fits_laid(w, at, n)) != NULL) {
+                return wrong;
             }
             n -= at;
         }
