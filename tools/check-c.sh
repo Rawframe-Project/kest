@@ -2211,6 +2211,64 @@ if [ "$runpast_ways" -eq 2 ]; then
 end, refused in C with the machine's line"
 fi
 
+# And a reference made from a place a store never had. A loop over a store
+# asks only for places it found, so what asks for another is C changed after
+# it was written: the index the loop hands the door is replaced by one past
+# every place the store has had. The door has to stop with `K0604` rather
+# than read a count that is not there.
+storeref_said="no reference to a place a store never had was refused in C"
+cat >"$work"/storeref.kest <<'PROGRAM'
+module storeref
+
+fn main() -> i32 {
+    let s: store<i32> = store(4)
+    let _ = add(s, 7)
+    let total = 0
+    for r in s {
+        if let one = get(s, r) {
+            total += one
+        }
+    }
+    return if total == 7 -> 0 else -> 1
+}
+PROGRAM
+if ! $build_dir/kest emit --c "$work"/storeref.kest >"$work"/storeref.c \
+        2>"$work"/why ||
+        ! grep -q 'kest_store_ref(rt, [^,]*, [^,]*\.integer,' "$work"/storeref.c; then
+    {
+        echo "    a loop over a store wrote no call to \`kest_store_ref\` to \
+change:"
+        sed 's/^/        /' "$work"/why | head -5
+    } >>"$said"
+    wrong=$((wrong + 1))
+else
+    sed 's/kest_store_ref(rt, \([^,]*\), [^,]*\.integer,/kest_store_ref(rt, \1, (int64_t)9999,/' \
+        "$work"/storeref.c >"$work"/storepast.c
+    if ! $cc -O1 -Iinclude -o "$work"/storepast "$work"/storepast.c \
+            $build_dir/libkest.a -lm 2>"$work"/why; then
+        {
+            echo "    a loop over a store changed to ask for a place it never \
+had will not build:"
+            sed 's/^/        /' "$work"/why | head -5
+        } >>"$said"
+        wrong=$((wrong + 1))
+    else
+        storepast=$(KEST_LIB=lib/ "$work"/storepast "$work"/storeref.kest \
+                        2>&1 >/dev/null </dev/null)
+        case "$storepast" in
+        *"K0604"*"index 9999 is outside 1 of them"*)
+            storeref_said="a reference to a place a store never had refused \
+in C with \`K0604\`"
+            ;;
+        *)
+            echo "    a reference to place 9999 of a store that has had one \
+said \`$(printf '%s' "$storepast" | head -2 | tr '\n' ' ')\`" >>"$said"
+            wrong=$((wrong + 1))
+            ;;
+        esac
+    fi
+fi
+
 # And a contract that does not hold, of each kind, in a body compiled to C:
 # both stop where the contract is written, in the machine's words.
 broken_said="no broken contract was refused in C"
@@ -3375,6 +3433,7 @@ own run both ways for the same answer and the same words, $walked of those \
 again walking the heap before every allocation with $not_walked left out for \
 growing worlds, $sanitised again under the sanitisers, $fused_said, \
 $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
+$storeref_said, \
 $runsof_said, $broken_said, $overflow_said, $edges_said, $fuzzed_said, \
 $deepest_said, $reserved_said, \
 $wants_a_host that ask the host for what a file this wrote does not provide, \
