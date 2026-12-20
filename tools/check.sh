@@ -1891,19 +1891,22 @@ rm -f "$resumed" "$resumed".c "$resumed".kest
 #
 # Read as the most the machine ever held at once rather than as what it is
 # holding at the end: what it is holding at the end is wherever the last walk
-# left it, and the most is the number a host has to make room for. Ten times
-# the rounds and a hundred times the rounds have to answer the same figure,
-# under a room tight enough that nothing can hide in it.
+# left it, and the most is the number a host has to make room for. Five
+# thousand rounds and fifty thousand have to answer the same figure, under a
+# room tight enough that nothing can hide in it. Five thousand rather than two:
+# the most is reached when the walks fall where they do, and an empty array
+# that takes no place moved them, so `turn` reached it after two thousand
+# rounds and before five.
 memory_most() {
     $build_dir/kest profile --room 2M examples/churn.kest -- "$2" "$1" 2>&1 >/dev/null |
         sed -n '1s/.*heap and \([0-9]*\) at most.*/\1/p'
 }
 for shape in replace reuse keep turn nest burst; do
-    ten=$(memory_most "$shape" 2000)
-    hundred=$(memory_most "$shape" 20000)
+    ten=$(memory_most "$shape" 5000)
+    hundred=$(memory_most "$shape" 50000)
     if [ -z "$ten" ] || [ -z "$hundred" ]; then
-        complain "memory" "\`$shape\` would not run in two megabytes at ten \
-or a hundred times the rounds"
+        complain "memory" "\`$shape\` would not run in two megabytes at five \
+thousand or fifty thousand rounds"
         continue
     fi
     if [ "$ten" != "$hundred" ]; then
@@ -1914,16 +1917,16 @@ or a hundred times the rounds"
             grew=$((0 - grew))
         fi
         if [ $((grew * 20)) -gt "$ten" ]; then
-            complain "memory" "\`$shape\` held $ten bytes at most over two \
-thousand rounds and $hundred over twenty thousand"
+            complain "memory" "\`$shape\` held $ten bytes at most over five \
+thousand rounds and $hundred over fifty thousand"
         fi
     fi
 done
 say "memory" "six rounds over a world whose live set never changes -- text \
 replaced, runs replaced, a name built in working memory, a run of things that \
 each hold text, half the world taken out at once, and identities going and \
-coming back -- each hold the same memory at ten times the rounds and at a \
-hundred times"
+coming back -- each hold the same memory at five thousand rounds and at fifty \
+thousand"
 
 # And the same thing said as a ceiling, because a ceiling is what a host gives
 # a machine and `--room` is where a program meets it: a shape that settles runs

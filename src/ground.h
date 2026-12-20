@@ -114,6 +114,12 @@ void kest_ground_free(KestGround *ground);
 // not have to say which it is.
 void *kest_ground_take(KestGround *ground, size_t bytes, KestGroundKind kind);
 
+// How wide the place a take of `bytes` gets is, which is the most that place
+// can hold, without a place: a block that is going to grow asks for all of it
+// at once rather than asking for less and looking up how much it was given.
+// Nought for nought.
+size_t kest_ground_width(size_t bytes);
+
 // What the place an address is in holds, and PLAIN for an address this did not
 // hand out -- which is safe to read as nothing to follow, because it is.
 KestGroundKind kest_ground_kind(const KestGround *ground, const void *at);
