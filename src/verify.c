@@ -1233,13 +1233,39 @@ static const char *not_one_piece(Kinds *w, uint32_t where) {
     return "K0411";
 }
 
-// A slot moved on its own is not half of a piece any more.
+// A slot moved on its own is not half of a piece any more. A tag moved on
+// its own is a number: what its cases carry is read through it by where it
+// stands, so a tag landing beside what another value of its enum carries
+// would say what that value is, and a test of it would read the other
+// value's text out of two numbers.
 static Kind alone(Kind kind) {
     Holds is = HOLDS_OF(kind);
     if (is == HOLDS_TEXT || is == HOLDS_LENGTH) {
         return kind & ~((Kind)PAIRED << 8);
     }
+    if (is == HOLDS_TAG) {
+        return HOLDS_NUMBER;
+    }
     return kind;
+}
+
+// A run of slots about to land somewhere together: a tag in it stays a tag
+// only where every slot of what its cases carry lands with it, over every
+// slot the value it lands on had there. Anywhere else it is a number, as a
+// tag moved alone is.
+static void tags_whole(const Verifying *v, Kind *run, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        if (HOLDS_OF(run[i]) != HOLDS_TAG) {
+            continue;
+        }
+        uint32_t laid = ENUM_OF(run[i]);
+        const KestType *type =
+            laid == 0 || laid > v->enum_count ? NULL : v->enums[laid - 1];
+        if (type == NULL || type->slots == 0 ||
+            i + (type->slots - 1u) >= count) {
+            run[i] = HOLDS_NUMBER;
+        }
+    }
 }
 
 static const char *needs_top_of(Kinds *w, uint32_t n, Needs wants,
@@ -1435,6 +1461,7 @@ static void carried_over(Kinds *w, uint32_t from, uint32_t from_region,
                           ? kind
                           : resolved(w->v, w->now, from_region, from + i);
     }
+    tags_whole(w->v, w->spare, count);
     // Text whose length did not come along, and a length whose text did not,
     // are halves of nothing where they land.
     if (count > 0 && HOLDS_OF(w->spare[0]) == HOLDS_LENGTH) {
@@ -1965,10 +1992,14 @@ static const char *kinds_step(Kinds *w) {
             (wrong = needs_slot(w, u[1], NEEDS_ANYTHING)) != NULL) {
             return wrong;
         }
-        // Two slots side by side are what they were side by side.
+        // Two slots side by side are what they were side by side, and a tag
+        // among them is a tag only where all its enum carries came too.
         if (u[1] == u[0] + 1) {
-            push(w, resolved(v, w->now, 0, u[0]));
-            push(w, resolved(v, w->now, 0, u[1]));
+            Kind two[2] = {resolved(v, w->now, 0, u[0]),
+                           resolved(v, w->now, 0, u[1])};
+            tags_whole(v, two, 2);
+            push(w, two[0]);
+            push(w, two[1]);
         } else {
             push(w, alone(resolved(v, w->now, 0, u[0])));
             push(w, alone(resolved(v, w->now, 0, u[1])));
@@ -2352,7 +2383,11 @@ static const char *kinds_step(Kinds *w) {
             if (!will_do(v, all, NEEDS_ANYTHING, 0)) {
                 return wrong_kind(w, "slot", u[0] + k, all, NEEDS_ANYTHING);
             }
-            push(w, all);
+            w->spare[k] = all;
+        }
+        tags_whole(v, w->spare, u[3]);
+        for (uint32_t k = 0; k < u[3]; k++) {
+            push(w, w->spare[k]);
         }
         return NULL;
     }
@@ -2367,13 +2402,15 @@ static const char *kinds_step(Kinds *w) {
         if ((wrong = needs_top(w, u[3] + 1, NEEDS_NUMBER)) != NULL) {
             return wrong;
         }
+        for (uint32_t k = 0; k < u[3]; k++) {
+            w->spare[k] = resolved(v, w->now, chunk->slot_count,
+                                   chunk->slot_count + w->depth - (u[3] - k));
+        }
+        tags_whole(v, w->spare, u[3]);
         for (uint32_t row = 0; row < u[2]; row++) {
             for (uint32_t k = 0; k < u[3]; k++) {
                 uint32_t s = u[0] + row * u[1] + k;
-                SLOT(w, s) =
-                    joined(v, resolved(v, w->now, 0, s),
-                           resolved(v, w->now, chunk->slot_count,
-                                    chunk->slot_count + w->depth - (u[3] - k)));
+                SLOT(w, s) = joined(v, resolved(v, w->now, 0, s), w->spare[k]);
             }
         }
         w->depth -= u[3] + 1;
