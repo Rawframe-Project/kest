@@ -297,32 +297,38 @@ bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
     return true;
 }
 
-// One argument's or a result's layout and type, as one mark. The layout says
-// where each piece sits and what it is; the type says what a handle in it
-// points at and what a function in it takes, gives and promises, which the
-// layout is the same for. A host that hands what one door gave to another
-// across a reload is holding both doors to the same element type.
-static uint64_t shape_of(KestRuntime *runtime, int32_t entry, uint32_t which,
-                         const KestLayout *layout) {
-    uint64_t mark =
-        kest_mark_number(KEST_MARK_START, kest_layout_mark(layout), 8);
-    return kest_type_mark(mark, kest_frame_type(runtime, entry, which));
+// One argument's or a result's layout and type folded into `*mark`. The
+// layout says where each piece sits and what it is; the type is everything
+// reachable from it, which the layout is the same for: what a handle points
+// at, what a function takes, gives and promises, and what every field of a
+// struct and every case of an enum is, however far down. A host that hands
+// what one door gave to another across a reload, or writes a case's payload,
+// is holding both programs to all of it. False when there was no room to
+// walk it.
+static bool shape_of(KestRuntime *runtime, int32_t entry, uint32_t which,
+                     const KestLayout *layout, uint64_t *mark) {
+    *mark = kest_mark_number(*mark, kest_layout_mark(layout), 8);
+    KestTypeWalk walk = {0};
+    bool walked =
+        kest_type_mark(mark, kest_frame_type(runtime, entry, which), &walk);
+    kest_type_walk_free(&walk);
+    return walked;
 }
 
 // What a door takes past the first `slots` of its frame, every argument that
 // reaches past them, folded in order. A slot count alone is held by an `i32`
 // turned `f32`, and the host writes the same bits into it.
-static uint64_t taken_past(KestRuntime *runtime, int32_t entry,
-                           uint32_t slots) {
-    uint64_t folded = KEST_MARK_START;
+static bool taken_past(KestRuntime *runtime, int32_t entry, uint32_t slots,
+                       uint64_t *mark) {
+    *mark = KEST_MARK_START;
     for (uint32_t which = 0;; which++) {
         const KestLayout *layout = kest_frame_layout(runtime, entry, which);
         if (layout == NULL) {
-            return folded;
+            return true;
         }
-        if (kest_frame_at(runtime, entry, which + 1) > slots) {
-            folded = kest_mark_number(
-                folded, shape_of(runtime, entry, which, layout), 8);
+        if (kest_frame_at(runtime, entry, which + 1) > slots &&
+            !shape_of(runtime, entry, which, layout, mark)) {
+            return false;
         }
     }
 }
@@ -339,11 +345,15 @@ static uint32_t slots_past(KestRuntime *runtime, int32_t entry,
 }
 
 // What a door gives, as a mark: nought for nothing.
-static uint64_t given(KestRuntime *runtime, int32_t entry) {
+static bool given(KestRuntime *runtime, int32_t entry, uint64_t *mark) {
     const KestLayout *layout = kest_frame_gives(runtime, entry);
-    return layout == NULL ? 0
-                          : shape_of(runtime, entry,
-                                     kest_frame_takes(runtime, entry), layout);
+    *mark = 0;
+    if (layout == NULL) {
+        return true;
+    }
+    *mark = KEST_MARK_START;
+    return shape_of(runtime, entry, kest_frame_takes(runtime, entry), layout,
+                    mark);
 }
 
 // A door by name: remembered after the first time, with what it takes beyond
@@ -367,16 +377,19 @@ static Door *door_named(KestHeld *held, const char *name) {
         held->doors = bigger;
         held->door_room = room;
     }
+    Door *door = &held->doors[held->door_count];
+    if (!taken_past(held->runtime, entry, held->slots, &door->takes) ||
+        !given(held->runtime, entry, &door->gives)) {
+        return NULL;
+    }
     char *kept = copied(name);
     if (kept == NULL) {
         return NULL;
     }
-    Door *door = &held->doors[held->door_count++];
+    held->door_count++;
     door->name = kept;
     door->entry = entry;
     door->beyond = slots_past(held->runtime, entry, held->slots);
-    door->takes = taken_past(held->runtime, entry, held->slots);
-    door->gives = given(held->runtime, entry);
     const KestLayout *gives = kest_frame_gives(held->runtime, entry);
     door->gives_world =
         held->shape != NULL && gives != NULL &&
@@ -614,21 +627,28 @@ bool kest_held_reload(KestHeld *held, const char *path, char *said,
         const Door *door = &held->doors[i];
         int32_t entry = -1;
         bool there = kest_entry(fresh, door->name, &entry);
+        uint64_t takes = 0;
+        uint64_t gives = 0;
+        uint64_t world = door->gives;
+        bool asked =
+            !there || (taken_past(fresh, entry, shape->slots, &takes) &&
+                       given(fresh, entry, &gives) &&
+                       (!door->gives_world || given(fresh, restore, &world)));
         bool took = there &&
                     slots_past(fresh, entry, shape->slots) == door->beyond &&
-                    taken_past(fresh, entry, shape->slots) == door->takes;
-        bool gave = there && given(fresh, entry) == (door->gives_world
-                                                         ? given(fresh, restore)
-                                                         : door->gives);
-        if (!took || !gave) {
+                    takes == door->takes;
+        bool gave = there && gives == world;
+        if (!asked || !took || !gave) {
             kest_runtime_free(fresh);
             kest_build_free(candidate);
             return refused(said, room,
-                           !there  ? "refused: the new program has no `%s`"
-                           : !took ? "refused: `%s` takes something other "
-                                     "than it took"
-                                   : "refused: `%s` gives something other "
-                                     "than it gave",
+                           !asked   ? "refused: there was no room to ask what "
+                                      "`%s` takes"
+                           : !there ? "refused: the new program has no `%s`"
+                           : !took  ? "refused: `%s` takes something other "
+                                      "than it took"
+                                    : "refused: `%s` gives something other "
+                                      "than it gave",
                            door->name);
         }
     }

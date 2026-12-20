@@ -3216,33 +3216,114 @@ bool kest_type_named(const char *name) {
     return name != UNNAMED;
 }
 
-uint64_t kest_type_mark(uint64_t mark, const KestType *type) {
+void kest_type_walk_free(KestTypeWalk *walk) {
+    if (walk != NULL) {
+        free((void *)walk->met);
+        walk->met = NULL;
+        walk->count = 0;
+        walk->room = 0;
+    }
+}
+
+static uint64_t mark_text(uint64_t mark, const char *text) {
+    return text == NULL ? kest_mark_number(mark, 0, 1)
+                        : kest_mark_bytes(mark, text, strlen(text) + 1);
+}
+
+// What a fold says in place of a type: nothing there, or a declared type it
+// met before. Neither is a tag, so neither runs on into the fold of a type.
+enum { MARK_NONE = 0xF0, MARK_MET = 0xF1 };
+
+bool kest_type_mark(uint64_t *mark, const KestType *type, KestTypeWalk *walk) {
     if (type == NULL) {
-        return kest_mark_number(mark, 0xFF, 1);
+        *mark = kest_mark_number(*mark, MARK_NONE, 1);
+        return true;
     }
-    mark = kest_mark_number(mark, (uint64_t)type->tag, 1);
-    if (type->tag == KEST_T_VOID || type->tag == KEST_T_ERROR) {
-        return mark;
+    if (type->tag == KEST_T_STRUCT || type->tag == KEST_T_ENUM ||
+        type->tag == KEST_T_FLAGS) {
+        for (size_t i = 0; i < walk->count; i++) {
+            if (walk->met[i] == type) {
+                *mark = kest_mark_number(*mark, MARK_MET, 1);
+                *mark = kest_mark_number(*mark, i, 8);
+                return true;
+            }
+        }
+        if (walk->count == walk->room) {
+            size_t room = walk->room == 0 ? 16 : walk->room * 2;
+            const KestType **grown =
+                realloc((void *)walk->met, room * sizeof(*grown));
+            if (grown == NULL) {
+                return false;
+            }
+            walk->met = grown;
+            walk->room = room;
+        }
+        walk->met[walk->count++] = type;
     }
-    if (type->name != NULL) {
-        return kest_mark_bytes(mark, type->name, strlen(type->name) + 1);
-    }
-    if (type->tag == KEST_T_FN) {
-        mark = kest_mark_number(
-            mark,
+    *mark = kest_mark_number(*mark, (uint64_t)type->tag, 1);
+    *mark = mark_text(*mark, type->name);
+    *mark = kest_mark_number(*mark, type->width, 1);
+    *mark = kest_mark_number(*mark, type->is_signed ? 1u : 0u, 1);
+    switch (type->tag) {
+    case KEST_T_STRUCT:
+        *mark = kest_mark_number(*mark, type->member_count, 4);
+        for (uint32_t i = 0; i < type->member_count; i++) {
+            *mark = mark_text(*mark, type->members[i].name);
+            if (!kest_type_mark(mark, type->members[i].type, walk)) {
+                return false;
+            }
+        }
+        return true;
+    // A set of bits keeps its bits as cases that carry nothing.
+    case KEST_T_ENUM:
+    case KEST_T_FLAGS:
+        *mark = kest_mark_number(*mark, type->case_count, 4);
+        for (uint32_t c = 0; type->cases != NULL && c < type->case_count; c++) {
+            const KestVariantType *one = &type->cases[c];
+            *mark = mark_text(*mark, one->name);
+            *mark = kest_mark_number(*mark, one->payload_count, 4);
+            for (uint32_t p = 0; p < one->payload_count; p++) {
+                if (!kest_type_mark(mark, one->payload[p], walk)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    case KEST_T_FN:
+        *mark = kest_mark_number(
+            *mark,
             (type->block ? 1u : 0u) | (type->no_alloc ? 2u : 0u) |
                 (type->no_host ? 4u : 0u) | (type->deterministic ? 8u : 0u),
             1);
-        mark = kest_mark_number(mark, type->param_count, 4);
+        *mark = kest_mark_number(*mark, type->param_count, 4);
         for (uint32_t i = 0; i < type->param_count; i++) {
-            mark = kest_type_mark(mark, type->params[i]);
+            if (!kest_type_mark(mark, type->params[i], walk)) {
+                return false;
+            }
         }
-        return kest_type_mark(mark, type->result);
+        return kest_type_mark(mark, type->result, walk);
+    case KEST_T_FIXED:
+        *mark = kest_mark_number(*mark, type->count, 4);
+        return kest_type_mark(mark, type->element, walk);
+    case KEST_T_ARRAY:
+    case KEST_T_REF:
+    case KEST_T_STORE:
+    case KEST_T_OPTIONAL:
+        return kest_type_mark(mark, type->element, walk);
+    // Made of nothing else: a scalar is its name, its width and whether it is
+    // signed, and text is its name. The last four are never a door's, and are
+    // here so that a tag added to the language is one this has to answer.
+    case KEST_T_INT:
+    case KEST_T_FLOAT:
+    case KEST_T_BOOL:
+    case KEST_T_TEXT:
+    case KEST_T_VOID:
+    case KEST_T_ERROR:
+    case KEST_T_MODULE:
+    case KEST_T_PARAM:
+        return true;
     }
-    if (type->tag == KEST_T_FIXED) {
-        mark = kest_mark_number(mark, type->count, 4);
-    }
-    return kest_type_mark(mark, type->element);
+    return true;
 }
 
 const char *kest_type_name(KestArena *arena, const KestType *type) {

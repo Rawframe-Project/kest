@@ -2179,8 +2179,10 @@ bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
 // name the first time it is called and remembered, and a reload holds every
 // door remembered to still being there, taking the types it took after the
 // world and giving the type it gave -- or the new world, for a door that gave
-// the world. A type is its layout and what the layout does not say: what a
-// handle points at, and what a function value takes, gives and promises.
+// the world. A type is its layout and everything the layout does not say,
+// however far down: what a handle points at, what a function value takes,
+// gives and promises, and what every field of a struct and every case of an
+// enum holds. A reload refused for want of room to ask says so.
 bool kest_held_call(KestHeld *held, const char *entry, const KestValue *args,
                     uint32_t count, KestValue *answer);
 
