@@ -1024,6 +1024,14 @@ bool kest_type_holds_own(const KestType *type, const KestType **what);
 
 // The spelling used in diagnostics: `i32`, `[Player]`, `ref<Npc>?`.
 const char *kest_type_name(KestArena *arena, const KestType *type);
+
+// That spelling folded into `mark` without writing it down: what a type is
+// made of, the element of a handle and the parameters, result and promises of
+// a function type included, down to the first type with a name of its own.
+// A layout's mark says how a value is laid out and not what a handle in it
+// points at or what a function in it is, and a host holding two programs to
+// one shape needs both.
+uint64_t kest_type_mark(uint64_t mark, const KestType *type);
 // Whether a name it gave back is one: false for the one it gives when there was
 // no room to write it, which reads as `?` and is no type's.
 bool kest_type_named(const char *name);

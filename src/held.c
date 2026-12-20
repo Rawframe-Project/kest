@@ -1,6 +1,7 @@
 #include "held.h"
 
 #include "diag.h"
+#include "types.h"
 #include "vm.h"
 
 #include <stdio.h>
@@ -296,19 +297,32 @@ bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
     return true;
 }
 
-// The layouts of what a door takes past the first `slots` of its frame, every
-// argument that reaches past them, folded in order. A slot count alone is
-// held by an `i32` turned `f32`, and the host writes the same bits into it.
+// One argument's or a result's layout and type, as one mark. The layout says
+// where each piece sits and what it is; the type says what a handle in it
+// points at and what a function in it takes, gives and promises, which the
+// layout is the same for. A host that hands what one door gave to another
+// across a reload is holding both doors to the same element type.
+static uint64_t shape_of(KestRuntime *runtime, int32_t entry, uint32_t which,
+                         const KestLayout *layout) {
+    uint64_t mark =
+        kest_mark_number(KEST_MARK_START, kest_layout_mark(layout), 8);
+    return kest_type_mark(mark, kest_frame_type(runtime, entry, which));
+}
+
+// What a door takes past the first `slots` of its frame, every argument that
+// reaches past them, folded in order. A slot count alone is held by an `i32`
+// turned `f32`, and the host writes the same bits into it.
 static uint64_t taken_past(KestRuntime *runtime, int32_t entry,
                            uint32_t slots) {
-    uint64_t folded = 0xcbf29ce484222325u;
+    uint64_t folded = KEST_MARK_START;
     for (uint32_t which = 0;; which++) {
         const KestLayout *layout = kest_frame_layout(runtime, entry, which);
         if (layout == NULL) {
             return folded;
         }
         if (kest_frame_at(runtime, entry, which + 1) > slots) {
-            folded = (folded ^ kest_layout_mark(layout)) * 0x100000001b3u;
+            folded = kest_mark_number(
+                folded, shape_of(runtime, entry, which, layout), 8);
         }
     }
 }
@@ -327,7 +341,9 @@ static uint32_t slots_past(KestRuntime *runtime, int32_t entry,
 // What a door gives, as a mark: nought for nothing.
 static uint64_t given(KestRuntime *runtime, int32_t entry) {
     const KestLayout *layout = kest_frame_gives(runtime, entry);
-    return layout == NULL ? 0 : kest_layout_mark(layout);
+    return layout == NULL ? 0
+                          : shape_of(runtime, entry,
+                                     kest_frame_takes(runtime, entry), layout);
 }
 
 // A door by name: remembered after the first time, with what it takes beyond
@@ -361,8 +377,10 @@ static Door *door_named(KestHeld *held, const char *name) {
     door->beyond = slots_past(held->runtime, entry, held->slots);
     door->takes = taken_past(held->runtime, entry, held->slots);
     door->gives = given(held->runtime, entry);
-    door->gives_world = held->shape != NULL && door->gives != 0 &&
-                        door->gives == kest_layout_mark(held->shape);
+    const KestLayout *gives = kest_frame_gives(held->runtime, entry);
+    door->gives_world =
+        held->shape != NULL && gives != NULL &&
+        kest_layout_mark(gives) == kest_layout_mark(held->shape);
     return door;
 }
 
@@ -599,9 +617,9 @@ bool kest_held_reload(KestHeld *held, const char *path, char *said,
         bool took = there &&
                     slots_past(fresh, entry, shape->slots) == door->beyond &&
                     taken_past(fresh, entry, shape->slots) == door->takes;
-        bool gave = there && given(fresh, entry) ==
-                                 (door->gives_world ? kest_layout_mark(shape)
-                                                    : door->gives);
+        bool gave = there && given(fresh, entry) == (door->gives_world
+                                                         ? given(fresh, restore)
+                                                         : door->gives);
         if (!took || !gave) {
             kest_runtime_free(fresh);
             kest_build_free(candidate);

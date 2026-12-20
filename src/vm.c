@@ -8996,6 +8996,19 @@ uint32_t kest_frame_at(KestRuntime *runtime, int32_t entry, uint32_t which) {
     return at;
 }
 
+const KestType *kest_frame_type(KestRuntime *runtime, int32_t entry,
+                                uint32_t which) {
+    const KestChunk *chunk = frame_of(runtime, entry, NULL, 0);
+    if (chunk == NULL) {
+        return NULL;
+    }
+    if (which < chunk->takes_count) {
+        return runtime->module->layout_types[chunk->takes[which]];
+    }
+    return chunk->returns_value ? runtime->module->layout_types[chunk->gives]
+                                : NULL;
+}
+
 const KestLayout *kest_frame_gives(KestRuntime *runtime, int32_t entry) {
     const KestChunk *chunk = frame_of(runtime, entry, NULL, 0);
     if (chunk == NULL) {

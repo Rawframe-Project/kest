@@ -3716,11 +3716,12 @@ static bool reload_refused_where_it_said(void) {
 }
 
 // A world whose doors each take or give one thing a reload changes: `nudge`
-// takes a number beyond the world, `peek` gives one, and `same` gives the
-// world back. `more` adds a field to the world, which changes its shape and
-// the shape of what `same` gives.
+// takes a number beyond the world, `peek` gives one, `same` gives the world
+// back, `total` takes a handle to an array, and `pick` gives a function. `more`
+// adds a field to the world, which changes its shape and the shape of what
+// `same` gives.
 static bool wrote_doors(const char *path, const char *by, const char *peeked,
-                        bool more) {
+                        const char *xs, const char *promised, bool more) {
     FILE *file = fopen(path, "wb");
     if (file == NULL) {
         return false;
@@ -3733,20 +3734,30 @@ static bool wrote_doors(const char *path, const char *by, const char *peeked,
             "    w.turns[0] += i32(by)\n    return w.turns[0]\n}\n\n"
             "fn peek(w: World) -> %s {\n    return %s(w.turns[0])\n}\n\n"
             "fn same(w: World) -> World {\n    return w\n}\n\n"
+            "fn numbers(w: World) -> [i32] {\n    return w.turns\n}\n\n"
+            "fn total(w: World, xs: %s) -> i32 {\n    return len(xs)\n}\n\n"
+            "fn twice(n: i32) -> i32 deterministic {\n    return n * 2\n}\n\n"
+            "fn pick(w: World) -> fn(i32) -> i32%s {\n    return twice\n}\n\n"
+            "fn apply(w: World, f: fn(i32) -> i32) -> i32 {\n"
+            "    return f(w.turns[0])\n}\n\n"
             "fn save(w: World) -> [u8] {\n    let out: [u8] = array()\n"
             "    push(out, u8(w.turns[0]))\n    return out\n}\n\n"
             "fn restore(saved: [u8]) -> World {\n"
             "    return World(array(1, i32(saved[0]))%s)\n}\n",
             more ? "    more: i32\n" : "", more ? ", 0" : "", by, peeked,
-            peeked, more ? ", 0" : "");
+            peeked, xs, promised, more ? ", 0" : "");
     return fclose(file) == 0;
 }
 
-// A door held to the layouts of what it takes and gives, not to how many slots
+// A door held to the types of what it takes and gives, not to how many slots
 // they fill: an `i32` taken turned `f32`, and an `i32` given turned `f32`, are
 // the same number of slots, and the host writes and reads the same bits
-// through them. A world that grows a field is no such change, and neither is
-// a door that gives the world giving the world it now is.
+// through them. Nor only to their layouts: a handle to an array of `i32` and
+// one to an array of `f64` are laid out alike, and a host handing `total`
+// what `numbers` gave has it walk four-byte elements eight at a time; a
+// function value is one slot whatever it promises. A world that grows a field
+// is no such change, and neither is a door that gives the world giving the
+// world it now is.
 static bool reload_held_to_layouts(void) {
     const char *room = getenv("TMPDIR");
     char path[1024];
@@ -3758,27 +3769,43 @@ static bool reload_held_to_layouts(void) {
     KestValue two = {.integer = 2};
     KestValue one = {.integer = 1};
     KestValue got = {0};
-    if (host == NULL || !wrote_doors(path, "i32", "i32", false) ||
+    KestValue handle = {0};
+    KestValue picked = {0};
+    if (host == NULL ||
+        !wrote_doors(path, "i32", "i32", "[i32]", " deterministic", false) ||
         (held = kest_held_new(path, host,
                               KEST_BUILD_OPTIONS(.errors = stderr))) == NULL ||
         !kest_held_begin(held, "begin", &from, 1) ||
         !kest_held_call(held, "nudge", &two, 1, &got) || got.integer != 9 ||
         !kest_held_call(held, "peek", NULL, 0, &got) || got.integer != 9 ||
-        !kest_held_call(held, "same", NULL, 0, &got)) {
+        !kest_held_call(held, "same", NULL, 0, &got) ||
+        !kest_held_call(held, "numbers", NULL, 0, &handle) ||
+        !kest_held_call(held, "total", &handle, 1, &got) || got.integer != 1 ||
+        !kest_held_call(held, "pick", NULL, 0, &picked) ||
+        !kest_held_call(held, "apply", &picked, 1, &got) || got.integer != 18) {
         fprintf(stderr, "a world with doors to reload under was not made\n");
         return false;
     }
     struct {
         const char *by;
         const char *peeked;
+        const char *xs;
+        const char *promised;
         const char *said;
     } refusals[] = {
-        {"f32", "i32", "refused: `nudge` takes something other than it took"},
-        {"i32", "f32", "refused: `peek` gives something other than it gave"},
+        {"f32", "i32", "[i32]", " deterministic",
+         "refused: `nudge` takes something other than it took"},
+        {"i32", "f32", "[i32]", " deterministic",
+         "refused: `peek` gives something other than it gave"},
+        {"i32", "i32", "[f64]", " deterministic",
+         "refused: `total` takes something other than it took"},
+        {"i32", "i32", "[i32]", "",
+         "refused: `pick` gives something other than it gave"},
     };
     char said[256];
     for (size_t i = 0; i < sizeof(refusals) / sizeof(refusals[0]); i++) {
-        if (!wrote_doors(path, refusals[i].by, refusals[i].peeked, false) ||
+        if (!wrote_doors(path, refusals[i].by, refusals[i].peeked,
+                         refusals[i].xs, refusals[i].promised, false) ||
             kest_held_reload(held, path, said, sizeof(said)) ||
             strcmp(said, refusals[i].said) != 0) {
             fprintf(stderr, "a reload meant to say `%s` said `%s`\n",
@@ -3786,11 +3813,11 @@ static bool reload_held_to_layouts(void) {
             return false;
         }
     }
-    bool grown = wrote_doors(path, "i32", "i32", true) &&
-                 kest_held_reload(held, path, said, sizeof(said)) &&
-                 kest_held_call(held, "nudge", &one, 1, &got) &&
-                 got.integer == 10 &&
-                 kest_held_call(held, "same", NULL, 0, &got);
+    bool grown =
+        wrote_doors(path, "i32", "i32", "[i32]", " deterministic", true) &&
+        kest_held_reload(held, path, said, sizeof(said)) &&
+        kest_held_call(held, "nudge", &one, 1, &got) && got.integer == 10 &&
+        kest_held_call(held, "same", NULL, 0, &got);
     bool gone = kest_held_free(held);
     kest_host_free(host);
     remove(path);
@@ -3798,9 +3825,10 @@ static bool reload_held_to_layouts(void) {
         fprintf(stderr, "a world that grew a field was refused: `%s`\n", said);
         return false;
     }
-    printf("a reload was refused a door taking an f32 where it took an i32 "
-           "and one giving an f32 where it gave an i32, and took a world that "
-           "grew a field\n");
+    printf("a reload was refused a door taking an f32 where it took an i32, "
+           "one giving an f32 where it gave an i32, one taking an array of f64 "
+           "where it took one of i32 and one giving a function that promises "
+           "less, and took a world that grew a field\n");
     return true;
 }
 

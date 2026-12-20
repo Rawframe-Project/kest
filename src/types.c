@@ -3216,6 +3216,35 @@ bool kest_type_named(const char *name) {
     return name != UNNAMED;
 }
 
+uint64_t kest_type_mark(uint64_t mark, const KestType *type) {
+    if (type == NULL) {
+        return kest_mark_number(mark, 0xFF, 1);
+    }
+    mark = kest_mark_number(mark, (uint64_t)type->tag, 1);
+    if (type->tag == KEST_T_VOID || type->tag == KEST_T_ERROR) {
+        return mark;
+    }
+    if (type->name != NULL) {
+        return kest_mark_bytes(mark, type->name, strlen(type->name) + 1);
+    }
+    if (type->tag == KEST_T_FN) {
+        mark = kest_mark_number(
+            mark,
+            (type->block ? 1u : 0u) | (type->no_alloc ? 2u : 0u) |
+                (type->no_host ? 4u : 0u) | (type->deterministic ? 8u : 0u),
+            1);
+        mark = kest_mark_number(mark, type->param_count, 4);
+        for (uint32_t i = 0; i < type->param_count; i++) {
+            mark = kest_type_mark(mark, type->params[i]);
+        }
+        return kest_type_mark(mark, type->result);
+    }
+    if (type->tag == KEST_T_FIXED) {
+        mark = kest_mark_number(mark, type->count, 4);
+    }
+    return kest_type_mark(mark, type->element);
+}
+
 const char *kest_type_name(KestArena *arena, const KestType *type) {
     if (type == NULL) {
         return "?";
