@@ -3154,6 +3154,94 @@ otherwise in C than the machine says it:" >>"$said"
     fi
 fi
 
+# And a body that cannot stop, called from the deepest frame there is and from
+# the one before it. The C keeps no frame for such a call, because nothing in
+# it can be refused, and still asks for the depth the machine gives a frame at:
+# the last call is refused by both and the one before it answers in both. The
+# body is wide enough that neither engine writes it into its caller.
+leafless_said="no body that cannot stop was called from the deepest frame in C"
+leafless_same=0
+for leafless_short in 2 3; do
+    cat >"$work"/leafless.kest <<PROGRAM
+module leafless
+
+fn mixed(a: u32, b: u32) -> u32 {
+    let x = a ^ (b << 13)
+    let y = b ^ (a >> 7)
+    let z = (x & 0xffff) | (y << 16)
+    let w = z ^ (z >> 11) ^ (x << 3) ^ (y >> 5)
+    let v = w ^ (w << 9) ^ (z >> 2) ^ (x >> 17)
+    let u = v ^ (v >> 6) ^ (w << 21) ^ (y << 1)
+    return (u ^ (u >> 16)) | (v & 1) | (w & 2) | 4
+}
+
+fn down(n: i32, x: u32) -> u32 {
+    if n == 0 {
+        return mixed(x, 77)
+    }
+    return down(n - 1, x)
+}
+
+fn main() -> i32 {
+    if down($((deepest_depth - leafless_short)), 5) > 0 {
+        return 0
+    }
+    return 1
+}
+PROGRAM
+    # shellcheck disable=SC2086 # the sanitisers are several flags
+    if ! $build_dir/kest emit --c "$work"/leafless.kest \
+            >"$work"/leafless.c 2>"$work"/why ||
+            ! $cc -O1 $deepest_flags -Iinclude -o "$work"/leafless \
+                "$work"/leafless.c "$deepest_lib" -lm 2>>"$work"/why; then
+        {
+            echo "    a body that cannot stop will not build against the C \
+this wrote:"
+            sed 's/^/        /' "$work"/why | head -5
+        } >>"$said"
+        wrong=$((wrong + 1))
+        continue
+    fi
+    if ! grep -q '^#define KS_[0-9]* 0$' "$work"/leafless.c; then
+        echo "    a body of shifts and masks was written as one that can \
+stop, so no call without a frame was run" >>"$said"
+        wrong=$((wrong + 1))
+        continue
+    fi
+    leafless_compiled=$(KEST_LIB=lib/ "$work"/leafless \
+                            "$work"/leafless.kest 2>&1 </dev/null
+                        echo "ended $?")
+    leafless_machine=$(KEST_LIB=lib/ $build_dir/kest run \
+                           "$work"/leafless.kest 2>&1 </dev/null
+                       echo "ended $?")
+    # The note under a refusal is each engine's own reckoning of its bodies.
+    leafless_compiled=$(printf '%s\n' "$leafless_compiled" | grep -v ' = \|^ *|')
+    leafless_machine=$(printf '%s\n' "$leafless_machine" | grep -v ' = \|^ *|')
+    case "$leafless_short $leafless_machine" in
+    "2 "*"K0602"* | "3 ended 0") ;;
+    *)
+        echo "    a body called $leafless_short frames short of the deepest \
+said \`$(printf '%s' "$leafless_machine" | head -2 | tr '\n' ' ')\` on the \
+machine" >>"$said"
+        wrong=$((wrong + 1))
+        continue
+        ;;
+    esac
+    if [ "$leafless_compiled" = "$leafless_machine" ]; then
+        leafless_same=$((leafless_same + 1))
+    else
+        echo "    a body that cannot stop, called $leafless_short frames \
+short of the deepest, said otherwise in C than on the machine:" >>"$said"
+        printf '%s\n' "$leafless_compiled" | head -6 | sed 's/^/        /' \
+            >>"$said"
+        wrong=$((wrong + 1))
+    fi
+done
+if [ "$leafless_same" -eq 2 ]; then
+    leafless_said="a body that cannot stop refused past the deepest frame and \
+answered at it, in C as on the machine"
+fi
+
 # One program of the tree run both ways, in a room of its own so eight run at
 # once; what it found is written the way the first sweep writes it.
 runs_both_ways() {
@@ -3578,7 +3666,7 @@ growing worlds, $sanitised again under the sanitisers, $fused_said, \
 $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
 $storeref_said, $ranged_said, \
 $runsof_said, $broken_said, $overflow_said, $edges_said, $fuzzed_said, \
-$deepest_said, $reserved_said, \
+$deepest_said, $leafless_said, $reserved_said, \
 $wants_a_host that ask the host for what a file this wrote does not provide, \
 $refused_walked allocation(s) of a host without its door refused in turn, \
 and $shaped_said"

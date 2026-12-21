@@ -28,6 +28,8 @@ A body that holds something the backend has no C for is named in the file with t
 
 **Moving values.** Moving a value between memory and slots is written as a walk of the type at compile time, which a C compiler turns into individual loads and stores and sees through a tag `switch`. The machine instead loops over a layout's pieces for every element, which was a third of one benchmark's time.
 
+**Calls.** A call asks the ledger what the machine asks: whether there is a frame to spare and whether the stack has room. Then it writes the call down, which is what a refusal inside it reads to say where it was called from and what the collector walks. A body that cannot stop is asked the same two questions and not written down (`KS_n` is 0): every way out of it answers `true`, so it calls nothing, allocates nothing and crosses into no host, and nothing reads the entry while it runs. Which bodies those are is read off the C once every body is written.
+
 **Promises and budgets.** Compiled bodies keep `no.alloc` and `no.host`. They spend no fuel, but they check the cancel flag at the back of every `while`, so a runaway loop in a release still stops when the host asks, without costing a frame anything measurable. A machine started with `KestStartOptions.untrusted` never enters a compiled body; `tools/check-c.sh` counts the instructions the machine itself ran to prove it.
 
 ## Held to the machine

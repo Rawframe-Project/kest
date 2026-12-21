@@ -2943,12 +2943,17 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         // counted against how deep calls may nest, because the machine gives
         // it no frame: the frames have room for one more, and a carried body
         // calls nothing, so one is all it can take.
+        //
+        // One that cannot stop is asked for the same depth and the same room,
+        // so both engines refuse the same call, and given no frame: it calls
+        // nothing and asks the machine nothing, so nothing reads the entry.
+        // Whether it can is known once it is written, as `KS_`.
         say(c, out,
             "    {\n        uint32_t was = *led->many;\n"
-            "        if (was > 0) {\n"
+            "        if (KS_%u && was > 0) {\n"
             "            led->calls[was - 1].said_at = %u;\n"
             "        }\n",
-            op->span.offset);
+            which, op->span.offset);
         if (!carried) {
             say(c, out,
                 "        if (was == led->most) {\n"
@@ -2961,15 +2966,17 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             "        if (stands + %s > led->limit) {\n"
             "            return kest_native_crowded(rt, %u, %u, false);\n"
             "        }\n"
-            "        led->calls[was].chunk = led->chunks[%u];\n"
-            "        led->calls[was].ip = NULL;\n"
-            "        led->calls[was].base = stands;\n"
-            "        led->calls[was].said_at = 0;\n"
-            "        *led->many = was + 1;\n"
+            "        if (KS_%u) {\n"
+            "            led->calls[was].chunk = led->chunks[%u];\n"
+            "            led->calls[was].ip = NULL;\n"
+            "            led->calls[was].base = stands;\n"
+            "            led->calls[was].said_at = 0;\n"
+            "            *led->many = was + 1;\n"
+            "        }\n"
             "        if (stands + %s > *led->reached) {\n"
             "            *led->reached = stands + %s;\n"
             "        }\n",
-            handed, needs, which, op->span.offset, which, needs, needs);
+            handed, needs, which, op->span.offset, which, which, needs, needs);
         leave_arguments(walk, out, which, base, reads);
         say(c, out, "        bool went = kf_%u(rt, stands, %s%s KC_%u(", which,
             leaves > 0 ? "&" : "", leaves > 0 ? first : "NULL", which);
@@ -2978,9 +2985,12 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             say(c, out, "%s%s", k == 0 ? "" : ", ", second);
         }
         say(c, out,
-            "));\n        *led->many = was;\n"
-            "        if (!went) {\n            return false;\n        }\n"
-            "    }\n");
+            "));\n        if (KS_%u) {\n"
+            "            *led->many = was;\n"
+            "            if (!went) {\n                return false;\n"
+            "            }\n        }\n"
+            "    }\n",
+            which);
         break;
     }
     case KEST_IR_CALL_VALUE: {
@@ -3134,6 +3144,27 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         break;
     }
     walk->stack = base + leaves;
+}
+
+// Whether a body can stop the program, read off what was written: every way
+// out of one that stops gives back something other than `true`. A body that
+// cannot calls no other, because a call may be refused for depth or room, and
+// takes nothing from the heap and asks nothing of the host, because those may
+// refuse it too. One the machine runs is one it may stop.
+static bool can_stop(const Body *body) {
+    if (!body->written || body->wrote.bytes == NULL) {
+        return true;
+    }
+    static const char leaving[] = "return ";
+    static const char well[] = "true;";
+    const char *at = body->wrote.bytes;
+    while ((at = strstr(at, leaving)) != NULL) {
+        at += sizeof(leaving) - 1;
+        if (strncmp(at, well, sizeof(well) - 1) != 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // What a body is declared as. It answers whether it ran rather than what it
@@ -3926,6 +3957,12 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
     for (uint32_t i = 0; i < c->count; i++) {
         say(c, &file, "#define KA_%u %u\n", i,
             c->bodies[i].written && c->bodies[i].reads_frame ? 1u : 0u);
+    }
+    say(c, &file, "\n");
+    // And whether each can stop, which is whether a call of it is written
+    // down where a refusal reads it.
+    for (uint32_t i = 0; i < c->count; i++) {
+        say(c, &file, "#define KS_%u %u\n", i, can_stop(&c->bodies[i]) ? 1u : 0u);
     }
     say(c, &file, "\n");
     // And what a call hands over as values, out of every argument it has:
