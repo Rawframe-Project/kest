@@ -232,10 +232,6 @@ fn main() -> i32 {
 A function that may not be there is an optional of a function type, opened with `if let` like any other. `fn(i32) -> i32?` is a function giving an optional, so the optional is reached through a type parameter, as a generic struct's field `T?` is:
 
 ```kest
-module hooks
-
-import std.io
-
 struct Hook<T> {
     on: T?
 }
@@ -252,16 +248,8 @@ fn fire(h: Hook<fn(i32) -> i32 no.alloc>, n: i32) -> i32 {
 }
 
 fn main() -> i32 {
-    let h: Hook<fn(i32) -> i32 no.alloc> = Hook(none)
-    let before = fire(h, 3)
-    h.on = shout
-    io.print("{before} {fire(h, 3)}")
-    return 0
+    return fire(Hook(none), 3) + fire(Hook(shout), 3)
 }
-```
-
-```text
-3 30
 ```
 
 ## Blocks
