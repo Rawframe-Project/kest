@@ -5709,6 +5709,33 @@ int main(int argc, char **argv) {
     if (!said_that(engine.runtime, "K0623", "deterministic")) {
         return 1;
     }
+    // And a body that promises nothing, calling through a type that does: the
+    // promise is the type's, and the function it enters has to keep it.
+    int32_t lean = -1;
+    if (!kest_entry(engine.runtime, "applyLean", &lean)) {
+        fprintf(stderr, "the program has no `applyLean`\n");
+        return 1;
+    }
+    engine.frame[0].integer = engine.entry[DOUBLED];
+    engine.frame[1].integer = 6;
+    if (!kest_call(engine.runtime, lean, engine.frame, 2) ||
+        engine.frame[0].integer != 12) {
+        kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
+        fprintf(stderr, "a function keeping the promise of the type it was "
+                        "called as was refused\n");
+        return 1;
+    }
+    engine.frame[0].integer = engine.entry[GROWS];
+    engine.frame[1].integer = 6;
+    if (kest_call(engine.runtime, lean, engine.frame, 2)) {
+        fprintf(stderr, "a host handed in a function that allocates and the "
+                        "program called it as one that does not\n");
+        return 1;
+    }
+    if (!said_that(engine.runtime, "K0623",
+                   "calls a function promising `no.alloc`")) {
+        return 1;
+    }
     // And one of the right kind and the wrong shape. A function value is one
     // slot holding a number, so every index is the same kind of thing to a
     // frame: `kest_frame_fills` says the slot is a word and a word is what a
@@ -5755,9 +5782,9 @@ int main(int argc, char **argv) {
         }
     }
     printf("a function value this host handed in was asked whether it "
-           "promised, and the one that did not was refused, and so were one "
-           "of another shape and three of another type, nought among "
-           "them\n");
+           "promised, and the one that did not was refused, through a body "
+           "that promised and through a type that did, and so were one of "
+           "another shape and three of another type, nought among them\n");
 
     // And a number too wide for the slot it was written into. Every other
     // thing a frame holds is something this machine made and says what it is;

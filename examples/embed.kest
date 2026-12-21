@@ -936,6 +936,14 @@ fn halved(n: i32) -> i32 deterministic {
     return n / 2
 }
 
+// The type's promise with no promise of the body's behind it: `applyLean`
+// promises nothing, and calls `f` as a function that promises `no.alloc`.
+// The machine asks the function it enters for what the type promises too, so
+// `grows`, handed in by a host, is refused here as well.
+fn applyLean(f: fn(i32) -> i32 no.alloc, n: i32) -> i32 {
+    return f(n)
+}
+
 fn grows(n: i32) -> i32 {
     let made: [i32] = array()
     push(made, n)
