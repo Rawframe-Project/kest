@@ -189,10 +189,10 @@ static const char *names_only_what_is_there(const KestModule *module,
                 return "K0408";
             }
         }
-        // Four write a value of a layout into the frame from a slot, and one
-        // reads a piece of text, which is two: what they reach is the slot
-        // and the width. The machine's own guard asks this only in the build
-        // that checks itself.
+        // Two read an element into the frame at a slot, two write one out of
+        // the frame from a slot, and one reads a piece of text, which is two:
+        // what they reach is the slot and the width. The machine's own guard
+        // asks this only in the build that checks itself.
         uint32_t into = UINT32_MAX;
         uint32_t width = 0;
         if (op == KEST_OP_INDEX_TO || op == KEST_OP_INDEX_TO_LL) {
@@ -1680,6 +1680,28 @@ static const char *element_field(Kinds *w, Kind array, uint32_t offset,
     return NULL;
 }
 
+// Whether the slots of the frame from `from` are a value of layout `field` that
+// may be written `offset` bytes into an element of the array a slot holds:
+// what a load of them and a write of what it left on the stack would ask.
+static const char *written_from(Kinds *w, Kind array, uint32_t offset,
+                                uint32_t field, uint32_t from) {
+    uint32_t slots = w->module->layouts[field].slots;
+    const char *wrong = NULL;
+    for (uint32_t s = 0; s < slots; s++) {
+        if ((wrong = needs_slot(w, from + s, NEEDS_ANYTHING)) != NULL) {
+            return wrong;
+        }
+    }
+    carried_over(w, from, 0, w->chunk->slot_count + w->depth, slots);
+    w->depth += slots;
+    if ((wrong = fits_top(w, field, slots)) == NULL &&
+        (wrong = element_field(w, array, offset, field, true)) == NULL) {
+        wrong = kept_in(w, array, slots, slots);
+    }
+    w->depth -= slots;
+    return wrong;
+}
+
 // Whether all of `whole` is a run of `count` things each `step` bytes wide
 // with a value of type `field` at `offset` bytes into the first of them: a
 // fixed run of them, or a run of runs read as one run of what the innermost
@@ -2237,25 +2259,18 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_ELEM_FROM:
         if ((wrong = needs_top(w, 1, NEEDS_NUMBER)) != NULL ||
             (wrong = needs_top(w, 2, NEEDS_ARRAY)) != NULL ||
-            (wrong = element_field(w, FROM_TOP(w, 2), u[0], u[1], false)) !=
+            (wrong = written_from(w, FROM_TOP(w, 2), u[0], u[1], u[2])) !=
                 NULL) {
             return wrong;
         }
-        {
-            uint32_t made = DEPTH_OF(FROM_TOP(w, 2));
-            w->depth -= 2;
-            set_laid_at(w, u[1], u[2], made);
-        }
+        w->depth -= 2;
         return NULL;
     case KEST_OP_ELEM_FROM_LL:
         if ((wrong = needs_slot(w, u[3], NEEDS_ARRAY)) != NULL ||
-            (wrong = needs_slot(w, u[4], NEEDS_NUMBER)) != NULL ||
-            (wrong = element_field(w, SLOT(w, u[3]), u[0], u[1], false)) !=
-                NULL) {
+            (wrong = needs_slot(w, u[4], NEEDS_NUMBER)) != NULL) {
             return wrong;
         }
-        set_laid_at(w, u[1], u[2], DEPTH_OF(SLOT(w, u[3])));
-        return NULL;
+        return written_from(w, SLOT(w, u[3]), u[0], u[1], u[2]);
     case KEST_OP_POP_LAST: {
         if ((wrong = needs_top_of(w, 1, NEEDS_ARRAY, u[0] + 1)) != NULL) {
             return wrong;
@@ -3321,8 +3336,10 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
     uint32_t *made = KEST_ARENA_ARRAY(scratch, uint32_t, count + 1);
     uint8_t *queued = kest_arena_alloc(scratch, count + 1, 1);
     uint32_t *work = KEST_ARENA_ARRAY(scratch, uint32_t, count + 1);
-    Kind *now = KEST_ARENA_ARRAY(scratch, Kind, wide);
-    Kind *spare = KEST_ARENA_ARRAY(scratch, Kind, wide);
+    // And room above them for one value of the widest layout: a write out of
+    // the frame is asked about as if what it writes had been loaded first.
+    Kind *now = KEST_ARENA_ARRAY(scratch, Kind, wide + laid_room);
+    Kind *spare = KEST_ARENA_ARRAY(scratch, Kind, wide + laid_room);
     // How many blocks of working memory are open at each place two ways meet,
     // which is one number or one way leaves a block the other never opened.
     uint8_t *opened = kest_arena_alloc(scratch, count + 1, 1);

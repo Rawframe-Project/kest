@@ -427,6 +427,23 @@ static const char *PROGRAM =
     "fn viaJoin(c: bool, n: i32) -> i32 {\n"
     "    let f: fn(i32) -> i32 deterministic = if c -> halving else -> quartering\n"
     "    return steadied(f, n)\n"
+    "}\n"
+    "\n"
+    "fn rowInto(grid: [[i32]], row: [i32], n: i32, at: i32) {\n"
+    "    grid[at] = row\n"
+    "}\n"
+    "\n"
+    "fn rowBefore(grid: [[i32]], row: [i32], n: i32) {\n"
+    "    grid[n - 1] = row\n"
+    "}\n"
+    "\n"
+    "fn stepInto(\n"
+    "    fs: [fn(i32) -> i32 deterministic],\n"
+    "    f: fn(i32) -> i32 deterministic,\n"
+    "    g: fn(i32) -> i32,\n"
+    "    at: i32\n"
+    ") {\n"
+    "    fs[at] = f\n"
     "}\n";
 
 // The layout of the type of this name, or UINT16_MAX.
@@ -1843,6 +1860,47 @@ int main(int argc, char **argv) {
             chunk->code[at + 3] = low;
             chunk->code[at + 4] = high;
             chunk->constants[named].integer = (int64_t)halving;
+        }
+    }
+    // And by a write out of a slot that holds something else than what the
+    // element does: a number where the array holds arrays, which the next read
+    // of the element takes for one, and a function promising nothing where it
+    // holds ones that promise. Each of these bodies keeps the one that does
+    // not belong in the slot after the one that does.
+    {
+        static const struct {
+            const char *body;
+            const char *op;
+            const char *what;
+        } writes[] = {
+            {"refused.rowInto", "elem.from.ll", "a number into an array of "
+                                                "arrays"},
+            {"refused.rowBefore", "elem.from", "a number into an array of "
+                                               "arrays"},
+            {"refused.stepInto", "elem.from.ll", "a function promising "
+                                                 "nothing into an array of "
+                                                 "ones that promise"},
+        };
+        for (size_t i = 0; i < sizeof(writes) / sizeof(writes[0]); i++) {
+            KestChunk *chunk = NULL;
+            uint32_t at = 0;
+            if (!first_with(&build->module, writes[i].op, 2, false,
+                            writes[i].body, &chunk, &at) ||
+                chunk->code[at + 5] != 1 || chunk->code[at + 6] != 0) {
+                printf("refuse: no `%s` out of slot 1 in `%s`\n",
+                       writes[i].op, writes[i].body);
+                missed++;
+                continue;
+            }
+            chunk->code[at + 5] = 2;
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: `%s` writing %s was held\n", writes[i].op,
+                       writes[i].what);
+                missed++;
+            }
+            chunk->code[at + 5] = 1;
         }
     }
     // And by a push that says it pushes something else, and by a handle to
