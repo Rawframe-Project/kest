@@ -1,0 +1,88 @@
+// An enum carrying another enum was refused by the verifier wherever it was
+// moved out of what carried it, by `match` or by `try`: the tag inside was not
+// read through the tag outside, so what the inner one carries could be anything.
+
+module test.regress.nestedenum
+
+enum Res<T> failure {
+    ok Ok(T)
+    Err(text)
+}
+
+fn inner(k: i32) -> Res<Res<i32>> {
+    if k == 0 {
+        return Res.Err("outer")
+    }
+    if k == 1 {
+        return Res.Ok(Res.Err("inner"))
+    }
+    return Res.Ok(Res.Ok(k))
+}
+
+fn viaMatch(k: i32) -> Res<i32> {
+    return match inner(k) {
+        Ok(v) -> v
+        Err(e) -> Res.Err(e)
+    }
+}
+
+fn viaLetTry(k: i32) -> Res<i32> {
+    let v = try inner(k)
+    return v
+}
+
+fn viaReturnTry(k: i32) -> Res<i32> {
+    return try inner(k)
+}
+
+fn viaTryTry(k: i32) -> Res<i32> {
+    let n = try try inner(k)
+    return Res.Ok(n)
+}
+
+fn checkRes(r: Res<i32>, wantOk: bool, wantNum: i32, wantErr: text) -> bool {
+    return match r {
+        Ok(n) -> wantOk && n == wantNum
+        Err(e) -> !wantOk && e == wantErr
+    }
+}
+
+fn main() -> i32 {
+    if !checkRes(viaMatch(0), false, 0, "outer") {
+        return 1
+    }
+    if !checkRes(viaMatch(1), false, 0, "inner") {
+        return 2
+    }
+    if !checkRes(viaMatch(7), true, 7, "") {
+        return 3
+    }
+    if !checkRes(viaLetTry(0), false, 0, "outer") {
+        return 4
+    }
+    if !checkRes(viaLetTry(1), false, 0, "inner") {
+        return 5
+    }
+    if !checkRes(viaLetTry(8), true, 8, "") {
+        return 6
+    }
+    if !checkRes(viaReturnTry(0), false, 0, "outer") {
+        return 7
+    }
+    if !checkRes(viaReturnTry(1), false, 0, "inner") {
+        return 8
+    }
+    if !checkRes(viaReturnTry(9), true, 9, "") {
+        return 9
+    }
+    if !checkRes(viaTryTry(0), false, 0, "outer") {
+        return 10
+    }
+    if !checkRes(viaTryTry(1), false, 0, "inner") {
+        return 11
+    }
+    if !checkRes(viaTryTry(10), true, 10, "") {
+        return 12
+    }
+    return 0
+}

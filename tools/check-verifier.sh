@@ -444,6 +444,35 @@ static const char *PROGRAM =
     "    at: i32\n"
     ") {\n"
     "    fs[at] = f\n"
+    "}\n"
+    "\n"
+    "enum NestedRes<T> failure {\n"
+    "    ok Ok(T)\n"
+    "    Err(text)\n"
+    "}\n"
+    "\n"
+    "enum OtherRes {\n"
+    "    Ok(text)\n"
+    "    Err(i32)\n"
+    "}\n"
+    "\n"
+    "enum TwoNest {\n"
+    "    First(NestedRes<i32>)\n"
+    "    Second(OtherRes)\n"
+    "}\n"
+    "\n"
+    "fn nestedOk(r: NestedRes<NestedRes<i32>>) -> NestedRes<i32> {\n"
+    "    return match r {\n"
+    "        Ok(v) -> v\n"
+    "        Err(e) -> NestedRes.Err(e)\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn twoNestOk(t: TwoNest) -> NestedRes<i32> {\n"
+    "    return match t {\n"
+    "        First(v) -> v\n"
+    "        Second(o) -> NestedRes.Err(\"x\")\n"
+    "    }\n"
     "}\n";
 
 // The layout of the type of this name, or UINT16_MAX.
@@ -2048,6 +2077,51 @@ int main(int argc, char **argv) {
                 memcpy(chunk->code + second_load, kept, 10);
                 chunk->code[reads_d + 1] = was_read;
             }
+        }
+    }
+    // A nested enum payload whose outer tag is flipped to another case must
+    // still be refused: `Ok(NestedRes<i32>)` cannot be read from `Err(text)`,
+    // and `First(NestedRes<i32>)` cannot be read from `Second(OtherRes)`,
+    // whose tag assigns the opposite payload kinds to cases 0 and 1.
+    {
+        const char *bodies[] = {"refused.nestedOk", "refused.twoNestOk"};
+        const char *whats[] = {
+            "a nested enum read from an outer `Err(text)` payload",
+            "a nested enum read from an outer case carrying a different enum",
+        };
+        for (size_t i = 0; i < 2; i++) {
+            KestChunk *chunk = NULL;
+            uint32_t at = 0;
+            if (!first_with(&build->module, "jump.false.eq.k", 1, false,
+                            bodies[i], &chunk, &at)) {
+                printf("refuse: no tag test in `%s`\n", bodies[i]);
+                missed++;
+                continue;
+            }
+            uint16_t was = kest_chunk_u16(chunk, at + 3);
+            uint32_t one = UINT32_MAX;
+            for (uint32_t c = 0; c < chunk->constant_count; c++) {
+                if (chunk->constant_classes[c] == KEST_CONST_INT &&
+                    chunk->constants[c].integer == 1) {
+                    one = c;
+                    break;
+                }
+            }
+            if (one == UINT32_MAX) {
+                printf("refuse: no case 1 constant in `%s`\n", bodies[i]);
+                missed++;
+                continue;
+            }
+            chunk->code[at + 3] = (uint8_t)(one & 0xFF);
+            chunk->code[at + 4] = (uint8_t)(one >> 8);
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: %s was held\n", whats[i]);
+                missed++;
+            }
+            chunk->code[at + 3] = (uint8_t)(was & 0xFF);
+            chunk->code[at + 4] = (uint8_t)(was >> 8);
         }
     }
     if (!refused_with(build, NULL)) {
