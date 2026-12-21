@@ -2731,6 +2731,9 @@ static void mark_live(Store *store, uint32_t index, bool live) {
 // one at a time. The order is the order the slots are in, which is what the
 // simulation profile promises a walk of a store is.
 static int64_t live_from(const Store *store, int64_t from) {
+    if (from >= (int64_t)store->used) {
+        return -1;
+    }
     uint32_t at = from < 0 ? 0 : (uint32_t)from;
     while (at < store->used) {
         // What is left of the word this slot is in, with the slots before it
@@ -10920,7 +10923,7 @@ bool kest_store_new(KestRuntime *rt, uint16_t layout, int64_t room,
         layout >= rt->module->layout_count) {
         return false;
     }
-    if (room < 0) {
+    if (room < 0 || room > MAX_COUNTED) {
         return stopped_saying(rt, where, "K0604",
                               "a store cannot have room for %lld",
                               (long long)room);
@@ -11163,8 +11166,8 @@ bool kest_text_at(KestRuntime *runtime, const char *bytes, int64_t length,
     }
     if (index < 0 || index >= length) {
         return stopped_saying(runtime, where, "K0604",
-                              "index %lld is outside text of %u bytes",
-                              (long long)index, (unsigned)length);
+                              "index %lld is outside text of %lld bytes",
+                              (long long)index, (long long)length);
     }
     *into = (unsigned char)bytes[index];
     return true;
@@ -11177,8 +11180,8 @@ bool kest_text_in(KestRuntime *runtime, const char *bytes, int64_t length,
     }
     if (index < 0 || index >= length) {
         stopped_saying(runtime, where, "K0645",
-                       "a walk read byte %lld of text of %u bytes",
-                       (long long)index, (unsigned)length);
+                       "a walk read byte %lld of text of %lld bytes",
+                       (long long)index, (long long)length);
         kest_diags_fault(runtime->diags,
                          "a walk over text takes its length before its first "
                          "turn and reads without asking");
@@ -11194,12 +11197,14 @@ bool kest_text_cut(KestRuntime *runtime, const char *bytes, int64_t length,
     if (runtime == NULL || at == NULL || many == NULL) {
         return false;
     }
-    if (from < 0 || count < 0 || from + count > length) {
+    // Taken away rather than added, so that no place and count, however
+    // large, come round to one that is inside.
+    if (from < 0 || count < 0 || from > length || count > length - from) {
         return stopped_saying(runtime, where, "K0604",
-                              "%lld bytes from %lld is outside text of %u "
+                              "%lld bytes from %lld is outside text of %lld "
                               "bytes",
                               (long long)count, (long long)from,
-                              (unsigned)length);
+                              (long long)length);
     }
     *at = bytes + from;
     *many = count;
@@ -11214,8 +11219,9 @@ bool kest_text_rest(KestRuntime *runtime, const char *bytes, int64_t length,
     }
     if (from < 0 || from > length) {
         return stopped_saying(runtime, where, "K0604",
-                              "the rest from %lld is outside text of %u bytes",
-                              (long long)from, (unsigned)length);
+                              "the rest from %lld is outside text of %lld "
+                              "bytes",
+                              (long long)from, (long long)length);
     }
     *at = bytes + from;
     *many = length - from;
@@ -11230,11 +11236,11 @@ bool kest_text_matches(KestRuntime *runtime, const char *bytes, int64_t length,
     }
     if (at < 0 || at > length) {
         return stopped_saying(runtime, where, "K0604",
-                              "looking at %lld, which is outside text of %u "
+                              "looking at %lld, which is outside text of %lld "
                               "bytes",
-                              (long long)at, (unsigned)length);
+                              (long long)at, (long long)length);
     }
-    bool same = at + needle_length <= length;
+    bool same = needle_length >= 0 && needle_length <= length - at;
     int64_t read = 0;
     while (same && read < needle_length && bytes[at + read] == needle[read]) {
         read++;
@@ -11251,11 +11257,13 @@ bool kest_text_find(KestRuntime *runtime, const char *bytes, int64_t length,
     }
     if (from < 0 || from > length) {
         return stopped_saying(runtime, where, "K0604",
-                              "looking from %lld, which is outside text of %u "
-                              "bytes",
-                              (long long)from, (unsigned)length);
+                              "looking from %lld, which is outside text of "
+                              "%lld bytes",
+                              (long long)from, (long long)length);
     }
-    int64_t where_it_is = found_at(bytes, length, needle, needle_length, from);
+    int64_t where_it_is = needle_length < 0 ? -1
+                                            : found_at(bytes, length, needle,
+                                                       needle_length, from);
     *at = where_it_is < 0 ? 0 : where_it_is;
     *found = where_it_is >= 0;
     return true;
