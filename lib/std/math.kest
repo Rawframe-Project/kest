@@ -199,7 +199,8 @@ fn tan(value: f32) -> f32 no.alloc no.host deterministic {
 }
 
 // Nothing outside -1 to 1 has an angle, and asking for one is a question with
-// no answer rather than a number to make up.
+// no answer rather than a number to make up. NaN is a number that has gone
+// wrong already, not one outside, and answers NaN as it does everywhere here.
 fn asin(value: f64) -> f64? no.alloc deterministic {
     if value < 0.0 - 1.0 || value > 1.0 {
         return none

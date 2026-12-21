@@ -1,0 +1,109 @@
+// The sine and the cosine of an angle past 1.6 million were taken from what a
+// reduction in doubles had left of it, which was nothing past 2^53: `sin` of
+// 2^64 answered -3.27e31, and of 1e100 an infinity. Each angle here is beside
+// its true sine and cosine to the nearest `f64`, worked out in whole numbers
+// of 2600 bits, and an answer is one of the two beside it at most.
+
+module test.regress.farsines
+
+import std.math
+
+struct Known {
+    angle: u64
+    sine: u64
+    cosine: u64
+}
+
+fn near(is: f64, known: u64) -> bool {
+    let apart = i64(bits(is) & 0x7FFFFFFFFFFFFFFF) -
+        i64(known & 0x7FFFFFFFFFFFFFFF)
+    return bits(is) >> 63 == known >> 63 && apart >= -1 && apart <= 1
+}
+
+fn mixed(sum: u64, value: f64) -> u64 {
+    return (sum ^ bits(value)) << 7 | (sum ^ bits(value)) >> 57
+}
+
+fn main() -> i32 {
+    let known = [
+        Known(
+            u64(4699825048058331136),
+            u64(13822866869463883422),
+            u64(4606698844765971162)
+        ),
+        Known(
+            u64(4699825052353298432),
+            u64(4603774455231559403),
+            u64(4605230586165379284)
+        ),
+        Known(
+            u64(4751297606875873280),
+            u64(13825366067122076436),
+            u64(13829535623561661575)
+        ),
+        Known(
+            u64(4845873199050653697),
+            u64(13817126398738668138),
+            u64(4607109142554734353)
+        ),
+        Known(
+            u64(4895412794951729152),
+            u64(4582459028794800445),
+            u64(13830551947297416013)
+        ),
+        Known(
+            u64(4936209963552724370),
+            u64(13829223199258964887),
+            u64(4602887919370356980)
+        ),
+        Known(
+            u64(14159582000407500178),
+            u64(4605851162404189079),
+            u64(4602887919370356980)
+        ),
+        Known(
+            u64(6103021453049119613),
+            u64(13823900616546751321),
+            u64(4606504395019403765)
+        ),
+        Known(
+            u64(8432616859780293119),
+            u64(4607182418800017408),
+            u64(13556198710138610223)
+        ),
+        Known(
+            u64(9218868437227405311),
+            u64(4572370766535020183),
+            u64(13830554344771005301)
+        )
+    ]
+    for i in 0..len(known) {
+        let angle = float(known[i].angle)
+        if !near(math.sin(angle), known[i].sine) {
+            return 10 + i
+        }
+        if !near(math.cos(angle), known[i].cosine) {
+            return 30 + i
+        }
+        if math.sin(0.0 - angle) != 0.0 - math.sin(angle) {
+            return 50 + i
+        }
+    }
+    // Every power of two there is past there, and a number near each, so that
+    // the machine, a body run as it is written and the C all have to agree.
+    let sum: u64 = 0
+    for power in 1043..2047 {
+        let at = u64(power) << 52
+        for more in [u64(0), u64(0x921FB54442D18), u64(0xFFFFFFFFFFFFF)] {
+            let angle = float(at | more)
+            let sine = math.sin(angle)
+            let cosine = math.cos(angle)
+            let whole = sine * sine + cosine * cosine
+            if whole < 0.999999999999 || whole > 1.000000000001 {
+                return 2
+            }
+            sum = mixed(mixed(sum, sine), cosine)
+        }
+    }
+    return if sum == u64(16531320354986732144) -> 0 else -> 1
+}

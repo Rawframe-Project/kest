@@ -1400,11 +1400,7 @@ typedef struct {
         double pio2_3 = from_bits(UINT64_C(0x3BA3198A2E000000));               \
         double pio2_3t = from_bits(UINT64_C(0x397B839A252049C1));              \
         double turns = (x * inv_pio2 + to_int) - to_int;                       \
-        int32_t quarter = 0;                                                   \
-        if (from_bits(bits_of(turns) & UINT64_C(0x7FFFFFFFFFFFFFFF)) <         \
-            4.0e18) {                                                          \
-            quarter = (int32_t)((int64_t)turns & 3);                           \
-        }                                                                      \
+        int32_t quarter = (int32_t)((int64_t)turns & 3);                       \
         double t = x - turns * pio2_1;                                         \
         double w = turns * pio2_2;                                             \
         double r = t - w;                                                      \
@@ -1417,6 +1413,80 @@ typedef struct {
         out.head = r - w;                                                      \
         out.tail = (r - out.head) - w;                                         \
         out.quarter = quarter;                                                 \
+        return out;                                                            \
+    })                                                                         \
+    F(static inline KestReduced far_reduced(double x) {                        \
+        static const uint32_t two_over_pi[40] = {                              \
+            0x00000000, 0x00000000, 0xA2F9836E, 0x4E441529, 0xFC2757D1,        \
+            0xF534DDC0, 0xDB629599, 0x3C439041, 0xFE5163AB, 0xDEBBC561,        \
+            0xB7246E3A, 0x424DD2E0, 0x06492EEA, 0x09D1921C, 0xFE1DEB1C,        \
+            0xB129A73E, 0xE88235F5, 0x2EBB4484, 0xE99C7026, 0xB45F7E41,        \
+            0x3991D639, 0x835339F4, 0x9C845F8B, 0xBDF9283B, 0x1FF897FF,        \
+            0xDE05980F, 0xEF2F118B, 0x5A0A6D1F, 0x6D367ECF, 0x27CB09B7,        \
+            0x4F463F66, 0x9E5FEA2D, 0x7527BAC7, 0xEBE5F17B, 0x3D0739F7,        \
+            0x8A5292EA, 0x6BFB5FB1, 0x1F8D5D08, 0x56033046, 0xFC7B6BAB};       \
+        uint64_t raw = bits_of(x);                                             \
+        uint64_t whole =                                                       \
+            (raw & UINT64_C(0xFFFFFFFFFFFFF)) | UINT64_C(0x10000000000000);    \
+        uint64_t low = whole & 0xFFFFFFFFu;                                    \
+        uint64_t high = whole >> 32;                                           \
+        int32_t from = (int32_t)((raw >> 52) & 0x7ffu) - 1013;                 \
+        uint64_t product[6];                                                   \
+        uint64_t carry = 0;                                                    \
+        uint64_t under = 0;                                                    \
+        for (int32_t i = 0; i < 6; i++) {                                      \
+            int32_t at = from + 32 * (5 - i);                                  \
+            uint64_t two_words = ((uint64_t)two_over_pi[at >> 5] << 32) |      \
+                                 two_over_pi[(at >> 5) + 1];                   \
+            uint64_t word = (two_words >> (32 - (at & 31))) & 0xFFFFFFFFu;     \
+            uint64_t one = word * low;                                         \
+            uint64_t two = under * high;                                       \
+            uint64_t sum = carry + (one & 0xFFFFFFFFu) + (two & 0xFFFFFFFFu);  \
+            product[i] = sum & 0xFFFFFFFFu;                                    \
+            carry = (sum >> 32) + (one >> 32) + (two >> 32);                   \
+            under = word;                                                      \
+        }                                                                      \
+        int32_t quarter = (int32_t)(product[5] >> 30);                         \
+        uint64_t part = product[5] & 0x3FFFFFFFu;                              \
+        bool past = (part >> 29) == 1;                                         \
+        uint64_t turn = 0;                                                     \
+        if (past) {                                                            \
+            quarter += 1;                                                      \
+            part = 0x3FFFFFFFu - part;                                         \
+            turn = 0xFFFFFFFFu;                                                \
+        }                                                                      \
+        double scale = from_bits(UINT64_C(0x3E10000000000000));                \
+        double head = (double)part * scale;                                    \
+        double tail = 0.0;                                                     \
+        for (int32_t i = 1; i < 5; i++) {                                      \
+            scale *= from_bits(UINT64_C(0x3DF0000000000000));                  \
+            double more = (double)(product[5 - i] ^ turn) * scale;             \
+            double sum = head + more;                                          \
+            tail += more - (sum - head);                                       \
+            head = sum;                                                        \
+        }                                                                      \
+        double sum = head + tail;                                              \
+        tail -= sum - head;                                                    \
+        head = sum;                                                            \
+        double pio2 = from_bits(UINT64_C(0x3FF921FB54442D18));                 \
+        double pio2_head = from_bits(UINT64_C(0x3FF921FB00000000));            \
+        double pio2_rest = from_bits(UINT64_C(0x3E95110B46000000));            \
+        double pio2_tail = from_bits(UINT64_C(0x3C91A62633145C07));            \
+        double top = from_bits(bits_of(head) & UINT64_C(0xFFFFFFFF00000000));  \
+        double rest = head - top;                                              \
+        double first = top * pio2_head;                                        \
+        double second = (rest * pio2_head + top * pio2_rest) +                 \
+                        ((rest * pio2_rest + head * pio2_tail) + tail * pio2); \
+        double angle = first + second;                                         \
+        double over = (first - angle) + second;                                \
+        if ((raw >> 63) == 1) {                                                \
+            quarter = -quarter;                                                \
+            past = !past;                                                      \
+        }                                                                      \
+        KestReduced out;                                                       \
+        out.head = past ? negated(angle) : angle;                              \
+        out.tail = past ? negated(over) : over;                                \
+        out.quarter = quarter & 3;                                             \
         return out;                                                            \
     })
 #define KEST_SINE_CODE(F)                                                      \
@@ -1431,7 +1501,8 @@ typedef struct {
         if (high >= 0x7ff00000u) {                                             \
             return value - value;                                              \
         }                                                                      \
-        KestReduced r = reduced(value);                                        \
+        KestReduced r =                                                        \
+            high < 0x413921fbu ? reduced(value) : far_reduced(value);          \
         return r.quarter == 0   ? sine_kernel(r.head, r.tail, true)            \
                : r.quarter == 1 ? cosine_kernel(r.head, r.tail)                \
                : r.quarter == 2 ? negated(sine_kernel(r.head, r.tail, true))   \
@@ -1449,7 +1520,8 @@ typedef struct {
         if (high >= 0x7ff00000u) {                                             \
             return value - value;                                              \
         }                                                                      \
-        KestReduced r = reduced(value);                                        \
+        KestReduced r =                                                        \
+            high < 0x413921fbu ? reduced(value) : far_reduced(value);          \
         return r.quarter == 0   ? cosine_kernel(r.head, r.tail)                \
                : r.quarter == 1 ? negated(sine_kernel(r.head, r.tail, true))   \
                : r.quarter == 2 ? negated(cosine_kernel(r.head, r.tail))       \

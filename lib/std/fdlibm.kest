@@ -15,9 +15,9 @@ import std.wrapping
 // constant is written as the bits of the one in those sources: a reduction by
 // quarter turns in three rounds, and a polynomial on the quarter turn. Against
 // glibc's they are within an ulp. Past two to the twentieth quarter turns,
-// about 1.6 million, the reduction musl hands to a longer algorithm is this
-// one still, so a sine or a cosine that far out is the same on every machine
-// and further from the true one than an ulp.
+// about 1.6 million, the angle is multiplied by as many bits of two over pi as
+// matter to it, in whole numbers, which is what fdlibm's longer reduction does
+// in doubles: a sine that far out is as near the true one as any other.
 //
 // Copyright (C) 1993, 2004 by Sun Microsystems, Inc. All rights reserved.
 // Developed at SunPro, a Sun Microsystems, Inc. business. Permission to use,
@@ -112,10 +112,7 @@ struct Reduced {
 
 fn reduced(x: f64) -> Reduced no.alloc no.host deterministic {
     let turns = x * INV_PIO2 + TO_INT - TO_INT
-    let quarter = 0
-    if magnitude(turns) < 4.0e18 {
-        quarter = i32(i64(turns) & 3)
-    }
+    let quarter = i32(i64(turns) & 3)
     let t = x - turns * PIO2_1
     let w = turns * PIO2_2
     let r = t - w
@@ -126,6 +123,136 @@ fn reduced(x: f64) -> Reduced no.alloc no.host deterministic {
     w = turns * PIO2_3T - (t - r - w)
     let head = r - w
     return Reduced(head, r - head - w, quarter)
+}
+
+// Two over pi, thirty-two bits a word and the highest first, after two words
+// of nought that let an angle of any size start reading at a word that is
+// there.
+const TWO_OVER_PI: [u64; 40] = [
+    0x00000000,
+    0x00000000,
+    0xA2F9836E,
+    0x4E441529,
+    0xFC2757D1,
+    0xF534DDC0,
+    0xDB629599,
+    0x3C439041,
+    0xFE5163AB,
+    0xDEBBC561,
+    0xB7246E3A,
+    0x424DD2E0,
+    0x06492EEA,
+    0x09D1921C,
+    0xFE1DEB1C,
+    0xB129A73E,
+    0xE88235F5,
+    0x2EBB4484,
+    0xE99C7026,
+    0xB45F7E41,
+    0x3991D639,
+    0x835339F4,
+    0x9C845F8B,
+    0xBDF9283B,
+    0x1FF897FF,
+    0xDE05980F,
+    0xEF2F118B,
+    0x5A0A6D1F,
+    0x6D367ECF,
+    0x27CB09B7,
+    0x4F463F66,
+    0x9E5FEA2D,
+    0x7527BAC7,
+    0xEBE5F17B,
+    0x3D0739F7,
+    0x8A5292EA,
+    0x6BFB5FB1,
+    0x1F8D5D08,
+    0x56033046,
+    0xFC7B6BAB
+]
+
+// The thirty-two bits of `TWO_OVER_PI` that start at bit `at`.
+fn wordAt(at: i32) -> u64 no.alloc no.host deterministic {
+    let shift = at & 31
+    return (TWO_OVER_PI[at >> 5] << shift |
+        TWO_OVER_PI[(at >> 5) + 1] >> 32 - shift) & 0xFFFFFFFF
+}
+
+const LOW_WORD: u64 = 0xFFFFFFFF
+const PIO2: f64 = float(u64(0x3FF921FB54442D18))
+const PIO2_HEAD: f64 = float(u64(0x3FF921FB00000000))
+const PIO2_REST: f64 = float(u64(0x3E95110B46000000))
+const PIO2_TAIL: f64 = float(u64(0x3C91A62633145C07))
+const TWO_TO_MINUS_30: f64 = float(u64(0x3E10000000000000))
+const TWO_TO_MINUS_32: f64 = float(u64(0x3DF0000000000000))
+
+// The same of a number so far out that its own last bit is worth more than
+// what `reduced` keeps of a quarter turn. The number is `whole` times a power
+// of two, and its quarter turns are that times two over pi. Every bit of two
+// over pi whose share is a multiple of four quarters is left out, so what is
+// kept of the product starts at the two bits that say which quarter it is, and
+// the hundred and ninety under them are how far past it: the nearest any
+// double comes to a multiple of a quarter turn leaves sixty-two of those
+// nought.
+fn farReduced(x: f64) -> Reduced no.alloc no.host deterministic {
+    let raw = bits(x)
+    let whole = raw & u64(0xFFFFFFFFFFFFF) | u64(0x10000000000000)
+    let low = whole & LOW_WORD
+    let high = whole >> 32
+    let from = i32(raw >> 52 & 0x7ff) - 1013
+    let product: [u64; 6] = [0, 0, 0, 0, 0, 0]
+    let carry: u64 = 0
+    let under: u64 = 0
+    for i in 0..6 {
+        let word = wordAt(from + 32 * (5 - i))
+        let one = word * low
+        let two = under * high
+        let sum = carry + (one & LOW_WORD) + (two & LOW_WORD)
+        product[i] = sum & LOW_WORD
+        carry = (sum >> 32) + (one >> 32) + (two >> 32)
+        under = word
+    }
+    let quarter = i32(product[5] >> 30)
+    let part = product[5] & 0x3FFFFFFF
+    // Past the middle of a quarter turn it is short of the next one instead.
+    let short = part >> 29 == 1
+    let turn: u64 = 0
+    if short {
+        quarter += 1
+        part = 0x3FFFFFFF - part
+        turn = LOW_WORD
+    }
+    // The sum of the words as a head and a tail, each step of it exact.
+    let head = f64(part) * TWO_TO_MINUS_30
+    let tail: f64 = 0.0
+    let scale = TWO_TO_MINUS_30
+    for i in 1..5 {
+        scale *= TWO_TO_MINUS_32
+        let more = f64(product[5 - i] ^ turn) * scale
+        let sum = head + more
+        tail += more - (sum - head)
+        head = sum
+    }
+    let sum = head + tail
+    tail -= sum - head
+    head = sum
+    // And by a quarter turn, in halves whose products are exact.
+    let top = lowCleared(head)
+    let rest = head - top
+    let first = top * PIO2_HEAD
+    let second = rest * PIO2_HEAD +
+        top * PIO2_REST +
+        (rest * PIO2_REST + head * PIO2_TAIL + tail * PIO2)
+    let angle = first + second
+    let over = first - angle + second
+    if raw >> 63 == 1 {
+        quarter = 0 - quarter
+        short = !short
+    }
+    if short {
+        return Reduced(negated(angle), negated(over), quarter & 3)
+    }
+    return Reduced(angle, over, quarter & 3)
 }
 
 fn sin(value: f64) -> f64 no.alloc no.host deterministic {
@@ -139,7 +266,7 @@ fn sin(value: f64) -> f64 no.alloc no.host deterministic {
     if high >= 0x7ff00000 {
         return value - value
     }
-    let r = reduced(value)
+    let r = if high < 0x413921fb -> reduced(value) else -> farReduced(value)
     return if r.quarter == 0 -> sinKernel(r.head, r.tail, true)
         else -> if r.quarter == 1 -> cosKernel(r.head, r.tail)
         else -> if r.quarter == 2 -> negated(sinKernel(r.head, r.tail, true))
@@ -157,7 +284,7 @@ fn cos(value: f64) -> f64 no.alloc no.host deterministic {
     if high >= 0x7ff00000 {
         return value - value
     }
-    let r = reduced(value)
+    let r = if high < 0x413921fb -> reduced(value) else -> farReduced(value)
     return if r.quarter == 0 -> cosKernel(r.head, r.tail)
         else -> if r.quarter == 1 -> negated(sinKernel(r.head, r.tail, true))
         else -> if r.quarter == 2 -> negated(cosKernel(r.head, r.tail))
