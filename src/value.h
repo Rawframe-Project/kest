@@ -69,9 +69,14 @@ typedef enum {
     KEST_OP_INDEX_LL, // u16 run's slot, u16 index's slot, u16 layout
     // And by an index a local holds out of a run on the stack, which is
     // what the second half of `cells[y][x]` is: `load` and then `index`.
-    KEST_OP_INDEX_L,  // u16 index's slot, u16 layout
-    KEST_OP_POP_LAST, // u16 layout, leaves an optional
-    KEST_OP_TAKE,     // u16 layout, shifts what is after it down
+    KEST_OP_INDEX_L, // u16 index's slot, u16 layout
+    // And both halves of `cells[y][x]` in one, where the grid and the two
+    // indexes are locals: the row's handle is read out of the grid and used
+    // where it is.
+    KEST_OP_INDEX_LLL, // u16 run's slot, u16 row's index's slot, u16 index's
+                       // slot, u16 row's layout, u16 layout
+    KEST_OP_POP_LAST,  // u16 layout, leaves an optional
+    KEST_OP_TAKE,      // u16 layout, shifts what is after it down
     KEST_OP_CLEAR,
     // The address of an element, so a path that reaches through an array can
     // be written to. The address lives for one statement, during which
@@ -161,6 +166,11 @@ typedef enum {
     // happens in between can move the block out from under it.
     KEST_OP_LOAD_ELEM,  // u16 offset, u16 layout; reads, leaves the place
     KEST_OP_STORE_ELEM, // u16 offset, u16 layout; writes, takes the place
+    // The same into a run a local holds at an index a local holds, which is
+    // most of what `xs[i] = v` writes: neither is put on the stack to wait
+    // there while the value is worked out.
+    KEST_OP_STORE_ELEM_LL, // u16 offset, u16 layout, u16 run's slot, u16
+                           // index's slot
     // One of a fixed run inside an element, or a field of one, at an index
     // worked out while running: the run's index is the third thing under what
     // is read or written.
@@ -793,7 +803,14 @@ typedef struct {
     // moving one is a copy of that many words and no walk at all. Nought for
     // every other value.
     uint16_t words;
+    // What the one piece a value is made of is read as, one more than its
+    // `KEST_L_`, for a value that is one piece with no tag at its first byte:
+    // a number, a handle, a piece of text. Nought for every other. It is asked
+    // of every element read and written, so it is worked out once.
+    uint8_t lone;
 } KestLaid;
+
+#define KEST_LONE(kind) ((uint8_t)((kind) + 1))
 
 _Static_assert(offsetof(KestLaid, seen) == 0 &&
                    offsetof(KestLaid, pieces) == offsetof(KestLayout, pieces) &&

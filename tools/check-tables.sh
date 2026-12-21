@@ -1546,6 +1546,8 @@ LEFT_OUT = {
                                  "pieces the mark already folds and is a "
                                  "thing about reading a value rather than "
                                  "part of one",
+    ("KestLaid", "lone"): "how the one piece a value is made of is read, "
+                          "worked out from the pieces that are in it",
     ("KestLaid", "words"): "whether moving a value is a copy of words "
                              "rather than a walk, which is read off the walk "
                              "and so off the type the mark already folds, "

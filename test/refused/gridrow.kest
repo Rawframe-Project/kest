@@ -1,0 +1,15 @@
+// Refused with K0604. Guards against a cell of a grid read in one instruction
+// saying the row's index is outside anything but the grid, or somewhere else
+// than the two reads it stands for say it.
+
+module test.refused.gridrow
+
+fn cell(cells: [[i32]], y: i32, x: i32) -> i32 {
+    let sum = 1
+    return sum + cells[y][x]
+}
+
+fn main() -> i32 {
+    let cells = [[1, 2, 3], [4, 5, 6]]
+    return cell(cells, 0, 2) + cell(cells, 2, 1)
+}
