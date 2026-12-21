@@ -3730,6 +3730,7 @@ typedef struct {
     const char *shot;
     const char *bag;
     const char *hooked;
+    const char *twin;
     bool more;
 } Doors;
 
@@ -3743,12 +3744,14 @@ static bool wrote_doors(const char *path, Doors d) {
             "enum Shot {\n    Hit(%s)\n    Miss\n}\n\n"
             "struct Bag {\n    xs: %s\n}\n\n"
             "struct Hook {\n    f: fn(i32) -> i32%s\n}\n\n"
+            "struct Twin {\n    turns: [i32]\n}\n\n"
             "fn begin(from: i32) -> World {\n"
             "    return World(array(1, from)%s)\n}\n\n"
             "fn nudge(w: World, by: %s) -> i32 {\n"
             "    w.turns[0] += i32(by)\n    return w.turns[0]\n}\n\n"
             "fn peek(w: World) -> %s {\n    return %s(w.turns[0])\n}\n\n"
             "fn same(w: World) -> World {\n    return w\n}\n\n"
+            "fn twin(w: World) -> %s {\n    return %s(w.turns)\n}\n\n"
             "fn numbers(w: World) -> [i32] {\n    return w.turns\n}\n\n"
             "fn total(w: World, xs: %s) -> i32 {\n    return len(xs)\n}\n\n"
             "fn twice(n: i32) -> i32 deterministic {\n    return n * 2\n}\n\n"
@@ -3765,8 +3768,8 @@ static bool wrote_doors(const char *path, Doors d) {
             "fn restore(saved: [u8]) -> World {\n"
             "    return World(array(1, i32(saved[0]))%s)\n}\n",
             d.more ? "    more: i32\n" : "", d.shot, d.bag, d.hooked,
-            d.more ? ", 0" : "", d.by, d.peeked, d.peeked, d.xs, d.promised,
-            d.more ? ", 0" : "");
+            d.more ? ", 0" : "", d.by, d.peeked, d.peeked, d.twin, d.twin, d.xs,
+            d.promised, d.more ? ", 0" : "");
     return fclose(file) == 0;
 }
 
@@ -3781,14 +3784,17 @@ static bool wrote_doors(const char *path, Doors d) {
 // `i32` reads the host's bits as the other, and a struct holding a handle or
 // a function holds what that handle or function is. A world that grows a
 // field is no such change, and neither is a door that gives the world giving
-// the world it now is.
+// the world it now is. Which door gives the world is a question of its type:
+// `twin` gives a struct laid out as the world is, which stays what it was when
+// the world grows, and is another thing when the door gives the world instead.
 static bool reload_held_to_layouts(void) {
     const char *room = getenv("TMPDIR");
     char path[1024];
     snprintf(path, sizeof(path), "%s/held-doors.kest",
              room != NULL && room[0] != '\0' ? room : ".");
     const Doors as_it_was = {"i32", "i32",   "[i32]",          " deterministic",
-                             "i32", "[i32]", " deterministic", false};
+                             "i32", "[i32]", " deterministic", "Twin",
+                             false};
     KestHost *host = kest_host_new();
     KestHeld *held = NULL;
     KestValue from = {.integer = 7};
@@ -3805,6 +3811,7 @@ static bool reload_held_to_layouts(void) {
         !kest_held_call(held, "nudge", &two, 1, &got) || got.integer != 9 ||
         !kest_held_call(held, "peek", NULL, 0, &got) || got.integer != 9 ||
         !kest_held_call(held, "same", NULL, 0, &got) ||
+        !kest_held_call(held, "twin", NULL, 0, &got) ||
         !kest_held_call(held, "numbers", NULL, 0, &handle) ||
         !kest_held_call(held, "total", &handle, 1, &got) || got.integer != 1 ||
         !kest_held_call(held, "pick", NULL, 0, &picked) ||
@@ -3826,6 +3833,7 @@ static bool reload_held_to_layouts(void) {
         {as_it_was, "refused: `fire` takes something other than it took"},
         {as_it_was, "refused: `weigh` takes something other than it took"},
         {as_it_was, "refused: `hook` takes something other than it took"},
+        {as_it_was, "refused: `twin` gives something other than it gave"},
     };
     refusals[0].doors.by = "f32";
     refusals[1].doors.peeked = "f32";
@@ -3834,6 +3842,7 @@ static bool reload_held_to_layouts(void) {
     refusals[4].doors.shot = "f32";
     refusals[5].doors.bag = "[f64]";
     refusals[6].doors.hooked = "";
+    refusals[7].doors.twin = "World";
     char said[256];
     for (size_t i = 0; i < sizeof(refusals) / sizeof(refusals[0]); i++) {
         if (!wrote_doors(path, refusals[i].doors) ||
@@ -3850,7 +3859,8 @@ static bool reload_held_to_layouts(void) {
                  kest_held_reload(held, path, said, sizeof(said)) &&
                  kest_held_call(held, "nudge", &one, 1, &got) &&
                  got.integer == 10 &&
-                 kest_held_call(held, "same", NULL, 0, &got);
+                 kest_held_call(held, "same", NULL, 0, &got) &&
+                 kest_held_call(held, "twin", NULL, 0, &got);
     bool gone = kest_held_free(held);
     kest_host_free(host);
     remove(path);
@@ -3863,7 +3873,8 @@ static bool reload_held_to_layouts(void) {
            "where it took one of i32, one giving a function that promises "
            "less, and doors taking an enum whose case carries another type "
            "and structs holding another array or a function that promises "
-           "less; and took a world that grew a field\n");
+           "less, and one giving the world where it gave a struct laid out "
+           "as it; and took a world that grew a field\n");
     return true;
 }
 

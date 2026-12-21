@@ -41,6 +41,9 @@ struct KestHeld {
     KestBuild *build;
     KestRuntime *runtime;
     const KestLayout *shape;
+    // The world's type, which is what says a door gives the world: another
+    // struct may be laid out as it is.
+    const KestType *type;
     KestValue *world;
     uint32_t slots;
     Door *doors;
@@ -266,6 +269,20 @@ static bool unhanded(const KestHeld *held, const char *entry,
     return true;
 }
 
+// The type of what a door gives, or NULL where it gives nothing.
+static const KestType *type_given(KestRuntime *runtime, int32_t entry) {
+    return kest_frame_type(runtime, entry, kest_frame_takes(runtime, entry));
+}
+
+// Whether a door gives this type and no other. A layout does not say: two
+// structs of the same fields are laid out alike.
+static bool gives_type(KestRuntime *runtime, int32_t entry,
+                       const KestType *type) {
+    const KestType *given = type_given(runtime, entry);
+    return given != NULL && type != NULL && kest_type_equal(given, type) &&
+           kest_type_equal(type, given);
+}
+
 bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
                      uint32_t count) {
     if (held == NULL || entry == NULL || unhanded(held, entry, args, count)) {
@@ -294,6 +311,7 @@ bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
     held->world = world;
     held->slots = shape->slots;
     held->shape = shape;
+    held->type = type_given(held->runtime, found);
     return true;
 }
 
@@ -390,10 +408,7 @@ static Door *door_named(KestHeld *held, const char *name) {
     door->name = kept;
     door->entry = entry;
     door->beyond = slots_past(held->runtime, entry, held->slots);
-    const KestLayout *gives = kest_frame_gives(held->runtime, entry);
-    door->gives_world =
-        held->shape != NULL && gives != NULL &&
-        kest_layout_mark(gives) == kest_layout_mark(held->shape);
+    door->gives_world = gives_type(held->runtime, entry, held->type);
     return door;
 }
 
@@ -629,15 +644,16 @@ bool kest_held_reload(KestHeld *held, const char *path, char *said,
         bool there = kest_entry(fresh, door->name, &entry);
         uint64_t takes = 0;
         uint64_t gives = 0;
-        uint64_t world = door->gives;
         bool asked =
             !there || (taken_past(fresh, entry, shape->slots, &takes) &&
-                       given(fresh, entry, &gives) &&
-                       (!door->gives_world || given(fresh, restore, &world)));
+                       given(fresh, entry, &gives));
         bool took = there &&
                     slots_past(fresh, entry, shape->slots) == door->beyond &&
                     takes == door->takes;
-        bool gave = there && gives == world;
+        bool gave =
+            there && (door->gives_world
+                          ? gives_type(fresh, entry, type_given(fresh, restore))
+                          : gives == door->gives);
         if (!asked || !took || !gave) {
             kest_runtime_free(fresh);
             kest_build_free(candidate);
@@ -752,6 +768,7 @@ bool kest_held_reload(KestHeld *held, const char *path, char *said,
     held->world = world;
     held->slots = shape->slots;
     held->shape = shape;
+    held->type = type_given(fresh, restore);
     for (uint32_t i = 0; i < held->door_count; i++) {
         // Every one was found above, in the same program.
         kest_entry(fresh, held->doors[i].name, &held->doors[i].entry);

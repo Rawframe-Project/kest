@@ -2985,6 +2985,106 @@ if $cc -fsanitize=undefined,address -fno-sanitize-recover=undefined \
         "$work"/probe 2>/dev/null; then
     sanitisers="-fsanitize=undefined,address -fno-sanitize-recover=undefined"
 fi
+# And the doors a store and a piece of text are asked through, handed a number
+# no program has: a source program's places and counts are `i32`, so what hands
+# over a wider one is C changed after it was written. Each copy has one number
+# replaced, and the door has to refuse it or answer that nothing is there,
+# rather than add it to a place, cut it to 32 bits or read by it. Under the
+# sanitisers where there are some, because an addition that comes round answers
+# as if nothing had happened.
+ranged_said="no number wider than text or a store was refused in C"
+cat >"$work"/ranged.kest <<'PROGRAM'
+module ranged
+
+fn main() -> i32 {
+    let s: store<i32> = store(4)
+    let _ = add(s, 7)
+    let word = "hello"
+    let n = i32(len(word))
+    let cut = slice(word, n - 4, 2)
+    let at = matches(word, n - 4, "el")
+    if !at {
+        return 3
+    }
+    let found = 9
+    if let where = find(cut, "l") {
+        found = where
+    }
+    if found != 1 {
+        return 4
+    }
+    let total = 0
+    for r in s {
+        if let one = get(s, r) {
+            total += one
+        }
+    }
+    return if total == 7 -> 0 else -> 5
+}
+PROGRAM
+ranged_lib=$build_dir/libkest.a
+ranged_flags=""
+if [ -n "$sanitisers" ] && [ -f $build_dir/libkest-checked.a ]; then
+    ranged_lib=$build_dir/libkest-checked.a
+    ranged_flags=$sanitisers
+fi
+# What `ranged.c` says and how it ends with the script `$2` run over it, held
+# to ending as `$3` and to saying `$4`, or to saying nothing where that is
+# empty.
+ranged() {
+    sed "$2" "$work"/ranged.c >"$work"/ranged-one.c
+    if [ -n "$2" ] && cmp -s "$work"/ranged.c "$work"/ranged-one.c; then
+        echo "    a door handed $1: the C written calls it another way" >>"$said"
+        wrong=$((wrong + 1))
+        return
+    fi
+    if ! $cc -O1 $ranged_flags -Iinclude -o "$work"/ranged-one \
+            "$work"/ranged-one.c $ranged_lib -lm 2>"$work"/why; then
+        {
+            echo "    a door handed $1 will not build:"
+            sed 's/^/        /' "$work"/why | head -5
+        } >>"$said"
+        wrong=$((wrong + 1))
+        return
+    fi
+    KEST_LIB=lib/ "$work"/ranged-one "$work"/ranged.kest >/dev/null \
+        2>"$work"/ranged-one.err </dev/null
+    ended=$?
+    if [ "$ended" -ne "$3" ] ||
+            { [ -n "$4" ] && ! grep -qF "$4" "$work"/ranged-one.err; } ||
+            { [ -z "$4" ] && [ -s "$work"/ranged-one.err ]; }; then
+        echo "    a door handed $1 ended $ended and said \`$(head -2 \
+"$work"/ranged-one.err | tr '\n' ' ')\`" >>"$said"
+        wrong=$((wrong + 1))
+        return
+    fi
+    ranged_count=$((ranged_count + 1))
+}
+if ! $build_dir/kest emit --c "$work"/ranged.kest >"$work"/ranged.c \
+        2>"$work"/why; then
+    {
+        echo "    a program asking text and a store will not be written as C:"
+        sed 's/^/        /' "$work"/why | head -5
+    } >>"$said"
+    wrong=$((wrong + 1))
+else
+    ranged_count=0
+    ranged "what the program asks" "" 0 ""
+    ranged "room for 4294967297" \
+        's/kest_store_new(rt, \([^,]*\), [^,]*,/kest_store_new(rt, \1, INT64_C(4294967297),/' \
+        1 "a store cannot have room for 4294967297"
+    ranged "a count of INT64_MAX to cut" \
+        '/kest_text_cut(rt,/{n;s/^ *[^,]*,/INT64_MAX,/;}' \
+        1 "9223372036854775807 bytes from 1 is outside text of 5 bytes"
+    ranged "a needle of INT64_MAX bytes to match" \
+        '/kest_text_matches(rt,/{n;s/, [^,]*,/, INT64_MAX,/;}' 3 ""
+    ranged "a needle of -1 bytes to find" \
+        '/kest_text_find(rt,/{n;s/^ *[^,]*,/-1,/;}' 4 ""
+    if [ "$ranged_count" -eq 5 ]; then
+        ranged_said="4 numbers wider than text or a store refused in C or \
+answered as nothing there"
+    fi
+fi
 # And a body that can stop, holding a call of the sine, reached from a frame
 # at exactly the depth calls may nest to. The machine answers the sine in one
 # instruction and C calls it, so a body like this one is not carried: carried,
@@ -3476,7 +3576,7 @@ own run both ways for the same answer and the same words, $walked of those \
 again walking the heap before every allocation with $not_walked left out for \
 growing worlds, $sanitised again under the sanitisers, $fused_said, \
 $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
-$storeref_said, \
+$storeref_said, $ranged_said, \
 $runsof_said, $broken_said, $overflow_said, $edges_said, $fuzzed_said, \
 $deepest_said, $reserved_said, \
 $wants_a_host that ask the host for what a file this wrote does not provide, \
