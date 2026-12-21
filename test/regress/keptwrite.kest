@@ -1,0 +1,28 @@
+// The verifier took a write of a local into an element for a read of the
+// element into the local, so a value written into an array of a block of
+// working memory was from there on one the block had made, and keeping it past
+// the block was refused.
+
+module test.regress.keptwrite
+
+fn swapped(kept: [[i32]], row: [i32], at: i32) -> i32 {
+    let sum = 0
+    scratch {
+        let rows: [[i32]] = array()
+        push(rows, array(2, 9))
+        rows[at] = row
+        sum = rows[at][1] + len(rows)
+    }
+    push(kept, row)
+    return sum
+}
+
+fn main() -> i32 {
+    let kept: [[i32]] = array()
+    let row = array(2, 4)
+    if swapped(kept, row, 0) != 5 {
+        return 1
+    }
+    row[1] = 6
+    return if kept[0][1] == 6 -> 0 else -> 2
+}
