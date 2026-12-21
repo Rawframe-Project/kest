@@ -64,7 +64,9 @@ fn said(e: E) -> text {
 }
 
 fn main() -> i32 {
-    if said(E.A("first")) != "first" || said(E.Y(2)) != "y" || said(E.X) != "x" {
+    if said(E.A("first")) != "first" ||
+            said(E.Y(2)) != "y" ||
+            said(E.X) != "x" {
         return 1
     }
     return if said(E.C22) == "C22" -> 0 else -> 2
