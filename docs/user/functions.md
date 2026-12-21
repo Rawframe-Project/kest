@@ -241,10 +241,8 @@ fn shout(n: i32) -> i32 no.alloc {
 }
 
 fn fire(h: Hook<fn(i32) -> i32 no.alloc>, n: i32) -> i32 {
-    if let f = h.on {
-        return f(n)
-    }
-    return n
+    let f = if let on = h.on -> on else -> shout
+    return f(n)
 }
 
 fn main() -> i32 {
