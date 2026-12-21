@@ -3085,15 +3085,13 @@ else
 answered as nothing there"
     fi
 fi
-# And a body that can stop, holding a call of the sine, reached from a frame
-# at exactly the depth calls may nest to. The machine answers the sine in one
-# instruction and C calls it, so a body like this one is not carried: carried,
-# C gave it a frame that is not counted, and the sine's own frame then went
-# past the last there is. It is built against the sanitised library where
-# there is one, whose arena keeps a poisoned gap after the frames. C stops
-# where the machine does, with its words and at its place; the note under
-# them, which says how the frames were sized, is worked out from each
-# engine's own bodies and is not asked here.
+# And a sine taken at the deepest frame there is, by the function standing there
+# and by one written into it that can stop. The machine answers the sine in one
+# instruction with no frame, and C writes the sine where it is taken, so both
+# answer at that frame and both refuse the call one past it. It is built against
+# the sanitised library where there is one, whose arena keeps a poisoned gap
+# after the frames. The note under a refusal, which says how the frames were
+# sized, is worked out from each engine's own bodies and is not asked here.
 deepest_said="no body holding a sine was run from the deepest frame in C"
 deepest_depth=$(sed -n 's/^#define KEST_CALL_DEPTH \([0-9]*\).*/\1/p' \
                     include/kest.h)
@@ -3103,7 +3101,12 @@ if [ -n "$sanitisers" ] && [ -f $build_dir/libkest-checked.a ]; then
     deepest_lib=$build_dir/libkest-checked.a
     deepest_flags=$sanitisers
 fi
-cat >"$work"/deepest.kest <<PROGRAM
+deepest_same=0
+for deepest_case in "1 wave(x, n)" "2 wave(x, n)" "1 math.sin(x) + 1.0" \
+        "2 math.sin(x) + 1.0"; do
+    deepest_short=${deepest_case%% *}
+    deepest_last=${deepest_case#* }
+    cat >"$work"/deepest.kest <<PROGRAM
 module deepest
 
 import std.math
@@ -3114,44 +3117,62 @@ fn wave(x: f64, n: i32) -> f64 {
 
 fn down(n: i32, x: f64) -> f64 {
     if n == 0 {
-        return wave(x, n)
+        return $deepest_last
     }
     return down(n - 1, x)
 }
 
 fn main() -> i32 {
-    if down($((deepest_depth - 2)), 0.5) > 0.0 {
+    if down($((deepest_depth - deepest_short)), 0.5) > wave(0.5, -1) {
         return 0
     }
     return 1
 }
 PROGRAM
-# shellcheck disable=SC2086 # the sanitisers are several flags
-if ! $build_dir/kest emit --c "$work"/deepest.kest \
-        >"$work"/deepest.c 2>"$work"/why ||
-        ! $cc -O1 $deepest_flags -Iinclude -o "$work"/deepest \
-            "$work"/deepest.c "$deepest_lib" -lm 2>>"$work"/why; then
-    {
-        echo "    a body holding a sine will not build against the C this \
+    # shellcheck disable=SC2086 # the sanitisers are several flags
+    if ! $build_dir/kest emit --c "$work"/deepest.kest \
+            >"$work"/deepest.c 2>"$work"/why ||
+            ! $cc -O1 $deepest_flags -Iinclude -o "$work"/deepest \
+                "$work"/deepest.c "$deepest_lib" -lm 2>>"$work"/why; then
+        {
+            echo "    a body holding a sine will not build against the C this \
 wrote:"
-        sed 's/^/        /' "$work"/why | head -5
-    } >>"$said"
-    wrong=$((wrong + 1))
-else
+            sed 's/^/        /' "$work"/why | head -5
+        } >>"$said"
+        wrong=$((wrong + 1))
+        continue
+    fi
     deepest_compiled=$(KEST_LIB=lib/ "$work"/deepest "$work"/deepest.kest \
-                           2>&1 >/dev/null </dev/null | head -2)
+                           2>&1 </dev/null
+                       echo "ended $?")
     deepest_machine=$(KEST_LIB=lib/ $build_dir/kest run "$work"/deepest.kest \
-                          2>&1 >/dev/null </dev/null | head -2)
+                          2>&1 </dev/null
+                      echo "ended $?")
+    deepest_compiled=$(printf '%s\n' "$deepest_compiled" | grep -v ' = \|^ *|')
+    deepest_machine=$(printf '%s\n' "$deepest_machine" | grep -v ' = \|^ *|')
+    case "$deepest_short $deepest_machine" in
+    "1 "*"K0602"* | "2 ended 0") ;;
+    *)
+        echo "    \`$deepest_last\` $deepest_short frames short of the deepest \
+said \`$(printf '%s' "$deepest_machine" | head -2 | tr '\n' ' ')\` on the \
+machine" >>"$said"
+        wrong=$((wrong + 1))
+        continue
+        ;;
+    esac
     if [ "$deepest_compiled" = "$deepest_machine" ]; then
-        deepest_said="a body holding a sine run from the deepest frame, said \
-in C as the machine says it"
+        deepest_same=$((deepest_same + 1))
     else
-        echo "    a body holding a sine, run from the deepest frame, said \
-otherwise in C than the machine says it:" >>"$said"
-        printf '%s\n' "$deepest_compiled" | head -4 | sed 's/^/        /' \
+        echo "    \`$deepest_last\` $deepest_short frames short of the deepest \
+said otherwise in C than on the machine:" >>"$said"
+        printf '%s\n' "$deepest_compiled" | head -6 | sed 's/^/        /' \
             >>"$said"
         wrong=$((wrong + 1))
     fi
+done
+if [ "$deepest_same" -eq 4 ]; then
+    deepest_said="a sine answered at the deepest frame and refused past it, in \
+C as on the machine"
 fi
 
 # And a body that cannot stop, called from the deepest frame there is and from

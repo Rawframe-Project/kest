@@ -1074,13 +1074,6 @@ static bool among(const uint8_t *ops, size_t count, uint8_t op) {
     return false;
 }
 
-// Which of those answer here a call that C still makes, because C writes a
-// body from the call as it was written: `answered_here` writes each for a
-// call of the sine or the cosine. A carried body that can stop is given a
-// frame in C that is not counted against how deep calls may nest, on the
-// grounds that it calls nothing; one holding these calls something there.
-static const uint8_t CALLS_IN_C[] = {KEST_OP_SIN_F, KEST_OP_COS_F};
-
 // The operands of one of those, or NULL for an instruction a body carrying it
 // could not be moved with.
 static const Operand *carried_operands(const Lower *lower, uint8_t op) {
@@ -1097,25 +1090,12 @@ static const Operand *carried_operands(const Lower *lower, uint8_t op) {
 // or so rather than thirty.
 #define MOST_CARRIED 256
 
-// Whether the function at `index` may be carried to a call of it from the
-// body being written: written already, by the same file, small, and made of
-// nothing but what `CARRIED` names.
-static uint16_t operand_at(const uint8_t *code, uint32_t at);
-
-// The instruction that answers a call of the function at `index` where the
-// machine has one -- the sine and the cosine, which `std.math` hands to
-// `std.fdlibm` -- and nought where it does not. A call of either was a call,
-// a call inside it and a hundred instructions of the library's walked a step
-// at a time; the machine answers the same bits in one. Off with the other
-// fusions, and for a build that is going to be profiled, which counts calls
-// as they were written. Every instruction this writes is in `CALLS_IN_C`,
-// because C makes the call it answers.
-static uint8_t answered_here(const Lower *lower, uint16_t index) {
-    if (!fusing() || lower->module->carrying_off ||
-        index >= lower->module->count) {
+uint8_t kest_lower_answers(const KestModule *module, uint32_t index) {
+    if (!fusing() || module == NULL || module->carrying_off ||
+        index >= module->count) {
         return 0;
     }
-    const char *name = lower->module->functions[index]->name;
+    const char *name = module->functions[index]->name;
     if (strcmp(name, "std.fdlibm.sin#f64") == 0 ||
         strcmp(name, "std.math.sin#f64") == 0) {
         return KEST_OP_SIN_F;
@@ -1126,6 +1106,11 @@ static uint8_t answered_here(const Lower *lower, uint16_t index) {
     }
     return 0;
 }
+
+// Whether the function at `index` may be carried to a call of it from the
+// body being written: written already, by the same file, small, and made of
+// nothing but what `CARRIED` names.
+static uint16_t operand_at(const uint8_t *code, uint32_t at);
 
 static bool may_carry(const Lower *lower, uint16_t index) {
     if (!fusing() || lower->module->carrying_off || index >= lower->next - 1 ||
@@ -1159,16 +1144,11 @@ static bool may_carry(const Lower *lower, uint16_t index) {
             UINT16_MAX) {
         return false;
     }
-    bool can_stop = false;
-    bool calls_there = false;
     for (uint32_t at = 0; at < callee->code_count;) {
         const Operand *operands = carried_operands(lower, callee->code[at]);
         if (operands == NULL) {
             return false;
         }
-        can_stop = can_stop || among(STOPS, sizeof STOPS, callee->code[at]);
-        calls_there = calls_there ||
-                      among(CALLS_IN_C, sizeof CALLS_IN_C, callee->code[at]);
         // And the row held to the instruction's own width, so that a row
         // written wrong is a body called as it always was rather than one
         // carried a byte out: `f2i` was written with no operand the first
@@ -1181,12 +1161,6 @@ static bool may_carry(const Lower *lower, uint16_t index) {
             return false;
         }
         at += said;
-    }
-    // Nor one that can stop and calls something in C: its frame there, which
-    // nothing counts, would be one more under that call than the count
-    // allows for, and the call's own frame would land past the last there is.
-    if (can_stop && calls_there) {
-        return false;
     }
     // And every jump in it landing where an instruction starts. A carried
     // body is laid out again before it is written, and where a jump
@@ -2194,8 +2168,8 @@ static void lower_op(Lower *lower, uint32_t index, const KestIrOp *op) {
         return;
 
     case KEST_IR_CALL:
-        if (answered_here(lower, op->imm[0]) != 0) {
-            emit(lower, answered_here(lower, op->imm[0]), span);
+        if (kest_lower_answers(lower->module, op->imm[0]) != 0) {
+            emit(lower, kest_lower_answers(lower->module, op->imm[0]), span);
             return;
         }
         if (may_carry(lower, op->imm[0])) {

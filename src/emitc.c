@@ -1,4 +1,5 @@
 #include "emitc.h"
+#include "lower.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -79,6 +80,9 @@ struct KestEmitC {
     //: a third copy here would be a third answer the day one of
     // them moves, so the file calls the library's.
     bool wants_library;
+    // And whether a body takes a sine or a cosine, which the file writes out.
+    bool wants_sine;
+    bool wants_cosine;
     bool out_of_memory;
 };
 
@@ -499,9 +503,10 @@ static bool reaches_no_heap(const KestEmitC *c, const KestIrBody *body) {
 // read at the top of it. Asked before anything is written, because the
 // reading goes in the preamble and what is in the body is not known until
 // after.
-static bool calls_anything(const KestIrBody *body) {
+static bool calls_anything(const KestEmitC *c, const KestIrBody *body) {
     for (uint32_t i = 0; i < body->op_count; i++) {
-        if (body->ops[i].kind == KEST_IR_CALL) {
+        if (body->ops[i].kind == KEST_IR_CALL &&
+            kest_lower_answers(c->module, body->ops[i].imm[0]) == 0) {
             return true;
         }
     }
@@ -1605,6 +1610,9 @@ static bool in_memory(const Walk *walk, const KestIrOp *op) {
     case KEST_IR_NE:
         return kest_is_a_run(op->type) ||
                (op->type != NULL && op->type->tag == KEST_T_TEXT);
+    // A call the file answers where it is written calls nothing.
+    case KEST_IR_CALL:
+        return kest_lower_answers(walk->c->module, op->imm[0]) == 0;
     default:
         return true;
     }
@@ -2875,6 +2883,22 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
                          "read");
             break;
         }
+        // The sine and the cosine, which the machine answers in one
+        // instruction and gives no frame, answered here by the same lines.
+        uint8_t answers = kest_lower_answers(c->module, which);
+        if (answers != 0) {
+            if (reads != 1 || leaves != 1) {
+                cannot(walk, "a sine of something other than one number");
+                break;
+            }
+            bool sine = answers == KEST_OP_SIN_F;
+            c->wants_sine = c->wants_sine || sine;
+            c->wants_cosine = c->wants_cosine || !sine;
+            at_stack(walk, first, base);
+            say(c, out, "    %s.real = kest_%s(%s.real);\n", first,
+                sine ? "sine" : "cosine", first);
+            break;
+        }
         if (walk->into->call_count == walk->into->call_room) {
             uint32_t room =
                 walk->into->call_room == 0 ? 8 : walk->into->call_room * 2;
@@ -3372,8 +3396,8 @@ static void write_sure(Walk *walk, uint32_t head) {
             !sure_asked(walk, head, i, true)) {
             Guard name;
             guard_name(name, place);
-            say(walk->c, out, "%s%s", asked++ == 0 ? "    if (" : " &&\n        ",
-                name);
+            say(walk->c, out, "%s%s",
+                asked++ == 0 ? "    if (" : " &&\n        ", name);
         }
         if (still_here(walk, place) && !sure_asked(walk, head, i, false)) {
             say(walk->c, out, "%sgap_%u_%u == %uu",
@@ -3577,7 +3601,7 @@ bool kest_emitc_body(void *writing, const KestIrBody *body) {
                 say(c, &into->wrote, "    KV s[%u];\n", walk.deepest);
             }
         }
-        if (calls_anything(body)) {
+        if (calls_anything(c, body)) {
             // Where the machine keeps what is standing, read once. Every
             // call below writes its own ledger entry rather than asking a
             // door to: three comparisons and four stores, which a call is a
@@ -4028,6 +4052,15 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
             "int64_t kest_real_to_int(uint16_t scalar, double value);\n"
             "double kest_left_over(double left, double right);\n\n");
     }
+    if (c->wants_sine || c->wants_cosine) {
+        say(c, &file,
+            "// The library's sine and cosine, as the machine works them out,\n"
+            "// written here so the host's compiler sees into them.\n"
+            "%s%s%s\n",
+            KEST_SINE_PARTS(KEST_AS_TEXT),
+            c->wants_sine ? KEST_SINE_CODE(KEST_AS_TEXT) : "",
+            c->wants_cosine ? KEST_COSINE_CODE(KEST_AS_TEXT) : "");
+    }
 
     uint32_t written = 0;
     for (uint32_t i = 0; i < c->count; i++) {
@@ -4116,7 +4149,8 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
     // And whether each can stop, which is whether a call of it is written
     // down where a refusal reads it.
     for (uint32_t i = 0; i < c->count; i++) {
-        say(c, &file, "#define KS_%u %u\n", i, can_stop(&c->bodies[i]) ? 1u : 0u);
+        say(c, &file, "#define KS_%u %u\n", i,
+            can_stop(&c->bodies[i]) ? 1u : 0u);
     }
     say(c, &file, "\n");
     // And what a call hands over as values, out of every argument it has:
