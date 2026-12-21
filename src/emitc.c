@@ -188,6 +188,13 @@ typedef struct {
     // a loop, and so a place a host that has asked the program to stop is
     // asked about.
     uint32_t at;
+    // While the second copy of a walk is written, where it begins and the
+    // operation it goes round from: the copy run where every question its
+    // elements ask was answered yes on the way in, so it asks none of them.
+    // See `write_sure`.
+    bool sure;
+    uint32_t sure_from;
+    uint32_t sure_to;
 } Walk;
 
 // Where a slot of a body on the machine's stack is kept; see `at_frame`
@@ -1227,13 +1234,28 @@ static bool write_elem(Walk *walk, const KestIrOp *op, const KestIrPlace *place,
     if (still_here(walk, place)) {
         snprintf(base, sizeof base, "at_%u_%u", (unsigned)place->guard_held,
                  (unsigned)place->guard_from);
-        snprintf(gap, sizeof gap, "gap_%u_%u", (unsigned)place->guard_held,
-                 (unsigned)place->guard_from);
+        if (walk->sure) {
+            snprintf(gap, sizeof gap, "%uu", (unsigned)layout->size);
+        } else {
+            snprintf(gap, sizeof gap, "gap_%u_%u", (unsigned)place->guard_held,
+                     (unsigned)place->guard_from);
+        }
     } else {
         snprintf(base, sizeof base, "run->bytes");
         snprintf(gap, sizeof gap, "run->stride");
     }
-    if (place->guarded && !place->in_bounds) {
+    if (walk->sure && (place->guarded || place->in_bounds)) {
+        say(c, out, "    {\n");
+        if (!still_here(walk, place)) {
+            say(c, out,
+                "        const KestRun *run = (const KestRun *)%s.object;\n",
+                held);
+        }
+        say(c, out,
+            "        unsigned char *at = %s +\n"
+            "            (size_t)%s.integer * %s + %u;\n",
+            base, index, gap, (unsigned)place->offset);
+    } else if (place->guarded && !place->in_bounds) {
         Guard name;
         guard_name(name, place);
         say(c, out,
@@ -1359,7 +1381,10 @@ static void write_branch(Walk *walk, uint32_t target, uint32_t leaving,
             "    }\n    ",
             KEST_TURNS_ASKED, where);
     }
-    say(walk->c, &walk->into->wrote, "goto L%u;\n", target);
+    say(walk->c, &walk->into->wrote, "goto L%u%s;\n", target,
+        walk->sure && target >= walk->sure_from && target <= walk->sure_to
+            ? "s"
+            : "");
 }
 
 // Whether a body goes round anything, which is whether it counts its turns.
@@ -3252,6 +3277,184 @@ void kest_emitc_drop(KestEmitC *c) {
     c->scratch = NULL;
 }
 
+// The most operations a walk has for a second copy of it to be written.
+#define SURE_OPS 256u
+
+// Where the walk beginning at `head` goes round from, when a second copy of it
+// is worth writing: a walk with no other inside it, entered only at its head,
+// and short enough. Nought for any other, since an operation goes round to
+// one before it.
+static uint32_t sure_until(const Walk *walk, uint32_t head) {
+    const KestIrBody *body = walk->body;
+    uint32_t last = 0;
+    for (uint32_t i = head; i < body->op_count; i++) {
+        if (walk->known[i] && body->ops[i].kind == KEST_IR_NEXT &&
+            body->ops[i].target == head) {
+            last = i;
+        }
+    }
+    if (last == 0 || last - head > SURE_OPS || last + 1 >= body->op_count ||
+        !walk->landed[last + 1]) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < body->op_count; i++) {
+        const KestIrOp *op = &body->ops[i];
+        bool branches = op->kind == KEST_IR_GO || op->kind == KEST_IR_ASK ||
+                        op->kind == KEST_IR_NEXT ||
+                        op->kind == KEST_IR_SEEK_FROM ||
+                        op->kind == KEST_IR_SEEK_NEXT;
+        if (!walk->known[i] || !branches) {
+            continue;
+        }
+        bool inside = i >= head && i <= last;
+        if (inside ? op->target > head && op->target <= i
+                   : op->target >= head && op->target <= last) {
+            return 0;
+        }
+    }
+    return last;
+}
+
+static void write_ops(Walk *walk, uint32_t from, uint32_t to);
+
+// Whether an operation of the walk before this one asks what this one's place
+// asks: the same guard, or the same array's stride.
+static bool sure_asked(const Walk *walk, uint32_t head, uint32_t at,
+                       bool guard) {
+    const KestIrBody *body = walk->body;
+    const KestIrPlace *place = &body->places[body->ops[at].place];
+    for (uint32_t i = head; i < at; i++) {
+        const KestIrOp *op = &body->ops[i];
+        if (!walk->known[i] || op->place == KEST_IR_NO_PLACE ||
+            op->place >= body->place_count) {
+            continue;
+        }
+        const KestIrPlace *other = &body->places[op->place];
+        if (guard ? other->guarded && !other->in_bounds &&
+                        same_guard(other, place)
+                  : still_here(walk, other) &&
+                        other->guard_held == place->guard_held &&
+                        other->guard_from == place->guard_from &&
+                        other->layout == place->layout) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A walk written a second time, for the turns it takes when every question
+// its elements ask was answered yes on the way in: that each index it reads
+// or writes is inside its array, and that a still array's elements are as far
+// apart as this program lays them out, which a lend's need not be. Asked
+// together where the walk begins, they are asked of no element, and the
+// host's compiler sees a loop of loads and stores at a stride it knows rather
+// than one with a test and a call beside each. Where any is no, the walk below
+// asks each element as it reads it, and stops where the machine does.
+static void write_sure(Walk *walk, uint32_t head) {
+    const KestIrBody *body = walk->body;
+    uint32_t last = sure_until(walk, head);
+    if (last == 0 || walk->c->module == NULL) {
+        return;
+    }
+    Text *out = &walk->into->wrote;
+    uint32_t asked = 0;
+    for (uint32_t i = head; i <= last; i++) {
+        const KestIrOp *op = &body->ops[i];
+        if (!walk->known[i] || op->place == KEST_IR_NO_PLACE ||
+            op->place >= body->place_count) {
+            continue;
+        }
+        const KestIrPlace *place = &body->places[op->place];
+        if (place->layout >= walk->c->module->layout_count) {
+            continue;
+        }
+        if (place->guarded && !place->in_bounds &&
+            !sure_asked(walk, head, i, true)) {
+            Guard name;
+            guard_name(name, place);
+            say(walk->c, out, "%s%s", asked++ == 0 ? "    if (" : " &&\n        ",
+                name);
+        }
+        if (still_here(walk, place) && !sure_asked(walk, head, i, false)) {
+            say(walk->c, out, "%sgap_%u_%u == %uu",
+                asked++ == 0 ? "    if (" : " &&\n        ",
+                (unsigned)place->guard_held, (unsigned)place->guard_from,
+                (unsigned)walk->c->module->layouts[place->layout].size);
+        }
+    }
+    if (asked == 0) {
+        return;
+    }
+    say(walk->c, out, ") {\n");
+    walk->sure = true;
+    walk->sure_from = head;
+    walk->sure_to = last;
+    write_ops(walk, head, last + 1);
+    walk->sure = false;
+    say(walk->c, out, "    goto L%u;\n    }\n", last + 1);
+}
+
+// The operations from one to another, each as the C it does, with what one
+// leaves on the machine's stack kept for the next.
+static void write_ops(Walk *walk, uint32_t from, uint32_t to) {
+    KestEmitC *c = walk->c;
+    const KestIrBody *body = walk->body;
+    Body *into = walk->into;
+    for (uint32_t i = from; i < to && walk->why == NULL; i++) {
+        if (!walk->known[i]) {
+            continue;
+        }
+        if (walk->landed[i]) {
+            if (!walk->sure) {
+                ask_guards(walk, i);
+                write_sure(walk, i);
+            }
+            say(c, &into->wrote, "L%u%s:;\n", i, walk->sure ? "s" : "");
+        }
+        walk->stack = walk->depth[i];
+        walk->in_memory = in_memory(walk, &body->ops[i]);
+        // What an operation reads away and leaves, which is which of the
+        // operands it writes: those from where its reads begin.
+        uint32_t reads = 0;
+        uint32_t leaves = 0;
+        moves(body, &body->ops[i], &reads, &leaves);
+        uint32_t first = walk->stack >= reads ? walk->stack - reads : 0;
+        // Where two ways of arriving meet, what the machine's stack
+        // holds is what one of them left, so nothing is taken as written.
+        if (walk->clean != NULL && walk->landed[i]) {
+            memset(walk->clean, 0, sizeof(bool) * (walk->deepest + 1));
+        }
+        for (uint32_t k = 0; walk->in_memory && k < walk->stack; k++) {
+            if (!walk->clean[k]) {
+                say(c, &into->wrote, "    sf[%u] = s[%u];\n", k, k);
+                walk->clean[k] = true;
+            }
+        }
+        walk->at = i;
+        write_op(walk, i, &body->ops[i]);
+        for (uint32_t k = first;
+             walk->clean != NULL && k < walk->stack && k <= walk->deepest;
+             k++) {
+            if (walk->in_memory) {
+                say(c, &into->wrote, "    s[%u] = sf[%u];\n", k, k);
+            }
+            walk->clean[k] = walk->in_memory;
+        }
+        walk->in_memory = false;
+        // And the same where an operation falls into the next with less
+        // than the next is written for, which is the other end of what
+        // `arrives` allows.
+        if (i + 1 < body->op_count && walk->known[i + 1] &&
+            walk->depth[i + 1] > walk->stack) {
+            say(c, &into->wrote,
+                "    return kest_native_stopped(rt, %u, \"K0655\",\n"
+                "        \"no way to this operation left a value for "
+                "it\");\n",
+                body->ops[i].span.offset);
+        }
+    }
+}
+
 bool kest_emitc_body(void *writing, const KestIrBody *body) {
     KestEmitC *c = writing;
     if (c->count == c->room) {
@@ -3428,56 +3631,7 @@ bool kest_emitc_body(void *writing, const KestIrBody *body) {
         if (walk.on_the_stack) {
             say(c, &into->wrote, "    (void)sf;\n");
         }
-        for (uint32_t i = 0; i < body->op_count && walk.why == NULL; i++) {
-            if (!walk.known[i]) {
-                continue;
-            }
-            if (walk.landed[i]) {
-                ask_guards(&walk, i);
-                say(c, &into->wrote, "L%u:;\n", i);
-            }
-            walk.stack = walk.depth[i];
-            walk.in_memory = in_memory(&walk, &body->ops[i]);
-            // What an operation reads away and leaves, which is which of the
-            // operands it writes: those from where its reads begin.
-            uint32_t reads = 0;
-            uint32_t leaves = 0;
-            moves(body, &body->ops[i], &reads, &leaves);
-            uint32_t from = walk.stack >= reads ? walk.stack - reads : 0;
-            // Where two ways of arriving meet, what the machine's stack
-            // holds is what one of them left, so nothing is taken as written.
-            if (walk.clean != NULL && walk.landed[i]) {
-                memset(walk.clean, 0, sizeof(bool) * (walk.deepest + 1));
-            }
-            for (uint32_t k = 0; walk.in_memory && k < walk.stack; k++) {
-                if (!walk.clean[k]) {
-                    say(c, &into->wrote, "    sf[%u] = s[%u];\n", k, k);
-                    walk.clean[k] = true;
-                }
-            }
-            walk.at = i;
-            write_op(&walk, i, &body->ops[i]);
-            for (uint32_t k = from;
-                 walk.clean != NULL && k < walk.stack && k <= walk.deepest;
-                 k++) {
-                if (walk.in_memory) {
-                    say(c, &into->wrote, "    s[%u] = sf[%u];\n", k, k);
-                }
-                walk.clean[k] = walk.in_memory;
-            }
-            walk.in_memory = false;
-            // And the same where an operation falls into the next with less
-            // than the next is written for, which is the other end of what
-            // `arrives` allows.
-            if (i + 1 < body->op_count && walk.known[i + 1] &&
-                walk.depth[i + 1] > walk.stack) {
-                say(c, &into->wrote,
-                    "    return kest_native_stopped(rt, %u, \"K0655\",\n"
-                    "        \"no way to this operation left a value for "
-                    "it\");\n",
-                    body->ops[i].span.offset);
-            }
-        }
+        write_ops(&walk, 0, body->op_count);
         // A body whose last written operation goes back to an earlier one --
         // a loop that never ends, which is a program, with the `return` after
         // it never reached and so never written -- runs off the end of
