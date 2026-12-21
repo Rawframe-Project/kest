@@ -3223,7 +3223,7 @@ this wrote:"
         wrong=$((wrong + 1))
         continue
     fi
-    if ! grep -q '^#define KS_[0-9]* 0$' "$work"/leafless.c; then
+    if ! grep -q "^#define KS_[0-9]* 0\$" "$work"/leafless.c; then
         echo "    a body of shifts and masks was written as one that can \
 stop, so no call without a frame was run" >>"$said"
         wrong=$((wrong + 1))

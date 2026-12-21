@@ -2895,8 +2895,8 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             c->wants_sine = c->wants_sine || sine;
             c->wants_cosine = c->wants_cosine || !sine;
             at_stack(walk, first, base);
-            say(c, out, "    %s.real = kest_%s(%s.real);\n", first,
-                sine ? "sine" : "cosine", first);
+            say(c, out, "    %s.real = %s(%s.real);\n", first,
+                sine ? "sine_of" : "cosine_of", first);
             break;
         }
         if (walk->into->call_count == walk->into->call_room) {

@@ -1339,31 +1339,29 @@ typedef struct {
 // see into, and a turn taking the sine and the cosine of one angle worked the
 // angle out twice. Each part is handed to `F` on its own.
 #define KEST_SINE_PARTS(F)                                                     \
-    F(static inline uint64_t kest_bits_of(double value) {                      \
+    F(static inline uint64_t bits_of(double value) {                           \
         uint64_t bits;                                                         \
         memcpy(&bits, &value, sizeof bits);                                    \
         return bits;                                                           \
     })                                                                         \
-    F(static inline double kest_of_bits(uint64_t bits) {                       \
+    F(static inline double from_bits(uint64_t bits) {                          \
         double value;                                                          \
         memcpy(&value, &bits, sizeof value);                                   \
         return value;                                                          \
     })                                                                         \
-    F(static inline uint32_t kest_high_word(double value) {                    \
-        return (uint32_t)(kest_bits_of(value) >> 32);                          \
+    F(static inline uint32_t high_word(double value) {                         \
+        return (uint32_t)(bits_of(value) >> 32);                               \
     })                                                                         \
-    F(static inline double kest_negated(double value) {                        \
-        return kest_of_bits(kest_bits_of(value) ^                              \
-                            UINT64_C(0x8000000000000000));                     \
+    F(static inline double negated(double value) {                             \
+        return from_bits(bits_of(value) ^ UINT64_C(0x8000000000000000));       \
     })                                                                         \
-    F(static inline double kest_sine_kernel(double x, double y,                \
-                                            bool with_tail) {                  \
-        double s1 = kest_of_bits(UINT64_C(0xBFC5555555555549));                \
-        double s2 = kest_of_bits(UINT64_C(0x3F8111111110F8A6));                \
-        double s3 = kest_of_bits(UINT64_C(0xBF2A01A019C161D5));                \
-        double s4 = kest_of_bits(UINT64_C(0x3EC71DE357B1FE7D));                \
-        double s5 = kest_of_bits(UINT64_C(0xBE5AE5E68A2B9CEB));                \
-        double s6 = kest_of_bits(UINT64_C(0x3DE5D93A5ACFD57C));                \
+    F(static inline double sine_kernel(double x, double y, bool with_tail) {   \
+        double s1 = from_bits(UINT64_C(0xBFC5555555555549));                   \
+        double s2 = from_bits(UINT64_C(0x3F8111111110F8A6));                   \
+        double s3 = from_bits(UINT64_C(0xBF2A01A019C161D5));                   \
+        double s4 = from_bits(UINT64_C(0x3EC71DE357B1FE7D));                   \
+        double s5 = from_bits(UINT64_C(0xBE5AE5E68A2B9CEB));                   \
+        double s6 = from_bits(UINT64_C(0x3DE5D93A5ACFD57C));                   \
         double z = x * x;                                                      \
         double w = z * z;                                                      \
         double r = (s2 + z * (s3 + z * s4)) + (z * w) * (s5 + z * s6);         \
@@ -1373,13 +1371,13 @@ typedef struct {
         }                                                                      \
         return x - (((z * (0.5 * y - v * r)) - y) - v * s1);                   \
     })                                                                         \
-    F(static inline double kest_cosine_kernel(double x, double y) {            \
-        double c1 = kest_of_bits(UINT64_C(0x3FA555555555554C));                \
-        double c2 = kest_of_bits(UINT64_C(0xBF56C16C16C15177));                \
-        double c3 = kest_of_bits(UINT64_C(0x3EFA01A019CB1590));                \
-        double c4 = kest_of_bits(UINT64_C(0xBE927E4F809C52AD));                \
-        double c5 = kest_of_bits(UINT64_C(0x3E21EE9EBDB4B1C4));                \
-        double c6 = kest_of_bits(UINT64_C(0xBDA8FAE9BE8838D4));                \
+    F(static inline double cosine_kernel(double x, double y) {                 \
+        double c1 = from_bits(UINT64_C(0x3FA555555555554C));                   \
+        double c2 = from_bits(UINT64_C(0xBF56C16C16C15177));                   \
+        double c3 = from_bits(UINT64_C(0x3EFA01A019CB1590));                   \
+        double c4 = from_bits(UINT64_C(0xBE927E4F809C52AD));                   \
+        double c5 = from_bits(UINT64_C(0x3E21EE9EBDB4B1C4));                   \
+        double c6 = from_bits(UINT64_C(0xBDA8FAE9BE8838D4));                   \
         double z = x * x;                                                      \
         double w = z * z;                                                      \
         double r =                                                             \
@@ -1393,17 +1391,17 @@ typedef struct {
         double tail;                                                           \
         int32_t quarter;                                                       \
     } KestReduced;)                                                            \
-    F(static inline KestReduced kest_reduced(double x) {                       \
-        double to_int = kest_of_bits(UINT64_C(0x4338000000000000));            \
-        double inv_pio2 = kest_of_bits(UINT64_C(0x3FE45F306DC9C883));          \
-        double pio2_1 = kest_of_bits(UINT64_C(0x3FF921FB54400000));            \
-        double pio2_2 = kest_of_bits(UINT64_C(0x3DD0B4611A600000));            \
-        double pio2_2t = kest_of_bits(UINT64_C(0x3BA3198A2E037073));           \
-        double pio2_3 = kest_of_bits(UINT64_C(0x3BA3198A2E000000));            \
-        double pio2_3t = kest_of_bits(UINT64_C(0x397B839A252049C1));           \
+    F(static inline KestReduced reduced(double x) {                            \
+        double to_int = from_bits(UINT64_C(0x4338000000000000));               \
+        double inv_pio2 = from_bits(UINT64_C(0x3FE45F306DC9C883));             \
+        double pio2_1 = from_bits(UINT64_C(0x3FF921FB54400000));               \
+        double pio2_2 = from_bits(UINT64_C(0x3DD0B4611A600000));               \
+        double pio2_2t = from_bits(UINT64_C(0x3BA3198A2E037073));              \
+        double pio2_3 = from_bits(UINT64_C(0x3BA3198A2E000000));               \
+        double pio2_3t = from_bits(UINT64_C(0x397B839A252049C1));              \
         double turns = (x * inv_pio2 + to_int) - to_int;                       \
         int32_t quarter = 0;                                                   \
-        if (kest_of_bits(kest_bits_of(turns) & UINT64_C(0x7FFFFFFFFFFFFFFF)) < \
+        if (from_bits(bits_of(turns) & UINT64_C(0x7FFFFFFFFFFFFFFF)) <         \
             4.0e18) {                                                          \
             quarter = (int32_t)((int64_t)turns & 3);                           \
         }                                                                      \
@@ -1422,43 +1420,40 @@ typedef struct {
         return out;                                                            \
     })
 #define KEST_SINE_CODE(F)                                                      \
-    F(static inline double kest_sine(double value) {                           \
-        uint32_t high = kest_high_word(value) & 0x7fffffffu;                   \
+    F(static inline double sine_of(double value) {                             \
+        uint32_t high = high_word(value) & 0x7fffffffu;                        \
         if (high <= 0x3fe921fbu) {                                             \
             if (high < 0x3e500000u) {                                          \
                 return value;                                                  \
             }                                                                  \
-            return kest_sine_kernel(value, 0.0, false);                        \
+            return sine_kernel(value, 0.0, false);                             \
         }                                                                      \
         if (high >= 0x7ff00000u) {                                             \
             return value - value;                                              \
         }                                                                      \
-        KestReduced r = kest_reduced(value);                                   \
-        return r.quarter == 0   ? kest_sine_kernel(r.head, r.tail, true)       \
-               : r.quarter == 1 ? kest_cosine_kernel(r.head, r.tail)           \
-               : r.quarter == 2                                                \
-                   ? kest_negated(kest_sine_kernel(r.head, r.tail, true))      \
-                   : kest_negated(kest_cosine_kernel(r.head, r.tail));         \
+        KestReduced r = reduced(value);                                        \
+        return r.quarter == 0   ? sine_kernel(r.head, r.tail, true)            \
+               : r.quarter == 1 ? cosine_kernel(r.head, r.tail)                \
+               : r.quarter == 2 ? negated(sine_kernel(r.head, r.tail, true))   \
+                                : negated(cosine_kernel(r.head, r.tail));      \
     })
 #define KEST_COSINE_CODE(F)                                                    \
-    F(static inline double kest_cosine(double value) {                         \
-        uint32_t high = kest_high_word(value) & 0x7fffffffu;                   \
+    F(static inline double cosine_of(double value) {                           \
+        uint32_t high = high_word(value) & 0x7fffffffu;                        \
         if (high <= 0x3fe921fbu) {                                             \
             if (high < 0x3e46a09eu) {                                          \
                 return 1.0;                                                    \
             }                                                                  \
-            return kest_cosine_kernel(value, 0.0);                             \
+            return cosine_kernel(value, 0.0);                                  \
         }                                                                      \
         if (high >= 0x7ff00000u) {                                             \
             return value - value;                                              \
         }                                                                      \
-        KestReduced r = kest_reduced(value);                                   \
-        return r.quarter == 0 ? kest_cosine_kernel(r.head, r.tail)             \
-               : r.quarter == 1                                                \
-                   ? kest_negated(kest_sine_kernel(r.head, r.tail, true))      \
-               : r.quarter == 2                                                \
-                   ? kest_negated(kest_cosine_kernel(r.head, r.tail))          \
-                   : kest_sine_kernel(r.head, r.tail, true);                   \
+        KestReduced r = reduced(value);                                        \
+        return r.quarter == 0   ? cosine_kernel(r.head, r.tail)                \
+               : r.quarter == 1 ? negated(sine_kernel(r.head, r.tail, true))   \
+               : r.quarter == 2 ? negated(cosine_kernel(r.head, r.tail))       \
+                                : sine_kernel(r.head, r.tail, true);           \
     })
 #define KEST_AS_CODE(...) __VA_ARGS__
 #define KEST_AS_TEXT(...) #__VA_ARGS__ "\n"

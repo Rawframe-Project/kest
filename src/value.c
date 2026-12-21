@@ -4271,9 +4271,9 @@ KEST_SINE_CODE(KEST_AS_CODE)
 KEST_COSINE_CODE(KEST_AS_CODE)
 
 double kest_fdlibm_sin(double value) {
-    return kest_sine(value);
+    return sine_of(value);
 }
 
 double kest_fdlibm_cos(double value) {
-    return kest_cosine(value);
+    return cosine_of(value);
 }
