@@ -1,0 +1,205 @@
+// Guards against skipping the final tag test on enums with 25 or more cases,
+// where the verifier merges case 23 and later into one bit of the tag set.
+
+module test.regress.enumlast25
+
+enum Big {
+    C0
+    C1
+    C2
+    C3
+    C4
+    C5
+    C6
+    C7
+    C8
+    C9
+    C10
+    C11
+    C12
+    C13
+    C14
+    C15
+    C16
+    C17
+    C18
+    C19
+    C20
+    C21
+    C22
+    Count(i32)
+    Bad(text)
+}
+
+enum ErrLast<T> failure {
+    ok Good(T)
+    F1
+    F2
+    F3
+    F4
+    F5
+    F6
+    F7
+    F8
+    F9
+    F10
+    F11
+    F12
+    F13
+    F14
+    F15
+    F16
+    F17
+    F18
+    F19
+    F20
+    F21
+    F22
+    Count(i32)
+    Bad(text)
+}
+
+enum ErrLateOk<T> failure {
+    F0
+    F1
+    F2
+    F3
+    F4
+    F5
+    F6
+    F7
+    F8
+    F9
+    F10
+    F11
+    F12
+    F13
+    F14
+    F15
+    F16
+    F17
+    F18
+    F19
+    F20
+    F21
+    F22
+    Bad(text)
+    ok Good(T)
+}
+
+fn label(x: Big) -> text {
+    return match x {
+        C0 -> "0"
+        C1 -> "1"
+        C2 -> "2"
+        C3 -> "3"
+        C4 -> "4"
+        C5 -> "5"
+        C6 -> "6"
+        C7 -> "7"
+        C8 -> "8"
+        C9 -> "9"
+        C10 -> "10"
+        C11 -> "11"
+        C12 -> "12"
+        C13 -> "13"
+        C14 -> "14"
+        C15 -> "15"
+        C16 -> "16"
+        C17 -> "17"
+        C18 -> "18"
+        C19 -> "19"
+        C20 -> "20"
+        C21 -> "21"
+        C22 -> "22"
+        Count(n) -> "count:{n}"
+        Bad(s) -> s
+    }
+}
+
+fn make_last(k: i32) -> ErrLast<i32> {
+    if k == 0 {
+        return ErrLast.Bad("last")
+    }
+    if k == 1 {
+        return ErrLast.Count(7)
+    }
+    return ErrLast.Good(k)
+}
+
+fn widen_last(k: i32) -> ErrLast<i64> {
+    let v = try make_last(k)
+    return ErrLast.Good(i64(v))
+}
+
+fn make_late_ok(k: i32) -> ErrLateOk<i32> {
+    if k == 0 {
+        return ErrLateOk.Bad("at23")
+    }
+    return ErrLateOk.Good(k)
+}
+
+fn widen_late_ok(k: i32) -> ErrLateOk<i64> {
+    let v = try make_late_ok(k)
+    return ErrLateOk.Good(i64(v))
+}
+
+fn main() -> i32 {
+    if label(Big.Count(5)) != "count:5" {
+        return 1
+    }
+    if label(Big.Bad("ok")) != "ok" {
+        return 2
+    }
+    match widen_last(0) {
+        Bad(s) {
+            if s != "last" {
+                return 3
+            }
+        }
+        else {
+            return 4
+        }
+    }
+    match widen_last(1) {
+        Count(n) {
+            if n != 7 {
+                return 5
+            }
+        }
+        else {
+            return 6
+        }
+    }
+    match widen_last(9) {
+        Good(v) {
+            if v != i64(9) {
+                return 7
+            }
+        }
+        else {
+            return 8
+        }
+    }
+    match widen_late_ok(0) {
+        Bad(s) {
+            if s != "at23" {
+                return 9
+            }
+        }
+        else {
+            return 10
+        }
+    }
+    match widen_late_ok(4) {
+        Good(v) {
+            if v != i64(4) {
+                return 11
+            }
+        }
+        else {
+            return 12
+        }
+    }
+    return 0
+}
