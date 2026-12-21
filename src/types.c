@@ -4965,11 +4965,23 @@ KestType *kest_substitute(KestProgram *program, KestType *type,
     return type;
 }
 
+// The type a value is held as. A declaration's type carries the symbol the
+// function was compiled under, which is which function it is, and whether it
+// `fails`; what holds one may hold any that fits, so its type has neither.
+static KestType *held_as(KestProgram *program, const KestType *given) {
+    if (given->tag != KEST_T_FN || given->symbol == NULL) {
+        return (KestType *)given;
+    }
+    return fn_of(program, given->params, given->param_count, given->result,
+                 given->no_alloc, given->no_host, given->deterministic);
+}
+
 // Works out what a type name has to stand for by putting the declared type
 // beside the one that was passed. Anything that does not mention a name is
 // checked later, against the instance, where a mismatch reports properly.
-bool kest_unify(const KestType *declared, const KestType *given,
-                const char **names, KestType **bindings, uint32_t count) {
+bool kest_unify(KestProgram *program, const KestType *declared,
+                const KestType *given, const char **names, KestType **bindings,
+                uint32_t count) {
     if (declared == NULL || given == NULL) {
         return true;
     }
@@ -4979,8 +4991,8 @@ bool kest_unify(const KestType *declared, const KestType *given,
                 continue;
             }
             if (bindings[i] == NULL) {
-                bindings[i] = (KestType *)given;
-                return true;
+                bindings[i] = held_as(program, given);
+                return bindings[i] != NULL;
             }
             return kest_type_equal(given, bindings[i]);
         }
@@ -4998,8 +5010,8 @@ bool kest_unify(const KestType *declared, const KestType *given,
         }
         for (uint32_t i = 0;
              i < declared->type_arg_count && i < given->type_arg_count; i++) {
-            if (!kest_unify(declared->type_args[i], given->type_args[i], names,
-                            bindings, count)) {
+            if (!kest_unify(program, declared->type_args[i],
+                            given->type_args[i], names, bindings, count)) {
                 return false;
             }
         }
@@ -5015,20 +5027,20 @@ bool kest_unify(const KestType *declared, const KestType *given,
     case KEST_T_OPTIONAL:
     case KEST_T_REF:
     case KEST_T_STORE:
-        return kest_unify(declared->element, given->element, names, bindings,
-                          count);
+        return kest_unify(program, declared->element, given->element, names,
+                          bindings, count);
     case KEST_T_FN: {
         if (declared->param_count != given->param_count) {
             return true;
         }
         for (uint32_t i = 0; i < declared->param_count; i++) {
-            if (!kest_unify(declared->params[i], given->params[i], names,
-                            bindings, count)) {
+            if (!kest_unify(program, declared->params[i], given->params[i],
+                            names, bindings, count)) {
                 return false;
             }
         }
-        return kest_unify(declared->result, given->result, names, bindings,
-                          count);
+        return kest_unify(program, declared->result, given->result, names,
+                          bindings, count);
     }
     // Everything left mentions no name, so there is nothing here to work out:
     // what a primitive or a declared type says about `T` is nothing, and a

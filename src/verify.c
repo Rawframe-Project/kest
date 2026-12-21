@@ -2921,7 +2921,10 @@ static const char *kinds_step(Kinds *w) {
         if ((wrong = needs_top(w, 1, NEEDS_FUNCTION)) != NULL) {
             return wrong;
         }
-        uint32_t of = LAID_OF(FROM_TOP(w, 1));
+        // Nought is whichever function is first, which the machine enters as
+        // the type named here or not at all.
+        Kind held = FROM_TOP(w, 1);
+        uint32_t of = HOLDS_OF(held) == HOLDS_ZERO ? u[2] + 1u : LAID_OF(held);
         if ((wrong = called_as_promised(w, of)) != NULL) {
             return wrong;
         }

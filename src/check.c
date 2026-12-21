@@ -2736,12 +2736,12 @@ static KestType *copy_for_shape(Checker *checker, const KestType *callee,
 
     bool agreed = true;
     for (uint32_t i = 0; i < callee->param_count; i++) {
-        agreed = kest_unify(callee->params[i], expected->params[i], names,
-                            bindings, generics) &&
+        agreed = kest_unify(checker->program, callee->params[i],
+                            expected->params[i], names, bindings, generics) &&
                  agreed;
     }
-    agreed = kest_unify(callee->result, expected->result, names, bindings,
-                        generics) &&
+    agreed = kest_unify(checker->program, callee->result, expected->result,
+                        names, bindings, generics) &&
              agreed;
     for (uint32_t g = 0; g < generics && agreed; g++) {
         agreed = bindings[g] != NULL;
@@ -2844,7 +2844,7 @@ static void told_two_ways(Checker *checker, KestExpr *expr, const char *what,
                           uint32_t generics, uint32_t at) {
     KestType *alone[16] = {0};
     uint32_t room = generics < 16 ? generics : 16;
-    kest_unify(wanted, given, names, alone, room);
+    kest_unify(checker->program, wanted, given, names, alone, room);
     for (uint32_t g = 0; g < room; g++) {
         if (was[g] == NULL || alone[g] == NULL || from[g] == 0 ||
             kest_type_equal(was[g], alone[g])) {
@@ -2920,8 +2920,8 @@ static KestType *copy_wanted(Checker *checker, KestExpr *expr, KestType *shape,
         for (uint32_t g = 0; g < generics && g < 16; g++) {
             was[g] = bindings[g];
         }
-        if (!kest_unify(shape->members[i].type, given[i], names, bindings,
-                        generics)) {
+        if (!kest_unify(checker->program, shape->members[i].type, given[i],
+                        names, bindings, generics)) {
             agreed = false;
             if (said == 0) {
                 told_two_ways(checker, expr, "field", shape->members[i].type,
@@ -2990,7 +2990,8 @@ static KestType *copy_of_case(Checker *checker, KestExpr *expr, KestType *shape,
         bindings[g] = NULL;
     }
     for (uint32_t i = 0; i < count && i < one->payload_count; i++) {
-        kest_unify(one->payload[i], given[i], names, bindings, generics);
+        kest_unify(checker->program, one->payload[i], given[i], names, bindings,
+                   generics);
     }
     // And what the case carries nothing of, from where the value is going.
     if (expected != NULL && expected->tag == KEST_T_ENUM &&
@@ -3071,8 +3072,8 @@ static KestType *check_generic(Checker *checker, KestExpr *expr,
         for (uint32_t g = 0; g < generics && g < 16; g++) {
             was[g] = bindings[g];
         }
-        if (!kest_unify(callee->params[i], given[i], names, bindings,
-                        generics)) {
+        if (!kest_unify(checker->program, callee->params[i], given[i], names,
+                        bindings, generics)) {
             agreed = false;
             if (said == 0) {
                 told_two_ways(checker, expr, "argument", callee->params[i],
@@ -3096,8 +3097,8 @@ static KestType *check_generic(Checker *checker, KestExpr *expr,
         for (uint32_t g = 0; g < generics && g < 16; g++) {
             was[g] = bindings[g];
         }
-        if (!kest_unify(callee->params[i], given[i], names, bindings,
-                        generics)) {
+        if (!kest_unify(checker->program, callee->params[i], given[i], names,
+                        bindings, generics)) {
             agreed = false;
             if (said == 0) {
                 told_two_ways(checker, expr, "argument", callee->params[i],
@@ -3114,9 +3115,9 @@ static KestType *check_generic(Checker *checker, KestExpr *expr,
         wanting = wanting || bindings[g] == NULL;
     }
     if (wanting && expected != NULL) {
-        agreed =
-            kest_unify(callee->result, expected, names, bindings, generics) &&
-            agreed;
+        agreed = kest_unify(checker->program, callee->result, expected, names,
+                            bindings, generics) &&
+                 agreed;
     }
     for (uint32_t g = 0; g < generics; g++) {
         if (bindings[g] == NULL) {
