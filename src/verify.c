@@ -2906,9 +2906,18 @@ static const char *kinds_step(Kinds *w) {
     }
     case KEST_OP_CALL_VALUE: {
         // Which function is a number a run knows, and the type it is called
-        // as is what every function that number can be was checked against
-        // where it became a value: what is handed over and what comes back
-        // are that type's.
+        // as is the one the instruction names: the machine enters nothing
+        // whose type is not that one, so what is handed over and what comes
+        // back are that type's.
+        const KestType *as = module->layout_types[u[2]];
+        if (as == NULL || as->tag != KEST_T_FN || as->block ||
+            module->called_as == NULL || module->called_as[u[2]] == 0) {
+            snprintf(w->said, w->room,
+                     "`%s` at %u calls a function value as something that is "
+                     "not a function type",
+                     w->name, w->at);
+            return "K0411";
+        }
         if ((wrong = needs_top(w, 1, NEEDS_FUNCTION)) != NULL) {
             return wrong;
         }
@@ -2946,11 +2955,11 @@ static const char *kinds_step(Kinds *w) {
             }
             return NULL;
         }
-        const KestType *type = function_type(v, of);
+        const KestType *type = as;
         uint32_t n = u[0] + 1;
-        if (type == NULL || type->tag != KEST_T_FN) {
+        if (!function_as(v, of, type)) {
             snprintf(w->said, w->room,
-                     "`%s` at %u calls a function of a type it cannot say",
+                     "`%s` at %u calls a function value as a type it is not",
                      w->name, w->at);
             return "K0411";
         }

@@ -2827,14 +2827,18 @@ fi
 # A host handing a function value of another shape, naming a function whose
 # name is 180 bytes long, to a body this backend wrote and then to the machine.
 # Both said why in 160 bytes of their own, so the name was cut and what it
-# takes and gives was left out; the words are said whole, and alike.
+# takes and gives was left out; the words are said whole, and alike. And one
+# as wide as the call that takes an array where it is handed a number, which
+# both entered, reading the number as the array. And one that allocates,
+# called from a body that promises nothing through a type that promises
+# `no.alloc`, which both entered because only the body's promises were asked.
 summed=$(printf 'summed%.0s' $(seq 30))
-printf 'module valued\n\nfn apply(f: fn(i32) -> i32, n: i32) -> i32 {\n    return f(n)\n}\n\nfn once(n: i32) -> i32 {\n    return n\n}\n\nfn %s(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {\n    return %s(0, 0) + apply(once, 0)\n}\n' \
+printf 'module valued\n\nfn apply(f: fn(i32) -> i32, n: i32) -> i32 {\n    return f(n)\n}\n\nfn once(n: i32) -> i32 {\n    return n\n}\n\nfn listed(xs: [i32]) -> i32 {\n    return xs[0]\n}\n\nfn %s(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn applyLean(f: fn(i32) -> i32 no.alloc, n: i32) -> i32 {\n    return f(n)\n}\n\nfn still(n: i32) -> i32 no.alloc {\n    return n\n}\n\nfn grows(n: i32) -> i32 {\n    let made: [i32] = array()\n    push(made, n)\n    return len(made) + n\n}\n\nfn main() -> i32 {\n    return %s(0, 0) + apply(once, 0) + listed([0]) + applyLean(still, 0) + grows(0) - 1\n}\n' \
     "$summed" "$summed" >"$work"/valued.kest
 cat >"$work"/valued.c <<'HOST'
-/* Calls `apply` with the function value of a function that takes two, once
-   on the compiled bodies and once on the machine, and writes the line of each
-   report that says K0657. */
+/* Calls `apply`, or the function the third argument names, with the function
+   value the second names, once on the compiled bodies and once on the
+   machine, and writes the line of each report that says K0657 or K0623. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2843,7 +2847,8 @@ cat >"$work"/valued.c <<'HOST'
 
 bool kest_natives_here(KestRuntime *runtime);
 
-static void refused(const char *path, const char *summed, bool compiled) {
+static void refused(const char *path, const char *summed, const char *through,
+                    bool compiled) {
     KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
     KestHost *host = kest_host_new();
     KestRuntime *rt = build == NULL || host == NULL
@@ -2861,7 +2866,7 @@ static void refused(const char *path, const char *summed, bool compiled) {
     slots[0].integer = summing;
     slots[1].integer = 5;
     int32_t apply = -1;
-    kest_entry(rt, "apply", &apply);
+    kest_entry(rt, through, &apply);
     FILE *report = tmpfile();
     if (apply >= 0 && slots[0].integer >= 0 && report != NULL &&
         !kest_call(rt, apply, slots, 4)) {
@@ -2869,7 +2874,8 @@ static void refused(const char *path, const char *summed, bool compiled) {
         rewind(report);
         char line[2048];
         while (fgets(line, sizeof line, report) != NULL) {
-            if (strstr(line, "K0657") != NULL) {
+            if (strstr(line, "K0657") != NULL ||
+                strstr(line, "K0623") != NULL) {
                 printf("%s %s", compiled ? "compiled" : "machine", line);
             }
         }
@@ -2887,8 +2893,9 @@ int main(int argc, char **argv) {
     if (argc < 3) {
         return 2;
     }
-    refused(argv[1], argv[2], true);
-    refused(argv[1], argv[2], false);
+    const char *through = argc > 3 ? argv[3] : "apply";
+    refused(argv[1], argv[2], through, true);
+    refused(argv[1], argv[2], through, false);
     return 0;
 }
 HOST
@@ -2919,6 +2926,42 @@ $(printf '%s' "$valued" | tr '\n' ' ')" >>"$said"
     *)
         echo "    a function value of another shape with a long name said \
 \`$(printf '%s' "$valued" | head -2 | tr '\n' ' ')\`" >>"$said"
+        wrong=$((wrong + 1))
+        ;;
+    esac
+    listed=$(KEST_LIB=lib/ "$work"/valued "$work"/valued.kest listed 2>&1 \
+                 </dev/null)
+    compiled_line=$(printf '%s\n' "$listed" | sed -n 's/^compiled //p')
+    machine_line=$(printf '%s\n' "$listed" | sed -n 's/^machine //p')
+    case "$compiled_line" in
+    *"listed\` takes and gives other things in them"*)
+        if [ "$compiled_line" != "$machine_line" ]; then
+            echo "    a function value of another type was refused two ways: \
+$(printf '%s' "$listed" | tr '\n' ' ')" >>"$said"
+            wrong=$((wrong + 1))
+        fi
+        ;;
+    *)
+        echo "    a function value as wide as the call and of another type \
+said \`$(printf '%s' "$listed" | head -2 | tr '\n' ' ')\`" >>"$said"
+        wrong=$((wrong + 1))
+        ;;
+    esac
+    lean=$(KEST_LIB=lib/ "$work"/valued "$work"/valued.kest grows applyLean \
+               2>&1 </dev/null)
+    compiled_line=$(printf '%s\n' "$lean" | sed -n 's/^compiled //p')
+    machine_line=$(printf '%s\n' "$lean" | sed -n 's/^machine //p')
+    case "$compiled_line" in
+    *"K0623"*"promising \`no.alloc\` and enters \`valued.grows\`"*)
+        if [ "$compiled_line" != "$machine_line" ]; then
+            echo "    a function value breaking its type's promise was refused \
+two ways: $(printf '%s' "$lean" | tr '\n' ' ')" >>"$said"
+            wrong=$((wrong + 1))
+        fi
+        ;;
+    *)
+        echo "    a function value breaking the promise of the type it was \
+called as said \`$(printf '%s' "$lean" | head -2 | tr '\n' ' ')\`" >>"$said"
         wrong=$((wrong + 1))
         ;;
     esac

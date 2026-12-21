@@ -295,7 +295,8 @@ bool kest_build_emit(KestBuild *build) {
         // proof is refused says why; the one that said nothing was a proof
         // with no room to start in, and a module nobody proved went on as
         // one that had been.
-        if (!kest_module_prove(&build->module, build->arena, &build->diags) &&
+        if ((!kest_module_type_calls(&build->module, build->arena) ||
+             !kest_module_prove(&build->module, build->arena, &build->diags)) &&
             build->diags.error_count == 0) {
             kest_diags_starve(&build->diags);
         }

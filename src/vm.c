@@ -4005,58 +4005,108 @@ static uint16_t read_u16(const uint8_t **ip) {
     return (uint16_t)(at[0] | ((uint16_t)at[1] << 8));
 }
 
+// Why a call through a function value is refused once the one test in
+// `the_function` failed: the function is of another type than the call is
+// made as, or keeps less than is owed.
+#if defined(__GNUC__)
+__attribute__((cold, noinline))
+#endif
+static void function_refused(KestRuntime *runtime, const Saying *saying,
+                             const KestChunk *mine, const KestChunk *callee,
+                             uint32_t owed, uint16_t handed,
+                             uint16_t coming_back) {
+    uint32_t has = callee->called;
+    if (((has ^ owed) & ~KEST_KEEPS_ALL) != 0) {
+        if (callee->param_slots != handed ||
+            callee->result_slots != coming_back) {
+            crossing_failed(runtime, saying, "K0657",
+                            "this calls something taking %u slot(s) and "
+                            "giving %u, and `%s` takes %u and gives %u",
+                            handed, coming_back, callee->wrote,
+                            callee->param_slots, callee->result_slots);
+        } else {
+            crossing_failed(runtime, saying, "K0657",
+                            "this calls something taking %u slot(s) and "
+                            "giving %u, and `%s` takes and gives other things "
+                            "in them",
+                            handed, coming_back, callee->wrote);
+        }
+        kest_diags_suggest(runtime->diags,
+                           "a function value is one slot holding which "
+                           "function it is, and `kest_entry` is what a host "
+                           "reads one from");
+        return;
+    }
+    // Any of the three, and the one that is broken is the one said: a body
+    // promising two and entering one that promises neither is two things
+    // wrong with one call, and a reader told the first fixes it and is told
+    // the second.
+    uint32_t broken = owed & ~has;
+    uint32_t bit = (broken & KEST_KEEPS_NO_ALLOC) != 0 ? KEST_KEEPS_NO_ALLOC
+                   : (broken & KEST_KEEPS_NO_HOST) != 0
+                       ? KEST_KEEPS_NO_HOST
+                       : KEST_KEEPS_DETERMINISTIC;
+    const char *word = bit == KEST_KEEPS_NO_ALLOC  ? "no.alloc"
+                       : bit == KEST_KEEPS_NO_HOST ? "no.host"
+                                                   : "deterministic";
+    if ((mine->called & bit) != 0) {
+        crossing_failed(runtime, saying, "K0623",
+                        "`%s` promises `%s` and this enters `%s`, which does "
+                        "not",
+                        mine->wrote, word, callee->wrote);
+    } else {
+        crossing_failed(runtime, saying, "K0623",
+                        "this calls a function promising `%s` and enters "
+                        "`%s`, which does not",
+                        word, callee->wrote);
+    }
+    kest_diags_fault(runtime->diags, "the shape it was held in promises and "
+                                     "the body does not");
+}
+
 // The three questions asked before a call through a function value enters
 // anything: whether the value names a function at all, whether that function
-// is of the shape the call was written against, and whether it keeps what the
-// body making the call promised. Answers the chunk to enter, or nothing once
-// it has said why, the way `saying` says it -- so that the machine and a body
-// the host's compiler compiled refuse the same call with the same words rather
-// than with two copies of them. The words go straight into the report: written
-// into 160 bytes first, a function's long name cut the sentence short.
+// is of the type the call was written as, and whether it keeps what the body
+// making the call and the type it calls it as promise. Answers the chunk to
+// enter, or nothing once it has said why, the way `saying` says it -- so that
+// the machine and a body the host's compiler compiled refuse the same call
+// with the same words rather than with two copies of them. The words go
+// straight into the report: written into 160 bytes first, a function's long
+// name cut the sentence short.
 //
-// A program cannot get here with the wrong shape: the shape is the type and
-// the type is checked. What can is a host, which writes a number into the
-// slot and a number is only in range or not. The promise is asked here
-// because which chunk this enters is not known until it runs, which is the
-// one call the proof over the emitted code cannot see through.
-static const KestChunk *the_function(KestRuntime *runtime, const Saying *saying,
-                                     const KestModule *module,
-                                     const KestChunk *mine, int64_t which,
-                                     uint16_t handed, uint16_t coming_back) {
+// A program's own function values are typed where they are made. What is
+// not is a number a host wrote into a slot, and nought, which an optional
+// holds where it holds no function and which is the first function there is.
+// Either may be any function, and one that takes as many slots as the call
+// hands over may take other things in them: a `[i32]` where an `i32` was
+// handed is the number read as an array. So the type is asked of every call.
+//
+// `as` is the word `called_as` holds for the type: the type's number above
+// what it promises. What the call is owed is that and what the calling body
+// promises, and the function has to be of that number and promise at least
+// that, which is one test of two words.
+//
+// Kept out of the loop that runs instructions: written into it, it moved how
+// clang gave out registers there, and every instruction of every program
+// paid for it, not only a call through a value.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static const KestChunk *
+the_function(KestRuntime *runtime, const Saying *saying,
+             const KestModule *module, const KestChunk *mine, int64_t which,
+             uint32_t as, uint16_t handed, uint16_t coming_back) {
     if (module == NULL || mine == NULL || which < 0 ||
         (uint64_t)which >= module->count) {
         crossing_failed(runtime, saying, "K0609", "this is not a function");
         return NULL;
     }
     const KestChunk *callee = module->functions[which];
-    if (callee->param_slots != handed || callee->result_slots != coming_back) {
-        crossing_failed(runtime, saying, "K0657",
-                        "this calls something taking %u slot(s) and giving "
-                        "%u, and `%s` takes %u and gives %u",
-                        handed, coming_back, callee->wrote, callee->param_slots,
-                        callee->result_slots);
-        kest_diags_suggest(runtime->diags,
-                           "a function value is one slot holding which "
-                           "function it is, and `kest_entry` is what a host "
-                           "reads one from");
-        return NULL;
-    }
-    // Any of the three, and the one that is broken is the one said: a body
-    // promising two and entering one that promises neither is two things
-    // wrong with one call, and a reader told the first fixes it and is told
-    // the second.
-    const char *broken = mine->no_alloc && !callee->no_alloc ? "no.alloc"
-                         : mine->no_host && !callee->no_host ? "no.host"
-                         : mine->deterministic && !callee->deterministic
-                             ? "deterministic"
-                             : NULL;
-    if (broken != NULL) {
-        crossing_failed(runtime, saying, "K0623",
-                        "`%s` promises `%s` and this enters `%s`, which does "
-                        "not",
-                        mine->wrote, broken, callee->wrote);
-        kest_diags_fault(runtime->diags, "the shape it was held in promises "
-                                         "and the body does not");
+    uint32_t owed = as | (mine->called & KEST_KEEPS_ALL);
+    uint32_t has = callee->called;
+    if ((((has ^ owed) & ~KEST_KEEPS_ALL) | (owed & ~has)) != 0) {
+        function_refused(runtime, saying, mine, callee, owed, handed,
+                         coming_back);
         return NULL;
     }
     return callee;
@@ -7322,13 +7372,14 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 SPEND();
                 uint16_t argument_slots = READ_U16();
                 uint16_t coming_back = READ_U16();
+                uint16_t as = READ_U16();
                 int64_t which = (--top)->integer;
                 // The three questions in front of this call, asked in the one
                 // place a body the host's compiler compiled asks them too.
                 Saying calling = {false, frame, instruction, 0};
-                const KestChunk *callee =
-                    the_function(vmp, &calling, module, frame->chunk, which,
-                                 argument_slots, coming_back);
+                const KestChunk *callee = the_function(
+                    vmp, &calling, module, frame->chunk, which,
+                    module->called_as[as], argument_slots, coming_back);
                 if (callee == NULL) {
                     return false;
                 }
@@ -10332,19 +10383,32 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
 static void kest_native_left(KestRuntime *runtime, uint32_t was);
 
 bool kest_call_value(KestRuntime *rt, KestValue what, KestValue *base,
-                     uint16_t handed, uint16_t coming_back, uint32_t where,
-                     uint16_t *gave) {
+                     uint16_t as, uint16_t handed, uint16_t coming_back,
+                     uint32_t where, uint16_t *gave) {
     if (rt == NULL || rt->module == NULL || rt->frame_count == 0 ||
-        gave == NULL) {
+        gave == NULL || as >= rt->module->layout_count) {
         return false;
     }
     int64_t which = what.integer;
-    Saying asking = {false, NULL, NULL, where};
-    const KestChunk *callee = the_function(
-        rt, &asking, rt->module, rt->frames[rt->frame_count - 1].chunk, which,
-        handed, coming_back);
-    if (callee == NULL) {
-        return false;
+    const KestModule *module = rt->module;
+    const KestChunk *mine = rt->frames[rt->frame_count - 1].chunk;
+    // The test `the_function` makes, written here as well so that a call
+    // that passes it is not a call to it: this door is every call through a
+    // value a compiled body makes, a comparison of a sort among them.
+    const KestChunk *callee =
+        which >= 0 && (uint64_t)which < module->count && mine != NULL
+            ? module->functions[which]
+            : NULL;
+    uint32_t owed = module->called_as[as] |
+                    (mine == NULL ? 0u : mine->called & KEST_KEEPS_ALL);
+    if (callee == NULL || (((callee->called ^ owed) & ~KEST_KEEPS_ALL) |
+                           (owed & ~callee->called)) != 0) {
+        Saying asking = {false, NULL, NULL, where};
+        callee = the_function(rt, &asking, module, mine, which,
+                              module->called_as[as], handed, coming_back);
+        if (callee == NULL) {
+            return false;
+        }
     }
     // Room, the ledger frame, and how deep this has got: the same door a call
     // by name goes through, because a call through a value is a call.

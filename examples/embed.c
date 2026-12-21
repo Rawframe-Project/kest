@@ -5709,6 +5709,33 @@ int main(int argc, char **argv) {
     if (!said_that(engine.runtime, "K0623", "deterministic")) {
         return 1;
     }
+    // And a body that promises nothing, calling through a type that does: the
+    // promise is the type's, and the function it enters has to keep it.
+    int32_t lean = -1;
+    if (!kest_entry(engine.runtime, "applyLean", &lean)) {
+        fprintf(stderr, "the program has no `applyLean`\n");
+        return 1;
+    }
+    engine.frame[0].integer = engine.entry[DOUBLED];
+    engine.frame[1].integer = 6;
+    if (!kest_call(engine.runtime, lean, engine.frame, 2) ||
+        engine.frame[0].integer != 12) {
+        kest_report(engine.runtime, stderr, KEST_FORM_TEXT);
+        fprintf(stderr, "a function keeping the promise of the type it was "
+                        "called as was refused\n");
+        return 1;
+    }
+    engine.frame[0].integer = engine.entry[GROWS];
+    engine.frame[1].integer = 6;
+    if (kest_call(engine.runtime, lean, engine.frame, 2)) {
+        fprintf(stderr, "a host handed in a function that allocates and the "
+                        "program called it as one that does not\n");
+        return 1;
+    }
+    if (!said_that(engine.runtime, "K0623",
+                   "calls a function promising `no.alloc`")) {
+        return 1;
+    }
     // And one of the right kind and the wrong shape. A function value is one
     // slot holding a number, so every index is the same kind of thing to a
     // frame: `kest_frame_fills` says the slot is a word and a word is what a
@@ -5725,9 +5752,39 @@ int main(int argc, char **argv) {
     if (!said_that(engine.runtime, "K0657", "takes 3 and gives 1")) {
         return 1;
     }
+    // And as wide both ways, promising as much, with other things in the
+    // slots: what it takes, then what it gives. And nought, which is what an
+    // optional holding no function holds, and which names the first function
+    // the program has -- here `howManyOn`, which takes an array in one slot.
+    int32_t first_of = -1;
+    int32_t half_of = -1;
+    int32_t first = -1;
+    if (!kest_entry(engine.runtime, "firstOf", &first_of) ||
+        !kest_entry(engine.runtime, "halfOf", &half_of) ||
+        !kest_entry(engine.runtime, "howManyOn", &first) || first != 0) {
+        fprintf(stderr, "the program has no `firstOf` or `halfOf`, or "
+                        "`howManyOn` is not its first function\n");
+        return 1;
+    }
+    const int32_t other_types[3] = {first_of, half_of, 0};
+    for (uint32_t i = 0; i < 3; i++) {
+        engine.frame[0].integer = other_types[i];
+        engine.frame[1].integer = 5;
+        if (kest_call(engine.runtime, engine.entry[APPLY], engine.frame, 2)) {
+            fprintf(stderr,
+                    "a function as wide as the call and of other types was "
+                    "entered: %s\n",
+                    kest_entry_name(engine.runtime, other_types[i]));
+            return 1;
+        }
+        if (!said_that(engine.runtime, "K0657", "other things in them")) {
+            return 1;
+        }
+    }
     printf("a function value this host handed in was asked whether it "
-           "promised, and the one that did not was refused, and so was one "
-           "of another shape\n");
+           "promised, and the one that did not was refused, through a body "
+           "that promised and through a type that did, and so were one of "
+           "another shape and three of another type, nought among them\n");
 
     // And a number too wide for the slot it was written into. Every other
     // thing a frame holds is something this machine made and says what it is;

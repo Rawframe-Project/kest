@@ -1181,6 +1181,40 @@ int main(int argc, char **argv) {
             memcpy(&chunk->code[after], was, sizeof was);
         }
     }
+    // And the type the call names, written as the layout of something that
+    // is no function type: the machine holds the function it enters to that
+    // layout's number, which nothing but a function type has.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        uint16_t other = UINT16_MAX;
+        for (uint32_t i = 0; i < build->module.layout_count && i < UINT16_MAX;
+             i++) {
+            const KestType *type = build->module.layout_types[i];
+            if (type != NULL && type->tag != KEST_T_FN) {
+                other = (uint16_t)i;
+                break;
+            }
+        }
+        if (other == UINT16_MAX ||
+            !first_with(&build->module, "call.value", 2, false,
+                        "refused.handed", &chunk, &at)) {
+            printf("refuse: no call of `f` in `handed` naming its type\n");
+            missed++;
+        } else {
+            uint8_t was[2] = {chunk->code[at + 5], chunk->code[at + 6]};
+            chunk->code[at + 5] = (uint8_t)(other & 0xFF);
+            chunk->code[at + 6] = (uint8_t)(other >> 8);
+            if (refused_saying(build, "K0411", "not a function type")) {
+                refused++;
+            } else {
+                printf("refuse: a call through a value naming no function "
+                       "type was held\n");
+                missed++;
+            }
+            memcpy(&chunk->code[at + 5], was, sizeof was);
+        }
+    }
     // Text pushed onto an array as its bytes, said to be pushed onto one of
     // `i32`: `spelled` pushes "hi" onto `bytes`, and the push is rewritten to
     // name the layout `words` was made with.

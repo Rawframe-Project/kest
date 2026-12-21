@@ -936,10 +936,31 @@ fn halved(n: i32) -> i32 deterministic {
     return n / 2
 }
 
+// The type's promise with no promise of the body's behind it: `applyLean`
+// promises nothing, and calls `f` as a function that promises `no.alloc`.
+// The machine asks the function it enters for what the type promises too, so
+// `grows`, handed in by a host, is refused here as well.
+fn applyLean(f: fn(i32) -> i32 no.alloc, n: i32) -> i32 {
+    return f(n)
+}
+
 fn grows(n: i32) -> i32 {
     let made: [i32] = array()
     push(made, n)
     return len(made) + n
+}
+
+// As wide as `doubled` both ways and promising what it does, with other things
+// in the slots: an array where it takes a number, and a float where it gives
+// one. A host that hands either to `apply` would have the number read as an
+// array, or the float's bits read as the number, so the machine holds what it
+// enters to the type it is called as.
+fn firstOf(xs: [i32]) -> i32 no.alloc {
+    return xs[0]
+}
+
+fn halfOf(n: i32) -> f32 no.alloc {
+    return f32(n) * 0.5
 }
 
 // A body that writes twice and runs off the end on the second pass, which is

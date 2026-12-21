@@ -1118,7 +1118,7 @@ static bool layout_places_grown(KestModule *module) {
     return true;
 }
 
-int32_t kest_module_layout(KestModule *module, const KestType *type) {
+int32_t kest_module_laid_out(const KestModule *module, const KestType *type) {
     if (module->layout_places != NULL) {
         uint32_t slot = module->layout_places[layout_place_of(module, type)];
         if (slot != 0) {
@@ -1130,6 +1130,14 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
                 return (int32_t)i;
             }
         }
+    }
+    return -1;
+}
+
+int32_t kest_module_layout(KestModule *module, const KestType *type) {
+    int32_t found = kest_module_laid_out(module, type);
+    if (found >= 0) {
+        return found;
     }
     if (module->layout_count == module->layout_capacity) {
         uint32_t capacity = module->layout_capacity;
@@ -1206,6 +1214,224 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
         }
     }
     return (int32_t)index;
+}
+
+// Whether a call laid out for one of these is laid out for the other. A
+// function type inside either is a function and nothing more: what it takes
+// is asked again where it is called. Everything else is what `kest_type_equal`
+// asks of it, so a function that fits a type a program calls it as is alike
+// to it, and two that are alike hold the same things in the same slots.
+static bool alike(const KestType *a, const KestType *b) {
+    bool a_none = a == NULL || a->tag == KEST_T_VOID;
+    bool b_none = b == NULL || b->tag == KEST_T_VOID;
+    if (a_none || b_none) {
+        return a_none == b_none;
+    }
+    if (a == b) {
+        return true;
+    }
+    if (a->tag != b->tag) {
+        return false;
+    }
+    switch (a->tag) {
+    case KEST_T_INT:
+        return a->width == b->width && a->is_signed == b->is_signed;
+    case KEST_T_FLOAT:
+        return a->width == b->width;
+    case KEST_T_ARRAY:
+    case KEST_T_REF:
+    case KEST_T_STORE:
+    case KEST_T_OPTIONAL:
+        return alike(a->element, b->element);
+    case KEST_T_FIXED:
+        return a->count == b->count && alike(a->element, b->element);
+    case KEST_T_FN:
+        return a->block == b->block;
+    case KEST_T_PARAM:
+        return a->name != NULL && b->name != NULL &&
+               strcmp(a->name, b->name) == 0;
+    // One object each, so two that are not the same pointer are two types.
+    case KEST_T_ERROR:
+    case KEST_T_VOID:
+    case KEST_T_BOOL:
+    case KEST_T_TEXT:
+    case KEST_T_ENUM:
+    case KEST_T_FLAGS:
+    case KEST_T_STRUCT:
+    case KEST_T_MODULE:
+        return false;
+    }
+    return false;
+}
+
+// A number that is the same for two types `alike` says are, which is all it
+// is for: where to look first. Which type is which is decided by `alike`.
+static uint64_t alike_mark(uint64_t mark, const KestType *type) {
+    while (type != NULL && type->tag != KEST_T_VOID) {
+        mark = kest_mark_number(mark, (uint64_t)type->tag, 1);
+        switch (type->tag) {
+        case KEST_T_INT:
+            return kest_mark_number(
+                mark, (uint64_t)type->width * 2u + (type->is_signed ? 1u : 0u),
+                4);
+        case KEST_T_FLOAT:
+            return kest_mark_number(mark, (uint64_t)type->width, 4);
+        case KEST_T_FIXED:
+            mark = kest_mark_number(mark, (uint64_t)type->count, 4);
+            type = type->element;
+            continue;
+        case KEST_T_ARRAY:
+        case KEST_T_REF:
+        case KEST_T_STORE:
+        case KEST_T_OPTIONAL:
+            type = type->element;
+            continue;
+        case KEST_T_FN:
+            return kest_mark_number(mark, type->block ? 1u : 0u, 1);
+        case KEST_T_PARAM:
+            for (const char *c = type->name; c != NULL && *c != '\0'; c++) {
+                mark = kest_mark_number(mark, (uint64_t)(unsigned char)*c, 1);
+            }
+            return mark;
+        case KEST_T_ERROR:
+        case KEST_T_VOID:
+        case KEST_T_BOOL:
+        case KEST_T_TEXT:
+        case KEST_T_ENUM:
+        case KEST_T_FLAGS:
+        case KEST_T_STRUCT:
+        case KEST_T_MODULE:
+            return kest_mark_number(mark, (uint64_t)(uintptr_t)type, 8);
+        }
+        return mark;
+    }
+    return kest_mark_number(mark, 0, 1);
+}
+
+// A function or a function type, read as the call laid out for it: what it
+// takes, one argument at a time, and what it gives.
+typedef struct {
+    const KestModule *module;
+    const KestChunk *chunk;
+    const KestType *type;
+    uint64_t mark;
+    uint32_t called;
+} Callable;
+
+static uint32_t callable_takes(const Callable *one) {
+    return one->chunk != NULL ? one->chunk->takes_count
+                              : one->type->param_count;
+}
+
+static const KestType *callable_taken(const Callable *one, uint32_t p) {
+    return one->chunk != NULL ? one->module->layout_types[one->chunk->takes[p]]
+                              : one->type->params[p];
+}
+
+static const KestType *callable_given(const Callable *one) {
+    if (one->chunk != NULL) {
+        return one->chunk->result_slots == 0
+                   ? NULL
+                   : one->module->layout_types[one->chunk->gives];
+    }
+    return one->type->result;
+}
+
+static bool callables_alike(const Callable *a, const Callable *b) {
+    uint32_t count = callable_takes(a);
+    if (count != callable_takes(b) ||
+        !alike(callable_given(a), callable_given(b))) {
+        return false;
+    }
+    for (uint32_t p = 0; p < count; p++) {
+        if (!alike(callable_taken(a, p), callable_taken(b, p))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The number of a callable among the ones seen, giving it the next one if it
+// is new. `seen` has room for every callable the module has and twice over,
+// so a look always ends on one that is empty.
+static uint32_t callable_number(Callable *seen, uint32_t room, uint32_t *next,
+                                Callable *one) {
+    uint64_t mark = alike_mark(KEST_MARK_START, callable_given(one));
+    uint32_t count = callable_takes(one);
+    for (uint32_t p = 0; p < count; p++) {
+        mark = alike_mark(mark, callable_taken(one, p));
+    }
+    mark = kest_mark_number(mark, count, 4);
+    uint32_t at = (uint32_t)(mark & (room - 1));
+    while (seen[at].called != 0) {
+        if (seen[at].mark == mark && callables_alike(&seen[at], one)) {
+            return seen[at].called;
+        }
+        at = (at + 1) & (room - 1);
+    }
+    one->mark = mark;
+    one->called = ++*next;
+    seen[at] = *one;
+    return one->called;
+}
+
+static uint8_t keeps(bool no_alloc, bool no_host, bool deterministic) {
+    return (uint8_t)((no_alloc ? KEST_KEEPS_NO_ALLOC : 0u) |
+                     (no_host ? KEST_KEEPS_NO_HOST : 0u) |
+                     (deterministic ? KEST_KEEPS_DETERMINISTIC : 0u));
+}
+
+bool kest_module_type_calls(KestModule *module, KestArena *arena) {
+    uint64_t want = (uint64_t)module->count + module->layout_count;
+    if (want >= ((uint64_t)1 << (32 - KEST_KEEPS_BITS))) {
+        return false;
+    }
+    uint32_t room = 16;
+    while (room < want * 2) {
+        if (room > UINT32_MAX / 2) {
+            return false;
+        }
+        room *= 2;
+    }
+    KestArena *scratch = kest_arena_new_under(arena);
+    Callable *seen =
+        scratch == NULL ? NULL : KEST_ARENA_ARRAY(scratch, Callable, room);
+    if (seen == NULL) {
+        kest_arena_free(scratch);
+        return false;
+    }
+    module->called_as =
+        KEST_ARENA_ARRAY(module->arena, uint32_t,
+                         module->layout_count == 0 ? 1 : module->layout_count);
+    if (module->called_as == NULL) {
+        kest_arena_free(scratch);
+        return false;
+    }
+    // Every number is shifted up past the promises, and there are fewer
+    // callables than a shifted number has room for, which is asked above.
+    uint32_t next = 0;
+    for (uint32_t i = 0; i < module->count; i++) {
+        KestChunk *chunk = module->functions[i];
+        Callable one = {module, chunk, NULL, 0, 0};
+        uint32_t number = callable_number(seen, room, &next, &one);
+        chunk->called =
+            number << KEST_KEEPS_BITS |
+            keeps(chunk->no_alloc, chunk->no_host, chunk->deterministic);
+    }
+    for (uint32_t i = 0; i < module->layout_count; i++) {
+        const KestType *type = module->layout_types[i];
+        module->called_as[i] = 0;
+        if (type == NULL || type->tag != KEST_T_FN || type->block) {
+            continue;
+        }
+        Callable one = {module, NULL, type, 0, 0};
+        uint32_t number = callable_number(seen, room, &next, &one);
+        module->called_as[i] =
+            number << KEST_KEEPS_BITS |
+            keeps(type->no_alloc, type->no_host, type->deterministic);
+    }
+    kest_arena_free(scratch);
+    return true;
 }
 
 // The machine's layout behind one a host hands back. Read through `own`
@@ -1935,7 +2161,7 @@ static const Instruction INSTRUCTIONS[] = {
     {"scratch", U16, {IS_SLOT}},
     {"unscratch", U16, {IS_SLOT}},
     {"call", U16_U16, {IS_FUNCTION, IS_NUMBER}},
-    {"call.value", U16_U16, {IS_NUMBER, IS_NUMBER}},
+    {"call.value", U16_U16_U16, {IS_NUMBER, IS_NUMBER, IS_LAYOUT}},
     {"call.host", U16_U16_U16, {IS_EXTERN, IS_NUMBER, IS_NUMBER}},
     {"return", U16, {IS_NUMBER}},
     {"broken", U16, {IS_NUMBER}},

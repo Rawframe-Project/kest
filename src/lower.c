@@ -2210,11 +2210,20 @@ static void lower_op(Lower *lower, uint32_t index, const KestIrOp *op) {
         emit_u16(lower, op->imm[0], span);
         emit_u16(lower, op->imm[1], span);
         return;
-    case KEST_IR_CALL_VALUE:
+    // With the type it is called as, which is what the machine holds the
+    // function it finds to.
+    case KEST_IR_CALL_VALUE: {
+        int32_t as = kest_module_layout(lower->module, op->type);
+        if (as < 0 || as > UINT16_MAX) {
+            lower->out_of_memory = true;
+            return;
+        }
         emit(lower, KEST_OP_CALL_VALUE, span);
         emit_u16(lower, op->imm[0], span);
         emit_u16(lower, op->imm[1], span);
+        emit_u16(lower, (uint16_t)as, span);
         return;
+    }
     case KEST_IR_CALL_HOST:
         emit(lower, KEST_OP_CALL_HOST, span);
         emit_u16(lower, op->imm[0], span);

@@ -254,13 +254,14 @@ bool kest_call_body(KestRuntime *runtime, uint32_t which, KestValue *base,
 // And a call through a function value, which is the same thing with what it
 // enters decided while it runs. The three questions the machine asks before
 // it enters one are asked here in the machine's own words: whether the value
-// names a function at all, whether that function is of the shape the call
-// was written against, and whether it keeps the promises the body making the
-// call made. Only then is it entered -- as C where it was compiled, and
-// through `kest_call_body` where it was not.
+// names a function at all, whether that function is of the type the call was
+// written as, the layout `as`, and whether it keeps the promises that type and
+// the body making the call made. Only then is it entered -- as C where it was
+// compiled, and through `kest_call_body` where it was not. False with nothing
+// said for an `as` that is no function type of the program.
 bool kest_call_value(KestRuntime *runtime, KestValue what, KestValue *base,
-                     uint16_t handed, uint16_t coming_back, uint32_t where,
-                     uint16_t *gave);
+                     uint16_t as, uint16_t handed, uint16_t coming_back,
+                     uint32_t where, uint16_t *gave);
 
 // What a door is told when the machine is what asked it. A body the host's
 // compiler compiled knows where in the source it is and hands that over; the

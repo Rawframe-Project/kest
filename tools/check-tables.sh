@@ -1561,6 +1561,14 @@ LEFT_OUT = {
                                "value, which is read off the code that names "
                                "it and is a thing about the module rather "
                                "than a thing in it",
+    ("KestChunk", "called"): "which type a call through a value may enter "
+                             "this as and what it promises, given once every "
+                             "body is emitted from the types and promises the "
+                             "mark already folds, and compared only with "
+                             "another of the same module",
+    ("KestModule", "called_as"): "the same word for each function type laid "
+                                 "out, worked out from the types the mark "
+                                 "already folds",
     ("KestChunk", "went"): "the deepest the machine ever got in this body, "
                            "which only the build that checks itself counts "
                            "and which is written after the code is, so it is "

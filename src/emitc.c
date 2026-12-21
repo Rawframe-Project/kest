@@ -2986,11 +2986,11 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
     case KEST_IR_CALL_VALUE: {
         // A call whose callee is decided while it runs. Everything the
         // machine asks before it enters one -- that the value names a
-        // function, that the function is of the shape the call was written
-        // against, and that it keeps what this body promised -- is asked
-        // behind one door, because none of it can be worked out here. What a
-        // body reaching one of these can do is refused before this: it may
-        // hold a handle in a local only if nothing it does can reach the
+        // function, that the function is of the type the call was written
+        // as, and that it keeps what that type and this body promise -- is
+        // asked behind one door, because none of it can be worked out here.
+        // What a body reaching one of these can do is refused before this: it
+        // may hold a handle in a local only if nothing it does can reach the
         // heap, and a call through a value can. So this body is on the
         // machine's stack, the arguments are already where the callee's
         // frame goes, and what comes back lands over them.
@@ -3000,14 +3000,20 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
                          "other than what it read");
             break;
         }
+        int32_t as =
+            c->module == NULL ? -1 : kest_module_laid_out(c->module, op->type);
+        if (as < 0 || as > UINT16_MAX) {
+            cannot(walk, "a call through a value of a type nothing laid out");
+            break;
+        }
         at_stack(walk, first, base + op->imm[0]);
         say(c, out,
             "    {\n        KV what = %s;\n        uint16_t gave = 0;\n"
-            "        if (!kest_call_value(rt, what, sf + %u, %u, %u, %u,\n"
+            "        if (!kest_call_value(rt, what, sf + %u, %u, %u, %u, %u,\n"
             "                             &gave)) {\n"
             "            return false;\n        }\n    }\n",
-            first, base, (unsigned)op->imm[0], (unsigned)op->imm[1],
-            op->span.offset);
+            first, base, (unsigned)as, (unsigned)op->imm[0],
+            (unsigned)op->imm[1], op->span.offset);
         break;
     }
     case KEST_IR_CALL_HOST: {
@@ -3708,7 +3714,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "                    KestValue *base, uint16_t handed,\n"
         "                    uint16_t *gave);\n"
         "bool kest_call_value(KestRuntime *runtime, KestValue what,\n"
-        "                     KestValue *base, uint16_t handed,\n"
+        "                     KestValue *base, uint16_t as, uint16_t handed,\n"
         "                     uint16_t coming_back, uint32_t where,\n"
         "                     uint16_t *gave);\n"
         "bool kest_call_host(KestRuntime *runtime, uint16_t index,\n"
