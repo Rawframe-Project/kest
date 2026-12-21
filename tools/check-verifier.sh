@@ -195,6 +195,10 @@ static const char *PROGRAM =
     "    return n + f(n)\n"
     "}\n"
     "\n"
+    "fn handedRun(f: fn([i32]) -> i32, xs: [i32]) -> i32 {\n"
+    "    return f(xs)\n"
+    "}\n"
+    "\n"
     "fn shaped() -> Shape {\n"
     "    return Shape.Box(2, 3)\n"
     "}\n"
@@ -1099,9 +1103,7 @@ int main(int argc, char **argv) {
             missed++;
         } else {
             chunk->constants[which].integer = made;
-            if (refused_saying(build, "K0411",
-                               "calls a function taking 1 and giving 2 as "
-                               "one taking 1 and giving 1")) {
+            if (refused_saying(build, "K0411", "as a type it is not")) {
                 refused++;
             } else {
                 printf("refuse: `made` called as a function giving one slot "
@@ -1179,6 +1181,49 @@ int main(int argc, char **argv) {
             }
             chunk->code[at + 3] = 1;
             memcpy(&chunk->code[after], was, sizeof was);
+        }
+    }
+    // And called as another function type of the program that is as wide, the
+    // one `handedRun` takes: it is handed an array where these hand over a
+    // number, and the machine enters what the named type says. Once with `f`
+    // known by its type and once with `f` known to be exactly `calm`, which a
+    // slot says of a function it may hold nought instead of.
+    {
+        static const char *const callers[2] = {"refused.handed",
+                                               "refused.called"};
+        uint16_t other = UINT16_MAX;
+        for (uint32_t i = 0; i < build->module.layout_count && i < UINT16_MAX;
+             i++) {
+            const KestType *type = build->module.layout_types[i];
+            if (type != NULL && type->tag == KEST_T_FN && !type->block &&
+                type->param_count == 1 && type->params[0]->tag == KEST_T_ARRAY &&
+                type->result != NULL && type->result->tag == KEST_T_INT) {
+                other = (uint16_t)i;
+                break;
+            }
+        }
+        for (uint32_t c = 0; c < 2; c++) {
+            KestChunk *chunk = NULL;
+            uint32_t at = 0;
+            if (other == UINT16_MAX ||
+                !first_with(&build->module, "call.value", 2, false, callers[c],
+                            &chunk, &at)) {
+                printf("refuse: no call through a value in `%s`, or no other "
+                       "function type as wide\n", callers[c]);
+                missed++;
+                continue;
+            }
+            uint8_t was[2] = {chunk->code[at + 5], chunk->code[at + 6]};
+            chunk->code[at + 5] = (uint8_t)(other & 0xFF);
+            chunk->code[at + 6] = (uint8_t)(other >> 8);
+            if (refused_saying(build, "K0411", "as a type it is not")) {
+                refused++;
+            } else {
+                printf("refuse: `%s` calling a function as one that takes an "
+                       "array was held\n", callers[c]);
+                missed++;
+            }
+            memcpy(&chunk->code[at + 5], was, sizeof was);
         }
     }
     // And the type the call names, written as the layout of something that

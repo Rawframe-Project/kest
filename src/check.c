@@ -5991,14 +5991,12 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
         if (vector_step) {
             as_component(checker, stmt->assign.value, &value);
         }
+        // What is written has to fit where it goes, and not the other way
+        // round: a function goes into a place only if it promises at least
+        // what the place does, since a call through the place counts on it.
         if (vector_step &&
             vector_answer(stmt->assign.op, target, value) == target) {
             // One of the four, with what it may take.
-            // What is written has to fit where it goes, which for a function
-            // is promising at least what the place does: asked the other way
-            // round, a plain function went into a field promising
-            // `deterministic`, and a call through the field entered it as
-            // one that does.
         } else if (!kest_type_equal(value, target)) {
             expected_but(checker, stmt->assign.value->span, target, value,
                          "this assignment");

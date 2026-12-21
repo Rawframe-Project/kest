@@ -2907,9 +2907,10 @@ static const char *kinds_step(Kinds *w) {
         // Which function is a number a run knows, and the type it is called
         // as is the one the instruction names: the machine enters nothing
         // whose type is not that one, so what is handed over and what comes
-        // back are that type's.
-        const KestType *as = module->layout_types[u[2]];
-        if (as == NULL || as->tag != KEST_T_FN || as->block ||
+        // back are that type's. That holds where the slot says exactly which
+        // function it is too, since it may hold nought beside that one.
+        const KestType *type = module->layout_types[u[2]];
+        if (type == NULL || type->tag != KEST_T_FN || type->block ||
             module->called_as == NULL || module->called_as[u[2]] == 0) {
             snprintf(w->said, w->room,
                      "`%s` at %u calls a function value as something that is "
@@ -2924,37 +2925,6 @@ static const char *kinds_step(Kinds *w) {
         if ((wrong = called_as_promised(w, of)) != NULL) {
             return wrong;
         }
-        if (of & EXACTLY) {
-            const KestChunk *callee = module->functions[of & ~EXACTLY];
-            uint32_t n = u[0] + 1;
-            if (u[0] != callee->param_slots || u[1] != callee->result_slots) {
-                snprintf(w->said, w->room,
-                         "`%s` at %u calls a function taking %u and giving %u "
-                         "as one taking %u and giving %u",
-                         w->name, w->at, callee->param_slots,
-                         callee->result_slots, u[0], u[1]);
-                return "K0411";
-            }
-            for (uint32_t p = 0; p < callee->takes_count; p++) {
-                if ((wrong = fits_top(w, callee->takes[p], n)) != NULL) {
-                    return wrong;
-                }
-                n -= module->layouts[callee->takes[p]].slots;
-            }
-            if ((wrong = handed_to_keep(w, u[0] + 1)) != NULL) {
-                return wrong;
-            }
-            bool handed = hands_over_a_handle(w, u[0] + 1);
-            w->depth -= u[0] + 1;
-            if (handed) {
-                forget_addresses(w);
-            }
-            if (callee->result_slots > 0) {
-                push_laid_at(w, callee->gives, w->region);
-            }
-            return NULL;
-        }
-        const KestType *type = as;
         uint32_t n = u[0] + 1;
         if (!function_as(v, of, type)) {
             snprintf(w->said, w->room,

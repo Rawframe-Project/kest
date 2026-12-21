@@ -5272,8 +5272,7 @@ static bool declare_functions(KestProgram *program, const KestUnit *unit) {
         }
         // As a value it is one slot holding which function it is, the width
         // of a function type written out. A copy of a generic or an optional
-        // made over a function named here is measured from this type, and a
-        // width of nought laid out a value with nothing in it.
+        // made over a function named here is measured from this type.
         type->slots = 1;
         type->byte_size = 8;
         type->byte_align = 8;
