@@ -1,35 +1,53 @@
 #!/bin/sh
-# Builds and runs the fast tests before every push, so a change that breaks
-# the language is caught here instead of in the shared CI. The whole gate is
-# still what "it passes" means; this is the part cheap enough to run on every
-# push. Install once per checkout:
+# Holds a push to the rules that need no build: the layout of the C files, LF
+# line endings, and every script being one its interpreter reads. It takes
+# seconds. CI builds and tests what is pushed on every platform and nothing
+# merges before it passes, so a build here would only be CI's a second time;
+# run the tests a change reaches before pushing it. Install once per checkout:
 #
 #   git config core.hooksPath tools/hooks
-#
-# Inside the Rawframe workspace it takes a slot of the workspace's heavy-job
-# wrapper, which sets the parallelism and waits for a free slot, and on
-# Windows it runs on Linux, in the workspace's WSL distribution
-# (tools/linux.sh); elsewhere it runs directly.
-set -eu
-root=$(git rev-parse --show-toplevel)
-cd "$root"
-# The check runs on the working tree, not on what is pushed, so a change left
-# out of the commit would pass here and fail in CI.
-if ! git -C "$root" diff --quiet HEAD --; then
+set -u
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+# The rules read the working tree, not what is pushed, so a change left out of
+# the commit would pass here and fail in CI.
+if ! git diff --quiet HEAD --; then
     echo "pre-push: tracked files differ from HEAD; commit or stash them, so the check tests what is pushed" >&2
     exit 1
 fi
-workspace=""
-dir=$root
-while [ "$dir" != "$(dirname "$dir")" ]; do
-    dir=$(dirname "$dir")
-    if [ -f "$dir/tools/heavy.sh" ] && [ -f "$dir/tools/linux.sh" ]; then
-        workspace=$dir
-        break
-    fi
-done
-[ -n "$workspace" ] || exec cmake --workflow --preset dev-fast
+wrong=0
+
+# On Windows clang-format is the one in the workspace's WSL distribution, which
+# reads the tree where it is. Where there is none, CI's format job is the check.
 case "$(uname -s)" in
-MINGW* | MSYS* | CYGWIN*) exec "$workspace/tools/heavy.sh" "$workspace/tools/linux.sh" cmake --workflow --preset dev-fast ;;
-*) exec "$workspace/tools/heavy.sh" cmake --workflow --preset dev-fast ;;
+MINGW* | MSYS* | CYGWIN*)
+    linux() {
+        MSYS_NO_PATHCONV=1 wsl.exe -d rawframe-dev \
+            --cd "$(cygpath -w "$root")" --exec "$@"
+    }
+    ;;
+*) linux() { "$@"; } ;;
 esac
+if ! linux clang-format --version >/dev/null 2>&1; then
+    echo "pre-push: no clang-format here, so CI is what holds the C files' layout" >&2
+elif ! git ls-files '*.c' '*.h' |
+        linux xargs clang-format --dry-run -Werror; then
+    echo "pre-push: a C file is not laid out as .clang-format says" >&2
+    wrong=1
+fi
+
+crlf=$(git ls-files --eol | grep -E '^i/(crlf|mixed)')
+if [ -n "$crlf" ]; then
+    echo "pre-push: committed with other line endings than LF:" >&2
+    printf '%s\n' "$crlf" >&2
+    wrong=1
+fi
+
+for script in $(git ls-files 'tools/*.sh' 'bench/*.sh' 'tools/hooks/*'); do
+    case "$(head -n 1 "$script")" in
+    *bash*) bash -n "$script" ;;
+    *) sh -n "$script" ;;
+    esac || wrong=1
+done
+
+exit "$wrong"
