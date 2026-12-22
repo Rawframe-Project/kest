@@ -4753,7 +4753,7 @@ K0332|enum D {\n    A\n    B\n}\n\nfn main() -> i32 {\n    let d = D.A\n    retu
 K0363|fn pair<A>(a: A, b: A) -> i32 {\n    return 1\n}\n\nfn main() -> i32 {\n    return pair(1, "x")\n}|two arguments disagree about what `A` is
 K0363|fn pair<A>(a: A, b: A) -> i32 {\n    return 1\n}\n\nfn main() -> i32 {\n    return pair(1, "x")\n}|this one makes it `i32`
 K0329|fn pick(a: i32, b: i32) -> i32 {\n    return 0\n}\n\nfn pick(a: f32, b: f32) -> i32 {\n    return 1\n}\n\nfn pick(a: f64, b: f64) -> i32 {\n    return 2\n}\n\nfn pick(a: u8, b: u8) -> i32 {\n    return 3\n}\n\nfn pick(a: u16, b: u16) -> i32 {\n    return 4\n}\n\nfn pick(a: u32, b: u32) -> i32 {\n    return 5\n}\n\nfn pick(a: u64, b: u64) -> i32 {\n    return 6\n}\n\nfn pick(a: i8, b: i8) -> i32 {\n    return 7\n}\n\nfn pick(a: i16, b: i16) -> i32 {\n    return 8\n}\n\nfn pick(a: text) -> i32 {\n    return 99\n}\n\nfn main() -> i32 {\n    return pick(true)\n}|this one takes (text)
-K0329|fn pick(n: i32) -> i32 {\n    return 1\n}\n\nfn pick(n: f32) -> i32 {\n    return 1\n}\n\nfn pick(n: f64) -> i32 {\n    return 1\n}\n\nfn pick(n: u8) -> i32 {\n    return 1\n}\n\nfn pick(n: u16) -> i32 {\n    return 1\n}\n\nfn pick(n: u32) -> i32 {\n    return 1\n}\n\nfn pick(n: u64) -> i32 {\n    return 1\n}\n\nfn pick(n: i8) -> i32 {\n    return 1\n}\n\nfn pick(n: i16) -> i32 {\n    return 1\n}\n\nfn pick(n: i64) -> i32 {\n    return 1\n}\n\nfn box<T>(x: T) -> i32 {\n    return pick("x")\n}\n\nfn main() -> i32 {\n    return box(1)\n}|this copy was asked for here
+K0329|fn pick(n: i32) -> i32 {\n    return 1\n}\n\nfn pick(n: f32) -> i32 {\n    return 1\n}\n\nfn pick(n: f64) -> i32 {\n    return 1\n}\n\nfn pick(n: u8) -> i32 {\n    return 1\n}\n\nfn pick(n: u16) -> i32 {\n    return 1\n}\n\nfn pick(n: u32) -> i32 {\n    return 1\n}\n\nfn pick(n: u64) -> i32 {\n    return 1\n}\n\nfn pick(n: i8) -> i32 {\n    return 1\n}\n\nfn pick(n: i16) -> i32 {\n    return 1\n}\n\nfn pick(n: i64) -> i32 {\n    return 1\n}\n\nfn box<T>(x: T) -> i32 {\n    return pick(x)\n}\n\nfn main() -> i32 {\n    return box("a")\n}|this copy was asked for here
 K0363|struct Pair<A> {\n    a: A\n    b: A\n}\n\nfn main() -> i32 {\n    let p = Pair(1, "x")\n    return 0\n}|two fields disagree about what `A` is
 K0343|struct Box<T> {\n    it: T\n}\n\nfn main() -> i32 {\n    let b = Box()\n    return 0\n}|what `T` is here cannot be told from what this is built with
 K0343|struct Holder<Held> {\n    it: Held\n}\n\nfn main() -> i32 {\n    let h = Holder()\n    return 0\n}|what tells `Held` is what is passed, or where the value is going
@@ -6577,6 +6577,79 @@ case "$chose" in
     printf '%s\n' "$chose" | sed 's/^/    /' | head -4
     ;;
 esac
+
+# What a generic's body says of itself is said once, however many copies of it
+# there are, and what is about one copy is said for each and says which.
+{
+    printf 'fn both<T>(a: T, b: T) -> T {\n    let spare = 1\n'
+    printf '    return a + b\n}\n\nfn main() -> i32 {\n'
+    printf '    both(true, false)\n    both("a", "b")\n'
+    printf '    return both(1, 2)\n}\n'
+} >"$scratch"/copies.kest
+"$kest" check "$scratch"/copies.kest >"$scratch"/copies.said 2>&1 </dev/null
+if [ "$(grep -c 'reads `spare`' "$scratch"/copies.said)" != 1 ] ||
+    [ "$(grep -c 'where `T` is `bool`' "$scratch"/copies.said)" != 1 ] ||
+    [ "$(grep -c 'where `T` is `text`' "$scratch"/copies.said)" != 1 ]; then
+    complain "check: three copies of a generic said \
+$(grep -c '^warning' "$scratch"/copies.said) warning(s) and \
+$(grep -c 'where `T` is' "$scratch"/copies.said) note(s) of which copy"
+fi
+
+# What a refused call says of its arguments: what is wrong in one, never that a
+# right one is wrong alone, and a ceiling on copies though the call that reaches
+# it is inside another. Each is the codes of its errors, in order, and what
+# `main` returns.
+wrong=""
+while IFS='|' read -r codes call; do
+    cat >"$scratch"/inside.kest <<EOF
+struct Two<A, B> {
+    a: A
+    b: B
+}
+
+fn id<T>(x: T) -> T {
+    return x
+}
+
+fn less<T: orders>(a: T, b: T) -> bool {
+    return a < b
+}
+
+fn all<T>(a: T, b: T, n: i64, o: i32?, f: fn(T, T) -> bool, g: block(T)) -> i32 {
+    return 1
+}
+
+fn made<A, B>(b: B) -> Two<A, B> {
+    return made(b)
+}
+
+fn takes(p: Two<text, text>) -> i32 {
+    return 1
+}
+
+fn deeper<T>(x: T) -> i32 {
+    return id(deeper([x]))
+}
+
+fn main() -> i32 {
+    let v = 1
+    return $call
+}
+EOF
+    said=$("$kest" check "$scratch"/inside.kest 2>&1 </dev/null |
+        sed -n 's/^error\[\(K[0-9]*\)\].*/\1/p' | tr '\n' ' ')
+    [ "$said" = "$codes " ] || wrong="$wrong \`$call\` said \`$said\`"
+done <<'EOF'
+K0306|all(missing, v, 3000000000, none, less, |x| id(x))
+K0310 K0307|takes(v).nosuch()
+K0308 K0306|v(missing)
+K0322|id(none)
+K0310|takes(made(v))
+K0375|deeper(v)
+EOF
+if [ -n "$wrong" ]; then
+    complain "check: a call that is refused, inside:$wrong"
+fi
 
 # A project made, built, tested and looked over, which is the workflow section
 # 22 asks for and the first thing a reader does. It is made in a room of this

@@ -1,0 +1,20 @@
+// Refused with K0306. Guards against every copy of a generic saying again what its body says of itself, and looking for a name nothing declares among every copy there is: eight thousand copies said fifty thousand things in half a minute.
+
+module test.refused.lostcopies
+
+struct Left<T> {
+    held: T
+}
+
+struct Right<T> {
+    held: T
+}
+
+fn boom<T>(x: T) -> i32 {
+    let near = nowhere(nothing) + nowhere(neither.held) + nowhere(-nobody)
+    return near + boom(Left(x)) + boom(Right(x))
+}
+
+fn main() -> i32 {
+    return boom(1)
+}

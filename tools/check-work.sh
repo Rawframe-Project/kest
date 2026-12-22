@@ -171,12 +171,16 @@ for asking in "--work@\`--work\` says how many units, and there is nothing after
     esac
 done
 
+# And no way of standing one call inside another doubles.
+nested=$(python3 tools/check_nesting.py "$build_dir/kest" 2>&1) ||
+    complain "nested: $nested"
+
 if [ $failed -eq 0 ]; then
     echo "compiling counts its work and stops where it is told: $held" \
          "program(s) each counted the same twice, let through at their own" \
          "count and refused one under it, $rungs rung(s) between nought and" \
          "done each refused in words at the units it was given, a copy" \
          "doubling with every level counted $eight then $ten and stopped" \
-         "at $half, and one twenty-two deep refused for its size"
+         "at $half, one twenty-two deep refused for its size, and $nested"
 fi
 exit $failed

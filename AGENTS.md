@@ -27,7 +27,7 @@ CI is the full check: before a push, build and run the tests the change reaches.
 ## What no check will tell you
 
 - **Before a change to `src/`,** read [development.md](docs/operations/development.md#source-conventions): the source conventions, and how a diagnostic, an instruction, a builtin or an API door is added. A `switch` over a listed enum has no `default`, so that a new case is a compile error until it is handled.
-- **Fuzzing in CI** runs only through `tools/fuzz_target.sh`, which hides the seed and a finding's input. Never print one, upload a corpus or a crash, or restore the corpus cache on a pull request.
+- **Fuzzing in CI** runs only through `tools/fuzz_target.sh`, which hides the seed and a finding's input and seals both to the maintainers' key for the one upload, `fuzz-sealed`. Never print one, upload a corpus or a crash unsealed, or restore the corpus cache on a pull request.
 - **Headless games.** `tetris` and `colony` under Xvfb run forever without `--frames`.
 - **Benchmark results** (`bench/*.tsv`, `bench/chart-*.svg`) change only with a release that changes them, from a quiet machine or from a sitting that ran every engine once a round, with the load stated.
 - **Instructions.** One row in `src/value.c` describes an instruction to the verifier, the promise proof, the disassembler and the C backend. Never special-case an opcode elsewhere.

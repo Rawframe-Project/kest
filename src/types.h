@@ -224,6 +224,37 @@ struct KestType {
 // whose arena checks itself at every allocation.
 #define KEST_MOST_COPIES 16384u
 
+// What a value was found to be when it was asked without a word said: which
+// one, among which names, and with what wanted of it, which is NULL for
+// nothing.
+typedef struct {
+    const KestExpr *asked;
+    const KestType *wanted;
+    KestType *type;
+    uint32_t among;
+} KestAnswer;
+
+// Which of the ceilings on copies has been said to be reached, each of which is
+// said once rather than at every call past it: one copy too many, and one over
+// a type too deep or written with too many. What was said while a question was
+// quiet was said to nobody, so whoever asks quietly puts back what stood here.
+typedef struct {
+    bool copies;
+    bool depth;
+    bool size;
+} KestCeilings;
+
+// A set of names in scope, as the one it was made from and the name that was
+// added. A body read twice adds the same names to the same sets, and is among
+// the same ones both times.
+typedef struct {
+    const KestSource *source;
+    const KestType *type;
+    uint32_t from;
+    uint32_t offset;
+    uint32_t among;
+} KestScope;
+
 typedef struct KestInstance KestInstance;
 
 typedef struct {
@@ -321,6 +352,9 @@ typedef struct {
     // Primitives and structs, in declaration order.
     KestType **types;
     uint32_t type_count;
+    // How many of them there were when the first body was checked, and nought
+    // before: every one after those is a copy of a generic.
+    uint32_t declared_types;
     uint32_t type_capacity;
     // And where each of them is, by name, for the reason the globals below
     // have one. A program holds every file's types rather than one file's, so
@@ -408,14 +442,20 @@ typedef struct {
     // Copies of generic structs and enums made so far, which with
     // `instance_count` is what `KEST_MOST_COPIES` holds.
     uint32_t struct_copies;
-    // Set when a copy was refused for being one too many, so the refusal is
-    // said once rather than at every call that would have made another.
+    // How many sets of names in scope there have been, and each with a name
+    // of its own in it. Tables with room for twice what they hold, whose empty
+    // places hold no set and nothing asked.
+    uint32_t scopes;
+    KestScope *scoped;
+    uint32_t scope_count;
+    uint32_t scope_room;
+    // What has been asked quietly.
+    KestAnswer *answers;
+    uint32_t answer_count;
+    uint32_t answer_room;
+    // Set when a copy was refused for being one too many.
     bool copies_full;
-    bool copies_said;
-    // The same for a copy over a type too deep: a generic that asks for two
-    // bigger copies of itself reaches the depth at every branch.
-    bool depth_said;
-    bool size_said;
+    KestCeilings said;
     // Where every name was written and what it named. Filled by the checker,
     // read by whatever asks about a place in a file.
     KestUse *uses;
