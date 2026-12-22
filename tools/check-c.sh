@@ -2450,8 +2450,8 @@ the C this wrote under $edges_switch:"
             edges_alike=0
             continue
         fi
-        edges_compiled=$(KEST_LIB=lib/ "$work"/edge "$work"/edge.kest \
-                             2>&1 </dev/null; echo "answered $?")
+        edges_compiled=$(env "$edges_switch=1" KEST_LIB=lib/ \
+                             "$work"/edge "$work"/edge.kest 2>&1 </dev/null; echo "answered $?")
         if [ "$edges_compiled" != "$edges_machine" ]; then
             echo "    a $edges_kind at its edge, $edges_proved proved, said \
 \`$(printf '%s' "$edges_compiled" | tr '\n' ' ')\` in C under \
@@ -2551,8 +2551,8 @@ $edge_seed will not build against the C this wrote under $fuzzed_switch:"
                 "$work"/irsaid | head -1)
             fuzzed_proved=$((fuzzed_proved + ${fuzzed_here:-0}))
         fi
-        fuzzed_compiled=$(KEST_LIB=lib/ "$work"/fuzzed "$fuzzed" \
-                              2>&1 </dev/null; echo "answered $?")
+        fuzzed_compiled=$(env "$fuzzed_switch=1" KEST_LIB=lib/ \
+                              "$work"/fuzzed "$fuzzed" 2>&1 </dev/null; echo "answered $?")
         if [ "$fuzzed_compiled" != "$fuzzed_machine" ]; then
             echo "    edge program $(basename "$fuzzed" .kest) of seed \
 $edge_seed said \`$(printf '%s' "$fuzzed_compiled" | tr '\n' ' ')\` in C \
@@ -3484,11 +3484,10 @@ does not provide could be refused" >>"$said"
     fi
 fi
 
-# A file written for other shapes of the machine's memory, refused when it
-# binds rather than run. The runs of elements and the ledger a generated file
-# reads are the build's and not the ABI's, so a file and a library from two
-# builds can disagree about them, and what holds the two to one build is the
-# number every body is bound with. Written here as a number no build has.
+# A file bound to a machine it was not written for, refused when it binds rather
+# than run. What it reads of the machine's memory is the build's and not the
+# ABI's, what its bodies answer is the profile's, and what they are is the
+# program's: each of the three can move with every name where it was.
 cat >"$work"/shaped.kest <<'PROGRAM'
 module shaped
 
@@ -3502,30 +3501,40 @@ if ! $build_dir/kest emit --c "$work"/shaped.kest >"$work"/shaped.c \
     echo "    a program of one body could not be written as C" >>"$said"
     wrong=$((wrong + 1))
 else
-    sed 's/kest_native_at(rt, [0-9]*u,/kest_native_at(rt, 4294967295u,/' \
-        "$work"/shaped.c >"$work"/reshaped.c
-    if ! grep -q 'kest_native_at(rt, 4294967295u,' "$work"/reshaped.c; then
-        echo "    a file written as C binds no body with the shapes it was \
-written for" >>"$said"
-        wrong=$((wrong + 1))
-    elif ! $cc -O1 -Iinclude -o "$work"/reshaped "$work"/reshaped.c \
-            $build_dir/libkest.a -lm 2>"$work"/why; then
-        echo "    a file written for other shapes would not compile:" >>"$said"
-        sed 's/^/        /' "$work"/why | head -5 >>"$said"
-        wrong=$((wrong + 1))
-    else
+    # The shapes and the profile as numbers no build has, and then the file as
+    # it was written beside a program whose one body answers something else
+    # under the name it had.
+    shaped_said="a file written for other shapes, for another profile or from \
+another program refused when it binds"
+    for other in 's/kest_native_from(rt, [0-9]*u,/kest_native_from(rt, 9999u,/' \
+            's/\(kest_native_from(rt, [0-9]*u, \)[0-9]*u,/\19999u,/' program; do
+        cp "$work"/shaped.c "$work"/reshaped.c
+        if [ "$other" = program ]; then
+            sed 's/return 0/return 7/' "$work"/shaped.kest >"$work"/moved.kest
+            mv "$work"/moved.kest "$work"/shaped.kest
+        else
+            sed "$other" "$work"/shaped.c >"$work"/reshaped.c
+        fi
+        if ! $cc -O1 -Iinclude -o "$work"/reshaped "$work"/reshaped.c \
+                $build_dir/libkest.a -lm 2>"$work"/why; then
+            echo "    a file written for another build would not compile:" \
+                >>"$said"
+            sed 's/^/        /' "$work"/why | head -5 >>"$said"
+            wrong=$((wrong + 1))
+            continue
+        fi
         reshaped=$(cd "$work" && KEST_LIB="$here"/lib/ "$work"/reshaped \
                        "$work"/shaped.kest 2>&1 </dev/null)
         reshaped_was=$?
-        if [ "$reshaped_was" -eq 0 ] ||
-                ! printf '%s' "$reshaped" | grep -q 'by a `kest` other'; then
-            echo "    a file written for other shapes answered \
+        case "$reshaped_was $reshaped" in
+        "1 error[K0673]"*) ;;
+        *)
+            echo "    a file written for another build ($other) answered \
 $reshaped_was, saying: ${reshaped:-nothing}" >>"$said"
             wrong=$((wrong + 1))
-        else
-            shaped_said="a file written for other shapes refused when it binds"
-        fi
-    fi
+            ;;
+        esac
+    done
 fi
 
 # And room made in a store before it is filled, in both engines: a store filled

@@ -1551,6 +1551,6 @@ typedef struct {
 // calls, a file was written for. It moves whenever any of them changes, and
 // whenever where a file finds one of them does: the ledger is read as the
 // first thing a machine holds.
-#define KEST_NATIVE_SHAPES 3u
+#define KEST_NATIVE_SHAPES 4u
 
 #endif

@@ -258,8 +258,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (g.native && !kest_natives_here(kest_held_runtime(g.held))) {
-        fprintf(stderr, "the compiled bodies were written from another "
-                        "program; `cmake --build` writes them again\n");
+        kest_report(kest_held_runtime(g.held), stderr, KEST_FORM_TEXT);
         return 1;
     }
     KestValue begun[4];
