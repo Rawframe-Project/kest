@@ -2,6 +2,31 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.16.0](https://github.com/Rawframe-Project/kest/compare/v0.15.0...v0.16.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **heap:** a value whose text would be longer than 2,147,483,647 bytes stops the program with `K0630`, and `kest_gave_text` answers false for one. The determinism profile is `kest-det 9`: name it in `kest.project` once the replays and saves were looked at.
+* **checker:** a program whose types are together more than 1,048,576 values and cases, with every one written out, is refused with `K0327`. Hold an enum once instead of twice, and an enum or a long `[T; N]` as a `[T]` or a `ref<T>`.
+* **parser:** what belongs to a type ending in `>>`, a `{`, a `=`, `fails`, `resumes` or a promise, has to begin on the same line, as after any other type; and in `f(x<a, y<b>>(n))` the first `<` needs a space before it. Run `kest fmt -w` with the release you have before you update: it writes both so.
+* **parser:** a type written more than 128 deep is refused with `K0215`. Give a piece of it a name with a `struct`.
+
+### Added
+
+* **std:** add turns, places in f64 and a draw with nothing kept ([#475](https://github.com/Rawframe-Project/kest/issues/475)) ([8e117db](https://github.com/Rawframe-Project/kest/commit/8e117dbd69e13d3a62df395591e210ce51a8197c))
+
+
+### Fixed
+
+* **backend:** refuse compiled C written for another program or profile ([#473](https://github.com/Rawframe-Project/kest/issues/473)) ([42b705d](https://github.com/Rawframe-Project/kest/commit/42b705d5699993f191da6c40c53495ffe25865be))
+* **checker:** call a method on another module's constant ([#476](https://github.com/Rawframe-Project/kest/issues/476)) ([240d086](https://github.com/Rawframe-Project/kest/commit/240d08633398508653cd7235482b98781624a280))
+* **checker:** give what has no type one size wherever it is made ([#491](https://github.com/Rawframe-Project/kest/issues/491)) ([78432b7](https://github.com/Rawframe-Project/kest/commit/78432b730e0860c72bcbc540abdd427127d4d43f))
+* **checker:** hold the size of a type in what can count it ([#482](https://github.com/Rawframe-Project/kest/issues/482)) ([8e77382](https://github.com/Rawframe-Project/kest/commit/8e77382d324418bd0d4db0ee1158c3e014644ab6))
+* **heap:** refuse what a 32-bit size cannot say ([#484](https://github.com/Rawframe-Project/kest/issues/484)) ([8bb8399](https://github.com/Rawframe-Project/kest/commit/8bb839936ad63ec7fb6a41c910fe256d70d28d3f))
+* **parser:** bound how deep a type nests ([#479](https://github.com/Rawframe-Project/kest/issues/479)) ([43eb69b](https://github.com/Rawframe-Project/kest/commit/43eb69b144ab29a470a4e6f35ce3b63b51ab15b0))
+* **parser:** end the line after a type that ends in two closers ([#487](https://github.com/Rawframe-Project/kest/issues/487)) ([d35496f](https://github.com/Rawframe-Project/kest/commit/d35496f1c9aa550840ec327376da7bdbab981972))
+
 ## [0.15.0](https://github.com/Rawframe-Project/kest/compare/v0.14.0...v0.15.0) (2026-12-22)
 
 This release makes `kest check` answer at once where some ordinary programs took seconds or minutes, and puts right three more things a program meets early: `kest fmt -w` on Windows, the first draws from a random seed, and an error that pointed far from the line to change. It adds the mathematics games were writing for themselves.
