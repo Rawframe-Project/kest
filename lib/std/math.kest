@@ -345,30 +345,53 @@ fn hypot(x: f32, y: f32) -> f32 no.alloc deterministic {
 }
 
 // `value` moved by whole steps of `around`, which is above nought, until it is
-// from nought up to `around`, and never `around` itself: a heading held within a turn, a place
-// on a ring, a texture that repeats. Below nought it comes in from the top,
-// where `%` would keep the sign.
-fn wrap(value: f64, around: f64) -> f64 no.alloc deterministic {
-    let within = value - floor(value / around) * around
-    // A value a hair below nought is `around` once it is rounded, and one
-    // whose division rounded up is a hair below nought.
-    return if within >= around || within < 0.0 -> 0.0 else -> within
+// from nought up to `around`, and never `around` itself: a heading held within
+// a turn, a place on a ring, a texture that repeats. Below nought it comes in
+// from the top, where `%` keeps the sign. The remainder is exact, so this is
+// right however many steps away `value` is.
+fn wrap(value: f64, around: f64) -> f64 no.alloc no.host deterministic {
+    let rest = value % around
+    if rest < 0.0 {
+        // A hair below nought is `around` once it is rounded.
+        let within = rest + around
+        return if within >= around -> 0.0 else -> within
+    }
+    // Nought come to from below is written without its sign.
+    return rest + 0.0
 }
 
-fn wrap(value: f32, around: f32) -> f32 no.alloc deterministic {
-    let within = f32(wrap(f64(value), f64(around)))
-    return if within >= around -> 0.0 else -> within
+fn wrap(value: f32, around: f32) -> f32 no.alloc no.host deterministic {
+    let rest = value % around
+    if rest < 0.0 {
+        // A hair below nought is `around` once it is rounded.
+        let within = rest + around
+        return if within >= around -> 0.0 else -> within
+    }
+    // Nought come to from below is written without its sign.
+    return rest + 0.0
 }
 
 // How far `value` is from `from` to `to`, held between 0 and 1 and eased at
-// both ends. The two differ; `from` may be the larger, and the answer then
-// falls as `value` grows.
+// both ends. `from` may be the larger, and the answer then falls as `value`
+// grows. What is not a number answers as itself.
 fn smoothstep(from: f64, to: f64, value: f64) -> f64 no.alloc no.host deterministic {
-    let t = clamp((value - from) / (to - from), 0.0, 1.0)
+    let t = (value - from) / (to - from)
+    if t <= 0.0 {
+        return 0.0
+    }
+    if t >= 1.0 {
+        return 1.0
+    }
     return t * t * (3.0 - 2.0 * t)
 }
 
 fn smoothstep(from: f32, to: f32, value: f32) -> f32 no.alloc no.host deterministic {
-    let t = clamp((value - from) / (to - from), 0.0, 1.0)
+    let t = (value - from) / (to - from)
+    if t <= 0.0 {
+        return 0.0
+    }
+    if t >= 1.0 {
+        return 1.0
+    }
     return t * t * (3.0 - 2.0 * t)
 }
