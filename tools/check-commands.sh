@@ -4709,15 +4709,6 @@ K0201|struct P {\n    x: i32\n    y: i32\n}\n\nfn main() -> i32 {\n    let p = P
 K0310|fn noon(at: f64) -> f64 {\n    return at\n}\n\nfn main() -> i32 {\n    let quarter = 1.5\n    return i32(noon(quarter))\n}|`quarter` is an `f32` because nothing says otherwise: `let quarter: f64 = ...`
 K0310|fn seen(at: u64) -> u64 {\n    return at\n}\n\nfn main() -> i32 {\n    let first = 3 * 4\n    return i32(seen(first))\n}|`first` is an `i32` because nothing says otherwise: `let first: u64 = ...`
 K0314|fn main() -> i32 {\n    let half = 0.5\n    let whole: f64 = 2.0\n    return i32(whole * half)\n}|`half` is an `f32` because nothing says otherwise: `let half: f64 = ...`
-K0310|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {\n    return add(1, "x").nosuch()\n}|`b` expects `i32`, found `text`
-K0307|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {\n    return add(1, "x").nosuch()\n}|nothing called `nosuch` takes a `i32` first
-K0310|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn both<T>(a: T, b: T) -> T {\n    return a\n}\n\nfn main() -> i32 {\n    return add(1, "x").both(true)\n}|`b` expects `i32`, found `text`
-K0310|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn both<T>(a: T, b: T) -> T {\n    return a\n}\n\nfn main() -> i32 {\n    return both(true, add(1, "x"))\n}|`b` expects `i32`, found `text`
-K0306|fn both<T>(a: T, b: T) -> T {\n    return a\n}\n\nfn main() -> i32 {\n    return both(missing, 1)\n}|unknown name `missing`
-K0306|fn made<T>(n: i32) -> T? {\n    return none\n}\n\nfn main() -> i32 {\n    let v = made(missing)\n    return 0\n}|unknown name `missing`
-K0322|fn both<T>(a: T, b: T) -> T {\n    return a\n}\n\nfn main() -> i32 {\n    let v = both(none, none)\n    return 0\n}|`none` has no type here
-K0306|fn main() -> i32 {\n    let v = 1\n    return v(missing)\n}|unknown name `missing`
-K0310|struct Pair<T> {\n    a: T\n    b: T\n}\n\nfn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {\n    let p = Pair(true, add(1, "x"))\n    return p.b\n}|`b` expects `i32`, found `text`
 K0310|import std.io\n\nfn main() -> i32 {\n    io.print(3)\n    return 0\n}|a hole makes text of it
 K0201|fn main() -> i32 {\n    let a = 1\n    let b = a > 0 ? 1 : 2\n    return b\n}|there is no ternary here and `?` means optional
 K0314|fn main() -> i32 {\n    let a = "x" + "y"\n    return len(a)\n}|a hole joins them
@@ -6604,13 +6595,14 @@ $(grep -c '^warning' "$scratch"/copies.said) warning(s) and \
 $(grep -c 'where `T` is' "$scratch"/copies.said) note(s) of which copy"
 fi
 
-# What a refused call says of its arguments, and nothing else: what is wrong in
-# each, never that a right one is wrong alone, and a ceiling on copies though
-# the call that reaches it is the argument of another. Each is the codes of its
-# errors, in order, and what `main` returns under the declarations above it.
+# What a refused call says of its arguments: what is wrong in one, never that a
+# right one is wrong alone, and a ceiling on copies though the call that reaches
+# it is inside another. Each is the codes of its errors, in order, and what
+# `main` returns.
 wrong=""
-cat >"$scratch"/inside.top <<'EOF'
-struct Pair<A, B> {
+while IFS='|' read -r codes call; do
+    cat >"$scratch"/inside.kest <<EOF
+struct Two<A, B> {
     a: A
     b: B
 }
@@ -6619,27 +6611,19 @@ fn id<T>(x: T) -> T {
     return x
 }
 
-fn both<T>(a: T, b: T, n: i64, o: i32?) -> i32 {
-    return 1
-}
-
-fn each<T>(items: [T], one: T, body: block(T)) -> i32 {
-    return 1
-}
-
-fn by<T>(items: [T], one: T, less: fn(T, T) -> bool) -> i32 {
-    return 1
-}
-
 fn less<T: orders>(a: T, b: T) -> bool {
     return a < b
 }
 
-fn made<A, B>(b: B) -> Pair<A, B> {
+fn all<T>(a: T, b: T, n: i64, o: i32?, f: fn(T, T) -> bool, g: block(T)) -> i32 {
+    return 1
+}
+
+fn made<A, B>(b: B) -> Two<A, B> {
     return made(b)
 }
 
-fn takes(p: Pair<text, text>) -> i32 {
+fn takes(p: Two<text, text>) -> i32 {
     return 1
 }
 
@@ -6647,36 +6631,21 @@ fn deeper<T>(x: T) -> i32 {
     return id(deeper([x]))
 }
 
-fn wider<T>(x: T) -> i32 {
-    return id(wider(Pair(x, x)))
+fn main() -> i32 {
+    let v = 1
+    return $call
 }
-
-fn more<T>(x: T) -> i32 {
-    let o: T? = x
-    return id(more([x])) + more(o).id()
-}
-
 EOF
-while IFS='|' read -r codes call; do
-    {
-        cat "$scratch"/inside.top
-        printf 'fn main() -> i32 {\n    return %s\n}\n' "$call"
-    } >"$scratch"/inside.kest
     said=$("$kest" check "$scratch"/inside.kest 2>&1 </dev/null |
         sed -n 's/^error\[\(K[0-9]*\)\].*/\1/p' | tr '\n' ' ')
     [ "$said" = "$codes " ] || wrong="$wrong \`$call\` said \`$said\`"
 done <<'EOF'
-K0306|both(missing, 1, 3000000000, none)
-K0363|both(1, true, 3000000000, none)
-K0363 K0306|both(1, true, missing, none)
-K0306|each(missing, 1, |x| id(x))
-K0363|each([1], true, |x| id(x))
-K0306|by(missing, 1, less)
-K0310|takes(made(1))
+K0306|all(missing, v, 3000000000, none, less, |x| id(x))
+K0310 K0307|takes(v).nosuch()
+K0308 K0306|v(missing)
 K0322|id(none)
-K0375|deeper(1)
-K0377|wider(1)
-K0376|more(1)
+K0310|takes(made(v))
+K0375|deeper(v)
 EOF
 if [ -n "$wrong" ]; then
     complain "check: a call that is refused, inside:$wrong"

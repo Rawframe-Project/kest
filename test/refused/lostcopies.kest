@@ -1,4 +1,4 @@
-// Refused with K0306. Guards against looking for a name nothing declares among every copy of a generic struct, once in every copy of the function that writes it: the copies made it slower the more of them there were.
+// Refused with K0306. Guards against every copy of a generic saying again what its body says of itself, and looking for a name nothing declares among every copy there is: eight thousand copies said fifty thousand things in half a minute.
 
 module test.refused.lostcopies
 
