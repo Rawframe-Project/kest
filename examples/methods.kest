@@ -28,6 +28,11 @@ fn half(x: f64) -> f64 no.alloc {
     return x / 2.0
 }
 
+// Named like a module, which takes nothing from what the module holds.
+fn math(marks: i32) -> bool no.alloc {
+    return marks > 9
+}
+
 fn twice(n: i32) -> i32 no.alloc {
     return n * 2
 }
@@ -75,7 +80,7 @@ fn main() -> i32 {
         return 5
     }
     // A constant of another module is a value like any other.
-    if math.PI.half() != math.PI / 2.0 {
+    if math.PI.half() != math.PI / 2.0 || math(9) {
         return 8
     }
     // A name this body holds is not the function that is called.

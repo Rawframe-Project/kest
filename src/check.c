@@ -3587,8 +3587,10 @@ static bool is_method_call(Checker *checker, const KestExpr *expr) {
     }
     const KestSymbol *global =
         kest_lookup_global(checker->program, text, root->span.length);
-    if (global == NULL && over != NULL && over->kind == KEST_EXPR_FIELD) {
-        // `math.PI`, which is one name with a dot in it.
+    if ((global == NULL || !global->is_const) && over != NULL &&
+        over->kind == KEST_EXPR_FIELD) {
+        // `math.PI`, which is one name with a dot in it, whatever else this
+        // file calls `math`.
         global =
             kest_lookup_global(checker->program, span_text(checker, over->span),
                                over->span.length);
@@ -3650,6 +3652,28 @@ static size_t module_of(const KestType *type, const char **module) {
     }
     *module = named->name;
     return length - 1;
+}
+
+// A function of that name that takes such a value first, under a module this
+// file imports, written the way the file writes it. NULL where there is none.
+static const char *imported_taking(Checker *checker, KestSpan name,
+                                   const KestType *first) {
+    KestProgram *program = checker->program;
+    if (program->diags->muted) {
+        return NULL;
+    }
+    for (uint32_t i = 0; i < program->global_count; i++) {
+        const KestSymbol *one = &program->globals[i];
+        const char *dot = strrchr(one->name, '.');
+        if (dot != NULL && one->type != NULL && one->type->tag == KEST_T_FN &&
+            one->type->param_count > 0 &&
+            kest_word_same(dot + 1, span_text(checker, name), name.length) &&
+            could_take(first, one->type->params[0]) &&
+            !kest_needs_import(program, one->name, strlen(one->name))) {
+            return kest_written_as(program, one->name);
+        }
+    }
+    return NULL;
 }
 
 // `x.f(a)` read as `f(x, a)`. The function is looked for where the file's own
@@ -3772,10 +3796,17 @@ static KestType *check_method(Checker *checker, KestExpr *expr,
     }
     report(checker, name, "K0307", "nothing called `%.*s` takes a `%s` first",
            (int)name.length, text, type_name(checker, object));
-    // Where it would have been looked for, and whether that is a module this
-    // file reads at all: one it did not import is one nothing was looked for
-    // in.
-    if (lengths[1] == 0) {
+    // A module this file imports may have it, `math.abs` for a number, and is
+    // not looked in because no number was declared there. Where it would have
+    // been looked for otherwise, and whether that is a module this file reads
+    // at all: one it did not import is one nothing was looked for in.
+    const char *elsewhere = imported_taking(checker, name, object);
+    if (elsewhere != NULL) {
+        suggest(checker,
+                "`%s(...)` takes one: `x.f(a)` looks in this file and where "
+                "the type of `x` was declared",
+                elsewhere);
+    } else if (lengths[1] == 0) {
         suggest(checker, "`x.f(a)` is `f(x, a)` for a function this file "
                          "declares");
     } else if (!kest_import_by_path(checker->program, places[1], lengths[1])) {

@@ -4620,6 +4620,7 @@ K0314|fn main() -> i32 {\n    let v = 2.0 - vec4(1.0, 2.0, 3.0, 4.0)\n    return
 K0309|fn main() -> i32 {\n    let v = vec3(1.0, 2.0)\n    return 0\n}|`vec3` is made of `x`, `y` and `z`
 K0310|fn main() -> i32 {\n    let v = vec2(1.0, 2.0)\n    v += 2.0\n    return 0\n}|this assignment expects `vec2`, found `f32`
 K0307|struct Pot {\n    level: i32\n}\n\nfn main() -> i32 {\n    let p = Pot(1)\n    return p.fly(2)\n}|nothing called `fly` takes a `Pot` first
+K0307|import std.math\n\nfn main() -> i32 {\n    return i32(math.PI.abs())\n}|`math.abs(...)` takes one
 K0307|fn main() -> i32 {\n    let v = vec3(3.0, 4.0, 0.0)\n    return i32(v.length())\n}|this file does not import `std.vec`
 K0367|fn main() -> i32 {\n    let f = \0174x\0174 x\n    return 0\n}|a block is handed to a function that takes one, and is nothing anywhere else
 K0367|fn each(xs: [i32], body: block(i32)) {\n    let g = body\n}\n\nfn main() -> i32 {\n    return 0\n}|`body` is a block, which is called or handed on and nothing else
