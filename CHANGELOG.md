@@ -2,6 +2,53 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.15.0](https://github.com/Rawframe-Project/kest/compare/v0.14.0...v0.15.0) (2026-12-22)
+
+This release makes `kest check` answer at once where some ordinary programs took seconds or minutes, and puts right three more things a program meets early: `kest fmt -w` on Windows, the first draws from a random seed, and an error that pointed far from the line to change. It adds the mathematics games were writing for themselves.
+
+**Programs that were slow to check, in every release before this one** ([#470](https://github.com/Rawframe-Project/kest/pull/470)):
+
+- **Calls inside calls, and methods in a chain,** where the name has several functions or is a generic. Each one more doubled the time or worse: 14 methods of one generic took 1.2 seconds, 16 took 9, and 18 more than a minute. All of them take under a tenth of a second now.
+- **A mistyped name inside such calls.** Inside 14 of them it was reported with 24,575 errors, and now with 15.
+- **A generic that asks for thousands of copies of itself,** which is refused. Its body's own warnings were said again for every copy, 163,851 of them in 66 seconds for one program. Each is said once now, and the refusal comes in under half a second. What is about one copy is still said, with which copy.
+- **Names nothing declares in a generic that is copied thousands of times.** One of 20 lines, `test/refused/lostcopies.kest`, took 23 seconds with the 0.14.0 released for Windows and takes one.
+- **A host that gives compiling a ceiling on its work** now has it kept in all of these. The checker went on past it before.
+
+What to do when taking it:
+
+- **Generate C again.** Write every file of `kest emit --c` again with this release, and build it against this library. A file written by 0.14.0 still binds here and nothing refuses it, and its compiled `random.from` gives the old draws while the profile says `kest-det 8`. Two peers, one with the old file, would part with nothing said.
+- **Look at replays and saves.** The determinism profile is `kest-det 8`. A `deterministic` program answers differently only if it seeds `std.random`: the same seed gives other draws. Two peers in lockstep both need this release. `kest doctor` now says when a `kest.project` names another profile; change its `profile` line once the replays and saves were looked at. A project coming from 0.13 should also read what 0.14.0 says about `kest-det 7`.
+- **Run `kest check` over code that is not built yet.** It refuses a few calls of a generic that it passed before, listed under Fixed. No program that ran is among them: none of them could be compiled.
+
+The ABI version (5), the JSON schema (4) and the edition (2026) are what they were.
+
+### Added
+
+- **`exp`, `log`, `log2`, `log10`, `hypot`, `wrap` and `smoothstep` in `std.math`, with `PI` and `TAU`** ([#464](https://github.com/Rawframe-Project/kest/pull/464)). Each function comes in `f32` and `f64`, and answers the same bits on every platform.
+  - `1.0 - math.exp(-rate * dt)` is how much of the way to go in a step of `dt` seconds to arrive as fast at any frame rate. The new example `examples/easing.kest` shows it.
+  - `wrap(value, around)` keeps a heading within a turn, below nought too, however many turns away the value is. From nought up the answer is exact, and below nought it is rounded once. `smoothstep` between two equal ends is a step.
+  - `exp`, the logarithms and `hypot` were within an ulp of the true value wherever they were asked, and `hypot` does not overflow where the length itself fits.
+- **`kest doctor` says when a project names another deterministic profile** ([#463](https://github.com/Rawframe-Project/kest/pull/463)). It is no fault, so the exit status does not change. Under `--json` the project gains `profileSame`: `true`, `false`, or `null` where it names none.
+- **A warning, `K0514`, for `f64(1.0 / 3.0)`** ([#466](https://github.com/Rawframe-Project/kest/pull/466)), which divides in `f32` and then widens what is left. `f64(1.0) / 3.0` divides in `f64`. The answer itself is what it was.
+
+### Fixed
+
+- **`kest fmt -w` never wrote a file on Windows** ([#463](https://github.com/Rawframe-Project/kest/pull/463)). Every file answered `K0706`, "could not be written".
+- **The first draws from a small seed were not random** ([#467](https://github.com/Rawframe-Project/kest/pull/467)). Every seed from 1 to 1,000 drew under a hundredth first, and the second draw was the seed times a sixteenth, so a game that seeds by a level and draws once got the same thing every time. `random.from` now spreads the seed first.
+- **A number that became an `f32` far from where an `f64` was wanted** ([#466](https://github.com/Rawframe-Project/kest/pull/466)). After `let quarter = 1.57`, the error stood only at the call that refused `quarter`. It now also shows the `let` and how to write it: `let quarter: f64 = ...`. The same for whole numbers.
+- **`step(at, 1.0 / 30.0)` found no function where `at` is an `f64`** ([#466](https://github.com/Rawframe-Project/kest/pull/466)) and there is a `step` for each width. Where nothing else fits, a number made of nothing but literals now takes its type from the call, as a bare `30.0` did. A call that found its function finds the same one.
+- **A word of the language used as a name** ([#466](https://github.com/Rawframe-Project/kest/pull/466)), such as a field called `none`, is now said to be one.
+- **`kest check` accepted some programs that nothing could compile** ([#470](https://github.com/Rawframe-Project/kest/pull/470)), and `kest run` and `kest emit` then said `K0505`, a fault in the compiler. All of them call a generic, and each is refused by `kest check` now, with the error that is meant. With `fn both<T>(a: T, b: T) -> T`:
+  - `both(missing, true)`: `missing` is an unknown name (`K0306`).
+  - `both(none, none)`, `both([], [])`, `both(none, 1)`: `none` and `[]` have no type there (`K0322`, `K0320`). Give each value a name and its type first, `let nothing: i32? = none` and `let one: i32? = 1`, and call it with those.
+  - `both(less, less)`, where `less` is a generic too: it is called and not named (`K0362`).
+  - `let p: Pair<text, text> = made(1)`, where `made` gives a `Pair<text, i32>`: the error shows both types (`K0310`).
+- **A call that is refused also says what is wrong inside its arguments** ([#470](https://github.com/Rawframe-Project/kest/pull/470)), so one run of `kest check` shows both.
+
+### Changed
+
+- **The machine reads a cell of a grid and writes an element in fewer steps** ([#459](https://github.com/Rawframe-Project/kest/pull/459)). In instructions the machine takes, built with Clang 20, against the commit before the last change in 0.14.0, which touched only sines of far angles: `matrixmult` 34% fewer, `life` 33%, `fannkuch` 21%, `control` 10%. A program that does neither runs as it did; `graph`, the most against, takes 0.16% more. Compiled C does not change.
+
 ## [0.14.0](https://github.com/Rawframe-Project/kest/compare/v0.13.1...v0.14.0) (2026-12-22)
 
 This release puts right two ways a call through a function value could go to the wrong place, and both are reasons to upgrade. A host that handed a program a function of another type could have it entered and read memory it should not. And a generic struct built over a function, `Box(first)` and then `Box(second)`, called the first one whatever its field held, and said nothing. It also makes the sine and the cosine of a very large angle true, and makes compiled programs faster.
