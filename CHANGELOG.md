@@ -2,6 +2,30 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.15.0](https://github.com/Rawframe-Project/kest/compare/v0.14.0...v0.15.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **std:** a program that seeds `std.random` draws other numbers from the same seed, and the determinism profile is `kest-det 8`. A replay or a save that depends on those draws may not come out the same. A program that does not use `std.random` answers what it did.
+
+### Added
+
+* **std:** add exp, the logarithms, hypot, wrap and smoothstep ([#464](https://github.com/Rawframe-Project/kest/issues/464)) ([4aca5c2](https://github.com/Rawframe-Project/kest/commit/4aca5c264de8c2c98f182c3b1541b1c3e1d5df9a))
+
+
+### Fixed
+
+* **checker:** ask what stands inside a call once ([#470](https://github.com/Rawframe-Project/kest/issues/470)) ([995283e](https://github.com/Rawframe-Project/kest/commit/995283e82079ec321e9f8e80b606322821eb9123))
+* **checker:** say where a number got the type its place refuses ([#466](https://github.com/Rawframe-Project/kest/issues/466)) ([a72ecfb](https://github.com/Rawframe-Project/kest/commit/a72ecfbc16c3ddd276ce0a73da7b3656799730ef))
+* **cli:** write over a file on Windows and name another profile ([#463](https://github.com/Rawframe-Project/kest/issues/463)) ([2fac231](https://github.com/Rawframe-Project/kest/commit/2fac23174468ad29e37a9ce664b7fd77a6c1ec68))
+* **std:** spread a random seed over the whole state ([#467](https://github.com/Rawframe-Project/kest/issues/467)) ([7833d5e](https://github.com/Rawframe-Project/kest/commit/7833d5e624fe242e9668e8cc5f141ed91024f0ec))
+
+
+### Changed
+
+* **vm:** read a cell and write an element in fewer steps ([#459](https://github.com/Rawframe-Project/kest/issues/459)) ([226ae8e](https://github.com/Rawframe-Project/kest/commit/226ae8e468eb71fdb5edc0058f0284a4ae998946))
+
 ## [0.14.0](https://github.com/Rawframe-Project/kest/compare/v0.13.1...v0.14.0) (2026-12-22)
 
 This release puts right two ways a call through a function value could go to the wrong place, and both are reasons to upgrade. A host that handed a program a function of another type could have it entered and read memory it should not. And a generic struct built over a function, `Box(first)` and then `Box(second)`, called the first one whatever its field held, and said nothing. It also makes the sine and the cosine of a very large angle true, and makes compiled programs faster.
