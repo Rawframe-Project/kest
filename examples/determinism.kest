@@ -19,10 +19,10 @@ import std.wrapping
 //
 // It covers the three that are inside the profile and are the host's --
 // `sqrt`, `floor`, `ceil` -- and the `round` built out of `floor`; and `sin`,
-// `cos`, `atan2` and `pow`, which are written in Kest rather than being the
-// host's libm.
+// `cos`, `atan2`, `pow`, `exp` and the logarithms, which are written in Kest
+// rather than being the host's libm.
 
-const ANSWER: u64 = 7689629386524004351
+const ANSWER: u64 = 17272274246184048381
 
 struct Piece {
     name: text
@@ -353,6 +353,30 @@ fn turned() -> u64 no.alloc no.host deterministic {
     return mark
 }
 
+// The powers of `e`, the logarithms, a length, a wrap and an eased step, which
+// are Kest all the way down but for one square root.
+fn powers() -> u64 no.alloc {
+    let mark = hash.start
+    for i in -40..40 {
+        let x = f64(i) * 1.37 + 0.11
+        let up = math.exp(x)
+        mark = hash.join(mark, bits(up))
+        mark = hash.join(mark, bits(math.log(up * 1.7)))
+        mark = hash.join(mark, bits(math.log2(up * 1.7)))
+        mark = hash.join(mark, bits(math.log10(up * 1.7)))
+        mark = hash.join(mark, bits(math.hypot(x, up)))
+        mark = hash.join(mark, bits(math.wrap(x * 1000003.7, math.TAU)))
+        mark = hash.join(mark, bits(math.smoothstep(f64(-30.0), 40.0, x)))
+        let near = f32(x) * 0.5
+        mark = hash.join(mark, u64(bits(math.exp(near))))
+        mark = hash.join(mark, u64(bits(math.log(math.exp(near)))))
+        mark = hash.join(mark, u64(bits(math.hypot(near, 1.5))))
+        mark = hash.join(mark, u64(bits(math.wrap(near, 0.7))))
+        mark = hash.join(mark, u64(bits(math.smoothstep(f32(-9.0), 9.0, near))))
+    }
+    return mark
+}
+
 fn main() -> i32 {
     let parts: [Piece] = array()
     push(parts, Piece("wrapping", wrapped()))
@@ -362,6 +386,7 @@ fn main() -> i32 {
     push(parts, Piece("rounded", rounded()))
     push(parts, Piece("turned", turned()))
     push(parts, Piece("edges", edges()))
+    push(parts, Piece("powers", powers()))
     push(parts, Piece("ordering", ordering()))
     push(parts, Piece("hashing", hashing()))
     push(parts, Piece("seeded", seeded()))

@@ -1,0 +1,276 @@
+// The exponential, the logarithms, a length, a wrap and an eased step, each
+// beside its true value to the nearest `f64`, worked out to sixty digits, or
+// at the edges where it is a rule rather than a curve. Every answer over a
+// sweep goes into one number, which each engine and each platform has to make.
+
+module test.regress.moremath
+
+import std.math
+
+fn near(is: f64, known: u64) -> bool {
+    let apart = i64(bits(is) & 0x7FFFFFFFFFFFFFFF) -
+        i64(known & 0x7FFFFFFFFFFFFFFF)
+    return bits(is) >> 63 == known >> 63 && apart >= -1 && apart <= 1
+}
+
+fn mixed(sum: u64, value: f64) -> u64 {
+    return (sum ^ bits(value)) << 7 | (sum ^ bits(value)) >> 57
+}
+
+fn values() -> i32 {
+    let powers: [u64] = [
+        u64(4607182418800017408),
+        u64(4613303445314885481),
+        u64(13830554455654793216),
+        u64(4600298746774613816),
+        u64(4599913609001441427),
+        u64(4609047402162122413),
+        u64(4607362562785112228),
+        u64(4613553249145809384),
+        u64(4626322717216342016),
+        u64(4736919330018093060),
+        u64(13849694754071117824),
+        u64(4477057993643618919),
+        u64(4649454506724284170),
+        u64(9218844034771735220),
+        u64(13872810886533480448),
+        u64(6694561808697771),
+        u64(13873092361510191104),
+        u64(85)
+    ]
+    for i in 0..len(powers) / 2 {
+        if !near(math.exp(float(powers[i * 2])), powers[i * 2 + 1]) {
+            return 10 + i
+        }
+    }
+    let logs: [u64] = [
+        u64(4613937818241073152),
+        u64(4607626529066517259),
+        u64(4609816855700290920),
+        u64(4602266672337769981),
+        u64(4604930618986332160),
+        u64(13822226076269861778),
+        u64(13824520307681069662),
+        u64(13817039242280073219),
+        u64(4607182418800017409),
+        u64(4372995238176751615),
+        u64(4374988959397937917),
+        u64(4367307993162114317),
+        u64(4831355200913801216),
+        u64(4630057717950185412),
+        u64(4632209614558071098),
+        u64(4624633867356078080),
+        u64(1),
+        u64(13873131416795836867),
+        u64(13875810354254053376),
+        u64(13867767316136018804),
+        u64(9218868437227405311),
+        u64(4649454530587146735),
+        u64(4652218415073722368),
+        u64(4644130490496809471)
+    ]
+    for i in 0..len(logs) / 4 {
+        let x = float(logs[i * 4])
+        if !near(math.log(x), logs[i * 4 + 1]) ||
+                !near(math.log2(x), logs[i * 4 + 2]) ||
+                !near(math.log10(x), logs[i * 4 + 3]) {
+            return 30 + i
+        }
+    }
+    let sides: [u64] = [
+        u64(4613937818241073152),
+        u64(4616189618054758400),
+        u64(4617315517961601024),
+        u64(9094988921128908188),
+        u64(9099492520756278684),
+        u64(9100286284351547570),
+        u64(118622047889322841),
+        u64(126121232842798723),
+        u64(126365949875108479),
+        u64(4607182418800017408),
+        u64(4307583784117748259),
+        u64(4607182418800017408),
+        u64(1),
+        u64(1),
+        u64(1)
+    ]
+    for i in 0..len(sides) / 3 {
+        if !near(
+            math.hypot(float(sides[i * 3]), float(sides[i * 3 + 1])),
+            sides[i * 3 + 2]
+        ) {
+            return 50 + i
+        }
+    }
+    return 0
+}
+
+fn edges() -> i32 {
+    let infinite: f64 = 1.0 / 0.0
+    let unknown = infinite - infinite
+    if math.exp(f64(0.0)) != 1.0 ||
+            math.exp(f64(710.0)) != infinite ||
+            math.exp(f64(-746.0)) != 0.0 ||
+            math.exp(infinite) != infinite ||
+            math.exp(0.0 - infinite) != 0.0 {
+        return 60
+    }
+    if math.log(f64(1.0)) != 0.0 ||
+            math.log(f64(0.0)) != 0.0 - infinite ||
+            math.log(infinite) != infinite {
+        return 61
+    }
+    if math.log2(f64(0.0)) != 0.0 - infinite ||
+            math.log10(f64(0.0)) != 0.0 - infinite {
+        return 62
+    }
+    if math.isNumber(math.log(f64(-1.0))) ||
+            math.isNumber(math.log2(f64(-1.0))) ||
+            math.isNumber(math.log10(0.0 - infinite)) {
+        return 63
+    }
+    if math.isNumber(math.exp(unknown)) ||
+            math.isNumber(math.log(unknown)) ||
+            math.isNumber(math.hypot(unknown, 1.0)) {
+        return 64
+    }
+    if math.hypot(unknown, infinite) != infinite ||
+            math.hypot(f64(0.0), -2.5) != 2.5 ||
+            math.hypot(f64(0.0), 0.0) != 0.0 {
+        return 65
+    }
+    // A power of two has a whole logarithm, down to the least number there is.
+    for power in -1022..1024 {
+        if math.log2(float(u64(power + 1023) << 52)) != f64(power) {
+            return 66
+        }
+    }
+    for i in 0..52 {
+        if math.log2(float(u64(1) << u32(i))) != f64(i - 1074) {
+            return 67
+        }
+    }
+    if math.exp(f32(1.0)) != f32(2.7182817) ||
+            math.log(f32(10.0)) != f32(2.3025851) ||
+            math.log2(f32(8.0)) != f32(3.0) ||
+            math.log10(f32(1000.0)) != f32(3.0) ||
+            math.hypot(f32(3.0e30), f32(4.0e30)) != f32(5.0e30) {
+        return 68
+    }
+    return 0
+}
+
+fn wraps() -> i32 {
+    if math.wrap(f64(7.5), 2.0) != 1.5 ||
+            math.wrap(f64(-0.5), 2.0) != 1.5 ||
+            math.wrap(f64(-4.0), 2.0) != 0.0 ||
+            math.wrap(f64(2.0), 2.0) != 0.0 ||
+            math.wrap(f64(1.25), 2.0) != 1.25 {
+        return 70
+    }
+    // Close under nought it rounds to the whole way round, which is nought.
+    if math.wrap(f64(-1.0e-30), 2.0) != 0.0 ||
+            math.wrap(f32(-1.0e-30), f32(2.0)) != f32(0.0) {
+        return 71
+    }
+    // Each to the bit, however many times round.
+    let far: [u64] = [
+        u64(4861130398305394688),
+        u64(4613937818241073152),
+        u64(4607182418800017408),
+        u64(14084502435160170496),
+        u64(4613937818241073152),
+        u64(4611686018427387904),
+        u64(4831355200913801216),
+        u64(4618760256179416344),
+        u64(4612020815653029808),
+        u64(14054727237768577024),
+        u64(4618760256179416344),
+        u64(4616341057752910144),
+        u64(9094988921128908188),
+        u64(4604480259023595110),
+        u64(4600500087154110932),
+        u64(18318360957983683996),
+        u64(4604480259023595110),
+        u64(4599453231638338296),
+        u64(9218868437227405311),
+        u64(1),
+        u64(0),
+        u64(4712889646492470477),
+        u64(4645040803167600640),
+        u64(4641202188172722176),
+        u64(13815242216921733530),
+        u64(4599075939470750515),
+        u64(4596373779694328217),
+        u64(1),
+        u64(4607182418800017408),
+        u64(1)
+    ]
+    for i in 0..len(far) / 3 {
+        let at = math.wrap(float(far[i * 3]), float(far[i * 3 + 1]))
+        if bits(at) != far[i * 3 + 2] {
+            return 80 + i
+        }
+    }
+    if bits(math.wrap(f64(-4.0), 2.0)) != 0 ||
+            math.wrap(f32(1.0e10), f32(3.0)) != f32(1.0) {
+        return 75
+    }
+    let infinite: f64 = 1.0 / 0.0
+    let unknown = infinite - infinite
+    if math.isNumber(math.wrap(unknown, 2.0)) ||
+            math.isNumber(math.wrap(infinite, 2.0)) ||
+            math.isNumber(math.smoothstep(f64(0.0), 1.0, unknown)) {
+        return 76
+    }
+    for i in -4000..4000 {
+        let turn = math.wrap(f64(i) * 0.7853981633974483, math.TAU)
+        let short = math.wrap(f32(i) * f32(0.1), f32(0.3))
+        if turn < 0.0 ||
+                turn >= math.TAU ||
+                short < f32(0.0) ||
+                short >= f32(0.3) {
+            return 72
+        }
+    }
+    if math.smoothstep(f64(2.0), 4.0, 1.0) != 0.0 ||
+            math.smoothstep(f64(2.0), 4.0, 3.0) != 0.5 ||
+            math.smoothstep(f64(2.0), 4.0, 9.0) != 1.0 ||
+            math.smoothstep(f64(4.0), 2.0, 1.0) != 1.0 ||
+            math.smoothstep(f32(0.0), f32(1.0), f32(0.25)) != f32(0.15625) {
+        return 73
+    }
+    if math.sin(math.PI) > 1.3e-16 || math.TAU != 2.0 * math.PI {
+        return 74
+    }
+    return 0
+}
+
+fn sweep() -> u64 {
+    let sum: u64 = 0
+    for i in -6000..6000 {
+        let x = f64(i) * 0.125 + 0.03
+        sum = mixed(sum, math.exp(x))
+        sum = mixed(sum, math.hypot(x, 1.0 / x))
+        sum = mixed(sum, math.wrap(x, 0.7))
+        let far = math.exp(x * 0.9)
+        sum = mixed(sum, math.log(far))
+        sum = mixed(sum, math.log2(far))
+        sum = mixed(sum, math.log10(far))
+    }
+    return sum
+}
+
+fn main() -> i32 {
+    let said = values()
+    if said == 0 {
+        said = edges()
+    }
+    if said == 0 {
+        said = wraps()
+    }
+    if said != 0 {
+        return said
+    }
+    return if sweep() == u64(15887143800370787573) -> 0 else -> 1
+}
