@@ -28,7 +28,7 @@ fn half(x: f64) -> f64 no.alloc {
     return x / 2.0
 }
 
-// Named like a module, which takes nothing from what the module holds.
+// Named like a module, whose `max` is still called through it.
 fn math(marks: i32) -> bool no.alloc {
     return marks > 9
 }

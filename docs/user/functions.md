@@ -124,7 +124,7 @@ When nothing matches, the error lists every function of the name with what it ta
 
 ## `x.f(a)`
 
-`x.f(a)` is another way of writing `f(x, a)`, so a chain reads left to right. The function is looked for among the file's own, then in the module that declared the value's type (`std.text` for text, `std.vec` for vectors), then among the builtins, and is taken when its first parameter can be `x`. There are no methods beyond that: nothing is declared inside a type.
+`x.f(a)` is another way of writing `f(x, a)`, so a chain reads left to right. The function is looked for among the file's own, then in the module that declared the value's type (`std.text` for text, `std.vec` for vectors), then among the builtins, and is taken when its first parameter can be `x`. There are no methods beyond that: nothing is declared inside a type. Where `x` is a function of this file and also the name of a module, `x.f(a)` is the method where a function takes `x` first, and `f` of the module where none does.
 
 ```kest
 module pots
