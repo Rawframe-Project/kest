@@ -103,6 +103,56 @@ if [ $same -eq 0 ]; then
     echo "wasm: no example was run both ways"
     failed=1
 fi
+# A size is thirty-two bits here. Each of these asks for some bytes more than
+# four thousand million, an array and a store by their room, and a joined text
+# and a value written as one by holding four million and some bytes a thousand
+# and twenty-four times over: what comes back is a refusal, and never room for
+# the few bytes the sum wraps round to.
+pieces=$(awk 'BEGIN { for (i = 0; i < 1024; i++) printf "{a}" }')
+run=$(awk 'BEGIN { for (i = 0; i < 1024; i++) printf "%sa", i ? ", " : "" }')
+for what in array store text value; do
+    case $what in
+    array) code=K0605
+        body="    let xs: [Cell] = array()\n    room(xs, 67108865)\n" ;;
+    store) code=K0605
+        body="    let xs: store<Cell> = store()\n    room(xs, 67108865)\n" ;;
+    text) code=K0630
+        body="    let a = text(array(4194305, u8(65)))\n    let b = \"$pieces\"\n"
+        body="$body    if len(b) < 0 {\n        return 1\n    }\n" ;;
+    value) code=K0630
+        body="    let a = text(array(4194305, u8(65)))\n    let xs: [text; 1024] = [$run]\n"
+        body="$body    let b = \"{xs}\"\n"
+        body="$body    if len(b) < 0 {\n        return 1\n    }\n" ;;
+    esac
+    printf "struct Cell {\n    at: [i64; 8]\n}\n\nfn main() -> i32 {\n$body%s" \
+        "    return 0
+}
+" >"$scratch"/runs/wide.kest
+    said=$(KEST_LIB="$here"/lib/ node tools/wasi-run.mjs \
+               "$scratch"/kest.wasm run "$scratch"/runs/wide.kest 2>&1 \
+               </dev/null | grep -m1 '^error')
+    case $said in
+    "error[$code]"*) ;;
+    *)
+        echo "wasm: more $what than a size can say answered \`$said\`"
+        failed=1
+        ;;
+    esac
+done
+# And the same value asked for by a host, which the command line is: the count
+# given up part way is no length, and nothing is said to have come back.
+printf 'fn all() -> [text; 1024] {\n    let a = text(array(4194305, u8(65)))\n    return [%s]\n}\n\nfn main() -> i32 {\n    return 0\n}\n' \
+    "$run" >"$scratch"/runs/wide.kest
+said=$(KEST_LIB="$here"/lib/ node tools/wasi-run.mjs "$scratch"/kest.wasm \
+           call "$scratch"/runs/wide.kest all 2>&1 </dev/null |
+           grep -m1 "^error\|came back")
+case $said in
+"error[K0630]"*) ;;
+*)
+    echo "wasm: a value given to a host answered \`$said\`"
+    failed=1
+    ;;
+esac
 # And the page: the same module under the system interface the playground
 # gives it in a browser, which is not Node's, over every example that is one
 # file -- what somebody types into the page is one file.

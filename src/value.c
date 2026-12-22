@@ -114,7 +114,7 @@ int kest_write_whole(char *buffer, uint64_t bits, bool is_signed) {
 static void *grow_from(KestArena *arena, void *items, uint32_t count,
                        uint32_t *capacity, size_t size, uint32_t floor) {
     uint32_t grown = *capacity == 0 ? (floor == 0 ? 1 : floor) : *capacity * 2;
-    void *moved = kest_arena_alloc(arena, size * grown, 16);
+    void *moved = kest_arena_alloc(arena, kest_room(size, grown, 0), 16);
     if (moved == NULL) {
         return NULL;
     }
