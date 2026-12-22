@@ -1,0 +1,93 @@
+// Reads of `cells[y][x]` and writes of `xs[i] = v` whose arrays and indexes are
+// locals are each one instruction. What they read and write, and in which
+// order, is what the instructions they stand for did: a value worked out from
+// the array it is written into, a cell read beside another value, an index
+// changed between two writes, and elements of one slot, of several and of text.
+
+module test.regress.gridcells
+
+struct Spot {
+    x: i32
+    y: f64
+    tag: u8
+}
+
+fn around(cells: [[i32]], y: i32, x: i32) -> i32 {
+    let up = y - 1
+    let left = x - 1
+    let sum = 10
+    sum += cells[up][left]
+    return sum + cells[up][x] * cells[y][left] - cells[y][x]
+}
+
+fn turned(xs: [i32], from: i32, to: i32) {
+    let i = from
+    let j = to
+    while i < j {
+        let kept = xs[i]
+        xs[i] = xs[j]
+        xs[j] = kept
+        i += 1
+        j -= 1
+    }
+}
+
+fn folded(xs: [i32], n: i32) -> i32 {
+    for i in 1..n {
+        let before = i - 1
+        xs[i] = xs[i] * 2 + xs[before] - len(xs)
+    }
+    return xs[n - 1]
+}
+
+fn stepped(xs: [i32], at: i32) -> i32 {
+    let i = at
+    xs[i] = i * 7
+    i += 1
+    xs[i] = i * 7
+    xs[i] += xs[at]
+    return xs[at] * 100 + xs[i]
+}
+
+fn placed(spots: [Spot], names: [text], at: i32, x: i32) -> f64 {
+    spots[at] = Spot(x + 1, f64(x) / 2.0, u8(x))
+    names[at] = if x > 3 -> "far" else -> "near"
+    let other = at + 1
+    spots[other] = spots[at]
+    names[other] = names[at]
+    let one = spots[other]
+    return f64(one.x) + one.y + f64(one.tag) + f64(len(names[other]))
+}
+
+fn joined(rows: [[text]], y: i32, x: i32) -> i32 {
+    let long = rows[y][x]
+    return len(long) + len(rows[x][y])
+}
+
+fn main() -> i32 {
+    let cells = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+    if around(cells, 1, 1) != 14 || around(cells, 2, 2) != 54 {
+        return 1
+    }
+    let xs = [1, 2, 3, 4, 5]
+    turned(xs, 0, 4)
+    if xs[0] != 5 || xs[1] != 4 || xs[2] != 3 || xs[4] != 1 {
+        return 2
+    }
+    if folded(xs, 5) != 5 {
+        return 3
+    }
+    if stepped(xs, 2) != 1435 {
+        return 4
+    }
+    let spots = array(3, Spot(0, 0.0, u8(0)))
+    let names = array(3, "")
+    if placed(spots, names, 0, 4) != 14.0 ||
+            placed(spots, names, 1, 2) != 10.0 {
+        return 5
+    }
+    if joined([["a", "bcd"], ["ef", "g"]], 0, 1) != 5 {
+        return 6
+    }
+    return 0
+}

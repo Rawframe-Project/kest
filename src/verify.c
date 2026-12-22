@@ -2243,6 +2243,23 @@ static const char *kinds_step(Kinds *w) {
         push_laid_at(w, u[1], made);
         return NULL;
     }
+    // The two above, one after the other: the row the first leaves is what the
+    // second reads, so it is held to being an array of what is read out of it.
+    case KEST_OP_INDEX_LLL: {
+        if ((wrong = needs_slot_of(w, u[0], NEEDS_ARRAY, u[3] + 1)) != NULL ||
+            (wrong = needs_slot(w, u[1], NEEDS_NUMBER)) != NULL ||
+            (wrong = needs_slot(w, u[2], NEEDS_NUMBER)) != NULL) {
+            return wrong;
+        }
+        push_laid_at(w, u[3], DEPTH_OF(SLOT(w, u[0])));
+        if ((wrong = needs_top_of(w, 1, NEEDS_ARRAY, u[4] + 1)) != NULL) {
+            return wrong;
+        }
+        uint32_t made = DEPTH_OF(FROM_TOP(w, 1));
+        w->depth -= 1;
+        push_laid_at(w, u[4], made);
+        return NULL;
+    }
     case KEST_OP_INDEX_TO:
         if ((wrong = needs_top(w, 1, NEEDS_NUMBER)) != NULL ||
             (wrong = needs_top_of(w, 2, NEEDS_ARRAY, u[0] + 1)) != NULL) {
@@ -2387,6 +2404,19 @@ static const char *kinds_step(Kinds *w) {
             return wrong;
         }
         w->depth -= slots + 2;
+        return NULL;
+    }
+    case KEST_OP_STORE_ELEM_LL: {
+        uint32_t slots = module->layouts[u[1]].slots;
+        if ((wrong = needs_slot(w, u[2], NEEDS_ARRAY)) != NULL ||
+            (wrong = needs_slot(w, u[3], NEEDS_NUMBER)) != NULL ||
+            (wrong = fits_top(w, u[1], slots)) != NULL ||
+            (wrong = element_field(w, SLOT(w, u[2]), u[0], u[1], true)) !=
+                NULL ||
+            (wrong = kept_in(w, SLOT(w, u[2]), slots, slots)) != NULL) {
+            return wrong;
+        }
+        w->depth -= slots;
         return NULL;
     }
     case KEST_OP_LOAD_SLOTS: {

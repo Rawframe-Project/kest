@@ -1197,6 +1197,10 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
                             first->slot == 0 && first->byte == 0
                         ? first->many
                         : 0;
+    layout->lone =
+        !layout->tagged && layout->count == 1 && pieces[0].offset == 0
+            ? KEST_LONE(pieces[0].kind)
+            : 0;
     layout->size = type == NULL || type->byte_size == 0 ? 8 : type->byte_size;
     layout->align =
         type == NULL || type->byte_align == 0 ? 8 : type->byte_align;
@@ -1945,6 +1949,7 @@ static const Instruction INSTRUCTIONS[] = {
     {"index", U16, {IS_LAYOUT}},
     {"index.ll", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_LAYOUT}},
     {"index.l", U16_U16, {IS_SLOT, IS_LAYOUT}},
+    {"index.lll", U16_X5, {IS_SLOT, IS_SLOT, IS_SLOT, IS_LAYOUT, IS_LAYOUT}},
     {"pop.last", U16, {IS_LAYOUT}},
     {"take", U16, {IS_LAYOUT}},
     {"clear", NONE, {}},
@@ -1982,6 +1987,7 @@ static const Instruction INSTRUCTIONS[] = {
     {"new.store", U16_U16, {IS_NUMBER, IS_LAYOUT}},
     {"load.elem", U16_U16, {IS_NUMBER, IS_LAYOUT}},
     {"store.elem", U16_U16, {IS_NUMBER, IS_LAYOUT}},
+    {"store.elem.ll", U16_X4, {IS_NUMBER, IS_LAYOUT, IS_SLOT, IS_SLOT}},
     {"load.elem.run", U16_X4, {IS_NUMBER, IS_LAYOUT, IS_NUMBER, IS_NUMBER}},
     {"store.elem.run", U16_X4, {IS_NUMBER, IS_LAYOUT, IS_NUMBER, IS_NUMBER}},
     {"index.to", U16_U16, {IS_LAYOUT, IS_SLOT}},
@@ -2621,6 +2627,7 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_INDEX:
     case KEST_OP_INDEX_LL:
     case KEST_OP_INDEX_L:
+    case KEST_OP_INDEX_LLL:
     case KEST_OP_POP_LAST:
     case KEST_OP_TAKE:
     case KEST_OP_CLEAR:
@@ -2632,6 +2639,7 @@ bool kest_op_allocates(uint8_t op) {
     // and the block is the one the array already has.
     case KEST_OP_LOAD_ELEM:
     case KEST_OP_STORE_ELEM:
+    case KEST_OP_STORE_ELEM_LL:
     case KEST_OP_LOAD_ELEM_RUN:
     case KEST_OP_STORE_ELEM_RUN:
     case KEST_OP_INDEX_TO:
@@ -2993,6 +3001,9 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
         t = 1;
         g = LAID(1);
         break;
+    case KEST_OP_INDEX_LLL:
+        g = LAID(4);
+        break;
     case KEST_OP_POP_LAST:
         t = 1;
         g = LAID(0) + 1;
@@ -3058,6 +3069,9 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
         break;
     case KEST_OP_STORE_ELEM:
         t = 2 + LAID(1);
+        break;
+    case KEST_OP_STORE_ELEM_LL:
+        t = LAID(1);
         break;
     case KEST_OP_LOAD_ELEM_RUN:
         t = 3;

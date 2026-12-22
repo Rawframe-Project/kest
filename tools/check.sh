@@ -3351,12 +3351,14 @@ else:
             + slots * moves_self
             + 2 * slots * (ran.get("index.ll", 0) + weighs_element)
             + slots * ran.get("index.l", 0)
+            + 3 * slots * ran.get("index.lll", 0)
             + 2 * slots * (ran.get("jump.false.lt.ll", 0)
                            + ran.get("jump.false.le.ll", 0))
             + slots * works_local
             + 2 * slots * (ran.get("add.f.ll", 0) + ran.get("sub.f.ll", 0)
                            + ran.get("index.to.ll", 0)
-                           + ran.get("elem.from.ll", 0)))
+                           + ran.get("elem.from.ll", 0)
+                           + ran.get("store.elem.ll", 0)))
     if moved.get("loaded") != want:
         print("it loaded %s byte(s) and ran the instructions for %s"
               % (moved.get("loaded"), want))

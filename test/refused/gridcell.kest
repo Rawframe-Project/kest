@@ -1,0 +1,13 @@
+// Refused with K0604. Guards against a cell of a grid read in one instruction
+// weighing the cell's index against the grid rather than against the row.
+
+module test.refused.gridcell
+
+fn cell(cells: [[i32]], y: i32, x: i32) -> i32 {
+    return cells[y][x]
+}
+
+fn main() -> i32 {
+    let cells = [[1, 2, 3], [4]]
+    return cell(cells, 0, 2) + cell(cells, 1, 1)
+}

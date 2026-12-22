@@ -477,6 +477,14 @@ static const char *PROGRAM =
     "        First(v) -> v\n"
     "        Second(o) -> NestedRes.Err(\"x\")\n"
     "    }\n"
+    "}\n"
+    "\n"
+    "fn cellOf(grid: [[i32]], n: i32, y: i32, x: i32) -> i32 {\n"
+    "    return grid[y][x]\n"
+    "}\n"
+    "\n"
+    "fn oneMore(xs: [i32], grid: [[i32]], n: i32, at: i32) {\n"
+    "    xs[at] = n + 1\n"
     "}\n";
 
 // The layout of the type of this name, or UINT16_MAX.
@@ -581,6 +589,8 @@ static uint32_t next_same(const KestChunk *chunk, uint32_t at) {
 #define BETWEEN 0xFFFD
 // And in place of a slot, the last one the body has.
 #define LAST 0xFFFC
+// The layout beside it: what the other of a grid's two layouts is.
+#define SAME 0xFFFB
 
 typedef struct {
     const char *what;
@@ -1975,6 +1985,63 @@ int main(int argc, char **argv) {
                 missed++;
             }
             chunk->code[at + 5] = 1;
+        }
+    }
+    // And by a cell of a grid read, and a write of what was worked out, whose
+    // array and indexes are read out of the slots that hold them: each named
+    // wrong in turn. What a row holds is asked of the grid, so a row said to
+    // hold what the grid does is refused as well.
+    {
+        static const struct {
+            const char *body;
+            const char *op;
+            uint32_t operand;
+            uint16_t written;
+            const char *what;
+        } places[] = {
+            {"refused.cellOf", "index.lll", 0, 1, "a grid out of a number"},
+            {"refused.cellOf", "index.lll", 1, 0, "a row at an array"},
+            {"refused.cellOf", "index.lll", 2, 0, "a cell at an array"},
+            {"refused.cellOf", "index.lll", 3, SAME, "a row that is a cell"},
+            {"refused.cellOf", "index.lll", 4, SAME, "a cell that is a row"},
+            {"refused.oneMore", "store.elem.ll", 2, 1,
+             "a number into an array of arrays"},
+            {"refused.oneMore", "store.elem.ll", 2, 2,
+             "a number into a number"},
+            {"refused.oneMore", "store.elem.ll", 3, 0,
+             "a number at an array"},
+        };
+        for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+            KestChunk *chunk = NULL;
+            uint32_t at = 0;
+            if (!first_with(&build->module, places[i].op, places[i].operand,
+                            false, places[i].body, &chunk, &at)) {
+                printf("refuse: no `%s` in `%s`\n", places[i].op,
+                       places[i].body);
+                missed++;
+                continue;
+            }
+            uint32_t place = at + 1 + 2 * places[i].operand;
+            uint8_t low = chunk->code[place];
+            uint8_t high = chunk->code[place + 1];
+            uint16_t written = places[i].written;
+            if (written == SAME) {
+                // The row's layout is the operand before the cell's.
+                uint32_t other = at + 1 + 2 * (7 - places[i].operand);
+                written = (uint16_t)(chunk->code[other] |
+                                     (chunk->code[other + 1] << 8));
+            }
+            chunk->code[place] = (uint8_t)(written & 0xFF);
+            chunk->code[place + 1] = (uint8_t)(written >> 8);
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: `%s` of %s was held\n", places[i].op,
+                       places[i].what);
+                missed++;
+            }
+            chunk->code[place] = low;
+            chunk->code[place + 1] = high;
         }
     }
     // And by a push that says it pushes something else, and by a handle to

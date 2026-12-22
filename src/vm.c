@@ -566,9 +566,8 @@ static void walk_out(unsigned char *to_bytes, const KestMoving *walk,
 // a walk of one.
 static void unpack(KestValue *out, const KestLaid *layout,
                    const unsigned char *from, TagRead *told) {
-    if (layout->count == 1 && !layout->tagged) {
-        read_piece(out, layout->pieces[0].kind,
-                   from + layout->pieces[0].offset);
+    if (layout->lone != 0) {
+        read_piece(out, (uint8_t)(layout->lone - 1), from);
         return;
     }
     // And a value that is one run of words, a struct of numbers most often,
@@ -589,9 +588,8 @@ static void unpack(KestValue *out, const KestLaid *layout,
 
 static void pack(unsigned char *to, const KestLaid *layout,
                  const KestValue *from) {
-    if (layout->count == 1 && !layout->tagged) {
-        write_piece(to + layout->pieces[0].offset, layout->pieces[0].kind,
-                    from);
+    if (layout->lone != 0) {
+        write_piece(to, (uint8_t)(layout->lone - 1), from);
         return;
     }
     if (layout->words > 0) {
@@ -602,6 +600,24 @@ static void pack(unsigned char *to, const KestLaid *layout,
     }
     const KestMoving *walk = layout->walk;
     walk_out(to, walk, 0, walk->count, from);
+}
+
+// An element written: an `i32` and a struct of whole words, which most arrays a
+// loop writes hold, where it is written, and anything else through the call.
+static inline WHERE_IT_IS_READ void
+pack_element(unsigned char *to, const KestLaid *layout, const KestValue *from) {
+    if (layout->lone == KEST_LONE(KEST_L_I32)) {
+        int32_t v = (int32_t)from[0].integer;
+        memcpy(to, &v, 4);
+        return;
+    }
+    if (layout->words > 0) {
+        for (uint16_t k = 0; k < layout->words; k++) {
+            memcpy(to + k * 8u, &from[k], 8);
+        }
+        return;
+    }
+    pack(to, layout, from);
 }
 
 // A slot map. Removing marks the slot dead and steps its generation, so a
@@ -2588,18 +2604,17 @@ static bool in_a_lend(const KestRuntime *rt, const unsigned char *at) {
         /* One piece with no tag in it is most of what a program reads out */  \
         /* of a run -- a number, a handle, a piece of text -- and is read   */ \
         /* here rather than through a call and a walk of one.    */            \
-        if ((layout)->count == 1 && !(layout)->tagged) {                       \
+        if ((layout)->lone != 0) {                                             \
             /* And an `i32`, which is what a count, a timer and an index   */  \
             /* are, before the switch rather than as one of its cases.     */  \
             /*                                                  */             \
-            if ((layout)->pieces[0].kind == KEST_L_I32) {                      \
+            if ((layout)->lone == KEST_LONE(KEST_L_I32)) {                     \
                 int32_t read_i32;                                              \
-                memcpy(&read_i32, (from) + (layout)->pieces[0].offset, 4);     \
+                memcpy(&read_i32, (from), 4);                                  \
                 (where)[0].integer = read_i32;                                 \
                 break;                                                         \
             }                                                                  \
-            read_piece((where), (layout)->pieces[0].kind,                      \
-                       (from) + (layout)->pieces[0].offset);                   \
+            read_piece((where), (uint8_t)((layout)->lone - 1), (from));        \
             if ((lent) && LOOKED_AT(layout)) {                                 \
                 READ_WHOLE((where), (layout));                                 \
             }                                                                  \
@@ -4376,6 +4391,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_INDEX] = &&thread_KEST_OP_INDEX,
         [KEST_OP_INDEX_LL] = &&thread_KEST_OP_INDEX_LL,
         [KEST_OP_INDEX_L] = &&thread_KEST_OP_INDEX_L,
+        [KEST_OP_INDEX_LLL] = &&thread_KEST_OP_INDEX_LLL,
         [KEST_OP_INDEX_TO] = &&thread_KEST_OP_INDEX_TO,
         [KEST_OP_INDEX_TO_LL] = &&thread_KEST_OP_INDEX_TO_LL,
         [KEST_OP_ELEM_FROM_LL] = &&thread_KEST_OP_ELEM_FROM_LL,
@@ -4392,6 +4408,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_LOAD_AT] = &&thread_KEST_OP_LOAD_AT,
         [KEST_OP_LOAD_ELEM] = &&thread_KEST_OP_LOAD_ELEM,
         [KEST_OP_STORE_ELEM] = &&thread_KEST_OP_STORE_ELEM,
+        [KEST_OP_STORE_ELEM_LL] = &&thread_KEST_OP_STORE_ELEM_LL,
         [KEST_OP_LOAD_ELEM_RUN] = &&thread_KEST_OP_LOAD_ELEM_RUN,
         [KEST_OP_STORE_ELEM_RUN] = &&thread_KEST_OP_STORE_ELEM_RUN,
         [KEST_OP_NEW_STORE] = &&thread_KEST_OP_NEW_STORE,
@@ -5186,6 +5203,45 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 top += layout->slots;
                 NEXT;
             }
+        // `index.ll` of a row and `index.l` of what is in it, as one. The
+        // row is an array's handle, which is one word however it is held, so
+        // it is read here rather than put on the stack to be taken off.
+        case KEST_OP_INDEX_LLL:
+            THREADED(KEST_OP_INDEX_LLL) {
+                uint16_t holds = READ_U16();
+                uint16_t row_at = READ_U16();
+                uint16_t at = READ_U16();
+                uint16_t of_rows = READ_U16();
+                uint16_t of_which = READ_U16();
+                OF_THE_MODULE(of_rows, module->layout_count, "a layout");
+                OF_THE_MODULE(of_which, module->layout_count, "a layout");
+#if KEST_CHECKED
+                if (!own_slots(vmp, frame, instruction, holds, holds + 1u) ||
+                    !own_slots(vmp, frame, instruction, row_at, row_at + 1u) ||
+                    !own_slots(vmp, frame, instruction, at, at + 1u)) {
+                    return false;
+                }
+#endif
+                (void)of_rows;
+                MOVED(moved_loaded, 3 * sizeof(KestValue));
+                const KestLaid *layout = &module->layouts[of_which];
+                int64_t index = mine[row_at].integer;
+                const Array *rows = mine[holds].object;
+                HOLD(rows, KEST_IS_ARRAY, "an array");
+                IN_ARRAY(index, rows);
+                const Array *array;
+                MOVED(moved_unpacked, sizeof array);
+                memcpy(&array, rows->bytes + (size_t)index * rows->stride,
+                       sizeof array);
+                index = mine[at].integer;
+                HOLD(array, KEST_IS_ARRAY, "an array");
+                IN_ARRAY(index, array);
+                READ_INTO(top, layout,
+                          array->bytes + (size_t)index * array->stride,
+                          array->borrowed);
+                top += layout->slots;
+                NEXT;
+            }
         // The two above, each with the move at the other end taken into it.
         // `index` unpacks a struct onto the stack and the store that follows
         // copies it off again; this writes it where it is going.
@@ -5259,8 +5315,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 Array *array = mine[holds].object;
                 HOLD(array, KEST_IS_ARRAY, "an array");
                 IN_ARRAY(index, array);
-                pack(array->bytes + (size_t)index * array->stride + offset,
-                     layout, mine + slot);
+                pack_element(array->bytes + (size_t)index * array->stride +
+                                 offset,
+                             layout, mine + slot);
                 NEXT;
             }
         case KEST_OP_ELEM_FROM:
@@ -5281,8 +5338,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 }
 #endif
                 MOVED(moved_packed, layout->size);
-                pack(array->bytes + (size_t)index * array->stride + offset,
-                     layout, mine + slot);
+                pack_element(array->bytes + (size_t)index * array->stride +
+                                 offset,
+                             layout, mine + slot);
                 NEXT;
             }
         case KEST_OP_POP_LAST:
@@ -5491,8 +5549,35 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 HOLD(array, KEST_IS_ARRAY, "an array");
                 IN_ARRAY(index, array);
                 MOVED(moved_packed, layout->size);
-                pack(array->bytes + (size_t)index * array->stride + offset,
-                     layout, value);
+                pack_element(array->bytes + (size_t)index * array->stride +
+                                 offset,
+                             layout, value);
+                NEXT;
+            }
+        case KEST_OP_STORE_ELEM_LL:
+            THREADED(KEST_OP_STORE_ELEM_LL) {
+                uint16_t offset = READ_U16();
+                uint16_t of_which = READ_U16();
+                uint16_t holds = READ_U16();
+                uint16_t at = READ_U16();
+                OF_THE_MODULE(of_which, module->layout_count, "a layout");
+                const KestLaid *layout = &module->layouts[of_which];
+#if KEST_CHECKED
+                if (!own_slots(vmp, frame, instruction, holds, holds + 1u) ||
+                    !own_slots(vmp, frame, instruction, at, at + 1u)) {
+                    return false;
+                }
+#endif
+                MOVED(moved_loaded, 2 * sizeof(KestValue));
+                top -= layout->slots;
+                int64_t index = mine[at].integer;
+                Array *array = mine[holds].object;
+                HOLD(array, KEST_IS_ARRAY, "an array");
+                IN_ARRAY(index, array);
+                MOVED(moved_packed, layout->size);
+                pack_element(array->bytes + (size_t)index * array->stride +
+                                 offset,
+                             layout, top);
                 NEXT;
             }
         // The same with one of a run inside the element, at an index worked
