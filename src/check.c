@@ -299,6 +299,32 @@ static bool say_made_text(Checker *checker, const KestType *got,
     return true;
 }
 
+static const KestExpr *literals_only(const KestExpr *expr);
+static Local *find_local(Checker *checker, const char *name, size_t length);
+
+// A number whose type nobody wrote, met where another width of its kind is
+// wanted. The mistake is the `let` that names it, which can be any number of
+// lines above the place that refuses it.
+static void say_unwritten(Checker *checker, KestSpan span, const KestType *got,
+                          const KestType *want) {
+    if (got == NULL || want == NULL || got->tag != want->tag ||
+        (got->tag != KEST_T_INT && got->tag != KEST_T_FLOAT)) {
+        return;
+    }
+    const Local *local =
+        find_local(checker, span_text(checker, span), span.length);
+    if (local == NULL || local->declared_by == NULL ||
+        local->declared_by->let.type != NULL ||
+        literals_only(local->declared_by->let.value) == NULL) {
+        return;
+    }
+    kest_diags_note(checker->program->diags, NULL, local->span,
+                    "`%s` is an `%s` because nothing says otherwise: "
+                    "`let %s: %s = ...`",
+                    local->name, type_name(checker, got), local->name,
+                    type_name(checker, want));
+}
+
 // Reports a mismatch in the one shape every mismatch is reported in, so a
 // reader learns to read it once.
 static void expected_but(Checker *checker, KestSpan span, const KestType *want,
@@ -308,6 +334,7 @@ static void expected_but(Checker *checker, KestSpan span, const KestType *want,
     if (!say_if_let(checker, got, want) && !say_made_text(checker, got, want)) {
         say_wrapped_once(checker, got, want);
     }
+    say_unwritten(checker, span, got, want);
 }
 
 // The same thing said with a name that is written down somewhere other than a
@@ -320,6 +347,7 @@ static void expected_called(Checker *checker, KestSpan span,
     if (!say_if_let(checker, got, want) && !say_made_text(checker, got, want)) {
         say_wrapped_once(checker, got, want);
     }
+    say_unwritten(checker, span, got, want);
 }
 
 // The same thing said with the name of what is being given to, which is worth
@@ -341,6 +369,7 @@ static void expected_for(Checker *checker, KestSpan span, const KestType *want,
     if (!say_if_let(checker, got, want) && !say_made_text(checker, got, want)) {
         say_wrapped_once(checker, got, want);
     }
+    say_unwritten(checker, span, got, want);
 }
 
 static Local *find_local(Checker *checker, const char *name, size_t length) {
@@ -697,6 +726,68 @@ static const KestExpr *literal_of(const KestExpr *expr) {
 // of them moves.
 static bool is_literal(const KestExpr *expr) {
     return literal_of(expr) != NULL;
+}
+
+// The first literal of a number written with nothing but literals, `1.0 / 60.0`
+// as much as `2.0`, or nothing. Neither has a type until its place gives one.
+static const KestExpr *literals_only(const KestExpr *expr) {
+    if (expr == NULL) {
+        return NULL;
+    }
+    if (expr->kind == KEST_EXPR_UNARY && expr->unary.op == KEST_TOK_MINUS) {
+        return literals_only(expr->unary.operand);
+    }
+    if (expr->kind != KEST_EXPR_BINARY) {
+        return literal_of(expr);
+    }
+    KestTokenKind op = expr->binary.op;
+    if (op != KEST_TOK_PLUS && op != KEST_TOK_MINUS && op != KEST_TOK_STAR &&
+        op != KEST_TOK_SLASH && op != KEST_TOK_PERCENT) {
+        return NULL;
+    }
+    const KestExpr *left = literals_only(expr->binary.left);
+    const KestExpr *right = literals_only(expr->binary.right);
+    return left != NULL && right != NULL && left->kind == right->kind ? left
+                                                                      : NULL;
+}
+
+// What a number written with nothing but literals comes to when every step of
+// it is made in `f32`, or in `f64`.
+static double worked_out(const Checker *checker, const KestExpr *expr,
+                         bool narrow) {
+    double value = 0.0;
+    if (expr->kind == KEST_EXPR_UNARY) {
+        value = -worked_out(checker, expr->unary.operand, narrow);
+    } else if (expr->kind != KEST_EXPR_BINARY) {
+        value = kest_literal_real(checker->program->source, expr->span);
+    } else {
+        double left = worked_out(checker, expr->binary.left, narrow);
+        double right = worked_out(checker, expr->binary.right, narrow);
+        KestTokenKind op = expr->binary.op;
+        value = op == KEST_TOK_PLUS    ? left + right
+                : op == KEST_TOK_MINUS ? left - right
+                : op == KEST_TOK_STAR  ? left * right
+                : right == 0.0         ? 0.0
+                                       : left / right;
+    }
+    return narrow ? (double)(float)value : value;
+}
+
+// `f64(1.0 / 3.0)`, which divides in `f32` and widens what is left. The one
+// who wrote it asked for an `f64`, and nothing else says that is not what came
+// out. Not where the two come to the same number.
+static void say_worked_out_narrow(Checker *checker, const KestExpr *expr) {
+    const KestExpr *literal = literals_only(expr);
+    if (literal == NULL || literal->kind != KEST_EXPR_FLOAT ||
+        worked_out(checker, expr, true) == worked_out(checker, expr, false)) {
+        return;
+    }
+    kest_diags_add(checker->program->diags, KEST_SEVERITY_WARNING, "K0514",
+                   expr->span,
+                   "this is worked out in `f32` and only then made an `f64`");
+    kest_diags_suggest(checker->program->diags,
+                       "make one of its numbers an `f64`, or write the type "
+                       "where it is named: `let x: f64 = ...`");
 }
 
 // A float written down beside a vector is one of its components, which are
@@ -2464,7 +2555,7 @@ static KestType *literal_alone(Checker *checker, const KestExpr *literal) {
 
 static bool literal_suits(Checker *checker, const KestExpr *expr,
                           const KestType *want, bool exactly) {
-    const KestExpr *literal = literal_of(expr);
+    const KestExpr *literal = literals_only(expr);
     if (want == NULL) {
         return false;
     }
@@ -2532,7 +2623,7 @@ static KestType *check_overloaded(Checker *checker, KestExpr *expr,
             }
             bool fits = true;
             for (uint32_t i = 0; i < argument_count && fits; i++) {
-                if (is_literal(expr->call.args[i])) {
+                if (literals_only(expr->call.args[i]) != NULL) {
                     fits = literal_suits(checker, expr->call.args[i],
                                          type->params[i], pass == 1);
                 } else if (given[i] != NULL && given[i]->tag == KEST_T_FN &&
@@ -2580,7 +2671,7 @@ static KestType *check_overloaded(Checker *checker, KestExpr *expr,
             KEST_ARENA_ARRAY(checker->program->arena, const char *,
                              argument_count == 0 ? 1 : argument_count);
         for (uint32_t i = 0; passing != NULL && i < argument_count; i++) {
-            const KestExpr *literal = literal_of(expr->call.args[i]);
+            const KestExpr *literal = literals_only(expr->call.args[i]);
             // `none` is written as `none` and has no type of its own until
             // something says what it is the absence of, so it is said as
             // itself rather than as the `<unknown>` a nameless type answers
@@ -3576,6 +3667,10 @@ static KestType *check_call(Checker *checker, KestExpr *expr,
                                    type->tag == KEST_T_FLOAT));
                 KestType *from = check_expr(checker, expr->call.args[i],
                                             same_kind ? type : NULL);
+                if (literal == NULL && type->tag == KEST_T_FLOAT &&
+                    type->width == 64) {
+                    say_worked_out_narrow(checker, expr->call.args[i]);
+                }
                 // A flag set is bits over an integer, so a number of that
                 // width is what it already is. A narrower one would lose
                 // flags silently, which is what nothing here does.
@@ -4556,6 +4651,8 @@ static KestType *check_binary(Checker *checker, KestExpr *expr,
                "`%s` needs both sides to have one type, found `%s` and `%s`",
                kest_token_bare(op, spelling, sizeof(spelling)),
                type_name(checker, left), type_name(checker, right));
+        say_unwritten(checker, expr->binary.left->span, left, right);
+        say_unwritten(checker, expr->binary.right->span, right, left);
         return logical ? builtin(checker, "bool") : error_type(checker);
     }
 
