@@ -1757,10 +1757,11 @@ static int per_file(char **paths, int count, FileCommand what, FormatMode mode,
 // question through the same door rather than reaching past it.
 //
 // The type is still read here for one thing the answer cannot say: which type
-// it was that has no text, which is what the message needs.
+// it was that has no text, which is what the message needs. Every other NULL
+// for a function that gives something has been said by whoever refused it.
 static const char *result_text(KestRuntime *runtime, int32_t entry,
                                const KestValue *frame, const KestType *type,
-                               KestArena *arena, char *buffer, size_t room,
+                               KestDiags *diags, char *buffer, size_t room,
                                const KestType **without) {
     *without = NULL;
     if (type->tag == KEST_T_VOID) {
@@ -1778,12 +1779,14 @@ static const char *result_text(KestRuntime *runtime, int32_t entry,
     }
     // Longer than the buffer this command carries, so it is asked again into
     // one that fits, which is what the number is for.
-    char *out = kest_arena_alloc(arena, needed + 1, 1);
-    if (out == NULL ||
-        !kest_gave_text(runtime, entry, frame, out, needed + 1, &needed)) {
+    char *out = kest_arena_alloc(diags->arena, needed + 1, 1);
+    if (out == NULL) {
+        kest_diags_starve(diags);
         return NULL;
     }
-    return out;
+    return kest_gave_text(runtime, entry, frame, out, needed + 1, &needed)
+               ? out
+               : NULL;
 }
 
 // Whether what follows the first file is one thing of its own rather than more
@@ -3461,7 +3464,7 @@ static int run(const char *command, const char *executable, char **paths,
                     } else if (kest_call(runtime, entry, frame, width + 1)) {
                         const KestType *without = NULL;
                         gave = result_text(runtime, entry, frame,
-                                           chosen->type->result, build->arena,
+                                           chosen->type->result, &build->diags,
                                            wrote, sizeof(wrote), &without);
                         if (without != NULL) {
                             // The words the compiler uses for the same rule,
@@ -3482,7 +3485,9 @@ static int run(const char *command, const char *executable, char **paths,
                             // The command is to call and say what came back,
                             // and it did half of that.
                             failed_to_choose = true;
-                        } else if (!json) {
+                        } else if (!json &&
+                                   (gave != NULL ||
+                                    chosen->type->result->tag == KEST_T_VOID)) {
                             // A command that says nothing looks like one that
                             // did not run, and this one did: it called
                             // something that gives nothing.
@@ -3704,6 +3709,9 @@ static int run(const char *command, const char *executable, char **paths,
                         bodies = KEST_ARENA_ARRAY(
                             build->arena, Entered,
                             build->module.count == 0 ? 1 : build->module.count);
+                        if (bodies == NULL) {
+                            kest_diags_starve(&build->diags);
+                        }
                         for (uint32_t which = 0;
                              bodies != NULL && which < build->module.count;
                              which++) {

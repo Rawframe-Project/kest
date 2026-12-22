@@ -240,15 +240,21 @@ static size_t holding(const KestArena *arena) {
     return arena->handed + arena->also + arena->beneath;
 }
 
+// Whether that much more is past an arena's own ceiling, asked without adding
+// the two, which a 32-bit size may not hold.
+static bool past(const KestArena *arena, size_t taking) {
+    return arena->ceiling != 0 && (holding(arena) > arena->ceiling ||
+                                   taking > arena->ceiling - holding(arena));
+}
+
 // Whether handing out `taking` more crosses a ceiling: this arena's own, or,
 // for one taken under another, the other's with what everything under it
 // holds. Said as a refusal by the ceiling where it is, and where the other
 // one is too, because what a host reads is the build's.
 static bool crosses(KestArena *arena, size_t taking) {
-    bool over = arena->ceiling != 0 && holding(arena) + taking > arena->ceiling;
+    bool over = past(arena, taking);
     KestArena *under = arena->under;
-    if (!over && under != NULL && under->ceiling != 0 &&
-        holding(under) + taking > under->ceiling) {
+    if (!over && under != NULL && past(under, taking)) {
         under->refused = taking;
         under->refused_by_ceiling = true;
         under->refused_holding = holding(under);
@@ -537,6 +543,14 @@ bool kest_arena_refused_anywhere(const KestArena *arena) {
 }
 
 void *kest_arena_alloc(KestArena *arena, size_t size, size_t align) {
+    // More than any block is, and what `kest_room` answers where a size cannot
+    // say how much is wanted: added to an offset it would come out small.
+    if (size > SIZE_MAX / 2) {
+        arena->refused = size;
+        arena->refused_by_ceiling = false;
+        watcher(arena)->refused_anywhere = true;
+        return NULL;
+    }
     size_t offset = (arena->head->used + align - 1) & ~(align - 1);
     bool fresh = offset + size > arena->head->capacity;
     // What this costs, which is the padding as well as the size: a block that

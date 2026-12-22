@@ -5210,6 +5210,26 @@ if ! "$kest" run --room 64M "$scratch"/room/hungry.kest >/dev/null 2>&1; then
     complain "check: a program run under a ceiling it fits in was refused"
 fi
 
+# And an answer longer than what is left for the command's own words, which is a
+# refusal and not a call that said nothing.
+cat > "$scratch"/room/long.kest <<'KEST'
+fn long() -> text {
+    return text(array(100000, u8(65)))
+}
+KEST
+if unsaid=$("$kest" call --room 16M "$scratch"/room/long.kest long 2>&1 \
+    </dev/null); then
+    complain "call: an answer there was no room to write ended with nothing"
+fi
+case "$unsaid" in
+*"K0658"*"bytes it was given"*) ;;
+*)
+    complain "call: an answer there was no room to write said \
+\`$(printf '%s' "$unsaid" | head -c 200)\`"
+    ;;
+esac
+printf '%s\n' "$unsaid" >> "$scratch"/said
+
 # And a file the one form could not be written into, which is not a file that
 # is in the wrong form: the object for it says `false` either way, so what
 # happened is said beside it or nowhere.

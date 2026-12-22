@@ -493,7 +493,8 @@ static Plot *plot_holding(const KestGround *ground, const void *at) {
 // handed out of them, and a machine given sixty-four kilobytes could hold
 // sixty-four kilobytes. It still can.
 static bool room_for(KestGround *ground, size_t width) {
-    if (ground->ceiling != 0 && ground->used + width > ground->ceiling) {
+    if (ground->ceiling != 0 && (ground->used > ground->ceiling ||
+                                 width > ground->ceiling - ground->used)) {
         ground->refused = width;
         ground->refused_by_ceiling = true;
         return false;
@@ -669,7 +670,8 @@ size_t kest_ground_width(size_t bytes) {
         return 0;
     }
     if (bytes > WIDEST) {
-        return (bytes + PLOT - 1) & ~(size_t)(PLOT - 1);
+        return bytes > SIZE_MAX / 2 ? bytes
+                                    : (bytes + PLOT - 1) & ~(size_t)(PLOT - 1);
     }
     return WIDTHS[width_index(bytes)];
 }
@@ -704,6 +706,12 @@ static void *room_in_a_plot(KestGround *ground, size_t bytes,
         return NULL;
     }
     if (bytes > WIDEST) {
+        // More than any block is: see `kest_room`.
+        if (bytes > SIZE_MAX / 2) {
+            ground->refused = bytes;
+            ground->refused_by_ceiling = false;
+            return NULL;
+        }
         size_t want = (bytes + PLOT - 1) & ~(size_t)(PLOT - 1);
         if (!room_for(ground, want)) {
             return NULL;

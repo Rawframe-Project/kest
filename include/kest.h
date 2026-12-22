@@ -61,7 +61,7 @@ extern "C" {
 // replay or ships a save reads this and writes it down beside them, because a
 // run under one profile and a run under another are two runs.
 #define KEST_PROFILE_NAME "kest-det"
-#define KEST_PROFILE_VERSION 8
+#define KEST_PROFILE_VERSION 9
 
 // Which edition of the language a program is written in, which is a fifth
 // thing and the one a program chooses: a change that would stop a program
@@ -1059,7 +1059,9 @@ bool kest_takes_text(KestRuntime *runtime, int32_t entry, KestValue *frame,
 // them is the host's to decide. Which of the two it was is
 // `K0646` into `kest_report`, naming the type where there is one: the answer
 // says no and cannot say why, and an index that is no function is a third
-// thing that also answers false. So is no `length` to write to.
+// thing that also answers false. So is no `length` to write to. And one whose
+// text would be longer than 2147483647 bytes is `K0630` and false, as it is in
+// a program that writes one: `length` is nought and nothing is written.
 bool kest_gave_text(KestRuntime *runtime, int32_t entry, const KestValue *frame,
                     char *out, size_t room, size_t *length);
 

@@ -763,7 +763,7 @@ some("the types the checker compares", compares)
 says, refuses = sides('src/types.c',
                       r'bool kest_type_has_text\([^)]*\) \{(.*?)\n\}')
 writes, cannot = sides('src/vm.c',
-                       r'static size_t format_value\([^;]*?slots\) \{(.*?)\n\}')
+                       r'static uint64_t format_value\([^;]*?slots\) \{(.*?)\n\}')
 # And the pair the machine keeps to itself. `missing_text` is the walk
 # `format_value` makes, asked first: a frame nothing has been called with is
 # noughts, and a nought where text goes is the absence of a piece rather than
@@ -807,7 +807,7 @@ def followed(path, opening, calling):
 
 
 writes_down = some("the tags the machine follows to write one", followed(
-    'src/vm.c', r'static size_t format_value\([^;]*?slots\) \{(.*?)\n\}',
+    'src/vm.c', r'static uint64_t format_value\([^;]*?slots\) \{(.*?)\n\}',
     'format_value('))
 asks_first = some("the tags the machine follows to ask about one", followed(
     'src/vm.c', r'static bool missing_text\([^)]*\) \{(.*?)\n\}',

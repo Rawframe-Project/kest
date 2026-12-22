@@ -735,19 +735,19 @@ typedef struct {
     uint8_t written[KEST_NUMBERED_MOST];
 } Numbered;
 
-static size_t numbered_length(const KestValue *pieces, uint16_t count,
-                              uint16_t which, Numbered *numbers) {
-    size_t length = 0;
+static uint64_t numbered_length(const KestValue *pieces, uint16_t count,
+                                uint16_t which, Numbered *numbers) {
+    uint64_t length = 0;
     uint32_t at = 0;
     for (uint16_t i = 0; i < count; i++) {
         if (i < KEST_NUMBERED_MOST && (((uint32_t)which >> i) & 1u)) {
             int written = kest_write_whole(numbers->digits[i],
                                            (uint64_t)pieces[at].integer, true);
             numbers->written[i] = (uint8_t)written;
-            length += (size_t)written;
+            length += (uint64_t)written;
             at += 1;
         } else {
-            length += (size_t)pieces[at + 1].integer;
+            length += (uint64_t)pieces[at + 1].integer;
             at += 2;
         }
     }
@@ -2159,10 +2159,10 @@ KestValue kest_borrow(KestRuntime *runtime, void *data, uint32_t length,
 // Writes what a program would write to build this value, in the manner of
 // snprintf: it returns the length it needed whether or not it fitted, so the
 // caller measures with room of nought and then writes.
-static size_t format_value(char *out, size_t room, const KestType *type,
-                           const KestValue *slots);
+static uint64_t format_value(char *out, size_t room, const KestType *type,
+                             const KestValue *slots);
 
-static size_t put_text(char *out, size_t room, const char *text) {
+static uint64_t put_text(char *out, size_t room, const char *text) {
     size_t length = strlen(text);
     for (size_t i = 0; i < length && i < room; i++) {
         out[i] = text[i];
@@ -2173,9 +2173,9 @@ static size_t put_text(char *out, size_t room, const char *text) {
 // A string is written as a string, quotes and escapes and all, because what
 // is being written is the source and not the content. A hole holding text on
 // its own is the content, and that is the one exception.
-static size_t put_quoted(char *out, size_t room, const char *text,
-                         size_t length) {
-    size_t used = 0;
+static uint64_t put_quoted(char *out, size_t room, const char *text,
+                           size_t length) {
+    uint64_t used = 0;
     if (used < room) {
         out[used] = '"';
     }
@@ -2213,10 +2213,10 @@ static size_t put_quoted(char *out, size_t room, const char *text,
     return used + 1;
 }
 
-static size_t format_flags(char *out, size_t room, const KestType *set,
-                           uint64_t bits) {
+static uint64_t format_flags(char *out, size_t room, const KestType *set,
+                             uint64_t bits) {
     const char *named = kest_type_written(set);
-    size_t used = 0;
+    uint64_t used = 0;
     bool any = false;
     for (uint32_t c = 0; c < set->case_count; c++) {
         if ((bits & ((uint64_t)1 << c)) == 0) {
@@ -2242,15 +2242,18 @@ static size_t format_flags(char *out, size_t room, const KestType *set,
     return used;
 }
 
-// Only this file writes a value now: what a host asks is `kest_gave_text`,
-// and the command line is a host.
-static size_t kest_write_value(char *out, size_t room, const KestType *type,
-                               const KestValue *slots) {
-    return format_value(out, room, type, slots);
+// How long a value is written as text, or false where that is more than `len`
+// can count and the counting was given up part way. What was counted until then
+// is no length, so nobody is handed it: this is the one door to it.
+static bool text_length(const KestType *type, const KestValue *slots,
+                        size_t *length) {
+    uint64_t counted = format_value(NULL, 0, type, slots);
+    *length = counted > (uint64_t)MAX_COUNTED ? 0 : (size_t)counted;
+    return counted <= (uint64_t)MAX_COUNTED;
 }
 
-static size_t format_value(char *out, size_t room, const KestType *type,
-                           const KestValue *slots) {
+static uint64_t format_value(char *out, size_t room, const KestType *type,
+                             const KestValue *slots) {
     char buffer[64];
     switch (type->tag) {
     case KEST_T_BOOL:
@@ -2275,7 +2278,7 @@ static size_t format_value(char *out, size_t room, const KestType *type,
             return put_text(out, room, named);
         }
         const KestVariantType *variant = &type->cases[which];
-        size_t used = put_text(out, room, named);
+        uint64_t used = put_text(out, room, named);
         used += put_text(out + (used < room ? used : room),
                          used < room ? room - used : 0, ".");
         used += put_text(out + (used < room ? used : room),
@@ -2306,7 +2309,7 @@ static size_t format_value(char *out, size_t room, const KestType *type,
     // inside a case, because the bytes on their own do not say where one field
     // ends.
     case KEST_T_STRUCT: {
-        size_t used = put_text(out, room, kest_type_written(type));
+        uint64_t used = put_text(out, room, kest_type_written(type));
         used += put_text(out + (used < room ? used : room),
                          used < room ? room - used : 0, "(");
         for (uint32_t m = 0; m < type->member_count; m++) {
@@ -2328,8 +2331,13 @@ static size_t format_value(char *out, size_t room, const KestType *type,
     // from.
     case KEST_T_FIXED: {
         uint16_t stride = type->element->slots == 0 ? 1 : type->element->slots;
-        size_t used = put_text(out, room, "[");
-        for (uint32_t i = 0; i < type->count; i++) {
+        uint64_t used = put_text(out, room, "[");
+        // Past what a text may hold, how much more there is says nothing: a
+        // long text that stands in a run a thousand times over is counted
+        // until it is too much and no further.
+        for (uint32_t i = 0;
+             i < type->count && (out != NULL || used <= (uint64_t)MAX_COUNTED);
+             i++) {
             if (i > 0) {
                 used += put_text(out + (used < room ? used : room),
                                  used < room ? room - used : 0, ", ");
@@ -3178,7 +3186,7 @@ static KestValue *resolve_ref(Store *store, int64_t handle) {
 // walk follows it, and growing never grows in place into it.
 static unsigned char *elements_for(Vm *rt, KestValue *reach,
                                    const KestLaid *layout, uint32_t places) {
-    size_t span = sizeof(Elems) + (size_t)places * layout->size + 1;
+    size_t span = kest_room(layout->size, places, sizeof(Elems) + 1);
     Elems *head = take(rt, reach, span, KEST_GROUND_ELEMS);
     if (head == NULL) {
         return NULL;
@@ -3213,7 +3221,7 @@ static unsigned char *elements_grown(Vm *rt, KestValue *reach, Array *array,
                                      const KestLaid *layout, uint32_t capacity,
                                      bool whole) {
     uint32_t holds = capacity;
-    size_t want = sizeof(Elems) + (size_t)capacity * layout->size + 1;
+    size_t want = kest_room(layout->size, capacity, sizeof(Elems) + 1);
     if (array->bytes != NULL && array->bytes != no_room_in(rt)) {
         Elems *head = ((Elems *)(void *)array->bytes) - 1;
         size_t had = sizeof(Elems) + (size_t)array->capacity * layout->size + 1;
@@ -3284,25 +3292,27 @@ static bool room_for(Vm *rt, KestValue *reach, Store *store,
     // would find the ones before it named by nothing. So each is held until
     // the store names them all.
     uint32_t hands = rt->hands;
-    KestValue *elements =
-        in_hand(rt, take(rt, reach,
-                         sizeof(KestValue) * (size_t)capacity * store->stride,
-                         KEST_GROUND_PLAIN));
+    KestValue *elements = in_hand(
+        rt, take(rt, reach,
+                 kest_room(sizeof(KestValue) * store->stride, capacity, 0),
+                 KEST_GROUND_PLAIN));
     uint64_t *serials =
         elements == NULL
             ? NULL
-            : in_hand(rt, take(rt, reach, sizeof(uint64_t) * capacity,
-                               KEST_GROUND_PLAIN));
+            : in_hand(rt,
+                      take(rt, reach, kest_room(sizeof(uint64_t), capacity, 0),
+                           KEST_GROUND_PLAIN));
     uint64_t *live =
         serials == NULL
             ? NULL
             : in_hand(rt,
-                      take(rt, reach, sizeof(uint64_t) * LIVE_WORDS(capacity),
+                      take(rt, reach,
+                           kest_room(sizeof(uint64_t), LIVE_WORDS(capacity), 0),
                            KEST_GROUND_PLAIN));
     uint32_t *free_slots =
-        live == NULL
-            ? NULL
-            : take(rt, reach, sizeof(uint32_t) * capacity, KEST_GROUND_PLAIN);
+        live == NULL ? NULL
+                     : take(rt, reach, kest_room(sizeof(uint32_t), capacity, 0),
+                            KEST_GROUND_PLAIN);
     hands_off(rt, hands);
     if (elements == NULL || serials == NULL || live == NULL ||
         free_slots == NULL) {
@@ -5851,14 +5861,21 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 const KestType *type = module->layout_types[READ_U16()];
                 uint16_t held = type->slots;
                 top -= held;
-                size_t length = format_value(NULL, 0, type, top);
+                size_t length = 0;
+                if (!text_length(type, top, &length)) {
+                    fail(vmp, frame, instruction, "K0630",
+                         "a value written as text would hold more than %d "
+                         "bytes, which is as far as `len` can count",
+                         MAX_COUNTED);
+                    return false;
+                }
                 char *text =
                     take(rt, top + held, length + 1, KEST_GROUND_PLAIN);
                 if (text == NULL) {
                     no_room(vmp, frame, instruction, rt);
                     kest_diags_suggest(vmp->diags,
-                                       "it was writing a value as %zu bytes of "
-                                       "text",
+                                       "it was writing a value as %zu bytes "
+                                       "of text",
                                        length);
                     return false;
                 }
@@ -5913,7 +5930,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_CONCAT) {
                 uint16_t count = READ_U16();
                 top -= (uint32_t)count * 2;
-                size_t length = 0;
+                uint64_t length = 0;
                 for (uint16_t i = 0; i < count; i++) {
                     length += said(top + i * 2).length;
                 }
@@ -5921,22 +5938,22 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 // reaches it without meaning to: two of these joined is a new
                 // one as long as both, so a program doubling one arrives here
                 // in thirty steps. `len` counts bytes and gives back an `i32`.
-                if (length > (size_t)MAX_COUNTED) {
+                if (length > (uint64_t)MAX_COUNTED) {
                     fail(vmp, frame, instruction, "K0630",
-                         "this text would hold %zu, which is more than `len` "
+                         "this text would hold %llu, which is more than `len` "
                          "can "
                          "count",
-                         length);
+                         (unsigned long long)length);
                     return false;
                 }
                 SPEND_WORK(length);
-                char *text = take(rt, top + (uint32_t)count * 2, length + 1,
-                                  KEST_GROUND_PLAIN);
+                char *text = take(rt, top + (uint32_t)count * 2,
+                                  (size_t)length + 1, KEST_GROUND_PLAIN);
                 if (text == NULL) {
                     no_room(vmp, frame, instruction, rt);
                     kest_diags_suggest(vmp->diags,
-                                       "it was joining text into %zu bytes",
-                                       length);
+                                       "it was joining text into %llu bytes",
+                                       (unsigned long long)length);
                     return false;
                 }
                 size_t used = 0;
@@ -5957,23 +5974,23 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint32_t slots = 2u * count - kest_pieces_numbered(which);
                 top -= slots;
                 Numbered numbers;
-                size_t length = numbered_length(top, count, which, &numbers);
-                if (length > (size_t)MAX_COUNTED) {
+                uint64_t length = numbered_length(top, count, which, &numbers);
+                if (length > (uint64_t)MAX_COUNTED) {
                     fail(vmp, frame, instruction, "K0630",
-                         "this text would hold %zu, which is more than `len` "
+                         "this text would hold %llu, which is more than `len` "
                          "can "
                          "count",
-                         length);
+                         (unsigned long long)length);
                     return false;
                 }
                 SPEND_WORK(length);
-                char *text =
-                    take(rt, top + slots, length + 1, KEST_GROUND_PLAIN);
+                char *text = take(rt, top + slots, (size_t)length + 1,
+                                  KEST_GROUND_PLAIN);
                 if (text == NULL) {
                     no_room(vmp, frame, instruction, rt);
                     kest_diags_suggest(vmp->diags,
-                                       "it was joining text into %zu bytes",
-                                       length);
+                                       "it was joining text into %llu bytes",
+                                       (unsigned long long)length);
                     return false;
                 }
                 size_t used = numbered_copy(text, top, count, which, &numbers);
@@ -9426,15 +9443,22 @@ bool kest_gave_text(KestRuntime *runtime, int32_t entry, const KestValue *frame,
     // Text on its own is what it holds rather than the source that spells it,
     // which is the one exception: a hole holding one writes the
     // content, and this is the same question asked from outside.
-    size_t needed = type->tag == KEST_T_TEXT
-                        ? (size_t)frame[1].integer
-                        : kest_write_value(NULL, 0, type, frame);
+    size_t needed = 0;
+    if (type->tag == KEST_T_TEXT) {
+        needed = (size_t)frame[1].integer;
+    } else if (!text_length(type, frame, &needed)) {
+        kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0630", nothing,
+                       "what `%s` gives would hold more than %d bytes written "
+                       "as text, which is as far as `len` can count",
+                       called, MAX_COUNTED);
+        return false;
+    }
     if (out != NULL && room > 0) {
         size_t fits = needed < room - 1 ? needed : room - 1;
         if (type->tag == KEST_T_TEXT) {
             memcpy(out, frame[0].text, fits);
         } else {
-            kest_write_value(out, fits, type, frame);
+            format_value(out, fits, type, frame);
         }
         out[fits] = '\0';
     }
@@ -11480,7 +11504,13 @@ bool kest_text_of_value(KestRuntime *rt, uint16_t layout,
     if (type == NULL || slots == NULL || into == NULL) {
         return false;
     }
-    size_t length = format_value(NULL, 0, type, slots);
+    size_t length = 0;
+    if (!text_length(type, slots, &length)) {
+        return stopped_saying(rt, where, "K0630",
+                              "a value written as text would hold more than "
+                              "%d bytes, which is as far as `len` can count",
+                              MAX_COUNTED);
+    }
     char *text = take(rt, NULL, length + 1, KEST_GROUND_PLAIN);
     if (text == NULL) {
         no_room_at(rt, where_from(rt), where_asked(rt, where), rt);
@@ -11500,20 +11530,20 @@ bool kest_text_join(KestRuntime *rt, const KestValue *pieces, uint16_t count,
         return false;
     }
     Numbered numbers;
-    size_t length = numbered_length(pieces, count, which, &numbers);
+    uint64_t length = numbered_length(pieces, count, which, &numbers);
     // The same ceiling an array has, and text is where a program reaches it
     // without meaning to: two of these joined is a new one as long as both.
-    if (length > (size_t)MAX_COUNTED) {
+    if (length > (uint64_t)MAX_COUNTED) {
         return stopped_saying(rt, where, "K0630",
-                              "this text would hold %zu, which is more than "
+                              "this text would hold %llu, which is more than "
                               "`len` can count",
-                              length);
+                              (unsigned long long)length);
     }
-    char *text = take(rt, NULL, length + 1, KEST_GROUND_PLAIN);
+    char *text = take(rt, NULL, (size_t)length + 1, KEST_GROUND_PLAIN);
     if (text == NULL) {
         no_room_at(rt, where_from(rt), where_asked(rt, where), rt);
-        kest_diags_suggest(rt->diags, "it was joining text into %zu bytes",
-                           length);
+        kest_diags_suggest(rt->diags, "it was joining text into %llu bytes",
+                           (unsigned long long)length);
         return false;
     }
     size_t used = numbered_copy(text, pieces, count, which, &numbers);
