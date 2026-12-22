@@ -4611,6 +4611,7 @@ K0327|flags Marks: u8 {\n    Seen\n    Read\n}\n\nfn main() -> i32 {\n    let m 
 K0327|enum Door {\n    Shut\n    Open\n}\n\nfn main() -> i32 {\n    let d = Door(1)\n    return 0\n}|there is no way to make a `Door` from a value
 K0327|fn main() -> i32 {\n    let xs: [i32] = array()\n    let n = i32(xs)\n    return n\n}|there is no `i32` for `[i32]`
 K0327|struct Big {\n    xs: [i64; 8191]\n}\n\nfn main() -> i32 {\n    let bs: [Big?] = array()\n    return len(bs)\n}|`Big?` is 65536 bytes, and a value is at most 65535
+K0327|enum One {\n    a\n}\n\nenum Wide {\n    a([One; 16000])\n    b([One; 16000])\n    c([One; 16000])\n    d([One; 16000])\n    e([One; 16000])\n    f([One; 16000])\n    g([One; 16000])\n    h([One; 16000])\n    i([One; 16000])\n}\n\nenum Wider {\n    a(Wide)\n    b(Wide)\n    c(Wide)\n    d(Wide)\n    e(Wide)\n    f(Wide)\n    g(Wide)\n    h(Wide)\n    i(Wide)\n}\n\nfn main() -> i32 {\n    return 0\n}|`Wider` is 2592100 values and cases with every one written out
 K0327|fn two<T>(a: T, b: T) -> [T; 2] {\n    return [a, b]\n}\n\nfn pair(d: [i64; 4096]) -> i32 {\n    let p = two(d, d)\n    return 0\n}\n\nfn main() -> i32 {\n    return 0\n}|`[[i64; 4096]; 2]` is 65536 bytes, and a value is at most 65535
 K0327|fn main() -> i32 {\n    let t = text(1)\n    return 0\n}|text is made from `[u8]`, found `i32`
 K0327|flags A: u8 {\n    One\n}\n\nfn main() -> i32 {\n    let n = u16(A.One)\n    return 0\n}|`A` is 8 bits, and `u16` is not

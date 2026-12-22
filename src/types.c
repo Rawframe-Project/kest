@@ -2212,39 +2212,30 @@ static bool composed_room(KestProgram *program) {
     return true;
 }
 
-static bool sized_within(KestProgram *program, uint32_t bytes, uint32_t slots,
-                         const KestSource *where, KestSpan span,
-                         const char *what);
+static bool sized_within(KestProgram *program, KestType *type, uint64_t bytes,
+                         uint64_t slots, uint64_t spread,
+                         const KestSource *where, KestSpan span);
+
+// What a type is with every case of every enum in it written out, which is
+// what laying it out writes: one for what is a word, and for an enum one for
+// the tag, one for each case and what each case carries.
+static uint64_t spread_of(const KestType *type) {
+    return type == NULL || type->spread == 0 ? 1 : type->spread;
+}
 
 // What an optional holds, then a byte saying whether it does, laid out the way
 // a C struct of the two would be, and held to being a value like anything
-// else. Worked out wide: a value of 65528 bytes or more is one, and the
-// optional of it is 65536, which wrapped to nought, so the machine wrote it
-// past the end of the element of an array it was put in. Too big, it is
-// refused at `where` and is one word from then on, as a struct too big is,
-// and one already refused is not said again where it is measured again: a
-// word over an element that has slots is no other optional's size.
+// else. Too big, it is refused at `where`.
 static void size_optional(KestProgram *program, KestType *type,
                           const KestSource *where, KestSpan span) {
     const KestType *element = type->element;
-    uint32_t align = element->byte_align == 0 ? 1 : element->byte_align;
-    uint32_t slots = (uint32_t)element->slots + 1;
-    uint32_t bytes =
-        ((uint32_t)element->byte_size + 1 + align - 1) / align * align;
-    bool said = type->slots == 1 && type->byte_size == 8 && element->slots > 0;
-    if ((bytes > UINT16_MAX || slots > UINT16_MAX) && said) {
-        return;
+    uint64_t align = element->byte_align == 0 ? 1 : element->byte_align;
+    uint64_t bytes =
+        ((uint64_t)element->byte_size + 1 + align - 1) / align * align;
+    if (sized_within(program, type, bytes, (uint64_t)element->slots + 1,
+                     spread_of(element) + 1, where, span)) {
+        type->byte_align = element->byte_align;
     }
-    if (!sized_within(program, bytes, slots, where, span,
-                      kest_type_name(program->arena, type))) {
-        type->slots = 1;
-        type->byte_size = 8;
-        type->byte_align = 8;
-        return;
-    }
-    type->slots = (uint16_t)slots;
-    type->byte_align = element->byte_align;
-    type->byte_size = (uint16_t)bytes;
 }
 
 // Made where it was written, so an optional too big is said there; `where`
@@ -2629,17 +2620,11 @@ KestType *kest_fixed_of(KestProgram *program, KestType *element, uint32_t count,
     if (element == NULL) {
         return type;
     }
-    uint32_t slots = (uint32_t)element->slots * count;
-    uint32_t bytes = (uint32_t)element->byte_size * count;
-    if (!sized_within(program, bytes, slots, where, span,
-                      kest_type_name(program->arena, type))) {
-        type->slots = 1;
-        type->byte_size = 8;
-        type->byte_align = 8;
+    if (!sized_within(program, type, (uint64_t)element->byte_size * count,
+                      (uint64_t)element->slots * count,
+                      spread_of(element) * count, where, span)) {
         return error_type(program);
     }
-    type->slots = (uint16_t)slots;
-    type->byte_size = (uint16_t)bytes;
     type->byte_align = element->byte_align;
     return type;
 }
@@ -4275,27 +4260,91 @@ static bool register_type(KestProgram *program, KestType *type,
 static KestType *new_type(KestProgram *program, KestTypeTag tag);
 static KestType *error_type(KestProgram *program);
 
-// A value is at most 65535 bytes and as many slots, because that is what a
-// layout says one is and a value is a frame's worth rather than a heap's. The
-// sentence is here and the place it is said about is the caller's, which is
-// either where the count was written or the struct that came out too big.
-static bool sized_within(KestProgram *program, uint32_t bytes, uint32_t slots,
-                         const KestSource *where, KestSpan span,
-                         const char *what) {
-    if (bytes <= UINT16_MAX && slots <= UINT16_MAX) {
+// What becomes of a type that has no size a value may have: one word, and
+// nothing known of what it was made of. The rest of the file is still checked
+// against it, and whatever walks a type walks what it holds, which here is what
+// was too much or is the type itself. So nothing is left there to walk, and no
+// walk has to know of this. A run or an optional is nothing without what it
+// holds; a struct and an enum keep the names of theirs, which a program that
+// builds one is still held to.
+static void refuse_type(KestProgram *program, KestType *type) {
+    program->spread -= type->spread;
+    type->spread = 0;
+    type->slots = 1;
+    type->byte_size = 8;
+    type->byte_align = 8;
+    if (type->tag == KEST_T_FIXED || type->tag == KEST_T_OPTIONAL) {
+        type->tag = KEST_T_ERROR;
+        return;
+    }
+    for (uint32_t i = 0; i < type->member_count; i++) {
+        type->members[i].type = error_type(program);
+    }
+    for (uint32_t c = 0; c < type->case_count; c++) {
+        for (uint32_t p = 0; p < type->cases[c].payload_count; p++) {
+            type->cases[c].payload[p] = error_type(program);
+        }
+    }
+}
+
+// Gives a type its size, where it is one a value may have. A value is at most
+// 65535 bytes and as many slots, because that is what a layout says one is and
+// a value is a frame's worth rather than a heap's. And the types of a program
+// are at most `KEST_MOST_SPREAD` values and cases, every one written out,
+// because that is what laying them out writes and what every walk of one goes
+// over: an enum with two cases that each hold the enum before it is twice that
+// one, so forty short declarations are a million million.
+//
+// The sums come in as wide as they were added, so that the one that crossed is
+// seen rather than wrapped. What is refused is one word from then on, and the
+// rest of the file is still checked against a type with a size. The place it
+// is said about is the caller's, which is either where the count was written
+// or the type that came out too big.
+static bool sized_within(KestProgram *program, KestType *type, uint64_t bytes,
+                         uint64_t slots, uint64_t spread,
+                         const KestSource *where, KestSpan span) {
+    uint64_t others = program->spread - type->spread;
+    bool fits = bytes <= UINT16_MAX && slots <= UINT16_MAX;
+    if (fits && spread <= KEST_MOST_SPREAD - others) {
+        program->spread = others + spread;
+        type->spread = (uint32_t)spread;
+        type->slots = (uint16_t)slots;
+        type->byte_size = (uint16_t)bytes;
         return true;
     }
+    // Named before it is refused, since what it holds is part of its name.
+    const char *what = type->name != NULL
+                           ? kest_type_name_read(program->arena, type)
+                           : kest_type_name(program->arena, type);
+    refuse_type(program, type);
+    if (fits && program->spread_said) {
+        return false;
+    }
+    program->spread_said = program->spread_said || fits;
     // Said about the file it was written in, and the file reports were going
     // to be said about afterwards is put back: the checker reports into the
     // one it was set to, and a copy asked for in one file is refused here
     // about another.
     const KestSource *was = program->diags->source;
     kest_diags_in(program->diags, where);
-    kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0327", span,
-                   "`%s` is %u bytes, and a value is at most %u", what, bytes,
-                   UINT16_MAX);
-    kest_diags_suggest(program->diags,
-                       "`[T]` holds that many on the heap and is a handle");
+    if (!fits) {
+        kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0327", span,
+                       "`%s` is %llu bytes, and a value is at most %u", what,
+                       (unsigned long long)bytes, UINT16_MAX);
+        kest_diags_suggest(program->diags,
+                           "`[T]` holds that many on the heap and is a handle");
+    } else {
+        kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0327", span,
+                       "`%s` is %llu values and cases with every one written "
+                       "out, which makes %llu in the types of this program, "
+                       "and they are at most %u",
+                       what, (unsigned long long)spread,
+                       (unsigned long long)(others + spread), KEST_MOST_SPREAD);
+        kest_diags_suggest(program->diags,
+                           "an enum two of whose cases hold another is twice "
+                           "that one, and a `[T; N]` is that many: hold it "
+                           "once, or as a `[T]` or a `ref<T>`, which is one");
+    }
     kest_diags_in(program->diags, was);
     return false;
 }
@@ -4313,24 +4362,18 @@ static bool measure_held(KestProgram *program, KestType *type,
             return false;
         }
         const KestType *element = type->element;
-        uint32_t one =
+        uint64_t one =
             element == NULL || element->slots == 0 ? 1 : element->slots;
-        uint32_t bytes =
+        uint64_t bytes =
             element == NULL || element->byte_size == 0 ? 8 : element->byte_size;
-        type->byte_align = element == NULL || element->byte_align == 0
-                               ? 8
-                               : element->byte_align;
-        if (!sized_within(program, bytes * type->count, one * type->count,
-                          whole == NULL ? NULL : whole->declared_in,
-                          whole == NULL ? type->span : whole->span,
-                          kest_type_name(program->arena, type))) {
-            type->slots = 1;
-            type->byte_size = 8;
-            type->byte_align = 8;
-            return true;
+        if (sized_within(program, type, bytes * type->count, one * type->count,
+                         spread_of(element) * type->count,
+                         whole == NULL ? NULL : whole->declared_in,
+                         whole == NULL ? type->span : whole->span)) {
+            type->byte_align = element == NULL || element->byte_align == 0
+                                   ? 8
+                                   : element->byte_align;
         }
-        type->slots = (uint16_t)(one * type->count);
-        type->byte_size = (uint16_t)(bytes * type->count);
         return true;
     }
     // And an optional, for the same reason: `Piece?` as a field is composed
@@ -4362,40 +4405,15 @@ static bool refuse_cycle(KestProgram *program, KestType *type) {
     kest_diags_suggest(program->diags,
                        "hold it through `ref<%s>`, which is a handle",
                        type->name);
-    // One word, so the rest of the file is still checkable against a type
-    // that has a size even though it is the wrong one.
-    type->slots = 1;
-    type->byte_size = 8;
-    type->byte_align = 8;
+    refuse_type(program, type);
     type->sizing = false;
     return false;
 }
 
-// What a shape that came out bigger than a value may be is refused where it
-// is declared, and it is one word from then on, the way that many of something
-// too big is: the rest of the file is still checked against a type with a
-// size. The sums are taken wider than a layout says one is so that the one
-// that crossed is seen rather than wrapped: two fields of 64000 bytes each
-// were a struct of 62464, and eight shapes each holding two of the one before
-// were one that wrote its layout past the end of where it was being written.
-static bool within_a_value(KestProgram *program, KestType *type, uint32_t bytes,
-                           uint32_t slots) {
-    if (bytes <= UINT16_MAX && slots <= UINT16_MAX) {
-        return true;
-    }
-    if (sized_within(program, bytes, slots, type->declared_in, type->span,
-                     kest_type_name_read(program->arena, type))) {
-        return true;
-    }
-    type->slots = 1;
-    type->byte_size = 8;
-    type->byte_align = 8;
-    return false;
-}
-
 static bool measure_struct(KestProgram *program, KestType *type) {
-    uint32_t offset = 0;
-    uint32_t bytes = 0;
+    uint64_t offset = 0;
+    uint64_t bytes = 0;
+    uint64_t spread = 0;
     uint16_t align = 1;
 
     for (uint32_t i = 0; i < type->member_count; i++) {
@@ -4405,6 +4423,7 @@ static bool measure_struct(KestProgram *program, KestType *type) {
         }
         type->members[i].offset = (uint16_t)offset;
         offset += member == NULL ? 1 : member->slots;
+        spread += spread_of(member);
 
         // The bytes are laid out the way a C compiler would, so an array of
         // these can be the array the host already has.
@@ -4419,27 +4438,26 @@ static bool measure_struct(KestProgram *program, KestType *type) {
         }
     }
 
-    uint32_t size = bytes == 0 ? 1 : (bytes + align - 1) / align * align;
-    if (!within_a_value(program, type, size, offset)) {
-        return true;
+    uint64_t size = bytes == 0 ? 1 : (bytes + align - 1) / align * align;
+    if (sized_within(program, type, size, offset == 0 ? 1 : offset, spread,
+                     type->declared_in, type->span)) {
+        type->byte_align = align;
     }
-    type->slots = (uint16_t)(offset == 0 ? 1 : offset);
-    type->byte_align = align;
-    type->byte_size = (uint16_t)size;
     return true;
 }
 
 // An enum is a tag and whichever case's payload is widest, which is what a
 // tagged union is and why every case can be read for its tag alone.
 static bool measure_enum(KestProgram *program, KestType *type) {
-    uint32_t payload_slots = 0;
-    uint32_t payload_bytes = 0;
+    uint64_t payload_slots = 0;
+    uint64_t payload_bytes = 0;
+    uint64_t spread = 1 + (uint64_t)type->case_count;
     uint16_t align = 4;
 
     for (uint32_t c = 0; c < type->case_count; c++) {
         KestVariantType *variant = &type->cases[c];
-        uint32_t slots = 0;
-        uint32_t bytes = 0;
+        uint64_t slots = 0;
+        uint64_t bytes = 0;
         for (uint32_t p = 0; p < variant->payload_count; p++) {
             KestType *held = variant->payload[p];
             if (!measure_held(program, held, type)) {
@@ -4452,6 +4470,7 @@ static bool measure_enum(KestProgram *program, KestType *type) {
             }
             variant->offsets[p] = (uint16_t)slots;
             slots += held == NULL ? 1 : held->slots;
+            spread += spread_of(held);
             bytes = (bytes + held_align - 1) / held_align * held_align;
             variant->byte_offsets[p] = (uint16_t)bytes;
             bytes += held == NULL ? 8 : held->byte_size;
@@ -4467,9 +4486,10 @@ static bool measure_enum(KestProgram *program, KestType *type) {
     // The tag is a four byte integer, so the payload starts wherever its own
     // alignment puts it after that.
     uint16_t start = (uint16_t)((4 + align - 1) / align * align);
-    uint32_t whole = start + payload_bytes;
-    if (!within_a_value(program, type, (whole + align - 1) / align * align,
-                        payload_slots + 1)) {
+    uint64_t whole = start + payload_bytes;
+    if (!sized_within(program, type, (whole + align - 1) / align * align,
+                      payload_slots + 1, spread, type->declared_in,
+                      type->span)) {
         return true;
     }
     for (uint32_t c = 0; c < type->case_count; c++) {
@@ -4481,9 +4501,7 @@ static bool measure_enum(KestProgram *program, KestType *type) {
         }
     }
 
-    type->slots = (uint16_t)(payload_slots + 1);
     type->byte_align = align;
-    type->byte_size = (uint16_t)((whole + align - 1) / align * align);
     return true;
 }
 

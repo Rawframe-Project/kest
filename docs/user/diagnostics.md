@@ -111,6 +111,7 @@ A few numbers are limits because an instruction holds them in two bytes or a fra
 | 16384 | copies of generics one program makes, functions and structs together (`K0376`) |
 | 65535 | elements in a `[T; N]`, and at least one |
 | 65535 | bytes, and slots, in one value: a struct, an enum, a `[T; N]`, or an optional, which is what it holds and one byte more (`K0327`) |
+| 1048576 | values and cases the types of a program are together, each type with every case of every enum in it written out (`K0327`) |
 | 65535 | slots a function's names hold at once, and slots of values it works on at once, such as two values of 32768 slots side by side in an array being made |
 | 65536 | constant values in one function, counting every element of a table it reads where it is written |
 | 65536 | doors a program asks the host for |

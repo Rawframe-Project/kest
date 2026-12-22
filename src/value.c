@@ -790,7 +790,7 @@ static uint16_t walked_slots(const KestType *type) {
 }
 
 // How many steps and how many case ranges a value's walk is, cases and all.
-static void walk_size(const KestType *type, uint32_t *steps, uint32_t *ranges) {
+static void walk_size(const KestType *type, uint64_t *steps, uint64_t *ranges) {
     if (type == NULL) {
         (*steps)++;
         return;
@@ -1017,9 +1017,14 @@ static bool looked_at(const KestType *type) {
 }
 
 static const KestMoving *walk_of(KestArena *arena, const KestType *type) {
-    uint32_t total = 0;
-    uint32_t ranges = 0;
+    uint64_t total = 0;
+    uint64_t ranges = 0;
     walk_size(type, &total, &ranges);
+    // Held where the type was declared, so never past it here: what is written
+    // below is what was counted, and this is where the room for it is made.
+    if (total + ranges > KEST_MOST_SPREAD) {
+        return NULL;
+    }
     KestMoving *walk = KEST_ARENA_NEW(arena, KestMoving);
     KestMoveStep *steps = KEST_ARENA_ARRAY(arena, KestMoveStep, total);
     KestMoveRun *runs =

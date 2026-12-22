@@ -347,6 +347,25 @@ def combinations():
                ", ".join("_" for _ in range(5))))
 
 
+# As many fields of the most bytes a value may be as add up past what thirty-two
+# bits hold, so that a sum kept in them comes out small enough to be let
+# through.
+def fields():
+    return ("struct Big {\n    cells: [u8; 65535]\n}\n\nstruct Bigger {\n"
+            + "".join("    f%d: Big\n" % at for at in range(65538))
+            + "}\n\nfn main() -> i32 {\n    return 0\n}\n")
+
+
+# Each enum holds the one before it twice, so each is twice as many values as
+# that and one slot more.
+def doubling():
+    return ("enum E0 {\n    a\n}\n\n"
+            + "".join("enum E%d {\n    a(E%d)\n    b(E%d)\n}\n\n"
+                      % (at, at - 1, at - 1) for at in range(1, 41))
+            + "fn main() -> i32 {\n    let all: [E40] = array()\n"
+              "    return len(all)\n}\n")
+
+
 def elements():
     return ("struct Big {\n    cells: [i32; 65536]\n}\n\nfn main() -> i32 {\n"
             "    let b: Big = Big(array(4, 0))\n    return 0\n}\n")
@@ -431,6 +450,8 @@ PROBES = [
     ("copies of generics one program makes", struct_copies, "K0376", "emit"),
     ("combinations one `match` answers", combinations, "K0333", "emit"),
     ("elements a `[T; N]` holds", elements, "K0326", "emit"),
+    ("bytes, and slots, in one value", fields, "K0327", "emit"),
+    ("values and cases the types of a program are", doubling, "K0327", "emit"),
     ("slots a function's names hold", named_slots, "K0502", "emit"),
     ("slots of values it works on", worked_slots, "K0502", "emit"),
     ("slots of values it works on", holes, "K0502", "emit"),
@@ -466,6 +487,9 @@ rows = [
     ("16384", "copies of generics one program makes, functions and structs "
               "together"),
     ("65535", "elements a `[T; N]` holds, and at least one"),
+    ("65535", "bytes, and slots, in one value"),
+    ("1048576", "values and cases the types of a program are together, every "
+                "one written out"),
     ("65535", "slots a function's names hold at once, and slots of values it "
               "works on at once"),
     ("65536", "constant values in one function, counting every element of a "
@@ -507,6 +531,8 @@ DEFINED = [
     ("types a type a generic is copied over", "src/types.h",
      "KEST_MOST_TYPE_SIZE", {}),
     ("copies of generics one program makes", "src/types.h", "KEST_MOST_COPIES",
+     {}),
+    ("values and cases the types of a program are", "src/types.h", "KEST_MOST_SPREAD",
      {}),
 ]
 for phrase, path, define, written_as in DEFINED:

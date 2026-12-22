@@ -1,0 +1,16 @@
+// Refused with K0319. Guards against comparing and writing out a struct that contains itself: the checker followed what it holds round until its stack ran out.
+
+module test.refused.circled
+
+struct Ring {
+    inner: Ring
+}
+
+fn same(a: Ring, b: Ring) -> bool {
+    let said = "{a}"
+    return a == b
+}
+
+fn main() -> i32 {
+    return 0
+}

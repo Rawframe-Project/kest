@@ -157,6 +157,14 @@ struct KestType {
     // host already has.
     uint16_t byte_size;
     uint16_t byte_align;
+    // How many values and cases it is with every one of them written out, set
+    // with its size: nought until then, and for what is one word.
+    uint32_t spread;
+    // Whether the checker found that two of them compare, and that one is
+    // written in a hole: asked wherever a program does either, and answered by
+    // a walk of all it holds. Only a yes is kept, since a no says of what.
+    bool compares;
+    bool writes;
     // INT and FLOAT.
     uint8_t width;
     // PARAM only: what the generic this one stands in for says it can do,
@@ -214,6 +222,11 @@ struct KestType {
 // doubles it at every step within the depth, and the name of the copy, which
 // is what a copy is found by, with it (`K0377`).
 #define KEST_MOST_TYPE_SIZE 4096
+
+// How many values and cases the types of a program may be together, each type
+// counted with every case of every enum in it written out: what laying them
+// out writes, forty bytes a value and eight a case.
+#define KEST_MOST_SPREAD 1048576u
 
 // How many copies of generics a program may make, functions and structs
 // together. Depth alone does not end a generic that asks for two bigger
@@ -503,6 +516,11 @@ typedef struct {
     // tree was countable because the parser makes nodes in three places, and
     // this is the same for the stage above it.
     uint32_t types_made;
+    // And what those of them that hold others are together, written out.
+    uint64_t spread;
+    // And whether one was refused for that: the ones after it are over the
+    // bound for what is left of it, which says nothing about them.
+    bool spread_said;
 } KestProgram;
 
 // A generic function with its type names bound. The symbol is what the copy

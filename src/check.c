@@ -1123,8 +1123,8 @@ static const char *nearest_name(Checker *checker, const char *name,
     return found.best;
 }
 
-static bool has_equality(const KestProgram *program, const KestType *type,
-                         const KestType **without);
+static bool comparing(Checker *checker, KestType *type,
+                      const KestType **without);
 
 // Whether a type has an order, which is the second of the two things a generic
 // may ask of what it is given. Numbers have one and text has one, by its
@@ -1157,10 +1157,9 @@ static bool wants_met(Checker *checker, const KestType *callee, KestSpan named,
                 continue;
             }
             const KestType *without = NULL;
-            bool has =
-                kest_capability(at)->bit == KEST_WANTS_COMPARES
-                    ? has_equality(checker->program, bindings[g], &without)
-                    : has_order(checker->program, bindings[g]);
+            bool has = kest_capability(at)->bit == KEST_WANTS_COMPARES
+                           ? comparing(checker, bindings[g], &without)
+                           : has_order(checker->program, bindings[g]);
             if (has || is_error(bindings[g])) {
                 continue;
             }
@@ -1864,6 +1863,15 @@ static bool has_equality(const KestProgram *program, const KestType *type,
     return false;
 }
 
+// The same, walked once for a type however often a program compares two of it.
+static bool comparing(Checker *checker, KestType *type,
+                      const KestType **without) {
+    if (type != NULL && !type->compares) {
+        type->compares = has_equality(checker->program, type, without);
+    }
+    return type != NULL && type->compares;
+}
+
 static bool is_builtin(Checker *checker, KestExpr *expr, KestSpan name,
                        const char *word) {
     size_t length = strlen(word);
@@ -2420,7 +2428,7 @@ static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
             KestType *of = check_expr(checker, expr->call.args[i], NULL);
             const KestType *without = NULL;
             if (i == 0 && checked > 0 && !is_error(of) &&
-                !has_equality(checker->program, of, &without)) {
+                !comparing(checker, of, &without)) {
                 report(checker, expr->call.args[i]->span, "K0310",
                        "`hash` stands for what compares, and `%s` does not",
                        type_name(checker, of));
@@ -5086,8 +5094,7 @@ static KestType *check_binary(Checker *checker, KestExpr *expr,
         // arrays are equal when they hold the same things and comparing the
         // handles answers a different question.
         const KestType *without = NULL;
-        if (!is_error(left) &&
-            !has_equality(checker->program, left, &without)) {
+        if (!is_error(left) && !comparing(checker, left, &without)) {
             report(checker, expr->span, "K0314", "`%s` does not apply to `%s`",
                    kest_token_bare(op, spelling, sizeof(spelling)),
                    type_name(checker, left));
@@ -5908,7 +5915,10 @@ static KestType *check_expr_kind(Checker *checker, KestExpr *expr,
             // the cases of an enum both have one now, and it is the same one
             // every other value has: the source that builds them.
             const KestType *without = NULL;
-            if (!is_error(type) && !kest_type_has_text(type, &without)) {
+            if (!is_error(type) && !type->writes) {
+                type->writes = kest_type_has_text(type, &without);
+            }
+            if (!is_error(type) && !type->writes) {
                 report(checker, hole->span, "K0324",
                        "there is no text for `%s`", type_name(checker, type));
                 if (without != NULL && without != type) {
