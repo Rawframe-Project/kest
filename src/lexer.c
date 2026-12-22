@@ -527,6 +527,9 @@ bool kest_lexer_ends_statement(KestTokenKind kind) {
     // comparison written with its right side on the next line is the price,
     // and it is refused where it is written rather than read as two things.
     case KEST_TOK_GT:
+    // And `ref<Box<Npc>>` in this, which is a shift where a value goes on: the
+    // parser knows which it has, and reads past the line's end after a shift.
+    case KEST_TOK_GTGT:
         return true;
 
     // Everything else, written out rather than left to a `default`, because a
@@ -579,7 +582,6 @@ bool kest_lexer_ends_statement(KestTokenKind kind) {
     case KEST_TOK_CARET:
     case KEST_TOK_TILDE:
     case KEST_TOK_LTLT:
-    case KEST_TOK_GTGT:
     case KEST_TOK_PLUSEQ:
     case KEST_TOK_MINUSEQ:
     case KEST_TOK_STAREQ:

@@ -1,0 +1,30 @@
+// Guards against a type that ends in `>>` taking the end of its line with it:
+// what stood on the next one was refused. And a shift goes on to the next line,
+// which the same two characters do.
+
+module test.regress.closers
+
+struct Box<T> {
+    held: T
+}
+
+struct Deep {
+    two: Box<Box<i32>>
+    three: Box<Box<Box<i32>>>
+    four: Box<Box<Box<Box<i32>>>>
+    last: i32
+}
+
+fn inner(deep: Deep) -> Box<Box<i32>> {
+    return deep.two
+}
+
+fn main() -> i32 {
+    let two = Box(Box(2))
+    let deep = Deep(two, Box(two), Box(Box(Box(Box(64)))), 1)
+    let kept: Box<Box<i32>> = inner(deep)
+    let shifted = deep.four.held.held.held.held >>
+        deep.three.held.held.held >>
+        deep.last
+    return shifted - kept.held.held * 4
+}
