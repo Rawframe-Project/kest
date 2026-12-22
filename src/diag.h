@@ -95,6 +95,8 @@ typedef struct {
     // rather than passed through every call that might report.
     const KestSource *source;
     bool muted;
+    // How many errors were not kept because of that.
+    uint32_t unheard;
     // Whether something could not be said for want of memory. A diagnostic is
     // written into the arena, so a run with none of it left records nothing,
     // says nothing, and answers with a count of nought -- which every caller

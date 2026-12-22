@@ -1,0 +1,27 @@
+// Guards against a struct with no fields written into an array as a word: its
+// place there is one byte, and eight were written, past the last one.
+
+module test.regress.fieldless
+
+struct Nothing {
+}
+
+struct Marked {
+    mark: Nothing
+    n: i32
+}
+
+fn main() -> i32 {
+    let all = [Nothing(), Nothing(), Nothing()]
+    for i in 0..30 {
+        push(all, Nothing())
+    }
+    all[32] = Nothing()
+    let runs: [[Nothing; 3]] = array()
+    push(runs, [all[0], all[1], all[32]])
+    let marked = [Marked(all[31], 5), Marked(runs[0][2], 6)]
+    if all[0] != all[32] || len(all) != 33 || len(runs) != 1 {
+        return 1
+    }
+    return marked[0].n + marked[1].n - 11
+}

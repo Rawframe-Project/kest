@@ -1,0 +1,32 @@
+// Refused with K0327. Guards against a type that is too big and asked for first to choose which `said` is called: what was wrong with it was said to nobody, and the copy was kept, so the program was accepted.
+
+module test.refused.unheard
+
+struct Big {
+    cells: [u8; 40000]
+}
+
+struct Pair<T> {
+    a: T
+    b: T
+}
+
+fn said(a: i32) -> i32 {
+    return a
+}
+
+fn said(a: text) -> i32 {
+    return len(a)
+}
+
+fn count<T>(a: T) -> i32 {
+    return 1
+}
+
+fn both(big: Big) -> i32 {
+    return said(count(Pair(big, big)))
+}
+
+fn main() -> i32 {
+    return 0
+}

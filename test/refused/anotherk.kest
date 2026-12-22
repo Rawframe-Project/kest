@@ -1,0 +1,19 @@
+// Refused with K0314. Guards against the answer one generic was given standing for another: `Box<K>` is one type in both, and only the first says that its `K` compares.
+
+module test.refused.anotherk
+
+struct Box<K> {
+    held: K
+}
+
+fn first<K: compares>(a: Box<K>, b: Box<K>) -> bool {
+    return a == b
+}
+
+fn second<K>(a: Box<K>, b: Box<K>) -> bool {
+    return a == b
+}
+
+fn main() -> i32 {
+    return 0
+}

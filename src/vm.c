@@ -241,6 +241,11 @@ static inline WHERE_IT_IS_READ void read_piece(KestValue *out, uint8_t kind,
         out[0].real = v;
         break;
     }
+    // A struct with no fields is a slot that nothing reads and a byte that
+    // nothing writes.
+    case KEST_L_NOTHING:
+        out[0].integer = 0;
+        break;
     default:
         memcpy(&out[0], at, 8);
         break;
@@ -289,6 +294,8 @@ static inline void write_piece(unsigned char *at, uint8_t kind,
         memcpy(at, &v, 8);
         break;
     }
+    case KEST_L_NOTHING:
+        break;
     default:
         memcpy(at, &from[0], 8);
         break;

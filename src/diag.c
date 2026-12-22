@@ -208,6 +208,7 @@ void kest_diags_init(KestDiags *diags, KestArena *arena) {
     diags->error_count = 0;
     diags->source = NULL;
     diags->muted = false;
+    diags->unheard = 0;
     diags->starved = false;
     // Kept, counted, and what was held back: a run of diagnostics keeps
     // everything until somebody says otherwise, which is what compiling does
@@ -361,6 +362,7 @@ static void add_formatted(KestDiags *diags, KestSeverity severity,
 void kest_diags_addv(KestDiags *diags, KestSeverity severity, const char *code,
                      KestSpan span, const char *format, va_list args) {
     if (says_nothing(diags)) {
+        diags->unheard += severity == KEST_SEVERITY_ERROR ? 1 : 0;
         return;
     }
     // Asked before anything here takes room of its own, so that what it says
@@ -391,6 +393,7 @@ void kest_diags_addv(KestDiags *diags, KestSeverity severity, const char *code,
 void kest_diags_add(KestDiags *diags, KestSeverity severity, const char *code,
                     KestSpan span, const char *format, ...) {
     if (says_nothing(diags)) {
+        diags->unheard += severity == KEST_SEVERITY_ERROR ? 1 : 0;
         return;
     }
     bool after_the_room = kest_arena_refused_anywhere(diags->arena);

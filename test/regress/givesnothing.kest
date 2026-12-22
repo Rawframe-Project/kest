@@ -1,0 +1,54 @@
+// Guards against a type that holds what a function gives, over a function that
+// gives nothing: it was counted as no room in the type and written as a word
+// each, past the room its layout was made with.
+
+module test.regress.givesnothing
+
+struct Pair<T> {
+    first: T
+    second: T
+}
+
+struct Beside<T> {
+    given: T
+    n: i32
+}
+
+enum Case<T> {
+    empty
+    both(T, T, i32)
+}
+
+fn quiet() {
+    return
+}
+
+fn maybe<T>(run: fn() -> T) -> T? {
+    return none
+}
+
+fn pairs<T>(run: fn() -> T) -> [Pair<T>?] {
+    return array()
+}
+
+fn beside<T>(run: fn() -> T) -> [Beside<T>?] {
+    return array()
+}
+
+fn runs<T>(run: fn() -> T) -> [[Pair<T>; 3]] {
+    return array()
+}
+
+fn cases<T>(run: fn() -> T) -> [Case<T>] {
+    return [Case.empty, Case.empty]
+}
+
+fn main() -> i32 {
+    let alone = [maybe(quiet), none]
+    let paired = pairs(quiet)
+    push(paired, none)
+    let marked = beside(quiet)
+    push(marked, none)
+    let many = len(runs(quiet)) + len(cases(quiet))
+    return len(alone) + len(paired) + len(marked) + many - 6
+}

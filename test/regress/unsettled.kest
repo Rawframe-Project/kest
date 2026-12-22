@@ -1,0 +1,91 @@
+// Guards against a size worked out before what it is the size of is known: an
+// optional or a run under a handle in a field, a copy of a shape over a type
+// declared after it, and a copy of an enum made before its cases were read.
+// The first wrote past the room of its layout, the others did not compile.
+
+module test.regress.unsettled
+
+struct Bag {
+    maybes: [Piece?]
+    runs: [[Piece; 3]]
+    boxed: Box<Piece>
+    chosen: Choice<Piece>
+}
+
+struct Node<T> {
+    value: T
+    below: [Node<T>?]
+    pairs: [[Node<T>; 2]]
+}
+
+struct Box<T> {
+    held: T
+}
+
+enum Choice<T> {
+    nothing
+    both(T, T)
+}
+
+struct Piece {
+    a: i32
+    b: i32
+    c: i32
+}
+
+fn worth(piece: Piece) -> i32 {
+    return piece.a * 100 + piece.b * 10 + piece.c
+}
+
+fn sizes(bag: Bag) -> i32 {
+    push(bag.maybes, Piece(1, 2, 3))
+    push(bag.maybes, none)
+    push(bag.maybes, Piece(4, 5, 6))
+    push(bag.runs, [Piece(1, 1, 1), Piece(2, 2, 2), Piece(3, 3, 3)])
+    push(bag.runs, [Piece(4, 4, 4), Piece(5, 5, 5), Piece(6, 6, 6)])
+    let sum = 0
+    for maybe in bag.maybes {
+        if let piece = maybe {
+            sum += worth(piece)
+        }
+    }
+    for run in bag.runs {
+        sum += worth(run[2])
+    }
+    let chosen = match bag.chosen {
+        nothing -> 0
+        both(one, other) -> worth(one) * 2 + worth(other)
+    }
+    return sum + chosen + worth(bag.boxed.held)
+}
+
+fn tree() -> i32 {
+    let leaf: Node<Piece> = Node(Piece(1, 2, 3), array(), array())
+    let top: Node<Piece> = Node(Piece(4, 5, 6), array(), array())
+    push(top.below, none)
+    push(top.below, leaf)
+    push(top.pairs, [leaf, top])
+    let sum = worth(top.pairs[0][1].value)
+    for maybe in top.below {
+        if let node = maybe {
+            sum += worth(node.value)
+        }
+    }
+    return sum
+}
+
+fn main() -> i32 {
+    let bag = Bag(
+        array(),
+        array(),
+        Box(Piece(7, 8, 9)),
+        Choice.both(Piece(0, 1, 0), Piece(0, 0, 5))
+    )
+    if sizes(bag) != 123 + 456 + 333 + 666 + 25 + 789 {
+        return 1
+    }
+    if tree() != 579 {
+        return 2
+    }
+    return 0
+}

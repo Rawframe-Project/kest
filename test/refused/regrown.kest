@@ -1,0 +1,189 @@
+// Refused with K0327. Guards against walking into a `[T; N]` that was refused: enums that double up to one and double again from it are each within the bound, and comparing the last walked the product of the two.
+
+module test.refused.regrown
+
+enum Seed {
+    a
+}
+
+enum Low0 {
+    a(Seed)
+    b(Seed)
+}
+
+enum Low1 {
+    a(Low0)
+    b(Low0)
+}
+
+enum Low2 {
+    a(Low1)
+    b(Low1)
+}
+
+enum Low3 {
+    a(Low2)
+    b(Low2)
+}
+
+enum Low4 {
+    a(Low3)
+    b(Low3)
+}
+
+enum Low5 {
+    a(Low4)
+    b(Low4)
+}
+
+enum Low6 {
+    a(Low5)
+    b(Low5)
+}
+
+enum Low7 {
+    a(Low6)
+    b(Low6)
+}
+
+enum Low8 {
+    a(Low7)
+    b(Low7)
+}
+
+enum Low9 {
+    a(Low8)
+    b(Low8)
+}
+
+enum Low10 {
+    a(Low9)
+    b(Low9)
+}
+
+enum Low11 {
+    a(Low10)
+    b(Low10)
+}
+
+enum Low12 {
+    a(Low11)
+    b(Low11)
+}
+
+enum Low13 {
+    a(Low12)
+    b(Low12)
+}
+
+enum Low14 {
+    a(Low13)
+    b(Low13)
+}
+
+enum Low15 {
+    a(Low14)
+    b(Low14)
+}
+
+enum Low16 {
+    a(Low15)
+    b(Low15)
+}
+
+struct Middle {
+    run: [Low16; 65535]
+}
+
+enum High0 {
+    a(Middle)
+    b(Middle)
+}
+
+enum High1 {
+    a(High0)
+    b(High0)
+}
+
+enum High2 {
+    a(High1)
+    b(High1)
+}
+
+enum High3 {
+    a(High2)
+    b(High2)
+}
+
+enum High4 {
+    a(High3)
+    b(High3)
+}
+
+enum High5 {
+    a(High4)
+    b(High4)
+}
+
+enum High6 {
+    a(High5)
+    b(High5)
+}
+
+enum High7 {
+    a(High6)
+    b(High6)
+}
+
+enum High8 {
+    a(High7)
+    b(High7)
+}
+
+enum High9 {
+    a(High8)
+    b(High8)
+}
+
+enum High10 {
+    a(High9)
+    b(High9)
+}
+
+enum High11 {
+    a(High10)
+    b(High10)
+}
+
+enum High12 {
+    a(High11)
+    b(High11)
+}
+
+enum High13 {
+    a(High12)
+    b(High12)
+}
+
+enum High14 {
+    a(High13)
+    b(High13)
+}
+
+enum High15 {
+    a(High14)
+    b(High14)
+}
+
+enum High16 {
+    a(High15)
+    b(High15)
+}
+
+fn same(a: High16, b: High16) -> bool {
+    return a == b
+}
+
+fn main() -> i32 {
+    return 0
+}

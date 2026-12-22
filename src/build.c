@@ -119,6 +119,7 @@ bool kest_build_check(KestBuild *build) {
     build->spent.naming += kest_ir_ticked(build->now, build->now_context) - at;
     at = kest_ir_ticked(build->now, build->now_context);
     kest_check_bodies(build->program, &build->units);
+    kest_types_hold_together(build->program);
     build->spent.bodies += kest_ir_ticked(build->now, build->now_context) - at;
     if (build->diags.error_count > 0) {
         return false;
