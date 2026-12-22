@@ -80,7 +80,7 @@ fn main() -> i32 {
         return 5
     }
     // A constant of another module is a value like any other.
-    if math.PI.half() != math.PI / 2.0 || math(9) {
+    if math.PI.half() != math.PI / 2.0 || math(math.max(8, 9)) {
         return 8
     }
     // A name this body holds is not the function that is called.
