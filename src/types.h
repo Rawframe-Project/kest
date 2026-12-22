@@ -149,6 +149,10 @@ struct KestType {
     uint32_t param_count;
     uint32_t type_param_count;
     uint32_t type_arg_count;
+    // Where two of them were found to compare, kept for the reason `writes` is:
+    // the program, or for a type with a name in it the first name of the
+    // generic it was asked in, since what a name can do is what that one says.
+    const void *compares_in;
     // How many slots a value of this type occupies. One for everything that
     // fits in a machine word, and the sum of its members for a struct.
     uint16_t slots;
@@ -160,11 +164,15 @@ struct KestType {
     // How many values and cases it is with every one of them written out, set
     // with its size: nought until then, and for what is one word.
     uint32_t spread;
-    // Whether the checker found that two of them compare, and that one is
-    // written in a hole: asked wherever a program does either, and answered by
-    // a walk of all it holds. Only a yes is kept, since a no says of what.
-    bool compares;
+    // Whether the checker found that one is written in a hole: asked wherever
+    // a program does it, and answered by a walk of all it holds. Only a yes is
+    // kept, since a no says of what.
     bool writes;
+    // Whether it was too big or held itself, and so holds nothing now.
+    bool refused;
+    // A copy of a shape only: something was wrong with it while nothing was
+    // said, so nobody was told.
+    bool unsaid;
     // INT and FLOAT.
     uint8_t width;
     // PARAM only: what the generic this one stands in for says it can do,
@@ -247,7 +255,7 @@ typedef struct {
     uint32_t among;
 } KestAnswer;
 
-// Which of the ceilings on copies has been said to be reached, each of which is
+// Which of the ceilings on types has been said to be reached, each of which is
 // said once rather than at every call past it: one copy too many, and one over
 // a type too deep or written with too many. What was said while a question was
 // quiet was said to nobody, so whoever asks quietly puts back what stood here.
@@ -255,6 +263,10 @@ typedef struct {
     bool copies;
     bool depth;
     bool size;
+    // And on what the types of the program are together: the ones after the
+    // first that is refused are over it for what is left, which says nothing
+    // about them.
+    bool spread;
 } KestCeilings;
 
 // A set of names in scope, as the one it was made from and the name that was
@@ -518,9 +530,18 @@ typedef struct {
     uint32_t types_made;
     // And what those of them that hold others are together, written out.
     uint64_t spread;
-    // And whether one was refused for that: the ones after it are over the
-    // bound for what is left of it, which says nothing about them.
-    bool spread_said;
+    // While the fields and cases of the program are read, and how many copies
+    // of shapes are having theirs filled in; and the types made meanwhile,
+    // which have no size until neither is going on.
+    bool reading;
+    uint32_t filling;
+    KestType **unsettled;
+    uint32_t unsettled_count;
+    uint32_t unsettled_capacity;
+    // How many errors had gone unheard when the first of those was begun, and
+    // how many copies are `unsaid`.
+    uint32_t heard;
+    uint32_t unsaid;
 } KestProgram;
 
 // A generic function with its type names bound. The symbol is what the copy
@@ -534,6 +555,9 @@ struct KestInstance {
     KestType **bindings;
     uint32_t count;
     bool checked;
+    // Whether something was wrong with what it takes and gives while nothing
+    // was said, as `unsaid` of a type.
+    bool unsaid;
     // The call that made this copy, and the file it is in. A mistake in a
     // generic body is a mistake in one of its copies, and which one is the
     // call that asked for it.
@@ -737,8 +761,17 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref);
 
 // Makes the type of an array holding this element, for a literal whose type
 // nobody wrote down.
+// Says what was wrong with a type, or one it is made of, that a quiet question
+// asked for first.
+void kest_say_unsaid(KestProgram *program, KestType *type);
+
+// In a build that checks itself, that every type has the size of what it
+// holds.
+void kest_types_hold_together(const KestProgram *program);
+
 KestType *kest_array_of(KestProgram *program, KestType *element);
-KestType *kest_optional_of(KestProgram *program, KestType *element);
+KestType *kest_optional_of(KestProgram *program, KestType *element,
+                           const KestSource *where, KestSpan span);
 KestType *kest_ref_of(KestProgram *program, KestType *element);
 // That many of something, laid out where it stands rather than behind a
 // handle. Copying one copies all of it. One bigger than a value may be is

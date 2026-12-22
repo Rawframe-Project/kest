@@ -1863,13 +1863,26 @@ static bool has_equality(const KestProgram *program, const KestType *type,
     return false;
 }
 
-// The same, walked once for a type however often a program compares two of it.
+// The same, walked once for a type however often a program compares two of it,
+// or once in each generic for one with a name in it.
 static bool comparing(Checker *checker, KestType *type,
                       const KestType **without) {
-    if (type != NULL && !type->compares) {
-        type->compares = has_equality(checker->program, type, without);
+    KestProgram *program = checker->program;
+    if (type == NULL) {
+        return false;
     }
-    return type != NULL && type->compares;
+    const void *asking = program;
+    if (kest_mentions_name(type)) {
+        asking = program->bound_count == 0 ? NULL : program->bound_types[0];
+    }
+    if (type->compares_in != NULL && type->compares_in == asking) {
+        return true;
+    }
+    if (!has_equality(program, type, without)) {
+        return false;
+    }
+    type->compares_in = asking;
+    return true;
 }
 
 static bool is_builtin(Checker *checker, KestExpr *expr, KestSpan name,
@@ -2248,7 +2261,8 @@ static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
         // Taking a named position out is a position that is there; taking the
         // end off an array that may be empty is a lookup like any other.
         return taking ? array->element
-                      : kest_optional_of(checker->program, array->element);
+                      : kest_optional_of(checker->program, array->element,
+                                         checker->program->source, expr->span);
     }
 
     // Whether a piece of text sits at a place in another. Comparing two
@@ -2364,9 +2378,10 @@ static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
         }
 
         // Finding something that is not there is a lookup like any other.
-        return slicing ? builtin(checker, "text")
-                       : kest_optional_of(checker->program,
-                                          builtin(checker, "i32"));
+        return slicing
+                   ? builtin(checker, "text")
+                   : kest_optional_of(checker->program, builtin(checker, "i32"),
+                                      checker->program->source, expr->span);
     }
 
     // A number standing for a value. It applies exactly where `==` does, and
@@ -2496,7 +2511,8 @@ static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
         check_ref_argument(checker, expr, 1, store);
         // Reading through a reference is a lookup that can fail, so what comes
         // back is an optional, and a lookup that finds nothing is a value.
-        return getting ? kest_optional_of(checker->program, store->element)
+        return getting ? kest_optional_of(checker->program, store->element,
+                                          checker->program->source, expr->span)
                        : builtin(checker, "bool");
     }
 
@@ -3054,6 +3070,42 @@ static const char *instance_symbol(KestProgram *program, const char *base,
     return written;
 }
 
+// Gives a copy of a function its signature, the first time it is asked for.
+// What is wrong with one is said as it is made, so one that was made while
+// nothing was said is made again where it is asked for out loud.
+static bool signed_as(Checker *checker, KestInstance *instance,
+                      const KestType *callee, KestSpan where) {
+    KestProgram *program = checker->program;
+    KestDiags *diags = program->diags;
+    if (instance->type != NULL && !instance->unsaid) {
+        return true;
+    }
+    if (instance->type != NULL && diags->muted) {
+        diags->unheard++;
+        return true;
+    }
+    uint32_t unheard = diags->unheard;
+    KestType *made = kest_substitute(program, (KestType *)callee,
+                                     instance->names, instance->bindings,
+                                     instance->count, program->source, where);
+    // A copy that could not be made is nothing to write a name into, and what
+    // comes after this reads it as a signature: `symbol` is sixty-four bytes
+    // into a type. Out of memory is a refusal like any other.
+    if (made == NULL) {
+        checker->out_of_memory = true;
+        return false;
+    }
+    instance->unsaid = diags->unheard != unheard;
+    if (instance->type == NULL) {
+        made->symbol = instance_symbol(program, callee->symbol,
+                                       instance->bindings, instance->count);
+        made->type_param_count = 0;
+        instance->type = made;
+        instance->symbol = made->symbol;
+    }
+    return true;
+}
+
 // A generic function named where a function type is wanted: the copy that
 // fits. A call settles what its type names are by what is passed; this
 // settles them by what is wanted, which is the same question from the other
@@ -3130,22 +3182,8 @@ static KestType *copy_for_shape(Checker *checker, const KestType *callee,
         instance->site_source =
             inside ? checker->asking_source : program->source;
     }
-    if (instance->type == NULL) {
-        instance->type =
-            kest_substitute(program, (KestType *)callee, names, bindings,
-                            generics, program->source, where);
-        // A copy that could not be made is nothing to write a name into, and
-        // what is under this reads it as a signature: `symbol` is sixty-four
-        // bytes into a type, which is where a run with nothing left used to
-        // stop. Out of memory is a refusal like any other.
-        if (instance->type == NULL) {
-            checker->out_of_memory = true;
-            return error_type(checker);
-        }
-        instance->type->symbol =
-            instance_symbol(program, callee->symbol, bindings, generics);
-        instance->type->type_param_count = 0;
-        instance->symbol = instance->type->symbol;
+    if (!signed_as(checker, instance, callee, where)) {
+        return error_type(checker);
     }
     return instance->type;
 }
@@ -3517,21 +3555,8 @@ static KestType *called_as_copy(Checker *checker, KestExpr *expr,
         instance->site_source =
             inside ? checker->asking_source : program->source;
     }
-    if (instance->type == NULL) {
-        instance->type =
-            kest_substitute(program, (KestType *)callee, names, bindings,
-                            generics, program->source, expr->span);
-        // The same guard as the one above, at the other place a copy is made:
-        // a type that could not be made is read as a signature under this, and
-        // `symbol` is sixty-four bytes into one.
-        if (instance->type == NULL) {
-            checker->out_of_memory = true;
-            return error_type(checker);
-        }
-        instance->type->symbol =
-            instance_symbol(program, callee->symbol, bindings, generics);
-        instance->type->type_param_count = 0;
-        instance->symbol = instance->type->symbol;
+    if (!signed_as(checker, instance, callee, expr->span)) {
+        return error_type(checker);
     }
     expr->call.callee->type = instance->type;
     *asked = true;
@@ -5951,6 +5976,7 @@ static KestType *check_expr(Checker *checker, KestExpr *expr,
         return error_type(checker);
     }
     KestType *type = check_expr_kind(checker, expr, expected);
+    kest_say_unsaid(checker->program, type);
 
     // A value standing where an optional is wanted becomes one. It is the
     // only conversion the language does, and it loses nothing.
@@ -5968,7 +5994,8 @@ static KestType *check_expr(Checker *checker, KestExpr *expr,
         // type wanted has none. The two are laid out alike and the function's
         // fits wherever the one wanted does.
         if (type->tag == KEST_T_FN && type->symbol != NULL) {
-            KestType *own = kest_optional_of(checker->program, type);
+            KestType *own = kest_optional_of(
+                checker->program, type, checker->program->source, expr->span);
             if (own == NULL) {
                 checker->out_of_memory = true;
             }
