@@ -3417,12 +3417,23 @@ const char *kest_type_name(KestArena *arena, const KestType *type) {
         }
         size_t room = strlen("block()") + strlen(" no.alloc") +
                       strlen(" no.host") + strlen(" deterministic") + 1;
+        // Each asked for once and kept, because a parameter may be a function
+        // that takes a function: asked for to measure it and again to write
+        // it, a name is worked out two to the depth of the type times.
+        const char *held[8];
+        const char **names =
+            type->param_count <= 8
+                ? held
+                : KEST_ARENA_ARRAY(arena, const char *, type->param_count);
+        if (names == NULL) {
+            return UNNAMED;
+        }
         for (uint32_t i = 0; i < type->param_count; i++) {
-            const char *one = kest_type_name(arena, type->params[i]);
-            if (one == UNNAMED) {
+            names[i] = kest_type_name(arena, type->params[i]);
+            if (names[i] == UNNAMED) {
                 return UNNAMED;
             }
-            room += strlen(one) + 2;
+            room += strlen(names[i]) + 2;
         }
         room += result == NULL ? 0 : strlen(result) + 4;
         char *written = kest_arena_alloc(arena, room, 1);
@@ -3433,12 +3444,8 @@ const char *kest_type_name(KestArena *arena, const KestType *type) {
         size_t used =
             kest_put(written, room, 0, type->block ? "block(" : "fn(");
         for (uint32_t i = 0; i < type->param_count; i++) {
-            const char *one = kest_type_name(arena, type->params[i]);
-            if (one == UNNAMED) {
-                return UNNAMED;
-            }
-            used =
-                kest_put(written, room, used, "%s%s", i == 0 ? "" : ", ", one);
+            used = kest_put(written, room, used, "%s%s", i == 0 ? "" : ", ",
+                            names[i]);
         }
         used = kest_put(written, room, used, ")");
         if (result != NULL) {

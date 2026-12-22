@@ -7,8 +7,13 @@ inside it twice, and twenty-four levels do sixteen million times the work of
 one. Work is what `kest check --work` counts, so this answers the same on every
 machine; a form or a way that doubles goes past the ceiling and is named.
 
+And every way a type stands inside a type, held to the bytes a check of it
+takes: sixteen deep, which costs little even where it doubles, and then as deep
+as a type may be written. One deeper is refused, once.
+
     tools/check_nesting.py KEST
 """
+import json
 import os
 import subprocess
 import sys
@@ -16,6 +21,13 @@ import tempfile
 
 DEEP = 24
 MOST_WORK = 100000
+
+# How deep a type may be written, and the bytes a check may take of one sixteen
+# deep and of one as deep as that: a name is written at every level, so the
+# most is with the square of the depth.
+DEEPEST_TYPE = 128
+MOST_BYTES = {16: 100000, DEEPEST_TYPE - 1: 4000000, DEEPEST_TYPE: 4000000,
+              3 * DEEPEST_TYPE: 4000000}
 
 TOP = """module nested
 
@@ -148,6 +160,48 @@ FORMS = {
 }
 
 
+# What a type is written inside. A struct that is copied stops sooner, at the
+# depth a generic is copied over, and a block is inside nothing.
+TYPES = {
+    "a run": "[%s]",
+    "so many of them": "[%s; 1]",
+    "an optional": "%s?",
+    "a run of optionals": "[%s?]",
+    "what a function takes": "fn(%s)",
+    "what a function takes twice over": "fn(i32, %s) -> i32",
+    "what a function gives": "fn(i32) -> %s",
+    "a reference": "ref<%s>",
+    "a store": "store<%s>",
+}
+
+
+def of_types(kest, path, wrong):
+    for name, form in TYPES.items():
+        level = form.count("[") + form.count("?") + form.count("(") + \
+            form.count("<")
+        for deep, most in MOST_BYTES.items():
+            inner = "i32"
+            for _ in range(deep // level):
+                inner = form.replace("%s", inner)
+            for _ in range(deep % level):
+                inner = "[%s]" % inner
+            with open(path, "w", encoding="utf-8", newline="\n") as out:
+                out.write("fn main() -> i32 {\n    let made: %s = true\n"
+                          "    return 0\n}\n" % inner)
+            ran = subprocess.run([kest, "check", "--json", path],
+                                 capture_output=True,
+                                 stdin=subprocess.DEVNULL, timeout=60)
+            said = json.loads(ran.stdout.decode("utf-8"))
+            codes = [one["code"] for one in said["diagnostics"]
+                     if one["severity"] == "error"]
+            wanted = ["K0215"] if deep >= DEEPEST_TYPE else ["K0310"]
+            took = said["cost"]
+            if codes != wanted or took > most:
+                wrong.append("a type inside %s, %d deep: %s, in %d bytes" %
+                             (name, deep + 1, " ".join(codes), took))
+                break
+
+
 def filled(form, depth, inner):
     parts = form.split("%s")
     made = inner.join(parts)
@@ -197,12 +251,14 @@ def main():
                         form_name, way_name,
                         errors[0] if errors else "answered %d" %
                         ran.returncode))
+        of_types(kest, path, wrong)
     if wrong:
         for one in wrong:
             print(one)
         return 1
-    print("%d ways of nesting %d deep, each within %d of work" %
-          (asked, DEEP, MOST_WORK))
+    print("%d ways of nesting %d deep, each within %d of work, and %d of "
+          "nesting a type %d deep and no deeper" %
+          (asked, DEEP, MOST_WORK, len(TYPES), DEEPEST_TYPE))
     return 0
 
 

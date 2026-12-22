@@ -634,7 +634,67 @@ static void close_generic(Parser *parser) {
     expect(parser, KEST_TOK_GT);
 }
 
+// How deep one expression or one type may be written inside another. A parser
+// of this shape follows nesting with the machine's own stack, and so does
+// everything that walks the tree after it -- so a program nested deeper than
+// the stack is tall is a crash rather than a refusal, and no amount of memory
+// makes it not one. The deepest expression anything in this tree writes is
+// seven.
+//
+// A number rather than a guard on the stack, because a stack that has run out
+// cannot be asked about portably and a program that is refused knows where it
+// stands.
+#define MAX_NESTING 128
+
+static void types_too_deep(Parser *parser, KestSpan where) {
+    if (!parser->recovering) {
+        error_at(parser, where, "K0215", "types nest more than %d deep",
+                 MAX_NESTING);
+        suggest(parser, "give a piece of it a name: a `struct` holds it and "
+                        "is one type");
+    }
+}
+
+// Whether a type is within that, counted from what it is made of. A `?` goes
+// round what is already read, so a run of them goes as deep as it is long and
+// the parser no deeper than it was.
+static bool type_nests(Parser *parser, KestTypeRef *type) {
+    uint32_t under = type->element == NULL ? 0 : type->element->depth;
+    for (uint32_t i = 0; i < type->arg_count; i++) {
+        if (type->args != NULL && type->args[i] != NULL &&
+            type->args[i]->depth > under) {
+            under = type->args[i]->depth;
+        }
+    }
+    type->depth = under + 1;
+    if (type->depth <= MAX_NESTING) {
+        return true;
+    }
+    types_too_deep(parser, type->span);
+    return false;
+}
+
+static KestTypeRef *type_within(Parser *parser);
+
 static KestTypeRef *parse_type(Parser *parser) {
+    if (parser->nesting >= MAX_NESTING) {
+        types_too_deep(parser, peek(parser).span);
+        // What opens the levels under it is read past: a `fn` left standing
+        // is where the next declaration would be looked for.
+        while (check(parser, KEST_TOK_FN) || check(parser, KEST_TOK_LPAREN) ||
+               check(parser, KEST_TOK_RPAREN) ||
+               check(parser, KEST_TOK_ARROW)) {
+            advance(parser);
+        }
+        return NULL;
+    }
+    parser->nesting++;
+    KestTypeRef *type = type_within(parser);
+    parser->nesting--;
+    return type;
+}
+
+static KestTypeRef *type_within(Parser *parser) {
     KestSpan start = current_span(parser);
     KestTypeRef *type = KEST_ARENA_NEW(parser->arena, KestTypeRef);
     if (type == NULL) {
@@ -680,7 +740,7 @@ static KestTypeRef *parse_type(Parser *parser) {
                        &type->deterministic);
         type->span =
             span_between(start, parser->tokens[parser->position - 1].span);
-        return type;
+        return type_nests(parser, type) ? type : NULL;
     }
 
     if (match(parser, KEST_TOK_LBRACKET)) {
@@ -753,6 +813,9 @@ static KestTypeRef *parse_type(Parser *parser) {
     }
 
     type->span = span_between(start, parser->tokens[parser->position - 1].span);
+    if (!type_nests(parser, type)) {
+        return NULL;
+    }
 
     while (check(parser, KEST_TOK_QUESTION)) {
         KestSpan mark = advance(parser).span;
@@ -765,6 +828,9 @@ static KestTypeRef *parse_type(Parser *parser) {
         optional->element = type;
         optional->span = span_between(start, mark);
         type = optional;
+        if (!type_nests(parser, type)) {
+            return NULL;
+        }
     }
     return type;
 }
@@ -1631,17 +1697,6 @@ static KestExpr *parse_binary(Parser *parser, int minimum) {
         left = expr;
     }
 }
-
-// How deep one expression may be written inside another. A parser of this
-// shape follows nesting with the machine's own stack, and so does everything
-// that walks the tree after it -- so a program nested deeper than the stack is
-// tall is a crash rather than a refusal, and no amount of memory makes it not
-// one. The deepest expression anything in this tree writes is seven.
-//
-// A number rather than a guard on the stack, because a stack that has run out
-// cannot be asked about portably and a program that is refused knows where it
-// stands.
-#define MAX_NESTING 128
 
 static KestExpr *parse_expr(Parser *parser) {
     if (parser->nesting >= MAX_NESTING) {

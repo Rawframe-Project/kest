@@ -26,6 +26,8 @@ struct KestTypeRef {
     uint32_t arg_count;
     // ARRAY, OPTIONAL and FN only. NULL for a function that gives nothing.
     KestTypeRef *element;
+    // How many types deep it is written, itself among them.
+    uint32_t depth;
     // `[f32; 16]`. Zero is `[f32]`, which is a handle to something that can
     // grow; a count makes it that many, laid out where it stands.
     KestSpan count;

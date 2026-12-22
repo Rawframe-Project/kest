@@ -98,7 +98,7 @@ A few numbers are limits because an instruction holds them in two bytes or a fra
 | --- | --- |
 | 256 | names in a function, counting its parameters |
 | 16 | loops one inside another |
-| 128 | expressions one inside another |
+| 128 | expressions one inside another, and types one inside another |
 | 32 | `break`s in one loop, and 32 `continue`s |
 | 32 | `defer`s in a function |
 | 65535 | bytes of code a jump reaches, or a loop reaches back |
