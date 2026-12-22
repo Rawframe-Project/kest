@@ -9,7 +9,7 @@ Importing a module compiles all of it and asks the host for every door it declar
 | Module | What it holds |
 | --- | --- |
 | `std.io` | `print` (text and a line end) and `write` (text alone), through the host door `Io.write` |
-| `std.math` | `min`, `max`, `abs`, `clamp`, `sign`, `lerp`, `isNumber`, `sqrt`, `floor`, `ceil`, `round`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `pow` |
+| `std.math` | `min`, `max`, `abs`, `clamp`, `sign`, `lerp`, `isNumber`, `sqrt`, `floor`, `ceil`, `round`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `pow`, `exp`, `log`, `log2`, `log10`, `hypot`, `wrap`, `smoothstep`, and the constants `PI` and `TAU` |
 | `std.vec` | `dot`, `length`, `lengthSquared`, `distance`, `distanceSquared`, `direction`, `lerp`, `perpendicular`, `cross` for `vec2`, `vec3` and `vec4` |
 | `std.text` | reading and writing numbers, searching, trimming, splitting, joining, case, characters; see [Text](text.md#stdtext) |
 | `std.table` | `Table<K, V>`, a hash table: `empty`, `set`, `get`, `orElse`, `has`, `remove`, `count`, `keyAt`, `valueAt`, `keysOf`, `fit`, `refill`, `compact` |
@@ -19,13 +19,13 @@ Importing a module compiles all of it and asks the host for every door it declar
 | `std.wrapping` | `add`, `sub`, `mul`, `neg`, `div`, `shl` and `shr` that wrap at their width, and `toI8` to `toU64`, conversions that keep the low bits |
 | `std.bytes` | numbers, truths and text written into and read out of `[u8]`, for saves and records |
 | `std.os` | `read`, `write` and `exists` for files, `argCount`, `arg` and `args`, `now` and `millisBetween`, all through host doors |
-| `std.fdlibm` | the algorithms `std.math` computes sines, cosines, arctangents and powers with |
+| `std.fdlibm` | the algorithms `std.math` computes sines, cosines, arctangents, powers, exponentials, logarithms and lengths with |
 
 Most functions promise `no.alloc no.host deterministic` where they can; `kest check lib/std/<module>.kest` prints each signature with its promises.
 
 ## Notes by module
 
-**`std.math`.** Every function comes in both widths a program works in (`f32` and `f64`, `i32` and `i64`). `asin` and `acos` answer `none` outside -1 to 1. `sqrt` of a negative and `0.0 / 0.0` give `nan`, and a value too large to hold gives an infinity; `math.isNumber(x)` is the test for a value a program can go on with, since `nan` is not equal to itself. `abs` of the smallest `i32` does not fit an `i32`, and stops the program as negating it does. `sqrt`, `floor` and `ceil` are host doors; the rest is Kest, which is what makes them [deterministic](determinism.md).
+**`std.math`.** Every function comes in both widths a program works in (`f32` and `f64`, `i32` and `i64`). `asin` and `acos` answer `none` outside -1 to 1. `sqrt` of a negative and `0.0 / 0.0` give `nan`, and a value too large to hold gives an infinity; `math.isNumber(x)` is the test for a value a program can go on with, since `nan` is not equal to itself. `abs` of the smallest `i32` does not fit an `i32`, and stops the program as negating it does. `log`, `log2` and `log10` of nought are an infinity below nought, and of a number below nought `nan`. `wrap(value, around)` answers from nought up to `around` and never `around` itself, where `%` keeps the sign of `value`; `around` is above nought. `smoothstep(from, to, value)` runs from 0 to 1, or back again when `from` is the larger. `sqrt`, `floor` and `ceil` are host doors; the rest is Kest, which is what makes them [deterministic](determinism.md).
 
 **`std.vec`.** `length`, `distance` and `direction` scale by the largest component before squaring, so they work for any vector whose answer fits an `f32`. `lengthSquared`, `distanceSquared` and `dot` are plain arithmetic and overflow where the squares do; they are for comparing. `direction` answers `none` for a zero vector.
 

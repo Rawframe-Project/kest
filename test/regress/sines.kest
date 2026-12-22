@@ -35,7 +35,8 @@ fn main() -> i32 {
         0x3e46a09e,
         0x7ff00000,
         0x40000000,
-        0x00100000
+        0x00100000,
+        0x413921fb
     ] {
         sum = edges(sum, u64(high))
     }
@@ -44,5 +45,5 @@ fn main() -> i32 {
         sum = both(sum, f64(i) * 1.5707963267948966)
         sum = both(sum, f64(i) * 397.25)
     }
-    return if sum == u64(5745286215556092515) -> 0 else -> 1
+    return if sum == u64(11182243049890554795) -> 0 else -> 1
 }

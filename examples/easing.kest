@@ -1,0 +1,105 @@
+module examples.easing
+
+import std.io
+import std.math
+
+// Things that go some of the way in every frame and arrive at the same time
+// however long a frame is. The part of the way left after a second is a power
+// of `e`, so what one step leaves is the same power over the step's length, and
+// two steps of half the length leave what one leaves.
+
+fn towards(at: f32, target: f32, rate: f32, dt: f32) -> f32 no.alloc {
+    return math.lerp(at, target, f32(1.0) - math.exp(-rate * dt))
+}
+
+fn towards(at: f64, target: f64, rate: f64, dt: f64) -> f64 no.alloc {
+    return math.lerp(at, target, 1.0 - math.exp(-rate * dt))
+}
+
+// The rate that leaves half the way after `half` seconds, which is the number
+// a designer has: how long until it is half way there.
+fn rateOf(half: f32) -> f32 no.alloc {
+    return math.log(f32(2.0)) / half
+}
+
+fn rateOf(half: f64) -> f64 no.alloc {
+    return math.log(f64(2.0)) / half
+}
+
+// The short way round from one heading to another, from half a turn one way up
+// to half a turn the other.
+fn turnBetween(from: f64, to: f64) -> f64 no.alloc {
+    return math.wrap(to - from + math.PI, math.TAU) - math.PI
+}
+
+// How loud a wave of this height is beside one of height one, in decibels.
+fn decibels(height: f64) -> f64 no.alloc {
+    return 20.0 * math.log10(height)
+}
+
+fn decibels(height: f32) -> f32 no.alloc {
+    return f32(20.0) * math.log10(height)
+}
+
+fn close(a: f64, b: f64) -> bool no.alloc {
+    return math.abs(a - b) < 0.000001
+}
+
+fn main() -> i32 {
+    let rate = rateOf(f64(0.25))
+    let slow: f64 = 0.0
+    let longer: f64 = 1.0 / 30.0
+    for i in 0..30 {
+        slow = towards(slow, 8.0, rate, longer)
+    }
+    let quick: f64 = 0.0
+    let shorter: f64 = 1.0 / 144.0
+    for i in 0..144 {
+        quick = towards(quick, 8.0, rate, shorter)
+    }
+    // Four halvings in a second, and so a sixteenth of the way left.
+    if !close(slow, 7.5) || !close(quick, 7.5) {
+        return 1
+    }
+    if math.abs(towards(f32(0.0), f32(8.0), rateOf(f32(0.25)), f32(0.5)) -
+        f32(6.0)) > f32(0.0001) {
+        return 2
+    }
+
+    // From just under a whole turn to just over none is a small step on, not
+    // nearly a turn back.
+    let short = turnBetween(math.TAU - 0.1, 0.2)
+    if !close(short, 0.3) {
+        return 3
+    }
+    // A strip of tiles 1.5 wide that scrolls to the left.
+    if math.wrap(f32(-0.25), f32(1.5)) != f32(1.25) {
+        return 4
+    }
+
+    // Lamps come up as the evening goes from 18 to 20, and go down again as
+    // the morning goes from 5 to 7.
+    let dusk = math.smoothstep(f64(18.0), 20.0, 18.5)
+    let dawn = math.smoothstep(f32(7.0), f32(5.0), f32(6.0))
+    if dusk != 0.15625 || dawn != f32(0.5) {
+        return 5
+    }
+
+    if !close(decibels(f64(0.1)), -20.0) || decibels(f32(10.0)) != f32(20.0) {
+        return 6
+    }
+    // An octave is a doubling, so how many there are is the power of two.
+    if math.log2(f64(880.0) / 110.0) != 3.0 ||
+            math.log2(f32(55.0) / f32(110.0)) != f32(-1.0) {
+        return 7
+    }
+    // How far a pointer went, across and down.
+    if math.hypot(f64(30.0), 40.0) != 50.0 ||
+            math.hypot(f32(-3.0), f32(4.0)) != f32(5.0) {
+        return 8
+    }
+
+    io.print("at 30 frames a second {f32(slow)}, at 144 {f32(quick)}")
+    io.print("the short way round is {f32(short)}, and the lamps stand at {dusk}")
+    return 0
+}

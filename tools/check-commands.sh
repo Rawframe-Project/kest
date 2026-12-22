@@ -8499,7 +8499,7 @@ asked = [
     ("thing.n as a fn(i32) -> i32", at(15, "thing.n", 1), "/pack/thing.kest",
      8),
     ("two as a fn(i32) -> i32", at(16, "two", 1), "/main.kest", 9),
-    ("math.min(1, 2)", at(17, "math.min(", 2), "/std/math.kest", 19),
+    ("math.min(1, 2)", at(17, "math.min(", 2), "/std/math.kest", 24),
 ]
 messages = [
     {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}},
