@@ -571,10 +571,12 @@ static void print_expr(Printer *printer, const KestExpr *expr, int outer) {
         // operator a line may end after, because `ref<Npc>` ends in one. A
         // chain holding one of those is written on the line it is on however
         // long that is: breaking before the operator would end the line on a
-        // value, which is the same refusal from the other side.
+        // value, which is the same refusal from the other side. `>>` may end a
+        // line for the same reason, and the parser reads on after a shift.
         bool carries_on = true;
         for (uint32_t i = 0; i < count; i++) {
-            if (kest_lexer_ends_statement(operators[i])) {
+            if (operators[i] != KEST_TOK_GTGT &&
+                kest_lexer_ends_statement(operators[i])) {
                 carries_on = false;
             }
         }

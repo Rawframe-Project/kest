@@ -1453,6 +1453,7 @@ static bool part_of_a_type(KestTokenKind kind) {
     case KEST_TOK_DOT:
     case KEST_TOK_LT:
     case KEST_TOK_GT:
+    case KEST_TOK_GTGT:
         return true;
     default:
         return false;
@@ -1474,9 +1475,14 @@ static uint32_t type_arguments(Parser *parser, const KestExpr *name) {
         if (!part_of_a_type(kind)) {
             return 0;
         }
-        if (kind == KEST_TOK_LT) {
-            depth++;
-        } else if (kind == KEST_TOK_GT && --depth == 0) {
+        uint32_t closes = kind == KEST_TOK_GT     ? 1
+                          : kind == KEST_TOK_GTGT ? 2
+                                                  : 0;
+        if (closes > depth) {
+            return 0;
+        }
+        depth = kind == KEST_TOK_LT ? depth + 1 : depth - closes;
+        if (closes > 0 && depth == 0) {
             return peek_at(parser, ahead + 1).kind == KEST_TOK_LPAREN
                        ? ahead + 1
                        : 0;
@@ -1680,6 +1686,11 @@ static KestExpr *parse_binary(Parser *parser, int minimum) {
             return left;
         }
         KestToken op = advance(parser);
+        // A line goes on after a shift as it does after any operator, and the
+        // lexer ends it because two closers end one too.
+        if (op.kind == KEST_TOK_GTGT && check(parser, KEST_TOK_NEWLINE)) {
+            advance(parser);
+        }
         // Every operator is left associative, so the right side stops at the
         // first operator of equal precedence.
         KestExpr *right = parse_binary(parser, precedence + 1);
