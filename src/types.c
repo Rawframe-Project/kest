@@ -2300,7 +2300,7 @@ static bool is_a_function(const KestSymbol *symbol) {
 
 // One word, as a type that is refused is, so that whatever holds one has a
 // size.
-static KestType *error_type(KestProgram *program) {
+KestType *kest_error_type(KestProgram *program) {
     KestType *type = new_type(program, KEST_T_ERROR);
     if (type != NULL) {
         type->slots = 1;
@@ -2378,7 +2378,7 @@ static KestType *resolve_named(KestProgram *program, const KestTypeRef *ref) {
         wrong_type_count(program, ref->name, name, length,
                          type->type_param_count, 0, type,
                          type_names(program->arena, type));
-        return error_type(program);
+        return kest_error_type(program);
     }
     // The absence of a value is registered under a name so the compiler can
     // look it up, and that name is reachable to anybody who writes it. `fn f()
@@ -2390,7 +2390,7 @@ static KestType *resolve_named(KestProgram *program, const KestTypeRef *ref) {
         kest_diags_suggest(program->diags,
                            "a function that gives nothing back is written "
                            "with no `->`");
-        return error_type(program);
+        return kest_error_type(program);
     }
     // Written under more of its module than the last part. The table holds a
     // type under the whole of its name, so the last place a lookup asks found
@@ -2420,7 +2420,7 @@ static KestType *resolve_named(KestProgram *program, const KestTypeRef *ref) {
                                kest_written_as(program, type->name),
                                (int)module, type->name);
         }
-        return error_type(program);
+        return kest_error_type(program);
     }
     if (type != NULL) {
         kest_program_type_used(program, ref->name, type);
@@ -2464,7 +2464,7 @@ static KestType *resolve_named(KestProgram *program, const KestTypeRef *ref) {
             kest_diags_note(program->diags, held->source, held->span,
                             "declared here");
         }
-        return error_type(program);
+        return kest_error_type(program);
     }
 
     // A module written where a type goes. `io` is the half of `io.Colour`
@@ -2508,7 +2508,7 @@ static KestType *resolve_named(KestProgram *program, const KestTypeRef *ref) {
                                "`%s` is one of the names under it",
                                example);
         }
-        return error_type(program);
+        return kest_error_type(program);
     }
 
     // The module in front of the name was written to, whatever answers under
@@ -2527,7 +2527,7 @@ static KestType *resolve_named(KestProgram *program, const KestTypeRef *ref) {
                            length - (size_t)(dot_at - name) - 1);
     if (instead != NULL) {
         kest_diags_suggest(program->diags, "%s", instead);
-        return error_type(program);
+        return kest_error_type(program);
     }
     // And one this program has under a module this file has not asked for,
     // which is the same certainty a name of that kind is: not a spelling to
@@ -2558,7 +2558,7 @@ static KestType *resolve_named(KestProgram *program, const KestTypeRef *ref) {
             kest_diags_note(program->diags, other->declared_in, other->span,
                             "declared here");
         }
-        return error_type(program);
+        return kest_error_type(program);
     }
     // And a module the library has. Here the reader wrote the module in front
     // of the type -- `vec.Vec2` is the whole name -- so what is asked about is
@@ -2573,13 +2573,13 @@ static KestType *resolve_named(KestProgram *program, const KestTypeRef *ref) {
                            "`std.%.*s` is in the library, and this file does "
                            "not import it",
                            (int)(dot - name), name);
-        return error_type(program);
+        return kest_error_type(program);
     }
     const char *nearest = nearest_type(program, name, length);
     if (nearest != NULL) {
         kest_diags_suggest(program->diags, "did you mean `%s`?", nearest);
     }
-    return error_type(program);
+    return kest_error_type(program);
 }
 
 KestType *kest_array_of(KestProgram *program, KestType *element) {
@@ -2611,7 +2611,7 @@ KestType *kest_fixed_of(KestProgram *program, KestType *element, uint32_t count,
     // here has none, and nought is what they all agree on.
     KestType *type =
         compose_at(program, KEST_T_FIXED, element, count, where, span);
-    return type == NULL ? error_type(program) : type;
+    return type == NULL ? kest_error_type(program) : type;
 }
 
 // A function as a value. One slot holding which function it is, and what it
@@ -2742,7 +2742,7 @@ static KestType *copy_of(KestProgram *program, KestType *shape, KestType **args,
                                    "a struct that holds a copy of itself over "
                                    "a bigger type asks for copies without end");
             }
-            return error_type(program);
+            return kest_error_type(program);
         }
         if (kest_type_size(args[i]) > KEST_MOST_TYPE_SIZE) {
             if (!program->said.size) {
@@ -2758,14 +2758,14 @@ static KestType *copy_of(KestProgram *program, KestType *shape, KestType **args,
                                    "a pair of what it was given doubles it at "
                                    "every copy");
             }
-            return error_type(program);
+            return kest_error_type(program);
         }
     }
     // What has been refused has said so, and a copy over it would be one type
     // agreeing with every other.
     for (uint32_t i = 0; i < count; i++) {
         if (kest_type_mentions_error(args[i])) {
-            return error_type(program);
+            return kest_error_type(program);
         }
     }
     // The name is what a copy is found by as well as what it is called, so a
@@ -2782,11 +2782,11 @@ static KestType *copy_of(KestProgram *program, KestType *shape, KestType **args,
     // that ask for twenty of them are a name of a million pieces, and the
     // time it took was two seconds nothing counted.
     if (!kest_diags_work(program->diags, room)) {
-        return error_type(program);
+        return kest_error_type(program);
     }
     char *written = kest_arena_alloc(program->arena, room, 1);
     if (written == NULL) {
-        return error_type(program);
+        return kest_error_type(program);
     }
     size_t used = kest_put(written, room, 0, "%s<", shape->name);
     for (uint32_t i = 0; i < count; i++) {
@@ -2819,7 +2819,7 @@ static KestType *copy_of(KestProgram *program, KestType *shape, KestType **args,
             kest_diags_fault(program->diags,
                              "a copy is found by a name built from what it "
                              "was given");
-            return error_type(program);
+            return kest_error_type(program);
         }
         // Made by a question nobody was told the answer of, and something was
         // wrong with it: made again where it is asked for out loud, so that it
@@ -2828,7 +2828,7 @@ static KestType *copy_of(KestProgram *program, KestType *shape, KestType **args,
         if (made->unsaid && program->diags->muted) {
             program->diags->unheard++;
         } else if (made->unsaid && !fill_copy(program, made)) {
-            return error_type(program);
+            return kest_error_type(program);
         }
         return made;
     }
@@ -2846,13 +2846,13 @@ static KestType *copy_of(KestProgram *program, KestType *shape, KestType **args,
                                "a generic that asks for more than one bigger "
                                "copy of itself asks for copies without end");
         }
-        return error_type(program);
+        return kest_error_type(program);
     }
     program->struct_copies++;
     const char *name = written;
     made = new_type(program, shape->tag);
     if (name == NULL || made == NULL || !register_type(program, made, name)) {
-        return error_type(program);
+        return kest_error_type(program);
     }
     made->span = shape->span;
     made->declared_in = shape->declared_in;
@@ -2873,13 +2873,13 @@ static KestType *copy_of(KestProgram *program, KestType *shape, KestType **args,
     made->type_args =
         KEST_ARENA_ARRAY(program->arena, KestType *, count == 0 ? 1 : count);
     if (made->type_args == NULL) {
-        return error_type(program);
+        return kest_error_type(program);
     }
     for (uint32_t i = 0; i < count; i++) {
         made->type_args[i] = args[i];
     }
     made->type_arg_count = count;
-    return fill_copy(program, made) ? made : error_type(program);
+    return fill_copy(program, made) ? made : kest_error_type(program);
 }
 
 // What is wrong with a copy is said of the shape, in the file that is in.
@@ -3041,7 +3041,7 @@ void kest_say_unsaid(KestProgram *program, KestType *type) {
 
 KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
     if (ref == NULL) {
-        return error_type(program);
+        return kest_error_type(program);
     }
     // Only the whole of what one parameter is, and nothing inside it.
     bool block_here = program->block_here;
@@ -3057,7 +3057,7 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
             count <= 16 ? held
                         : KEST_ARENA_ARRAY(program->arena, KestType *, count);
         if (params == NULL) {
-            return error_type(program);
+            return kest_error_type(program);
         }
         for (uint32_t i = 0; i < count; i++) {
             params[i] = kest_resolve_type_ref(program, ref->args[i]);
@@ -3076,7 +3076,7 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
             kest_diags_suggest(program->diags,
                                "a value that is a function is written "
                                "`fn(...)`");
-            return error_type(program);
+            return kest_error_type(program);
         }
         KestType *made = fn_of(program, params, count, result, ref->no_alloc,
                                ref->no_host, ref->deterministic);
@@ -3103,7 +3103,7 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
                 KestType **args = KEST_ARENA_ARRAY(program->arena, KestType *,
                                                    count == 0 ? 1 : count);
                 if (args == NULL) {
-                    return error_type(program);
+                    return kest_error_type(program);
                 }
                 for (uint32_t i = 0; i < count; i++) {
                     args[i] = kest_resolve_type_ref(program, ref->args[i]);
@@ -3112,7 +3112,7 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
                     wrong_type_count(program, ref->span, name, ref->name.length,
                                      shape->type_param_count, ref->arg_count,
                                      shape, type_names(program->arena, shape));
-                    return error_type(program);
+                    return kest_error_type(program);
                 }
                 return kest_struct_of(program, shape, args, count);
             }
@@ -3123,7 +3123,7 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
             if (shape != NULL && shape->tag != KEST_T_ERROR) {
                 wrong_type_count(program, ref->span, name, ref->name.length, 0,
                                  ref->arg_count, shape, NULL);
-                return error_type(program);
+                return kest_error_type(program);
             }
             kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0302",
                            ref->name, "unknown generic type `%.*s`",
@@ -3141,12 +3141,12 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
                                    "`struct %.*s<T> { }`",
                                    (int)ref->name.length, name);
             }
-            return error_type(program);
+            return kest_error_type(program);
         }
         if (ref->arg_count != 1) {
             wrong_type_count(program, ref->span, name, ref->name.length, 1,
                              ref->arg_count, NULL, "`T`");
-            return error_type(program);
+            return kest_error_type(program);
         }
         return compose(program, is_ref ? KEST_T_REF : KEST_T_STORE,
                        kest_resolve_type_ref(program, ref->args[0]), 0);
@@ -3228,7 +3228,7 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
                                            "a count names a constant in this "
                                            "file or in a module the program "
                                            "reads");
-                        return error_type(program);
+                        return kest_error_type(program);
                     }
                     kest_diags_add(
                         program->diags, KEST_SEVERITY_ERROR, "K0326",
@@ -3239,7 +3239,7 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
                                        "`const N: i32 = 16` there, and "
                                        "`[T; %.*s.N]` here",
                                        (int)named, digits);
-                    return error_type(program);
+                    return kest_error_type(program);
                 }
                 if (declared != NULL) {
                     kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0326",
@@ -3249,14 +3249,14 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
                     kest_diags_suggest(program->diags,
                                        "a count is how many there are, so it "
                                        "is a whole number");
-                    return error_type(program);
+                    return kest_error_type(program);
                 }
                 kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0326",
                                ref->count,
                                "a count is a number or a constant that is one");
                 kest_diags_suggest(program->diags,
                                    "`const N: i32 = 16` and then `[T; N]`");
-                return error_type(program);
+                return kest_error_type(program);
             }
             uint32_t worked =
                 declared == NULL
@@ -3274,7 +3274,7 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
                                                : "a constant is a number, a "
                                                  "truth or a piece of text, "
                                                  "and arithmetic on those");
-                return error_type(program);
+                return kest_error_type(program);
             }
             how_many = value.integer < 0 ? 0 : (uint64_t)value.integer;
         }
@@ -3287,7 +3287,7 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
                                "between one and %u, and `[T]` for one that "
                                "grows",
                                MAX_ELEMENTS);
-            return error_type(program);
+            return kest_error_type(program);
         }
         return kest_fixed_of(program, element, (uint32_t)how_many,
                              program->source, ref->count);
@@ -3298,7 +3298,7 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
                           kest_resolve_type_ref(program, ref->element), 0,
                           program->source, ref->span);
     }
-    return error_type(program);
+    return kest_error_type(program);
 }
 
 // What a name comes back as when there was no room to write it, told apart
@@ -4308,7 +4308,6 @@ static const char *span_string(KestProgram *program, KestSpan span);
 static bool register_type(KestProgram *program, KestType *type,
                           const char *name);
 static KestType *new_type(KestProgram *program, KestTypeTag tag);
-static KestType *error_type(KestProgram *program);
 
 // What becomes of a type that has no size a value may have: one word, and
 // nothing known of what it was made of. The rest of the file is still checked
@@ -4329,11 +4328,11 @@ static void refuse_type(KestProgram *program, KestType *type) {
         return;
     }
     for (uint32_t i = 0; i < type->member_count; i++) {
-        type->members[i].type = error_type(program);
+        type->members[i].type = kest_error_type(program);
     }
     for (uint32_t c = 0; c < type->case_count; c++) {
         for (uint32_t p = 0; p < type->cases[c].payload_count; p++) {
-            type->cases[c].payload[p] = error_type(program);
+            type->cases[c].payload[p] = kest_error_type(program);
         }
     }
 }

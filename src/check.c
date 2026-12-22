@@ -139,13 +139,10 @@ static KestType *builtin(Checker *checker, const char *name) {
 }
 
 static KestType *error_type(Checker *checker) {
-    KestType *type = KEST_ARENA_NEW(checker->program->arena, KestType);
+    KestType *type = kest_error_type(checker->program);
     if (type == NULL) {
         checker->out_of_memory = true;
-        return NULL;
     }
-    type->tag = KEST_T_ERROR;
-    checker->program->types_made++;
     return type;
 }
 
