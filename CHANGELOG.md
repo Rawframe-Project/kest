@@ -11,20 +11,22 @@ This release makes `kest check` answer at once where some ordinary programs took
 - **Calls inside calls, and methods in a chain,** where the name has several functions or is a generic. Each one more doubled the time or worse: 14 methods of one generic took 1.2 seconds, 16 took 9, and 18 more than a minute. All of them take under a tenth of a second now.
 - **A mistyped name inside such calls.** Inside 14 of them it was reported with 24,575 errors, and now with 15.
 - **A generic that asks for thousands of copies of itself,** which is refused. Its body's own warnings were said again for every copy, 163,851 of them in 66 seconds for one program. Each is said once now, and the refusal comes in under half a second. What is about one copy is still said, with which copy.
-- **Names nothing declares in a generic that is copied thousands of times.** One such program took 23 seconds and takes about one.
+- **Names nothing declares in a generic that is copied thousands of times.** One of 20 lines, `test/refused/lostcopies.kest`, took 23 seconds with the 0.14.0 released for Windows and takes one.
 - **A host that gives compiling a ceiling on its work** now has it kept in all of these. The checker went on past it before.
 
 What to do when taking it:
 
+- **Generate C again.** Write every file of `kest emit --c` again with this release, and build it against this library. A file written by 0.14.0 still binds here and nothing refuses it, and its compiled `random.from` gives the old draws while the profile says `kest-det 8`. Two peers, one with the old file, would part with nothing said.
 - **Look at replays and saves.** The determinism profile is `kest-det 8`. A `deterministic` program answers differently only if it seeds `std.random`: the same seed gives other draws. Two peers in lockstep both need this release. `kest doctor` now says when a `kest.project` names another profile; change its `profile` line once the replays and saves were looked at. A project coming from 0.13 should also read what 0.14.0 says about `kest-det 7`.
-
 - **Run `kest check` over code that is not built yet.** It refuses a few calls of a generic that it passed before, listed under Fixed. No program that ran is among them: none of them could be compiled.
+
+The ABI version (5), the JSON schema (4) and the edition (2026) are what they were.
 
 ### Added
 
 - **`exp`, `log`, `log2`, `log10`, `hypot`, `wrap` and `smoothstep` in `std.math`, with `PI` and `TAU`** ([#464](https://github.com/Rawframe-Project/kest/pull/464)). Each function comes in `f32` and `f64`, and answers the same bits on every platform.
   - `1.0 - math.exp(-rate * dt)` is how much of the way to go in a step of `dt` seconds to arrive as fast at any frame rate. The new example `examples/easing.kest` shows it.
-  - `wrap(value, around)` keeps a heading within a turn, below nought too, and is exact however large the value is. `smoothstep` between two equal ends is a step.
+  - `wrap(value, around)` keeps a heading within a turn, below nought too, however many turns away the value is. From nought up the answer is exact, and below nought it is rounded once. `smoothstep` between two equal ends is a step.
   - `exp`, the logarithms and `hypot` were within an ulp of the true value wherever they were asked, and `hypot` does not overflow where the length itself fits.
 - **`kest doctor` says when a project names another deterministic profile** ([#463](https://github.com/Rawframe-Project/kest/pull/463)). It is no fault, so the exit status does not change. Under `--json` the project gains `profileSame`: `true`, `false`, or `null` where it names none.
 - **A warning, `K0514`, for `f64(1.0 / 3.0)`** ([#466](https://github.com/Rawframe-Project/kest/pull/466)), which divides in `f32` and then widens what is left. `f64(1.0) / 3.0` divides in `f64`. The answer itself is what it was.
