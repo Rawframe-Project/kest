@@ -171,6 +171,11 @@ const char *kest_span_text(const KestSource *source, KestSpan span) {
 
 void kest_source_locate(const KestSource *source, uint32_t offset,
                         uint32_t *line, uint32_t *column) {
+    // A place past the text is its end: whoever hands one over read another
+    // text, and what is asked here is answered out of this one.
+    if (offset > source->length) {
+        offset = (uint32_t)source->length;
+    }
     uint32_t low = 0;
     uint32_t high = source->line_count - 1;
     while (low < high) {

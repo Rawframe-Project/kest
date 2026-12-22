@@ -247,11 +247,34 @@ bool kest_build_emit(KestBuild *build) {
     build->spent.copies += ir.copies;
     uint64_t inside = ir.verifying + ir.optimizing + ir.lowering;
     build->spent.writing += compiling > inside ? compiling - inside : 0;
+    kest_arena_free(bodies);
+    if (!compiled || build->module.out_of_room) {
+        kest_diags_starve(&build->diags);
+    }
+    // The promise was checked against the tree; this holds it against what was
+    // emitted. If the two disagree the tree walk missed something, and finding
+    // that out here beats finding it out in a frame.
+    if (build->diags.error_count == 0) {
+        at = kest_ir_ticked(build->now, build->now_context);
+        // What was emitted is handed on only once it is proved. Every way the
+        // proof is refused says why; the one that said nothing was a proof
+        // with no room to start in, and a module nobody proved went on as
+        // one that had been.
+        if ((!kest_module_type_calls(&build->module, build->arena) ||
+             !kest_module_prove(&build->module, build->arena, &build->diags)) &&
+            build->diags.error_count == 0) {
+            kest_diags_starve(&build->diags);
+        }
+        build->spent.finishing +=
+            kest_ir_ticked(build->now, build->now_context) - at;
+    }
     // Written once every body has been through, because what one body calls
     // may be a body that had not arrived yet: a call to something this
     // backend did not write is a call with nowhere to go, and which those are
-    // is a question about the whole program.
-    if (both.c != NULL && compiled) {
+    // is a question about the whole program. And once it is proved, because the
+    // mark the file is bound by is over what the machine will run, how deep
+    // each body goes included.
+    if (both.c != NULL && build->diags.error_count == 0) {
         // Every file the program was read from, and the manifest that said
         // where its imports resolve, when the program is to carry them.
         KestFile *carried = NULL;
@@ -282,27 +305,6 @@ bool kest_build_emit(KestBuild *build) {
         build->c_writer->drop(both.c);
     }
     kest_arena_free(kept);
-    kest_arena_free(bodies);
-    if (!compiled || build->module.out_of_room) {
-        kest_diags_starve(&build->diags);
-    }
-    // The promise was checked against the tree; this holds it against what was
-    // emitted. If the two disagree the tree walk missed something, and finding
-    // that out here beats finding it out in a frame.
-    if (build->diags.error_count == 0) {
-        at = kest_ir_ticked(build->now, build->now_context);
-        // What was emitted is handed on only once it is proved. Every way the
-        // proof is refused says why; the one that said nothing was a proof
-        // with no room to start in, and a module nobody proved went on as
-        // one that had been.
-        if ((!kest_module_type_calls(&build->module, build->arena) ||
-             !kest_module_prove(&build->module, build->arena, &build->diags)) &&
-            build->diags.error_count == 0) {
-            kest_diags_starve(&build->diags);
-        }
-        build->spent.finishing +=
-            kest_ir_ticked(build->now, build->now_context) - at;
-    }
     build->compiled = build->diags.error_count == 0;
     // And the trees, which nothing reads once every copy has been compiled and
     // the promise has been held against what was emitted. What it cost is

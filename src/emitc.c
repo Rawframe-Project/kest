@@ -3897,6 +3897,9 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "// hands the library the shapes they were written for and is\n"
         "// refused by any other. Link against the `libkest.a` of the `kest`\n"
         "// that wrote this.\n" KEST_SHAPES_TEXT "\n"
+        "bool kest_native_from(KestRuntime *runtime, uint32_t shapes,\n"
+        "                      const char *version, uint32_t profile,\n"
+        "                      uint64_t mark);\n"
         "bool kest_native_at(KestRuntime *runtime, uint32_t shapes,\n"
         "                    uint32_t index, const char *symbol,\n"
         "                    bool (*body)(KestRuntime *, KestValue *,\n"
@@ -4263,12 +4266,16 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
             (unsigned)body->results);
     }
 
-    // And which chunk each of them belongs to. The number is where the body
-    // is in the module, which is what this file names them by; the name is
-    // held against what is there, so a file written from another version of
-    // the program refuses rather than putting one body's C under another
-    // body's name.
-    say(c, &file, "\nstatic bool bound(KestRuntime *rt) {\n    return true");
+    // And which chunk each of them belongs to, once the machine has said that
+    // the program and the library are the ones this was written from. The
+    // number is where the body is in the module, which is what this file names
+    // them by, and the name is held against what is there.
+    say(c, &file,
+        "\nstatic bool bound(KestRuntime *rt) {\n"
+        "    return kest_native_from(rt, %uu, \"%s\", %uu, 0x%016llxull)",
+        (unsigned)KEST_NATIVE_SHAPES, KEST_VERSION_STRING,
+        (unsigned)KEST_PROFILE_VERSION,
+        (unsigned long long)kest_module_text_mark(c->module));
     for (uint32_t i = 0; i < c->count; i++) {
         if (!c->bodies[i].written || c->bodies[i].symbol == NULL) {
             continue;
@@ -4579,10 +4586,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "        return 1;\n"
         "    }\n"
         "    if (!bound(rt)) {\n"
-        "        fprintf(stderr,\n"
-        "                \"this C was written from another `%%s`, or\"\n"
-        "                \" by a `kest` other than this library's\\n\",\n"
-        "                path);\n"
+        "        kest_report(rt, stderr, KEST_FORM_TEXT);\n"
         "        kest_runtime_free(rt);\n"
         "        kest_build_free(build);\n"
         "        return 1;\n"

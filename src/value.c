@@ -3917,6 +3917,18 @@ uint64_t kest_module_mark(const KestModule *module) {
     return mark;
 }
 
+uint64_t kest_module_text_mark(const KestModule *module) {
+    if (module == NULL) {
+        return 0;
+    }
+    uint64_t mark = kest_module_mark(module);
+    for (uint32_t at = 0; at < module->count; at++) {
+        const KestSource *source = module->functions[at]->source;
+        fold_number(&mark, source == NULL ? 0 : source->mark, 8);
+    }
+    return mark;
+}
+
 bool kest_module_disassemble_json(const KestModule *module,
                                   const char *const *entries, FILE *out) {
     bool whole = true;
