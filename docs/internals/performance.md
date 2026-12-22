@@ -28,7 +28,7 @@ Instruction counts are taken from the checking build with `KEST_DEEP=1`, which c
 ## Open
 
 - `rules` compiled is behind daslang's ahead-of-time compiler: a struct read out of an array, handed to a function and written back is copied where daslang changes it in place. The copies around the call were measured and cost nothing to remove; what remains is a body working on an element in the array's bytes, which is a different engine.
-- Luau's own benchmarks, where the machine and the release engine are behind: `binary-trees` is allocation, a small array taking two places of the heap and the collector finding each by a hash; `trig` computes sines in Kest so every machine gets the same bits, where Luau calls the C library; `pcmmix` checks every sample's narrowing and reads its array's stride at run time; `qsort` is calls.
+- Luau's own benchmarks, where the machine and the release engine are behind: `binary-trees` is allocation, a small array taking two places of the heap and the collector finding each by a hash; `pcmmix` checks every sample's narrowing; `qsort` is calls.
 - A reload costs 1.7 ms because nothing is carried between builds.
 
 ## Measured and rejected

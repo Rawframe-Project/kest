@@ -1,0 +1,48 @@
+// The sine and the cosine are written twice: in Kest, which `KEST_PLAIN` runs,
+// and in C, which the machine and the compiled program answer a call with.
+// Every quarter of a turn, both signs, the edges where the way they are worked
+// out changes, and a wide spread of angles come to one number, and every run
+// of this file has to reach it.
+
+module test.regress.sines
+
+import std.hash
+import std.math
+
+fn both(sum: u64, angle: f64) -> u64 no.alloc no.host deterministic {
+    return hash.join(
+        hash.join(sum, bits(math.sin(angle))),
+        bits(math.cos(angle))
+    )
+}
+
+fn edges(sum: u64, high: u64) -> u64 no.alloc no.host deterministic {
+    let near = high << 32
+    for i in 0..3 {
+        let word = near + u64(i) - 1
+        sum = both(sum, float(word))
+        sum = both(sum, 0.0 - float(word))
+    }
+    return sum
+}
+
+fn main() -> i32 {
+    let sum = u64(14695981039346656037)
+    for high in [
+        0x3fe921fb,
+        0x3fe921fc,
+        0x3e500000,
+        0x3e46a09e,
+        0x7ff00000,
+        0x40000000,
+        0x00100000
+    ] {
+        sum = edges(sum, u64(high))
+    }
+    for i in -4000..4000 {
+        sum = both(sum, f64(i) / 256.0)
+        sum = both(sum, f64(i) * 1.5707963267948966)
+        sum = both(sum, f64(i) * 397.25)
+    }
+    return if sum == u64(3831750159487046367) -> 0 else -> 1
+}

@@ -1,0 +1,113 @@
+// Guards the two copies the C backend writes of an innermost walk: one for the
+// turns where every element it reads was found inside its array on the way in,
+// which asks nothing of any element, and one that asks each. Every way out of
+// either, a walk where only one array is long enough, one of no turns, and a
+// walk inside another have to answer what the machine does.
+
+module test.regress.twowalks
+
+struct Pixel {
+    r: u8
+    g: i32
+}
+
+fn mixed(a: [i32], b: [i16], out: [f32], n: i32) -> i32 {
+    let kept = 0
+    for i in 0..n {
+        if a[i] % 5 == 0 {
+            continue
+        }
+        if a[i] > 900 {
+            break
+        }
+        out[i] = f32(a[i]) + f32(b[i])
+        kept += 1
+    }
+    return kept
+}
+
+fn first(a: [i32], b: [i16], n: i32) -> i32 {
+    for i in 0..n {
+        if a[i] + i32(b[i]) == 44 {
+            return i
+        }
+    }
+    return -1
+}
+
+// `b` is shorter than the walk, so the copy that asks nothing is not run.
+fn shorter(a: [i32], b: [i16], n: i32) -> i32 {
+    let sum = 0
+    for i in 0..n {
+        sum += a[i]
+        if i < len(b) {
+            sum += i32(b[i])
+        }
+    }
+    return sum
+}
+
+fn table(cells: [i32], wide: i32, high: i32) -> i32 {
+    let sum = 0
+    for y in 0..high {
+        for x in 0..wide {
+            cells[x * 3 + 1] += y
+            sum += cells[x * 3 + 1] - cells[x]
+        }
+        sum += cells[y]
+    }
+    return sum
+}
+
+fn painted(pixels: [Pixel], n: i32) -> i32 {
+    let sum = 0
+    for i in 0..n {
+        pixels[i].g += i32(pixels[i].r)
+        sum += pixels[i].g
+    }
+    return sum
+}
+
+fn main() -> i32 {
+    let a: [i32] = array()
+    let b: [i16] = array()
+    let out = array(12, f32(0))
+    let pixels: [Pixel] = array()
+    for i in 0..12 {
+        push(a, i * 3 + 1)
+        push(b, i16(i))
+        push(pixels, Pixel(u8(i), i * 2))
+    }
+    if mixed(a, b, out, 12) != 10 || out[1] != 5.0 || out[3] != 0.0 {
+        return 1
+    }
+    a[6] = 901
+    if mixed(a, b, out, 12) != 5 {
+        return 2
+    }
+    a[6] = 19
+    if mixed(a, b, out, 0) != 0 {
+        return 3
+    }
+    if first(a, b, 12) != -1 || first(a, b, 11) != -1 {
+        return 4
+    }
+    a[11] = 33
+    if first(a, b, 12) != 11 {
+        return 5
+    }
+    let few: [i16] = array()
+    push(few, i16(100))
+    push(few, i16(10))
+    if shorter(a, few, 12) != shorter(a, few, 11) + 33 ||
+            shorter(a, few, 2) != 115 {
+        return 6
+    }
+    if table(array(12, 2), 4, 3) != 19 {
+        return 7
+    }
+    if painted(pixels, 12) != 198 || painted(pixels, 1) != 0 {
+        return 8
+    }
+    return 0
+}
