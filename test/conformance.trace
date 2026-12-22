@@ -13,6 +13,10 @@ answered 0
 == examples/camera.kest
 3 frames to arrive, and it stops at 4.0
 answered 0
+== examples/carriage.kest
+lamp 3999977.4128613556 122.0 -2500163.1759461025
+drawn 0.7376992526901169 0.8766756214195504, 0.5154745150871638 in the mean
+answered 0
 == examples/carried.kest
 
 answered 0
