@@ -2,6 +2,36 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.14.0](https://github.com/Rawframe-Project/kest/compare/v0.13.1...v0.14.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **std:** the sine, the cosine and the tangent of an angle past about 1.6 million are taken from the whole angle, where they were far from the true value or infinite. This is part of the determinism profile `kest-det 7`.
+* **compiler:** a generic struct built over a named function calls the function its field holds, where it called the one the first such struct was built with. Assigning a function that promises less than its place asks is refused with `K0310`. The determinism profile is `kest-det 7`: a replay or a save written under `kest-det 6` by a program that did either may not come out the same.
+
+### Fixed
+
+* **api:** hold doors to the world's type and to their counts ([#451](https://github.com/Rawframe-Project/kest/issues/451)) ([863db39](https://github.com/Rawframe-Project/kest/commit/863db394f96affac95ac70cfb7612b8e574d1649))
+* **checker:** bound what a generic is copied over by its size ([#439](https://github.com/Rawframe-Project/kest/issues/439)) ([5928975](https://github.com/Rawframe-Project/kest/commit/592897571901baf13dc11f2659f191c0f740b1b4))
+* **compiler:** hold function values in generics and optionals ([#448](https://github.com/Rawframe-Project/kest/issues/448)) ([599f4fb](https://github.com/Rawframe-Project/kest/commit/599f4fb9c9b031ae0e2a1e359204f0e2e14615ad))
+* **debugger:** free prior session before relaunching in kest dap ([#433](https://github.com/Rawframe-Project/kest/issues/433)) ([61b2f5f](https://github.com/Rawframe-Project/kest/commit/61b2f5fed4a2c68c6c04188600fc50bab0ba3978))
+* **doc:** ignore braces inside comments when reading signatures ([#434](https://github.com/Rawframe-Project/kest/issues/434)) ([33919fd](https://github.com/Rawframe-Project/kest/commit/33919fd57f8e5705c346f1ab0468a4f34575648e))
+* **fmt:** keep every comment in a signature above the function ([#440](https://github.com/Rawframe-Project/kest/issues/440)) ([3dfb1e0](https://github.com/Rawframe-Project/kest/commit/3dfb1e06c39abacd529bb4397be3d813f3131f53))
+* **std:** parse text.real literals with more than 308 digits ([#435](https://github.com/Rawframe-Project/kest/issues/435)) ([1653bda](https://github.com/Rawframe-Project/kest/commit/1653bda5ab41dc6abfdb229338ef7f4a88f9466f))
+* **std:** take the sine of a far angle from the whole angle ([#457](https://github.com/Rawframe-Project/kest/issues/457)) ([1dc7dbf](https://github.com/Rawframe-Project/kest/commit/1dc7dbfc13ae0e3d8ed31d44cdfe308de8876647))
+* **verifier:** hold what a slot writes into an element ([#449](https://github.com/Rawframe-Project/kest/issues/449)) ([c2d42fa](https://github.com/Rawframe-Project/kest/commit/c2d42fa9d0b14f864b75e1e4e681df280833909a))
+* **verifier:** join two functions by which one fits the other ([#441](https://github.com/Rawframe-Project/kest/issues/441)) ([61ab91a](https://github.com/Rawframe-Project/kest/commit/61ab91a5211ee4a9be0be00d5fba07c9d443483a))
+* **verifier:** keep a tag with what its cases carry ([#443](https://github.com/Rawframe-Project/kest/issues/443)) ([a56fb05](https://github.com/Rawframe-Project/kest/commit/a56fb05656f25204f1f45f0b5b8189e3cac2e8d9))
+* **verifier:** take nested enums and enums of many cases ([#452](https://github.com/Rawframe-Project/kest/issues/452)) ([ab6b369](https://github.com/Rawframe-Project/kest/commit/ab6b3697604fd360ce137996c520ce7e85972342))
+* **vm:** enter a function value only as the type it is called as ([#445](https://github.com/Rawframe-Project/kest/issues/445)) ([234eca4](https://github.com/Rawframe-Project/kest/commit/234eca43af68997b086c7adaa8886e948d8d62c2))
+
+
+### Changed
+
+* **backend:** ask less of walks, calls and sines in C ([#450](https://github.com/Rawframe-Project/kest/issues/450)) ([092d94f](https://github.com/Rawframe-Project/kest/commit/092d94f49261af9071071e0054dcfe1a5f24d515))
+* **backend:** read the ledger where the machine keeps it ([#437](https://github.com/Rawframe-Project/kest/issues/437)) ([cb9e6e3](https://github.com/Rawframe-Project/kest/commit/cb9e6e3489b3cc6af6aa3a6d1be9c504b32c52e3))
+
 ## [0.13.1](https://github.com/Rawframe-Project/kest/compare/v0.13.0...v0.13.1) (2026-12-20)
 
 This release makes a hot reload hold each door the host calls to the types it takes and gives. It closes gaps in the verifier that only a chunk made by hand could reach, and keeps the formatter from moving comments out of empty blocks, block ends and signatures. Nothing the compiler writes changes. `KEST_ABI_VERSION` (5), the JSON schema (4), the determinism profile (`kest-det 6`) and the edition are those of 0.13.0, and `test/conformance.trace` is the same.
