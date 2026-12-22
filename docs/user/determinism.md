@@ -1,6 +1,6 @@
 # Determinism
 
-A replay, a rollback or a lockstep game between two machines needs the same program to compute the same world everywhere. Kest writes that promise down as a versioned profile, `kest-det 7`, and a function promises to keep it with `deterministic`.
+A replay, a rollback or a lockstep game between two machines needs the same program to compute the same world everywhere. Kest writes that promise down as a versioned profile, `kest-det 8`, and a function promises to keep it with `deterministic`.
 
 ## Three questions
 

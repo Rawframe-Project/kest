@@ -1,5 +1,7 @@
 module std.random
 
+import std.wrapping
+
 // Numbers that look random, out of a state a program holds. Nothing here is
 // global and nothing asks the host: a simulation that wants to run twice and
 // see the same thing has to be able to say where its numbers came from, and a
@@ -17,13 +19,17 @@ struct Source {
     state: u64
 }
 
-// A source that starts where it is told. Nought is not a state this can leave,
-// so it is turned into one that it can.
+// A source for a seed, any whole number there is. The generator takes many
+// steps to spread a small state over all of its bits, and the seeds a program
+// writes are small, so the bits are mixed here first: what is drawn from 1
+// says nothing about what is drawn from 2. Nought is not a state this can
+// leave, so the one seed that would be mixed into it is given another.
 fn from(seed: u64) -> Source no.alloc no.host deterministic {
-    if seed == 0 {
-        return Source(88172645463325252)
-    }
-    return Source(seed)
+    let x = wrapping.add(seed, 0x9E3779B97F4A7C15)
+    x = wrapping.mul(x ^ x >> 30, 0xBF58476D1CE4E5B9)
+    x = wrapping.mul(x ^ x >> 27, 0x94D049BB133111EB)
+    x = x ^ x >> 31
+    return Source(if x == 0 -> 88172645463325252 else -> x)
 }
 
 fn next(s: Source) -> Source no.alloc no.host deterministic {

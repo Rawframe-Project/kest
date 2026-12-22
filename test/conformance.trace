@@ -1,5 +1,5 @@
 == examples/ants.kest
-8 ants, 100 frames, the furthest 11.0 from the middle
+8 ants, 100 frames, the furthest 12.0 from the middle
 answered 0
 == examples/blocks.kest
 blocks 14
@@ -17,8 +17,8 @@ answered 0
 
 answered 0
 == examples/chance.kest
-...........#............#.......
-50 spots twice from one seed, 266 of a thousand at a quarter
+....#...............#...........
+50 spots twice from one seed, 249 of a thousand at a quarter
 answered 0
 == examples/chores.kest
 chores 10 ChoreAt.Walking
@@ -37,9 +37,9 @@ edges 17614996376493448596
 powers 7540025086143046900
 ordering 10899371189039907582
 hashing 11339989403408028319
-seeded 2972298803077851393
+seeded 6758116487009844030
 keyed 9437946307182263224
-this platform answers 17272274246184048381 and the profile says 17272274246184048381
+this platform answers 1451946043600352606 and the profile says 1451946043600352606
 the simulation profile holds on this platform
 answered 0
 == examples/easing.kest
@@ -162,13 +162,13 @@ answered 0
 Door.Shut is shut
 answered 0
 == examples/tetromino.kest
-tetromino 52 pieces, 5 lines
+tetromino 47 pieces, 4 lines
 answered 0
 == examples/tree.kest
 a tree of 4 adding up to 4
 answered 0
 == examples/vectors.kest
-vectors 12749663293315105001
+vectors 247689852409420521
 answered 0
 == examples/words.kest
 by vowels: smith herald guard cook

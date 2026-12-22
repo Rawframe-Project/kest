@@ -1,0 +1,69 @@
+// The seeds a program writes are small and stand beside each other, and it may
+// draw once from each. Each of the first four draws falls evenly over the seeds
+// 0 to 4095, by its low bits and by its high ones, and says nothing of what the
+// seed beside it draws or of the draw before it. The same for seeds that differ
+// only in their highest bits, and only in the middle.
+
+module test.regress.smallseeds
+
+import std.random
+
+// Two hundred and fifty-six in each of the sixteen, give or take five of the
+// spread that many throws have.
+fn even(counts: [i32]) -> bool {
+    for count in counts {
+        if count < 180 || count > 332 {
+            return false
+        }
+    }
+    return true
+}
+
+fn spread(shift: u64) -> i32 {
+    let last: [i32] = array(4096, 0)
+    for draw in 0..4 {
+        let low: [i32] = array(16, 0)
+        let high: [i32] = array(16, 0)
+        let beside: [i32] = array(16, 0)
+        let after: [i32] = array(16, 0)
+        let before = 0
+        for seed in 0..4096 {
+            let source = random.next(random.from(u64(seed) << shift))
+            for i in 0..draw {
+                source = random.next(source)
+            }
+            let top = i32(random.number(source) >> 60)
+            low[random.below(source, 16)] += 1
+            high[top] += 1
+            beside[(top - before + 16) % 16] += 1
+            after[(top - last[seed] + 16) % 16] += 1
+            before = top
+            last[seed] = top
+        }
+        if !even(low) || !even(high) || !even(beside) || !even(after) {
+            return draw + 1
+        }
+    }
+    return 0
+}
+
+fn main() -> i32 {
+    if spread(0) != 0 {
+        return 10 + spread(0)
+    }
+    if spread(26) != 0 {
+        return 20 + spread(26)
+    }
+    if spread(52) != 0 {
+        return 30 + spread(52)
+    }
+    if random.number(random.from(1)) != 10451216379200822465 {
+        return 4
+    }
+    // The one seed that mixes to nought, which a source could not leave.
+    let source = random.from(7046029254386353131)
+    if random.number(source) == 0 || random.number(random.next(source)) == 0 {
+        return 5
+    }
+    return 0
+}

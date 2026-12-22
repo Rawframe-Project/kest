@@ -373,8 +373,12 @@ fn wrap(value: f32, around: f32) -> f32 no.alloc no.host deterministic {
 
 // How far `value` is from `from` to `to`, held between 0 and 1 and eased at
 // both ends. `from` may be the larger, and the answer then falls as `value`
-// grows. What is not a number answers as itself.
+// grows. Between two that are one there is a step: 0 below it, 1 at it and
+// above. What is not a number answers as itself.
 fn smoothstep(from: f64, to: f64, value: f64) -> f64 no.alloc no.host deterministic {
+    if from == to {
+        return if value < from -> 0.0 else if value >= from -> 1.0 else -> value
+    }
     let t = (value - from) / (to - from)
     if t <= 0.0 {
         return 0.0
@@ -386,6 +390,9 @@ fn smoothstep(from: f64, to: f64, value: f64) -> f64 no.alloc no.host determinis
 }
 
 fn smoothstep(from: f32, to: f32, value: f32) -> f32 no.alloc no.host deterministic {
+    if from == to {
+        return if value < from -> 0.0 else if value >= from -> 1.0 else -> value
+    }
     let t = (value - from) / (to - from)
     if t <= 0.0 {
         return 0.0
