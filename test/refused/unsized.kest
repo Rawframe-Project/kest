@@ -1,0 +1,15 @@
+// Refused with K0301. Guards against a run of values that have no type, made where a run of them was wanted: what stands for no type had no size there, and a build that checks itself ended at the run.
+
+module test.refused.unsized
+
+struct Row {
+    s: [nope; 3]
+}
+
+fn row() -> Row {
+    return Row([nope(), nope(), nope()])
+}
+
+fn main() -> i32 {
+    return 0
+}

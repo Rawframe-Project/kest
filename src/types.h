@@ -770,6 +770,9 @@ void kest_say_unsaid(KestProgram *program, KestType *type);
 void kest_types_hold_together(const KestProgram *program);
 
 KestType *kest_array_of(KestProgram *program, KestType *element);
+// What has no type because something was wrong with it. It is one word, so what
+// holds one has a size like any other.
+KestType *kest_error_type(KestProgram *program);
 KestType *kest_optional_of(KestProgram *program, KestType *element,
                            const KestSource *where, KestSpan span);
 KestType *kest_ref_of(KestProgram *program, KestType *element);
