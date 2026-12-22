@@ -9,7 +9,7 @@ This release puts right two ways a call through a function value could go to the
 What has to be done about it:
 
 - **Generate C again.** A file written by `kest emit --c` with 0.13 does not link, or is refused when it binds, against this library. Write it again with this release.
-- **Look at replays and saves.** The determinism profile is `kest-det 7`. A `deterministic` program answers differently if it built generic structs over functions, or took the sine, cosine or tangent of an angle past about 1.6 million. Two peers in lockstep both need this release. `kest` does not yet say when a `kest.project` names another profile, so look at the line by hand.
+- **Look at replays and saves.** The determinism profile is `kest-det 7`. A `deterministic` program answers differently if it built generic structs over functions, took the sine, cosine or tangent of an angle past about 1.6 million, or read a number of more than 308 digits with `text.real`. Two peers in lockstep both need this release. `kest` does not yet say when a `kest.project` names another profile, so look at the line by hand.
 - **Write the promise where one is asked for.** Assigning a function that promises less than its place asks is now refused (`K0310`).
 
 `KEST_ABI_VERSION` (5), the JSON schema (4) and the edition are those of 0.13.1.
@@ -19,7 +19,7 @@ What has to be done about it:
 - **A host could have a function entered as a type it is not** ([#445](https://github.com/Rawframe-Project/kest/pull/445)), in 0.13.1 and earlier releases. A call through a function value asked how many slots the function takes and gives, and not what is in them. A host that wrote the index of a function taking `[i32]` where a program calls an `fn(i32) -> i32` had it entered, and the number was read as an array, at the address the number names. Both engines did it.
   - The call is now held to the whole type it is made as, and refused with `K0657`, "takes and gives other things in them".
   - It is also held to the promises of that type, not only to those of the body calling: a function that allocates, handed over where `fn(i32) -> i32 no.alloc` is called, is refused with `K0623`.
-  - Only a host that writes a function's index into a frame could reach it. What a program makes a value of already has the type it is called as. A host that hands over a function of the type the program asks for sees no change.
+  - Only a host that hands the program a function could reach it: one that writes a function's index into a frame, or gives one back from a door. What a program makes a value of already has the type it is called as. A host that hands over a function of the type the program asks for sees no change.
 
 ### Fixed
 
@@ -35,7 +35,7 @@ What has to be done about it:
 - **`kest check` hung on a generic copied over a pair of what it was given** ([#439](https://github.com/Rawframe-Project/kest/pull/439)). A copy over a type written with more than 4,096 types is now refused with `K0377`.
 - **A held reload and a struct laid out like the world** ([#451](https://github.com/Rawframe-Project/kest/pull/451)). A door giving such a struct was taken to give the world, so a reload that grew the world was refused over it, and one where the door came to give the world itself was let through. The first is now taken and the second refused.
 - **Counts past what a text or a store holds, from C changed by hand** ([#451](https://github.com/Rawframe-Project/kest/pull/451)). They could overflow and read outside the text. They are now refused or answered as nothing there. C as the compiler writes it never hands one over.
-- **`text.real` answered `none` for more than 308 digits** whose exponent brings them back into range ([#435](https://github.com/Rawframe-Project/kest/pull/435)).
+- **`text.real` answered `none` for more than 308 digits** whose exponent brings them back into range ([#435](https://github.com/Rawframe-Project/kest/pull/435)). It answers the number now, which a replay or a save written under `kest-det 6` may show.
 - **A sine at the deepest frame calls may nest to** stopped a compiled program with `K0602` where the machine answered ([#450](https://github.com/Rawframe-Project/kest/pull/450)). Both answer.
 - **The verifier let a tag move without what its case carries** ([#443](https://github.com/Rawframe-Project/kest/pull/443)), in a chunk edited by hand. No program, host or generated file could hand one over.
 - **Tools:** `kest fmt` keeps every comment in a signature above the function ([#440](https://github.com/Rawframe-Project/kest/pull/440)); `kest doc` prints a whole signature when a comment in it holds a `{` ([#434](https://github.com/Rawframe-Project/kest/pull/434)); and `kest dap` no longer leaks the session before when an editor launches again ([#433](https://github.com/Rawframe-Project/kest/pull/433)).
