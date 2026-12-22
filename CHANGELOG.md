@@ -2,6 +2,52 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.14.0](https://github.com/Rawframe-Project/kest/compare/v0.13.1...v0.14.0) (2026-12-22)
+
+This release puts right two ways a call through a function value could go to the wrong place, and both are reasons to upgrade. A host that handed a program a function of another type could have it entered and read memory it should not. And a generic struct built over a function, `Box(first)` and then `Box(second)`, called the first one whatever its field held, and said nothing. It also makes the sine and the cosine of a very large angle true, and makes compiled programs faster.
+
+What has to be done about it:
+
+- **Generate C again.** A file written by `kest emit --c` with 0.13 does not link, or is refused when it binds, against this library. Write it again with this release.
+- **Look at replays and saves.** The determinism profile is `kest-det 7`. A `deterministic` program answers differently if it built generic structs over functions, took the sine, cosine or tangent of an angle past about 1.6 million, or read a number of more than 308 digits with `text.real`. Two peers in lockstep both need this release. `kest` does not yet say when a `kest.project` names another profile, so look at the line by hand.
+- **Write the promise where one is asked for.** Assigning a function that promises less than its place asks is now refused (`K0310`).
+
+`KEST_ABI_VERSION` (5), the JSON schema (4) and the edition are those of 0.13.1.
+
+### Security
+
+- **A host could have a function entered as a type it is not** ([#445](https://github.com/Rawframe-Project/kest/pull/445)), in 0.13.1 and earlier releases. A call through a function value asked how many slots the function takes and gives, and not what is in them. A host that wrote the index of a function taking `[i32]` where a program calls an `fn(i32) -> i32` had it entered, and the number was read as an array, at the address the number names. Both engines did it.
+  - The call is now held to the whole type it is made as, and refused with `K0657`, "takes and gives other things in them".
+  - It is also held to the promises of that type, not only to those of the body calling: a function that allocates, handed over where `fn(i32) -> i32 no.alloc` is called, is refused with `K0623`.
+  - Only a host that hands the program a function could reach it: one that writes a function's index into a frame, or gives one back from a door. What a program makes a value of already has the type it is called as. A host that hands over a function of the type the program asks for sees no change.
+
+### Fixed
+
+- **A generic struct over a function called the wrong function** ([#448](https://github.com/Rawframe-Project/kest/pull/448)), in 0.13.1. A type parameter was bound to the first function itself, not to its type, and every later struct of that type shared its copy. With one field the program ran and answered wrongly; with more it stopped with a fault in the compiler's own output. Each now calls the function its field holds. A replay or a save written under `kest-det 6` by a program that did this may not come out the same.
+- **A function value in an optional, or given back by a generic copy, now builds** ([#448](https://github.com/Rawframe-Project/kest/pull/448)). It passed `kest check` and then stopped the compiler with `K0505`, `K0504`, `K0410` or `K0407`. [Functions](https://github.com/Rawframe-Project/kest/blob/main/docs/user/functions.md) shows how to write one that may not be there.
+- **Assigning a function was held to its place the wrong way round** ([#448](https://github.com/Rawframe-Project/kest/pull/448)). One promising nothing could be written into a field promising `deterministic`, and one promising more than its place asks was refused. The first is now `K0310` and the second is accepted.
+- **The sine, the cosine and the tangent of a very large angle** ([#457](https://github.com/Rawframe-Project/kest/pull/457)). Past about 1.6 million they drifted from the true value, and further out they left -1 to 1: `sin(2^64)` answered -3.27e31. The sine and the cosine are now within an ulp of the true value up to the largest `f64`. Nearer angles answer the same bits as before. A replay or a save written under `kest-det 6` that took one of these angles may not come out the same.
+- **Valid programs the compiler refused as its own fault** (`K0411`):
+  - an enum inside an enum, taken apart by `match` or `try` ([#452](https://github.com/Rawframe-Project/kest/pull/452));
+  - the last arm of a `match` over an enum of more than 24 cases, when what it carries is not a number ([#452](https://github.com/Rawframe-Project/kest/pull/452));
+  - a local written into an array made in a `scratch` block and used after the block ([#449](https://github.com/Rawframe-Project/kest/pull/449));
+  - an `if` or a `match` giving one of two functions that differ only in what their own function parameters or results promise ([#441](https://github.com/Rawframe-Project/kest/pull/441)).
+- **`kest check` hung on a generic copied over a pair of what it was given** ([#439](https://github.com/Rawframe-Project/kest/pull/439)). A copy over a type written with more than 4,096 types is now refused with `K0377`.
+- **A held reload and a struct laid out like the world** ([#451](https://github.com/Rawframe-Project/kest/pull/451)). A door giving such a struct was taken to give the world, so a reload that grew the world was refused over it, and one where the door came to give the world itself was let through. The first is now taken and the second refused.
+- **Counts past what a text or a store holds, from C changed by hand** ([#451](https://github.com/Rawframe-Project/kest/pull/451)). They could overflow and read outside the text. They are now refused or answered as nothing there. C as the compiler writes it never hands one over.
+- **`text.real` answered `none` for more than 308 digits** whose exponent brings them back into range ([#435](https://github.com/Rawframe-Project/kest/pull/435)). It answers the number now, which a replay or a save written under `kest-det 6` may show.
+- **A sine at the deepest frame calls may nest to** stopped a compiled program with `K0602` where the machine answered ([#450](https://github.com/Rawframe-Project/kest/pull/450)). Both answer.
+- **The verifier let a tag move without what its case carries** ([#443](https://github.com/Rawframe-Project/kest/pull/443)), in a chunk edited by hand. No program, host or generated file could hand one over.
+- **Tools:** `kest fmt` keeps every comment in a signature above the function ([#440](https://github.com/Rawframe-Project/kest/pull/440)); `kest doc` prints a whole signature when a comment in it holds a `{` ([#434](https://github.com/Rawframe-Project/kest/pull/434)); and `kest dap` no longer leaks the session before when an editor launches again ([#433](https://github.com/Rawframe-Project/kest/pull/433)).
+
+### Changed
+
+- **Compiled programs are faster** ([#437](https://github.com/Rawframe-Project/kest/pull/437), [#450](https://github.com/Rawframe-Project/kest/pull/450)). A call reads the machine's ledger in place, one that cannot stop leaves no record of itself, a counted walk whose indexes were all proved inside asks nothing of each element, and a sine is worked out where it is written. Instructions taken by the compiled program, clang 20 and gcc 14:
+  - The calls, walks and sines of #450 take 74% and 72% off `trig`, 40% off `pcmmix` with both, 22% and 20% off `control`, 18% and 24% off `matrixmult`, and 10% and 15% off `fannkuch`.
+  - The ledger of #437 had already taken 25% off `trig`, 14% off `mandel` and 6 to 7% off `binary-trees`.
+  - `kernel` takes 24% more with clang, which now writes its walk without branches, in about the same time. No other benchmark takes over 0.3% more.
+  - A generated file is 1 to 17% longer.
+
 ## [0.13.1](https://github.com/Rawframe-Project/kest/compare/v0.13.0...v0.13.1) (2026-12-20)
 
 This release makes a hot reload hold each door the host calls to the types it takes and gives. It closes gaps in the verifier that only a chunk made by hand could reach, and keeps the formatter from moving comments out of empty blocks, block ends and signatures. Nothing the compiler writes changes. `KEST_ABI_VERSION` (5), the JSON schema (4), the determinism profile (`kest-det 6`) and the edition are those of 0.13.0, and `test/conformance.trace` is the same.
