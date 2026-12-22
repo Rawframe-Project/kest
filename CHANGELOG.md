@@ -2,6 +2,63 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.16.0](https://github.com/Rawframe-Project/kest/compare/v0.15.0...v0.16.0) (2026-12-23)
+
+This release compiles generic types in any order and generic trees, gives 3D games turns, places far from the origin and draws that need no generator, refuses compiled C that does not belong to the program beside it, and stops the source of a program from taking all the memory of a machine or writing outside the compiler's own.
+
+**Take it if you have a struct with no fields in an array, or a generic that holds what a function gives.** Before this release both could write past their room in an ordinary program, on every platform: the first two entries under Security. AddressSanitizer stops both programs in 0.15.0, run by the machine and compiled to C, and neither in this release.
+
+**If `K0505` stopped you,** a program with generic types is the likely reason: a type declared below the one that uses it, a tree such as `struct Node<T> { v: T, below: [Node<T>?] }`, or a generic enum in a field. They compile now, whatever the order.
+
+**Take it soon if you compile programs other people wrote,** in an editor, on a server or in a client: what the entries under Security mend is in 0.15.0 and, by its source, in earlier releases.
+
+What to do when taking it:
+
+- **Write C again after every edit.** Write every file of `kest emit --c` again with this release, and from now on whenever a source file changes, a comment included. An older file, or one of another text, is refused as it binds: `kest_natives_here` answers `false` and the report says why, as `K0673`. A build that lists the `.kest` files of the program and of the library as what the C depends on does this by itself.
+- **Turns read from left to right.** If a game has a rotation of its own and moves to `std.turn`, look at the order: `a.then(b)` is `a` and after it `b`, about the axes of the world. Where `times(a, b)` was the product of quaternions, it is `b.then(a)`. What a turning thing holds is `held.then(holder)`.
+- **Settle a turn that is carried on.** A turn kept from tick to tick drifts from length one, and stretches what it turns. Write `t = t.then(step).settled()`.
+- **Say what happens along `up`.** `turn.facing(forward, up)` gives a `Turn?`, and it is `none` where the two are along one line or within a thousandth of a radian of it. A camera that can look straight up needs another way to tell its head, such as the turn it had before.
+- **Write `profile kest-det 9` in `kest.project`** once the replays and saves were looked at. One case changes: a value whose text would be longer than 2,147,483,647 bytes stops the program with `K0630`, where a 64-bit build made a text longer than `len` can say. A game that writes no such text computes what it did.
+
+The ABI version (5), the JSON schema (4) and the edition (2026) are what they were.
+
+### Security
+
+- **An array of a struct with no fields was written past its room** ([#482](https://github.com/Rawframe-Project/kest/pull/482)). `[Nothing(), Nothing()]` has places of one byte, and each was written as eight, over whatever stood beside the array. Whoever marks things with an empty struct meets it.
+- **A generic that holds what a function gives was written past its room** ([#482](https://github.com/Rawframe-Project/kest/pull/482)) over a function that gives nothing: `struct Pair<T> { a: T, b: T }` in the answer of `fn pairs<T>(run: fn() -> T)`, called with a `fn quiet()`.
+- **The source of a program could make the compiler write outside its memory** ([#482](https://github.com/Rawframe-Project/kest/pull/482)). The size of a type was added in 32 bits, so 65,538 fields of 65,535 bytes each passed for a legal value, and `kest emit` or a host's build wrote past the room it had made. Enums that each hold the one before them twice did the same, or did not end, and comparing two of a struct that contains itself ran out of stack. Whoever compiles a program somebody else wrote is reached: an editor, a server, a client that plays downloaded games or mods. Sizes are added in 64 bits now, and each is refused where it is declared.
+- **An array of an optional struct in a field made the compiler write outside its memory** ([#482](https://github.com/Rawframe-Project/kest/pull/482)), wherever the struct is declared: `struct Bag { maybes: [Piece?] }` with a `Piece` of three fields. It was then refused with `K0505`. It compiles now.
+- **On a 32-bit build a program could write outside what it was given** ([#484](https://github.com/Rawframe-Project/kest/pull/484)). The room for a very large array, store or text came out small there. Whoever runs Kest as WebAssembly is reached, inside the module's own memory; 64-bit builds are not. It is refused now, with `K0605` or `K0630`.
+- **A file of a few hundred bytes could take all the memory of a machine** ([#479](https://github.com/Rawframe-Project/kest/pull/479)). With a function type that takes a function type, `fn(fn(fn(...)))`, every level doubled the time and the memory of `kest check` and of the language server: 24 levels took 1.5 seconds, and 100 had taken 34 GB when it was ended. 127 levels take 94 KB now. A long run of `?` after a type overflowed the stack.
+
+### Breaking
+
+- **A type written more than 128 deep is refused** with `K0215`, as an expression is ([#479](https://github.com/Rawframe-Project/kest/pull/479)). Give a piece of it a name with a `struct`.
+- **The types of a program are at most 1,048,576 values and cases together,** with every one written out, and are refused with `K0327` past that ([#482](https://github.com/Rawframe-Project/kest/pull/482)). What gets there is an enum two of whose cases hold another, twenty times over, or sixteen structs that each hold a `[u8; 65535]`: hold the inner one once, or as a `[T]` or a `ref<T>`.
+- **A text longer than 2,147,483,647 bytes is refused** ([#484](https://github.com/Rawframe-Project/kest/pull/484)). A program that writes a value as such a text stops with `K0630`, and `kest_gave_text` answers false for one, where a 64-bit host was given it. A host that calls it takes false as a refusal and reads `K0630` in the report.
+- **A type that ends in `>>` ends its line** ([#487](https://github.com/Rawframe-Project/kest/pull/487)). What belongs to it, a `{`, a `=`, `fails`, `resumes` or a promise, has to begin on the same line, as after any other type. And in `f(x<a, y<b>>(n))` the first `<` needs a space before it, or it is read as a name with its types. Run `kest fmt -w` before you update: it writes both so. A tool that breaks lines by `kest lex --json` finds `carries` false on `>>` now.
+
+### Added
+
+- **`std.turn`** ([#475](https://github.com/Rawframe-Project/kest/pull/475)): `Turn`, a rotation as a unit quaternion in `f32`, with `NONE`, `about(axis, angle)`, `euler(yaw, pitch, roll)`, `facing(forward, up)`, `ofAxes(x, y, z)`, `then`, `settled` and `turned`. It is right-handed, in radians, with `y` up and `-z` ahead.
+- **`std.place`** ([#475](https://github.com/Rawframe-Project/kest/pull/475)): `Place`, a position in `f64`, with `moved`, `between`, `apart` and `distance`, for a world larger than an `f32` holds. `apart` gives a `vec3`, which is what to draw from. A `Frame` is a place and a turn together, and `frame.within(offset)` is where a wheel, a lamp or a seat of it is.
+- **`random.drawn(seed, salt)`** ([#475](https://github.com/Rawframe-Project/kest/pull/475)): a number from nought up to one from two numbers and nothing else, the same for the same two. What is drawn for one tree does not move when another is added.
+- **A method on a constant of another module** ([#476](https://github.com/Rawframe-Project/kest/pull/476)), `turn.NONE.then(other)`, and on its fields and elements. Such a call was refused.
+- **An error that names the function to write** ([#476](https://github.com/Rawframe-Project/kest/pull/476)). `x.sqrt()` on a number is refused as before, since `x.f(a)` looks in the file and in the module that declared the type of `x`. It now says that `math.sqrt(...)` takes one.
+
+The new example `examples/carriage.kest` shows all three on a train four thousand kilometers from the origin.
+
+### Fixed
+
+- **A type declared below the one that uses it, or under a handle, could get the wrong size** ([#482](https://github.com/Rawframe-Project/kest/pull/482)). `struct Bag { maybes: [Piece?] }`, a generic over a type declared further down, a tree `struct Node<T> { v: T, below: [Node<T>?] }` and a generic enum in a field were refused with `K0505` or lost their cases. They compile now. Whoever moved declarations around to get past `K0505` can put them back.
+- **A field below one whose type ends in `>>` was refused** ([#487](https://github.com/Rawframe-Project/kest/pull/487)): `a: ref<Box<i32>>` took the end of its line with it, and `K0201` came at the next field.
+- **A type that is too big could be accepted** ([#482](https://github.com/Rawframe-Project/kest/pull/482)) where it was made inside an argument of an overloaded or generic call. It is refused with `K0327` now.
+- **A `T?` that is too big is an error at each place that writes it,** as a `[T; N]` was, and no longer only at the first ([#482](https://github.com/Rawframe-Project/kest/pull/482)). Whoever counts the errors of such a program sees more of them; none is accepted or refused that was not.
+- **Compiled C bound to a program it was not written from** ([#473](https://github.com/Rawframe-Project/kest/pull/473)). The place and the name of each body decided it, so after an edit, a new release or a new standard library the old arithmetic ran beside the new program with nothing said. The file now carries the release, the determinism profile and a mark of the program's text, and is held to them.
+- **A module could not be used in a file that has a function of its name** ([#476](https://github.com/Rawframe-Project/kest/pull/476)): `math.max(a, b)` beside a `fn math`, or `turn.facing(a, b)` beside a `fn turn`. Where the file has a function that takes that function first, `math.over(3)` is still a method on it, as before.
+- **A false second error** ([#476](https://github.com/Rawframe-Project/kest/pull/476)) where an argument of a refused call is an `if`, a `match` or an array whose parts each needed a type.
+- **`kest call` and `kest profile` could end with nothing said** ([#484](https://github.com/Rawframe-Project/kest/pull/484)) where `--room` left no place for a long answer or for the list of functions. They end with `K0658` and a failure now. Known and still open ([#490](https://github.com/Rawframe-Project/kest/issues/490)): with any `--room` an answer has some kilobytes, so a longer one is refused even under `--room 64M`; without `--room` it is written.
+
 ## [0.15.0](https://github.com/Rawframe-Project/kest/compare/v0.14.0...v0.15.0) (2026-12-22)
 
 This release makes `kest check` answer at once where some ordinary programs took seconds or minutes, and puts right three more things a program meets early: `kest fmt -w` on Windows, the first draws from a random seed, and an error that pointed far from the line to change. It adds the mathematics games were writing for themselves.
