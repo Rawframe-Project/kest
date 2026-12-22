@@ -6604,6 +6604,84 @@ $(grep -c '^warning' "$scratch"/copies.said) warning(s) and \
 $(grep -c 'where `T` is' "$scratch"/copies.said) note(s) of which copy"
 fi
 
+# What a refused call says of its arguments, and nothing else: what is wrong in
+# each, never that a right one is wrong alone, and a ceiling on copies though
+# the call that reaches it is the argument of another. Each is the codes of its
+# errors, in order, and what `main` returns under the declarations above it.
+wrong=""
+cat >"$scratch"/inside.top <<'EOF'
+struct Pair<A, B> {
+    a: A
+    b: B
+}
+
+fn id<T>(x: T) -> T {
+    return x
+}
+
+fn both<T>(a: T, b: T, n: i64, o: i32?) -> i32 {
+    return 1
+}
+
+fn each<T>(items: [T], one: T, body: block(T)) -> i32 {
+    return 1
+}
+
+fn by<T>(items: [T], one: T, less: fn(T, T) -> bool) -> i32 {
+    return 1
+}
+
+fn less<T: orders>(a: T, b: T) -> bool {
+    return a < b
+}
+
+fn made<A, B>(b: B) -> Pair<A, B> {
+    return made(b)
+}
+
+fn takes(p: Pair<text, text>) -> i32 {
+    return 1
+}
+
+fn deeper<T>(x: T) -> i32 {
+    return id(deeper([x]))
+}
+
+fn wider<T>(x: T) -> i32 {
+    return id(wider(Pair(x, x)))
+}
+
+fn more<T>(x: T) -> i32 {
+    let o: T? = x
+    return id(more([x])) + more(o).id()
+}
+
+EOF
+while IFS='|' read -r codes call; do
+    {
+        cat "$scratch"/inside.top
+        printf 'fn main() -> i32 {\n    return %s\n}\n' "$call"
+    } >"$scratch"/inside.kest
+    said=$("$kest" check "$scratch"/inside.kest 2>&1 </dev/null |
+        sed -n 's/^error\[\(K[0-9]*\)\].*/\1/p' | tr '\n' ' ')
+    [ "$said" = "$codes " ] || wrong="$wrong \`$call\` said \`$said\`"
+done <<'EOF'
+K0306|both(missing, 1, 3000000000, none)
+K0363|both(1, true, 3000000000, none)
+K0363 K0306|both(1, true, missing, none)
+K0306|each(missing, 1, |x| id(x))
+K0363|each([1], true, |x| id(x))
+K0306|by(missing, 1, less)
+K0310|takes(made(1))
+K0322|id(none)
+K0375|deeper(1)
+K0377|wider(1)
+K0376|more(1)
+EOF
+if [ -n "$wrong" ]; then
+    complain "check: a call that is refused, inside:$wrong"
+fi
+
 # A project made, built, tested and looked over, which is the workflow section
 # 22 asks for and the first thing a reader does. It is made in a room of this
 # check's own, because `new` refuses a directory that is already there -- which

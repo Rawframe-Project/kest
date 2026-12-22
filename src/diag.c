@@ -343,6 +343,7 @@ static void add_formatted(KestDiags *diags, KestSeverity severity,
     diag->note_count = 0;
     diag->left_out = 0;
     diag->after_the_room = after_the_room;
+    diag->unwanted = false;
 
     if (severity == KEST_SEVERITY_ERROR) {
         diags->error_count++;
@@ -618,6 +619,35 @@ void kest_diags_once(KestDiags *diags, KestSpoken *said, uint32_t from) {
     }
     diags->count = kept;
     said->upto = kept;
+}
+
+void kest_diags_unwanted(KestDiags *diags) {
+    if (says_nothing(diags) || diags->held_back || diags->count == 0) {
+        return;
+    }
+    diags->items[diags->count - 1].unwanted = true;
+}
+
+void kest_diags_drop_unwanted(KestDiags *diags, uint32_t from, bool otherwise) {
+    for (uint32_t i = from; i < diags->count && !otherwise; i++) {
+        otherwise = diags->items[i].severity == KEST_SEVERITY_ERROR &&
+                    !diags->items[i].unwanted;
+    }
+    if (!otherwise) {
+        return;
+    }
+    uint32_t kept = from;
+    for (uint32_t i = from; i < diags->count; i++) {
+        if (diags->items[i].unwanted) {
+            diags->error_count--;
+            continue;
+        }
+        if (kept != i) {
+            diags->items[kept] = diags->items[i];
+        }
+        kept++;
+    }
+    diags->count = kept;
 }
 
 static bool comes_before(const KestDiag *a, const KestDiag *b) {

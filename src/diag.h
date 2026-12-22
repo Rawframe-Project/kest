@@ -62,6 +62,9 @@ typedef struct {
     // Where it stood before the list was sorted, which `kest_diags_sort`
     // writes.
     uint32_t reported;
+    // Whether it is said only because nothing was wanted of what it is about:
+    // `none` has no type until something says what it is the absence of.
+    bool unwanted;
 } KestDiag;
 
 // A source file, with its line offsets precomputed so a byte offset can be
@@ -209,6 +212,14 @@ typedef struct {
 // Takes out everything from `from` on that an earlier one says word for word at
 // the same place. `said` begins empty and is handed in again for the next.
 void kest_diags_once(KestDiags *diags, KestSpoken *said, uint32_t from);
+
+// Says of the last one that it is there only because nothing was wanted.
+void kest_diags_unwanted(KestDiags *diags);
+
+// Takes out everything of that kind from `from` on, where something else was
+// said: `otherwise`, or an error among them of another kind. Where nothing was,
+// they stay, because a refusal nobody is told of is worse than either.
+void kest_diags_drop_unwanted(KestDiags *diags, uint32_t from, bool otherwise);
 
 // What the words a message is written in say about the numbers put in them.
 // A `%u` handed an `i64` prints a number nobody wrote, and it is the one kind

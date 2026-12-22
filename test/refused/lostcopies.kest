@@ -1,0 +1,20 @@
+// Refused with K0306. Guards against looking for a name nothing declares among every copy of a generic struct, once in every copy of the function that writes it: the copies made it slower the more of them there were.
+
+module test.refused.lostcopies
+
+struct Left<T> {
+    held: T
+}
+
+struct Right<T> {
+    held: T
+}
+
+fn boom<T>(x: T) -> i32 {
+    let near = nowhere(nothing) + nowhere(neither.held) + nowhere(-nobody)
+    return near + boom(Left(x)) + boom(Right(x))
+}
+
+fn main() -> i32 {
+    return boom(1)
+}

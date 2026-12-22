@@ -475,17 +475,26 @@ const KestSymbol *kest_first_under(KestProgram *program, const char *name,
 }
 
 bool kest_module_named(KestProgram *program, const char *name, size_t length) {
+    const char *module = kest_module_for(program, name, length);
+    if (module != NULL && module[0] != '\0') {
+        name = module;
+        length = strlen(module);
+    }
     for (uint32_t i = 0; i < program->global_count; i++) {
         const char *whole = program->globals[i].name;
-        if (under_module_of(program, whole, name, length) &&
+        if (kest_under_module(whole, name, length) &&
             !kest_needs_import(program, whole, strlen(whole))) {
             return true;
         }
     }
-    // A module may declare nothing but types, and a type is not a global.
-    for (uint32_t i = 0; i < program->type_count; i++) {
+    // A module may declare nothing but types, and a type is not a global. The
+    // copies made since are not walked: one lives where the generic does, and
+    // there may be thousands of them for every type that was declared.
+    uint32_t declared = program->declared_types != 0 ? program->declared_types
+                                                     : program->type_count;
+    for (uint32_t i = 0; i < declared; i++) {
         const char *whole = program->types[i]->name;
-        if (whole != NULL && under_module_of(program, whole, name, length) &&
+        if (whole != NULL && kest_under_module(whole, name, length) &&
             !kest_needs_import(program, whole, strlen(whole))) {
             return true;
         }
@@ -2752,8 +2761,8 @@ KestType *kest_struct_of(KestProgram *program, KestType *shape, KestType **args,
     // else here ends that.
     for (uint32_t i = 0; i < count; i++) {
         if (kest_type_depth(args[i]) > KEST_MOST_TYPE_DEPTH) {
-            if (!program->depth_said) {
-                program->depth_said = true;
+            if (!program->said.depth) {
+                program->said.depth = true;
                 kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0375",
                                shape->span,
                                "`%s` is copied here over a type more than %d "
@@ -2767,8 +2776,8 @@ KestType *kest_struct_of(KestProgram *program, KestType *shape, KestType **args,
             return error_type(program);
         }
         if (kest_type_size(args[i]) > KEST_MOST_TYPE_SIZE) {
-            if (!program->size_said) {
-                program->size_said = true;
+            if (!program->said.size) {
+                program->said.size = true;
                 kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0377",
                                shape->span,
                                "`%s` is copied here over a type written with "
@@ -2848,8 +2857,8 @@ KestType *kest_struct_of(KestProgram *program, KestType *shape, KestType **args,
 
     if (program->instance_count + program->struct_copies >= KEST_MOST_COPIES) {
         program->copies_full = true;
-        if (!program->copies_said) {
-            program->copies_said = true;
+        if (!program->said.copies) {
+            program->said.copies = true;
             kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0376",
                            shape->span,
                            "`%s` would be one copy of a generic more than "
