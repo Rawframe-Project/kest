@@ -1,0 +1,16 @@
+// Refused with K0319. Guards against a copy that holds itself through an optional and is first asked for in a signature: the optional was asked for its size before the copy was refused, and had none from then on.
+
+module test.refused.looped
+
+struct Loop<T> {
+    value: T
+    next: Loop<T>?
+}
+
+fn take(loop: Loop<i32>) -> i32 {
+    return loop.value
+}
+
+fn main() -> i32 {
+    return 0
+}

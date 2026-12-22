@@ -719,6 +719,7 @@ static bool add_vector(KestProgram *program, const char *name, uint16_t count) {
     }
     type->member_count = count;
     type->slots = count;
+    type->spread = count;
     type->byte_size = (uint16_t)(count * 4);
     type->byte_align = 4;
     type->vector = true;
@@ -2297,8 +2298,16 @@ static bool is_a_function(const KestSymbol *symbol) {
     return symbol->type != NULL && symbol->type->tag == KEST_T_FN;
 }
 
+// One word, as a type that is refused is, so that whatever holds one has a
+// size.
 static KestType *error_type(KestProgram *program) {
-    return new_type(program, KEST_T_ERROR);
+    KestType *type = new_type(program, KEST_T_ERROR);
+    if (type != NULL) {
+        type->slots = 1;
+        type->byte_size = 8;
+        type->byte_align = 8;
+    }
+    return type;
 }
 
 KestType *kest_bound_type(KestProgram *program, const char *name,
@@ -4583,6 +4592,14 @@ static void settle_made(KestProgram *program) {
     if (program->reading || program->filling > 0) {
         return;
     }
+    // The copies first, so that one that holds itself is refused before an
+    // optional or a run of it is asked for: neither has a size until what it
+    // holds has.
+    for (uint32_t i = 0; i < program->unsettled_count; i++) {
+        if (program->unsettled[i]->shape != NULL) {
+            settle(program, program->unsettled[i]);
+        }
+    }
     for (uint32_t i = 0; i < program->unsettled_count; i++) {
         settle(program, program->unsettled[i]);
     }
@@ -4621,41 +4638,89 @@ static bool settle_read(KestProgram *program) {
 }
 
 #if KEST_CHECKED
-// Whether a type has the size of what it holds. Every size there is comes out
-// of `settle`, so one that is not the sum of its parts was worked out before
-// they were known, and whoever makes room by it makes too little.
+// What a row of values is so far, which the next one is put after.
+typedef struct {
+    uint64_t slots;
+    uint64_t bytes;
+    uint64_t spread;
+    uint64_t align;
+} Laid;
+
+// Puts one more after them, and says whether it stands where it says it does.
+static bool stands_next(Laid *laid, const KestType *held, uint64_t offset,
+                        uint64_t byte_offset) {
+    uint64_t align = held == NULL ? 8 : held->byte_align;
+    laid->bytes = (laid->bytes + align - 1) / align * align;
+    bool there = laid->slots == offset && laid->bytes == byte_offset;
+    laid->slots += held == NULL ? 1 : held->slots;
+    laid->bytes += held == NULL ? 8 : held->byte_size;
+    laid->spread += spread_of(held);
+    laid->align = align > laid->align ? align : laid->align;
+    return there;
+}
+
+// Whether a type has the slots, the bytes and the count for the bound that
+// what it holds comes to now, and each part its place. It adds them by the
+// rule `settle` does, so it finds a size that was given before what it is of
+// was known, and says nothing about the rule.
 static bool holds_its_parts(const KestType *type) {
-    uint64_t slots = 0;
-    if (type->type_param_count > 0) {
+    if (type->type_param_count > 0 || type->refused) {
         return true;
     }
+    Laid laid = {0, 0, 0, 1};
+    bool there = true;
     switch (type->tag) {
     case KEST_T_STRUCT:
         for (uint32_t i = 0; i < type->member_count; i++) {
-            const KestType *held = type->members[i].type;
-            slots += held == NULL ? 1 : held->slots;
+            const KestMember *member = &type->members[i];
+            there = stands_next(&laid, member->type, member->offset,
+                                member->byte_offset) &&
+                    there;
         }
-        return type->slots == (slots == 0 ? 1 : slots) || type->refused;
-    case KEST_T_ENUM:
+        laid.slots = laid.slots == 0 ? 1 : laid.slots;
+        laid.bytes = laid.bytes == 0 ? 1 : laid.bytes;
+        break;
+    case KEST_T_ENUM: {
+        // The tag, and then the widest case in slots and the widest in bytes.
+        uint64_t start = (4 + (uint64_t)type->byte_align - 1) /
+                         type->byte_align * type->byte_align;
+        Laid whole = {1, start, 1 + (uint64_t)type->case_count, 4};
         for (uint32_t c = 0; c < type->case_count; c++) {
-            uint64_t carried = 0;
-            for (uint32_t p = 0; p < type->cases[c].payload_count; p++) {
-                const KestType *held = type->cases[c].payload[p];
-                carried += held == NULL ? 1 : held->slots;
+            const KestVariantType *one = &type->cases[c];
+            laid = (Laid){1, start, whole.spread, whole.align};
+            for (uint32_t p = 0; p < one->payload_count; p++) {
+                there = stands_next(&laid, one->payload[p], one->offsets[p],
+                                    one->byte_offsets[p]) &&
+                        there;
             }
-            slots = carried > slots ? carried : slots;
+            whole.slots = laid.slots > whole.slots ? laid.slots : whole.slots;
+            whole.bytes = laid.bytes > whole.bytes ? laid.bytes : whole.bytes;
+            whole.spread = laid.spread;
+            whole.align = laid.align;
         }
-        return type->slots == slots + 1 || type->refused;
+        laid = whole;
+        break;
+    }
     case KEST_T_FIXED:
     case KEST_T_OPTIONAL:
-        slots = type->element == NULL || type->element->slots == 0
-                    ? 1
-                    : type->element->slots;
-        return type->slots ==
-               (type->tag == KEST_T_FIXED ? slots * type->count : slots + 1);
+        stands_next(&laid, type->element, 0, 0);
+        if (type->tag == KEST_T_FIXED) {
+            laid.slots *= type->count;
+            laid.bytes *= type->count;
+            laid.spread *= type->count;
+        } else {
+            laid = (Laid){laid.slots + 1, laid.bytes + 1, laid.spread + 1,
+                          laid.align};
+        }
+        break;
     default:
         return true;
     }
+    return there && type->byte_align == laid.align &&
+           type->slots == laid.slots &&
+           type->byte_size ==
+               (laid.bytes + laid.align - 1) / laid.align * laid.align &&
+           spread_of(type) == (laid.spread == 0 ? 1 : laid.spread);
 }
 #endif
 
