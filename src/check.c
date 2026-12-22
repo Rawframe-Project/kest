@@ -193,9 +193,11 @@ static void suggest(Checker *checker, const char *format, ...) {
 }
 
 // The last thing said is so only because nothing was wanted, if nothing was:
-// what a call that is refused leaves out of what its arguments say.
+// what a call that is refused leaves out of what its arguments say. A second
+// arm or element is asked with what the first one was, and where that was
+// refused for the same want, nothing was wanted of this one either.
 static void unless_wanted(Checker *checker, const KestType *expected) {
-    if (expected == NULL) {
+    if (expected == NULL || expected->tag == KEST_T_ERROR) {
         kest_diags_unwanted(checker->program->diags);
     }
 }
@@ -3557,23 +3559,50 @@ static bool names_a_type(const KestExpr *expr) {
            expr->field.object->kind == KEST_EXPR_NAME;
 }
 
+static KestSymbol **methods_taking(Checker *checker, const KestType *object,
+                                   KestSpan name, uint32_t arguments,
+                                   KestSymbol **held, uint32_t room,
+                                   uint32_t *count, bool *from_type);
+
 // Whether `x.f(...)` is a function called on a value rather than a function
-// under a module, an extern under its host type or a case under its enum:
-// what the dotted chain starts from is a name this body holds, a constant, or
-// something worked out -- a call, an index -- and nothing that only names a
-// place. And not a field the value has, which is called as the value it is.
+// under a module, an extern under its host type or a case under its enum. What
+// the first word of the chain stands for settles it, and one word may stand
+// for several things. They are asked in this order, and the first there is is
+// the one:
+//
+//   1. a name this body holds, a parameter among them   a value
+//   2. a constant of the file's own                     a value
+//   3. a function of the file's own that some `f` takes a value
+//   4. an enum, a struct or a set of bits of the file's a case of it
+//   5. a host type of the file's                        an extern under it
+//   6. an imported module, or the file's own            what is under it
+//
+// Under a module, `parts.Kind.A(1)` is a case where `Kind` is a type there,
+// and `parts.NONE.f()` is called on a value where `NONE` is a constant and no
+// type. Beside a function of the word's name `parts.Kind.B.f()` is too. A
+// function no `f` takes is passed over only for something that is there, so
+// that `math.max(a, b)` beside a `fn math` is the module's and
+// `turned.nosuch()` is refused as the method it was written as. 4 to 6 are
+// settled where the name is looked up: here they are all no value.
+//
+// What does not start with a name, a call or an index, is worked out and is a
+// value. And a field the value has is called as the value it is.
+//
+// A program that was accepted keeps its meaning by this order: a table in
+// `tools/check-commands.sh` holds every two of these that may share a word.
 static bool is_method_call(Checker *checker, const KestExpr *expr) {
     const KestExpr *callee = expr->call.callee;
     if (callee->kind != KEST_EXPR_FIELD) {
         return false;
     }
     const KestExpr *root = callee->field.object;
+    const KestExpr *over = NULL;
     while (root->kind == KEST_EXPR_FIELD || root->kind == KEST_EXPR_INDEX) {
+        over = root;
         root = root->kind == KEST_EXPR_FIELD ? root->field.object
                                              : root->index.object;
     }
     if (root->kind != KEST_EXPR_NAME) {
-        // A call, a literal, anything worked out: a value.
         return true;
     }
     const char *text = span_text(checker, root->span);
@@ -3582,7 +3611,40 @@ static bool is_method_call(Checker *checker, const KestExpr *expr) {
     }
     const KestSymbol *global =
         kest_lookup_global(checker->program, text, root->span.length);
-    return global != NULL && global->is_const;
+    bool value = global != NULL && global->is_const;
+    bool function = value && global->type->tag == KEST_T_FN;
+    if (value && !function) {
+        return true;
+    }
+    if (function && over == NULL) {
+        KestSymbol *held[16];
+        uint32_t count = 0;
+        methods_taking(checker, global->type, callee->field.name,
+                       expr->call.arg_count + 1, held, 16, &count, NULL);
+        if (count > 0) {
+            return true;
+        }
+    }
+    // `parts.over`, `parts.NONE` and `parts.Kind`, which are each one name
+    // with a dot in it.
+    const KestExpr *dotted = over != NULL ? over : callee;
+    if (dotted->kind != KEST_EXPR_FIELD) {
+        return value;
+    }
+    const char *whole = span_text(checker, dotted->span);
+    size_t length = dotted->span.length;
+    bool names = kest_lookup_global(checker->program, whole, length) != NULL;
+    bool type = kest_lookup_type(checker->program, whole, length) != NULL;
+    if (over == NULL) {
+        const KestType *cases =
+            kest_lookup_type(checker->program, text, root->span.length);
+        bool made = cases != NULL && cases->tag == KEST_T_ENUM &&
+                    case_called(checker, cases, callee->field.name) != NULL;
+        return function && !names && !type && !made;
+    }
+    // Further along than the type itself is a case of it or a bit, a value.
+    bool direct = callee->field.object == over;
+    return function ? names || !type || !direct : names && !type;
 }
 
 // Whether the value has a field of that name, which is a function held in the
@@ -3641,6 +3703,99 @@ static size_t module_of(const KestType *type, const char **module) {
     return length - 1;
 }
 
+// Whether a function is declared in that module itself and not under one of
+// its host types or in a module below it.
+static bool declared_in(const char *function, const char *module,
+                        size_t length) {
+    return module != NULL && strncmp(function, module, length) == 0 &&
+           function[length] == '.' &&
+           strchr(function + length + 1, '.') == NULL;
+}
+
+// A function of that name that takes such a value first, under a module this
+// file imports, written the way the file writes it. Not the host's, which only
+// its own module calls, and not one of the file's own or of `from`, where the
+// type was declared: a method is looked for there, and it was refused. NULL
+// where there is none.
+static const char *imported_taking(Checker *checker, KestSpan name,
+                                   const KestType *first, const char *from,
+                                   size_t from_length) {
+    KestProgram *program = checker->program;
+    if (program->diags->muted) {
+        return NULL;
+    }
+    for (uint32_t i = 0; i < program->global_count; i++) {
+        const KestSymbol *one = &program->globals[i];
+        const char *dot = strrchr(one->name, '.');
+        if (dot != NULL && one->type != NULL && one->type->tag == KEST_T_FN &&
+            !one->type->is_foreign && one->type->param_count > 0 &&
+            !declared_in(one->name, program->module, strlen(program->module)) &&
+            !declared_in(one->name, from, from_length) &&
+            kest_word_same(dot + 1, span_text(checker, name), name.length) &&
+            could_take(first, one->type->params[0]) &&
+            !kest_needs_import(program, one->name, strlen(one->name))) {
+            return kest_written_as(program, one->name);
+        }
+    }
+    return NULL;
+}
+
+// The functions called `name` a method on such a value may be, which take it
+// first and as many arguments: the file's own, or where it has none those of
+// the module the type was declared in, which `from_type` says. NULL when there
+// is no memory to look with.
+static KestSymbol **methods_taking(Checker *checker, const KestType *object,
+                                   KestSpan name, uint32_t arguments,
+                                   KestSymbol **held, uint32_t room,
+                                   uint32_t *count, bool *from_type) {
+    const char *places[2] = {checker->program->module, NULL};
+    size_t lengths[2] = {strlen(checker->program->module), 0};
+    lengths[1] = module_of(object, &places[1]);
+    *count = 0;
+    for (int at = 0; at < 2; at++) {
+        // A file that names no module has its own functions under nothing.
+        if (places[at] == NULL || (at == 1 && lengths[1] == 0) ||
+            (at == 1 && lengths[1] == lengths[0] &&
+             strncmp(places[1], places[0], lengths[0]) == 0)) {
+            continue;
+        }
+        char stack[256];
+        size_t written = 0;
+        const char *joined = qualified(checker, places[at], lengths[at],
+                                       span_text(checker, name), name.length,
+                                       stack, sizeof stack, &written);
+        if (joined == NULL) {
+            continue;
+        }
+        uint32_t there = 0;
+        KestSymbol **found = kest_overloads(checker->program, joined, written,
+                                            held, room, &there);
+        if (found == NULL) {
+            checker->out_of_memory = true;
+            return NULL;
+        }
+        // The ones that take this first, kept in place: none is written past
+        // the one being read.
+        uint32_t kept = 0;
+        for (uint32_t i = 0; i < there; i++) {
+            const KestType *takes = found[i]->type;
+            if (takes != NULL && takes->tag == KEST_T_FN &&
+                takes->param_count == arguments &&
+                could_take(object, takes->params[0])) {
+                found[kept++] = found[i];
+            }
+        }
+        if (kept > 0) {
+            *count = kept;
+            if (from_type != NULL) {
+                *from_type = at == 1;
+            }
+            return found;
+        }
+    }
+    return held;
+}
+
 // `x.f(a)` read as `f(x, a)`. The function is looked for where the file's own
 // are and where `x`'s type was declared, and taken if the first thing it takes
 // could be `x`; the language's own come last, so a module's `get` is the one a
@@ -3682,64 +3837,27 @@ static KestType *check_method(Checker *checker, KestExpr *expr,
     const char *text = span_text(checker, name);
 
     KestSymbol *held[16];
-    KestSymbol **candidates = held;
     uint32_t count = 0;
-    const char *places[2] = {checker->program->module, NULL};
-    size_t lengths[2] = {strlen(checker->program->module), 0};
-    lengths[1] = module_of(object, &places[1]);
-    for (int at = 0; at < 2; at++) {
-        // A file that names no module has its own functions under nothing.
-        if (places[at] == NULL || (at == 1 && lengths[1] == 0) ||
-            (at == 1 && lengths[1] == lengths[0] &&
-             strncmp(places[1], places[0], lengths[0]) == 0)) {
-            continue;
-        }
-        char stack[256];
-        size_t written = 0;
-        const char *joined =
-            qualified(checker, places[at], lengths[at], text, name.length,
-                      stack, sizeof stack, &written);
-        if (joined == NULL) {
-            continue;
-        }
-        uint32_t there = 0;
-        KestSymbol **found =
-            kest_overloads(checker->program, joined, written, held, 16, &there);
-        if (found == NULL) {
-            checker->out_of_memory = true;
-            return error_type(checker);
-        }
-        // The ones that take this first, kept in place: none is written past
-        // the one being read.
-        uint32_t kept = 0;
-        for (uint32_t i = 0; i < there; i++) {
-            const KestType *takes = found[i]->type;
-            if (takes != NULL && takes->tag == KEST_T_FN &&
-                takes->param_count == expr->call.arg_count &&
-                could_take(object, takes->params[0])) {
-                found[kept++] = found[i];
-            }
-        }
-        candidates = found;
-        count = kept;
-        if (count > 0 && at == 1) {
-            // Reached through the module the type came from, which the file
-            // has to have asked for like any other name under it.
-            if (!kest_import_by_path(checker->program, places[at],
-                                     lengths[at])) {
-                report(checker, name, "K0325",
-                       "this file does not import `%.*s`", (int)lengths[at],
-                       places[at]);
-                suggest(checker, "`%.*s` is where `%s` takes a `%s`",
-                        (int)lengths[at], places[at], joined,
-                        type_name(checker, object));
-                say_inside(checker, expr, NULL, NULL, true);
-                return error_type(checker);
-            }
-        }
-        if (count > 0) {
-            break;
-        }
+    bool from_type = false;
+    KestSymbol **candidates =
+        methods_taking(checker, object, name, expr->call.arg_count, held, 16,
+                       &count, &from_type);
+    if (candidates == NULL) {
+        return error_type(checker);
+    }
+    const char *place = NULL;
+    size_t place_length = module_of(object, &place);
+    if (from_type &&
+        !kest_import_by_path(checker->program, place, place_length)) {
+        // Reached through the module the type came from, which the file has
+        // to have asked for like any other name under it.
+        report(checker, name, "K0325", "this file does not import `%.*s`",
+               (int)place_length, place);
+        suggest(checker, "`%.*s` is where `%.*s.%.*s` takes a `%s`",
+                (int)place_length, place, (int)place_length, place,
+                (int)name.length, text, type_name(checker, object));
+        say_inside(checker, expr, NULL, NULL, true);
+        return error_type(checker);
     }
     if (count > 1) {
         return check_overloaded(checker, expr, candidates, count);
@@ -3761,23 +3879,31 @@ static KestType *check_method(Checker *checker, KestExpr *expr,
     }
     report(checker, name, "K0307", "nothing called `%.*s` takes a `%s` first",
            (int)name.length, text, type_name(checker, object));
-    // Where it would have been looked for, and whether that is a module this
-    // file reads at all: one it did not import is one nothing was looked for
-    // in.
-    if (lengths[1] == 0) {
+    // A module this file imports may have it, `math.abs` for a number, and is
+    // not looked in because no number was declared there. Where it would have
+    // been looked for otherwise, and whether that is a module this file reads
+    // at all: one it did not import is one nothing was looked for in.
+    const char *elsewhere =
+        imported_taking(checker, name, object, place, place_length);
+    if (elsewhere != NULL) {
+        suggest(checker,
+                "`%s(...)` takes one: `x.f(a)` looks in this file and where "
+                "the type of `x` was declared",
+                elsewhere);
+    } else if (place_length == 0) {
         suggest(checker, "`x.f(a)` is `f(x, a)` for a function this file "
                          "declares");
-    } else if (!kest_import_by_path(checker->program, places[1], lengths[1])) {
+    } else if (!kest_import_by_path(checker->program, place, place_length)) {
         suggest(checker,
                 "`x.f(a)` is `f(x, a)` for a function this file or "
                 "`%.*s` declares, and this file does not import "
                 "`%.*s`",
-                (int)lengths[1], places[1], (int)lengths[1], places[1]);
+                (int)place_length, place, (int)place_length, place);
     } else {
         suggest(checker,
                 "`x.f(a)` is `f(x, a)` for a function this file or "
                 "`%.*s` declares",
-                (int)lengths[1], places[1]);
+                (int)place_length, place);
     }
     for (uint32_t i = 0; i < expr->call.arg_count; i++) {
         check_expr(checker, expr->call.args[i], NULL);

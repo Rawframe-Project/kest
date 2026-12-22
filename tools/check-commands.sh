@@ -4620,6 +4620,7 @@ K0314|fn main() -> i32 {\n    let v = 2.0 - vec4(1.0, 2.0, 3.0, 4.0)\n    return
 K0309|fn main() -> i32 {\n    let v = vec3(1.0, 2.0)\n    return 0\n}|`vec3` is made of `x`, `y` and `z`
 K0310|fn main() -> i32 {\n    let v = vec2(1.0, 2.0)\n    v += 2.0\n    return 0\n}|this assignment expects `vec2`, found `f32`
 K0307|struct Pot {\n    level: i32\n}\n\nfn main() -> i32 {\n    let p = Pot(1)\n    return p.fly(2)\n}|nothing called `fly` takes a `Pot` first
+K0307|import std.math\n\nfn main() -> i32 {\n    return i32(math.PI.sqrt())\n}|`math.sqrt(...)` takes one
 K0307|fn main() -> i32 {\n    let v = vec3(3.0, 4.0, 0.0)\n    return i32(v.length())\n}|this file does not import `std.vec`
 K0367|fn main() -> i32 {\n    let f = \0174x\0174 x\n    return 0\n}|a block is handed to a function that takes one, and is nothing anywhere else
 K0367|fn each(xs: [i32], body: block(i32)) {\n    let g = body\n}\n\nfn main() -> i32 {\n    return 0\n}|`body` is a block, which is called or handed on and nothing else
@@ -6640,7 +6641,7 @@ EOF
         sed -n 's/^error\[\(K[0-9]*\)\].*/\1/p' | tr '\n' ' ')
     [ "$said" = "$codes " ] || wrong="$wrong \`$call\` said \`$said\`"
 done <<'EOF'
-K0306|all(missing, v, 3000000000, none, less, |x| id(x))
+K0306|all(missing, v, 3000000000, none, if v == 1 -> less else -> less, |x| id(x))
 K0310 K0307|takes(v).nosuch()
 K0308 K0306|v(missing)
 K0322|id(none)
@@ -6649,6 +6650,192 @@ K0375|deeper(v)
 EOF
 if [ -n "$wrong" ]; then
     complain "check: a call that is refused, inside:$wrong"
+fi
+
+# What the first word of a call stands for, where one file has it mean two
+# things: a name the body holds, a parameter, a constant, an enum, a function,
+# a host type, an imported module, or the file's own module. A row is the two,
+# the call, what 0.15.0 took it for and what it is: one of the two, or the code
+# that refuses it. What 0.15.0 accepted has to stay what it was, since a call
+# that changes its meaning changes it in silence. `less` is `over` without a
+# function of the file's that takes a function, which is what lets a function
+# named like a module give way to it. The order is written over
+# `is_method_call`.
+mkdir -p "$scratch"/words/far
+if ! python3 - "$kest" "$scratch"/words >"$scratch"/words/said 2>&1 <<'WORDS'; then
+import re, subprocess, sys
+kest, room = sys.argv[1:3]
+ROWS = """
+body param | parts.over(6) | K0318 | K0318
+body const | parts.over(6) | body | body
+body enum | parts.over(6) | body | body
+body fn | parts.over(6) | body | body
+body host | parts.over(6) | body | body
+body import | parts.over(6) | body | body
+body own | parts.over(6) | body | body
+param const | parts.over(6) | param | param
+param enum | parts.over(6) | param | param
+param fn | parts.over(6) | param | param
+param host | parts.over(6) | param | param
+param import | parts.over(6) | param | param
+param own | parts.over(6) | param | param
+const enum | parts.over(6) | const | const
+const fn | parts.over(6) | K0304 | K0304
+const host | parts.over(6) | const | const
+const import | parts.over(6) | const | const
+const own | parts.over(6) | const | const
+fn enum | parts.over(6) | fn | fn
+fn host | parts.over(6) | fn | fn
+fn import | parts.over(6) | fn | fn
+fn own | parts.over(6) | fn | fn
+fn enum | parts.less(6) | K0329 | enum
+fn host | parts.less(6) | K0307 | host
+fn import | parts.less(6) | K0307 | import
+fn own | parts.less(6) | K0307 | own
+enum host | parts.over(6) | enum | enum
+enum import | parts.over(6) | enum | enum
+enum own | parts.over(6) | enum | enum
+host import | parts.over(6) | host | host
+host own | parts.over(6) | K0304 | K0304
+import own | parts.over(6) | K0328 | K0328
+import | parts.NONE.over(6) | K0307 | import
+fn import | parts.NONE.over(6) | import | import
+import | parts.Kind.over(6) | import | import
+fn import | parts.Kind.over(6) | a constant | a constant
+import | parts.Plain.less.over(6) | K0307 | K0307
+fn import | parts.Plain.less.over(6) | import | import
+import | parts.Marks.Seen.over(6) | K0307 | K0307
+fn import | parts.Marks.Seen.over(6) | import | import
+import | parts.NONE.held.over(6) | K0307 | import
+fn import | parts.NONE.held.over(6) | import | import
+import | parts.RUN[0].over(6) | K0307 | import
+fn import | parts.RUN[0].over(6) | import | import
+"""
+OF_A_VALUE = """struct Held {
+    what: text
+}
+
+fn over(h: Held, n: i32) -> text {
+    return h.what
+}
+
+fn over(f: fn(i32) -> text, n: i32) -> text {
+    return f(n)
+}
+
+fn said(what: text) -> text {
+    return what
+}
+"""
+NAMES = """
+fn over(n: i32) -> text {
+    return "%s"
+}
+
+fn less(n: i32) -> text {
+    return "%s"
+}
+"""
+# `Kind` is an enum and a constant there. A case comes before a method on the
+# constant, except beside a function of the file's, where 0.15.0 had it so.
+IMPORTED = """
+struct Held {
+    what: text
+}
+
+struct Kept {
+    what: text
+    held: Held
+}
+
+enum Plain {
+    more
+    less
+}
+
+flags Marks: u8 {
+    Seen
+}
+
+const NONE: Kept = Kept("import", Held("import"))
+
+const RUN: [Kept; 1] = [Kept("import", Held("import"))]
+
+const Kind: Kept = Kept("a constant", Held(""))
+
+enum Kind {
+    over(i32)
+}
+
+fn over(k: Kept, n: i32) -> text {
+    return k.what
+}
+
+fn over(h: Held, n: i32) -> text {
+    return h.what
+}
+
+fn over(p: Plain, n: i32) -> text {
+    return "import"
+}
+
+fn over(m: Marks, n: i32) -> text {
+    return "import"
+}
+"""
+CASES = """
+fn said(what: %s) -> text {
+    return "%s"
+}
+"""
+DECLARED = {
+    "const": 'const parts: Held = Held("const")\n',
+    "enum": "enum parts {\n    over(i32)\n    less(i32)\n}\n"
+            + CASES % ("parts", "enum"),
+    "fn": 'fn parts(n: i32) -> text {\n    return "fn"\n}\n',
+    "host": "extern fn parts.over(n: i32) -> text\n"
+            "extern fn parts.less(n: i32) -> text\n",
+    "own": NAMES % ("own", "own"),
+}
+wrong = 0
+for row in ROWS.strip().split("\n"):
+    means, call, was, now = [each.strip() for each in row.split("|")]
+    means = means.split()
+    module = "parts" if "own" in means else "main"
+    path = "far.parts" if module == "parts" else "parts"
+    text = "module %s\n\nimport std.io\n" % module
+    if "import" in means:
+        text += "import %s\n" % path
+        with open("%s/%s.kest" % (room, path.replace(".", "/")), "w") as out:
+            out.write("module %s\n" % path + IMPORTED
+                      + NAMES % ("import", "import"))
+    text += "\n" + OF_A_VALUE
+    text += "".join("\n" + DECLARED[each] for each in means if each in DECLARED)
+    if "Kind" in call:
+        text += CASES % ("parts.Kind", "import")
+    handed = "param" in means
+    text += "\nfn tried(%s) {\n" % ("parts: Held" if handed else "")
+    if "body" in means:
+        text += '    let parts = Held("body")\n'
+    text += "    io.print(said(%s))\n}\n" % call
+    text += "\nfn main() {\n    tried(%s)\n}\n" % (
+        'Held("param")' if handed else "")
+    with open(room + "/start.kest", "w") as out:
+        out.write(text)
+    ran = subprocess.run([kest, "run", room + "/start.kest"],
+                         capture_output=True, text=True, encoding="utf-8")
+    refused = re.search(r"^error\[(K\d+)\]", ran.stderr, re.M)
+    found = refused.group(1) if refused else ran.stdout.strip()
+    if "the host does not provide `parts." in ran.stderr:
+        found = "host"
+    if found != now or (was != now and not was.startswith("K")):
+        print("`%s` where `parts` is %s was %s, should be %s and is %s"
+              % (call, " and ".join(means), was, now, found or ran.stderr))
+        wrong += 1
+sys.exit(wrong > 0)
+WORDS
+    complain "check: a word that stands for two things:
+$(sed 's/^/    /' "$scratch"/words/said)"
 fi
 
 # A project made, built, tested and looked over, which is the workflow section

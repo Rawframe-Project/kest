@@ -66,8 +66,8 @@ fn then(first: Turn, second: Turn) -> Turn no.alloc no.host deterministic {
 // The same turn of length one again. Each `then` rounds, so a turn carried on
 // from tick to tick, `t = t.then(step)`, drifts from it, and what is turned by
 // one that is not of length one is stretched and leans: carry it on as
-// `t = t.then(step).settled()`. Four noughts, or anything that is not four
-// numbers, is no turn and settles to `NONE`.
+// `t = t.then(step).settled()`. What is no turn, four noughts or one of the
+// four infinite or not a number, settles to `NONE`.
 fn settled(t: Turn) -> Turn no.alloc deterministic {
     if let even = vec.direction(vec4(t.x, t.y, t.z, t.w)) {
         return Turn(even.x, even.y, even.z, even.w)
