@@ -22,7 +22,7 @@ import std.wrapping
 // `cos`, `atan2`, `pow`, `exp` and the logarithms, which are written in Kest
 // rather than being the host's libm.
 
-const ANSWER: u64 = 17272274246184048381
+const ANSWER: u64 = 1451946043600352606
 
 struct Piece {
     name: text

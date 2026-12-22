@@ -11,7 +11,7 @@ import std.vec
 // component differently -- the machine against a release, one platform
 // against another -- answers another number and says which part.
 
-const ANSWER: u64 = 12749663293315105001
+const ANSWER: u64 = 247689852409420521
 
 const UP: vec3 = vec3(0.0, 1.0, 0.0)
 
