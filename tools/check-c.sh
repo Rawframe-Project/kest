@@ -3486,8 +3486,9 @@ fi
 
 # A file bound to a machine it was not written for, refused when it binds rather
 # than run. What it reads of the machine's memory is the build's and not the
-# ABI's, what its bodies answer is the profile's, and what they are is the
-# program's: each of the three can move with every name where it was.
+# ABI's, how they are written is the release's, what they answer is the
+# profile's, and where they stop is a place in the program's text: each of the
+# four can move with every name where it was.
 cat >"$work"/shaped.kest <<'PROGRAM'
 module shaped
 
@@ -3501,16 +3502,18 @@ if ! $build_dir/kest emit --c "$work"/shaped.kest >"$work"/shaped.c \
     echo "    a program of one body could not be written as C" >>"$said"
     wrong=$((wrong + 1))
 else
-    # The shapes and the profile as numbers no build has, and then the file as
-    # it was written beside a program whose one body answers something else
-    # under the name it had.
-    shaped_said="a file written for other shapes, for another profile or from \
-another program refused when it binds"
-    for other in 's/kest_native_from(rt, [0-9]*u,/kest_native_from(rt, 9999u,/' \
-            's/\(kest_native_from(rt, [0-9]*u, \)[0-9]*u,/\19999u,/' program; do
+    # The shapes, the version and the profile as no build has them, and then
+    # the file as it was written beside the same program under a comment.
+    shaped_said="a file written for other shapes, by another \`kest\`, for \
+another profile or from another text refused when it binds"
+    for other in 's/\(kest_native_from(rt, \)[0-9]*u,/\19999u,/' \
+            's/\(kest_native_from(rt, [0-9]*u, "\)/\19/' \
+            's/\(kest_native_from(rt, [0-9]*u, "[^"]*", \)[0-9]*u,/\19999u,/' \
+            text; do
         cp "$work"/shaped.c "$work"/reshaped.c
-        if [ "$other" = program ]; then
-            sed 's/return 0/return 7/' "$work"/shaped.kest >"$work"/moved.kest
+        if [ "$other" = text ]; then
+            { echo "// Said first."; cat "$work"/shaped.kest; } \
+                >"$work"/moved.kest
             mv "$work"/moved.kest "$work"/shaped.kest
         else
             sed "$other" "$work"/shaped.c >"$work"/reshaped.c

@@ -10042,8 +10042,8 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
     return true;
 }
 
-bool kest_native_from(KestRuntime *runtime, uint32_t shapes, uint32_t profile,
-                      uint64_t mark) {
+bool kest_native_from(KestRuntime *runtime, uint32_t shapes,
+                      const char *version, uint32_t profile, uint64_t mark) {
     if (runtime == NULL || runtime->module == NULL) {
         return false;
     }
@@ -10052,16 +10052,22 @@ bool kest_native_from(KestRuntime *runtime, uint32_t shapes, uint32_t profile,
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0673", nowhere,
                        "this C was written by a `kest` other than this "
                        "library's");
+    } else if (version == NULL || strcmp(version, KEST_VERSION_STRING) != 0) {
+        kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0673", nowhere,
+                       "this C was written by `kest` %s, and this library is "
+                       "%s",
+                       version == NULL ? "of no version" : version,
+                       KEST_VERSION_STRING);
     } else if (profile != KEST_PROFILE_VERSION) {
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0673", nowhere,
                        "this C was written for `%s %u`, and this library is "
                        "`%s %u`",
                        KEST_PROFILE_NAME, (unsigned)profile, KEST_PROFILE_NAME,
                        (unsigned)KEST_PROFILE_VERSION);
-    } else if (mark != kest_module_mark(runtime->module)) {
+    } else if (mark != kest_module_text_mark(runtime->module)) {
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0673", nowhere,
-                       "this C was written from another program than the one "
-                       "this machine runs, or from another standard library");
+                       "this C was written from another text of this program, "
+                       "or of the standard library, than this machine runs");
     } else {
         return true;
     }

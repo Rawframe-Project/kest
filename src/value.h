@@ -1266,6 +1266,10 @@ bool kest_module_needs_json(const KestModule *module, int32_t only, FILE *out);
 // when only where it was written does.
 uint64_t kest_module_mark(const KestModule *module);
 
+// That, and the text of every file a body of it was written in: what holds for
+// whoever keeps places in those files as well as what they compile to.
+uint64_t kest_module_text_mark(const KestModule *module);
+
 // False as the text form is.
 bool kest_module_disassemble_json(const KestModule *module,
                                   const char *const *entries, FILE *out);

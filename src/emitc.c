@@ -3898,7 +3898,8 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "// refused by any other. Link against the `libkest.a` of the `kest`\n"
         "// that wrote this.\n" KEST_SHAPES_TEXT "\n"
         "bool kest_native_from(KestRuntime *runtime, uint32_t shapes,\n"
-        "                      uint32_t profile, uint64_t mark);\n"
+        "                      const char *version, uint32_t profile,\n"
+        "                      uint64_t mark);\n"
         "bool kest_native_at(KestRuntime *runtime, uint32_t shapes,\n"
         "                    uint32_t index, const char *symbol,\n"
         "                    bool (*body)(KestRuntime *, KestValue *,\n"
@@ -4271,9 +4272,10 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
     // them by, and the name is held against what is there.
     say(c, &file,
         "\nstatic bool bound(KestRuntime *rt) {\n"
-        "    return kest_native_from(rt, %uu, %uu, 0x%016llxull)",
-        (unsigned)KEST_NATIVE_SHAPES, (unsigned)KEST_PROFILE_VERSION,
-        (unsigned long long)kest_module_mark(c->module));
+        "    return kest_native_from(rt, %uu, \"%s\", %uu, 0x%016llxull)",
+        (unsigned)KEST_NATIVE_SHAPES, KEST_VERSION_STRING,
+        (unsigned)KEST_PROFILE_VERSION,
+        (unsigned long long)kest_module_text_mark(c->module));
     for (uint32_t i = 0; i < c->count; i++) {
         if (!c->bodies[i].written || c->bodies[i].symbol == NULL) {
             continue;
