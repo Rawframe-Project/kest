@@ -224,6 +224,16 @@ struct KestType {
 // whose arena checks itself at every allocation.
 #define KEST_MOST_COPIES 16384u
 
+// What the arguments of a call were found to be, and among which names.
+// `object` is what `x` was in `x.f(a)`, which is asked before there is an `f`.
+// Each is NULL until it was asked.
+typedef struct {
+    uint32_t among;
+    uint32_t count;
+    KestType **types;
+    KestType *object;
+} KestFound;
+
 typedef struct KestInstance KestInstance;
 
 typedef struct {
@@ -408,6 +418,14 @@ typedef struct {
     // Copies of generic structs and enums made so far, which with
     // `instance_count` is what `KEST_MOST_COPIES` holds.
     uint32_t struct_copies;
+    // How many sets of names in scope the checker has been in, which is what
+    // tells one from another.
+    uint32_t scopes;
+    // What the arguments of calls were found to be, one for each call that
+    // holds something worked out.
+    KestFound *founds;
+    uint32_t found_count;
+    uint32_t found_capacity;
     // Set when a copy was refused for being one too many, so the refusal is
     // said once rather than at every call that would have made another.
     bool copies_full;

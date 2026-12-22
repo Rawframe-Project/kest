@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.10.7@sha256:08c846597243dc000c83d6c008d078a8c3fabf8633d83963d46c0e6d02c2577e
+      image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
       options: --init
     permissions:
       contents: read
@@ -98,7 +98,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.10.7@sha256:08c846597243dc000c83d6c008d078a8c3fabf8633d83963d46c0e6d02c2577e
+      image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
       options: --init
     permissions:
       contents: read
@@ -124,7 +124,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.10.7@sha256:08c846597243dc000c83d6c008d078a8c3fabf8633d83963d46c0e6d02c2577e
+      image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
       options: --init
     permissions:
       contents: read
@@ -163,9 +163,13 @@ jobs:
       - if: github.event_name != 'pull_request'
         name: Minimize the corpus
         run: |
-          mkdir -p out/fuzz-corpus/merged
-          out/linux-clang/tools/fuzz-cover -merge=1 out/fuzz-corpus/merged \
-            out/fuzz-corpus/fuzz-cover >out/fuzz-merge.log 2>&1
+          status=0
+          tools/fuzz_target.sh --merge out/linux-clang/tools/fuzz-cover \
+            out/fuzz-corpus/merged out/fuzz-corpus/fuzz-cover || status=$?
+          if [ "$status" -ne 0 ]; then
+            cat out/fuzz-reports/*.txt 2>/dev/null || true
+            exit "$status"
+          fi
           rm -rf out/fuzz-corpus/fuzz-cover
           mv out/fuzz-corpus/merged out/fuzz-corpus/fuzz-cover
           echo "$(ls out/fuzz-corpus/fuzz-cover | wc -l) input(s) kept"
@@ -174,6 +178,16 @@ jobs:
         with:
           path: out/fuzz-corpus
           key: fuzz-corpus-${{ github.run_id }}
+      # What was found, for the maintainers alone: `fuzz_target.sh` seals it to
+      # the key in `tools/fuzz_recipient.txt`.
+      - name: Sealed findings
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-sealed
+          path: out/fuzz-sealed/
+          retention-days: 7
+          if-no-files-found: ignore
 
   # Every cell builds with warnings as errors and runs its test preset: the
   # Linux GCC cell the whole gate but what the Linux Clang cell runs, which is

@@ -124,6 +124,10 @@ struct KestArena {
     // out of room is not this one running out.
     KestArena *watched_by;
     bool refused_anywhere;
+#if KEST_CHECKED
+    // How many allocations are left before its blocks are walked again.
+    size_t before_walk;
+#endif
 };
 
 // The four things this arena keeps rather than works out: the block it started
@@ -136,13 +140,20 @@ struct KestArena {
 // work of saying what it handed out. It is a walk of the blocks, which is
 // exactly the walk everything above is written to avoid, and that is why it is
 // here and not in a build anybody runs a frame in.
+//
+// After a block is taken, a reset or a rewind, always, and after an allocation
+// in the block there is once in as many as there are blocks: walked at each, a
+// run that fills its room with small things spends a thousand steps on every
+// one of a million, which is a fuzzer's input called a hang.
 #if KEST_CHECKED
-static void holds_together(const KestArena *arena, const char *after) {
+static void holds_together(KestArena *arena, const char *after) {
     bool listed = false;
     const Block *last = NULL;
     size_t given = 0;
+    arena->before_walk = 0;
     for (const Block *block = arena->head; block != NULL; block = block->next) {
         given += block->used;
+        arena->before_walk++;
         if (block == arena->recent) {
             listed = true;
         }
@@ -581,7 +592,11 @@ void *kest_arena_alloc(KestArena *arena, size_t size, size_t align) {
     arena->allocations++;
     OPEN(result, size);
     arrives_as_nought(result, size, "an allocation");
-    holds_together(arena, "an allocation");
+#if KEST_CHECKED
+    if (fresh || --arena->before_walk == 0) {
+        holds_together(arena, "an allocation");
+    }
+#endif
     return result;
 }
 

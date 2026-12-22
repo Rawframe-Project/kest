@@ -59,6 +59,9 @@ typedef struct {
     // by name, and being handed to any other function, which is where this
     // stops being able to see. Any one of them and nothing is said.
     bool given_room;
+    // What was in scope before it, as `Checker.among` counts, which is what is
+    // again once it is dropped.
+    uint32_t among;
 } Local;
 
 typedef struct {
@@ -67,6 +70,9 @@ typedef struct {
     uint32_t local_count;
     uint32_t local_capacity;
     uint32_t depth;
+    // Which names are in scope, as a number no other set of them has in this
+    // program: what an argument is found to be holds among these and no others.
+    uint32_t among;
     // The current function's declared result, so `return` has something to be
     // measured against.
     KestType *result;
@@ -399,6 +405,15 @@ static bool made_with_no_room(Checker *checker, const KestExpr *value) {
            strncmp(called, "array", 5) == 0;
 }
 
+// The names from `mark` on, gone, and what was in scope before them in scope
+// again.
+static void forget_from(Checker *checker, uint32_t mark) {
+    if (checker->local_count > mark) {
+        checker->among = checker->locals[mark].among;
+    }
+    checker->local_count = mark;
+}
+
 // `let` nothing reads is the one name in this language nobody at all can be
 // relying on.
 static void drop_locals(Checker *checker, uint32_t mark) {
@@ -451,7 +466,7 @@ static void drop_locals(Checker *checker, uint32_t mark) {
                                "nobody asked for");
         }
     }
-    checker->local_count = mark;
+    forget_from(checker, mark);
 }
 
 static void declare_named(Checker *checker, const char *name, uint32_t length,
@@ -498,6 +513,9 @@ static void declare_named(Checker *checker, const char *name, uint32_t length,
         checker->local_capacity = grown;
     }
 
+    uint32_t among = checker->among;
+    checker->among = ++checker->program->scopes;
+
     // Written whole rather than field by field. The array outlives the body it
     // was filled for -- a scope is dropped by rewinding a count, not by
     // clearing what is past it -- so a field this forgets is one the last name
@@ -505,7 +523,7 @@ static void declare_named(Checker *checker, const char *name, uint32_t length,
     Local *local = &checker->locals[checker->local_count++];
     Local fresh = {name,  type,  span,  checker->depth, false, false,
                    false, false, false, false,          false, false,
-                   NULL,  false, false, false};
+                   NULL,  false, false, false,          among};
     *local = fresh;
 }
 
@@ -1801,9 +1819,9 @@ static bool is_builtin(Checker *checker, KestExpr *expr, KestSpan name,
     }
 
     KestDiags *diags = checker->program->diags;
-    kest_diags_mute(diags, true);
+    bool was_quiet = kest_diags_mute(diags, true);
     KestType *first = check_expr(checker, expr->call.args[0], NULL);
-    kest_diags_mute(diags, false);
+    kest_diags_mute(diags, was_quiet);
     for (uint32_t i = 0; i < count; i++) {
         const KestType *type = all[i]->type;
         // What it takes first is what says which of the two was meant. How
@@ -2573,27 +2591,119 @@ static bool literal_suits(Checker *checker, const KestExpr *expr,
     return kest_type_equal((KestType *)want, literal_alone(checker, literal));
 }
 
+// What a value is when nothing is wanted of it, asked without a word said.
+static KestType *asked_quietly(Checker *checker, KestExpr *expr) {
+    KestDiags *diags = checker->program->diags;
+    bool was_quiet = kest_diags_mute(diags, true);
+    KestType *type = check_expr(checker, expr, NULL);
+    kest_diags_mute(diags, was_quiet);
+    return type;
+}
+
+// What a call's arguments were found to be among the names in scope here, or
+// NULL when that was not asked yet.
+static const KestFound *found_already(const Checker *checker,
+                                      const KestExpr *expr) {
+    if (expr->call.found == 0) {
+        return NULL;
+    }
+    const KestFound *found = &checker->program->founds[expr->call.found - 1];
+    return found->among == checker->among ? found : NULL;
+}
+
+// Where to keep it, emptied when it was written among other names than these.
+// NULL when there is no room. Good until the next is asked for.
+static KestFound *found_in(Checker *checker, KestExpr *expr) {
+    KestProgram *program = checker->program;
+    if (expr->call.found == 0) {
+        if (program->found_count == program->found_capacity) {
+            uint32_t grown =
+                program->found_capacity == 0 ? 64 : program->found_capacity * 2;
+            KestFound *moved =
+                KEST_ARENA_ARRAY(program->arena, KestFound, grown);
+            if (moved == NULL) {
+                checker->out_of_memory = true;
+                return NULL;
+            }
+            if (program->found_count > 0) {
+                memcpy(moved, program->founds,
+                       sizeof(KestFound) * program->found_count);
+            }
+            program->founds = moved;
+            program->found_capacity = grown;
+        }
+        expr->call.found = ++program->found_count;
+        program->founds[expr->call.found - 1].among = 0;
+    }
+    KestFound *found = &program->founds[expr->call.found - 1];
+    if (found->among != checker->among) {
+        *found = (KestFound){checker->among, 0, NULL, NULL};
+    }
+    return found;
+}
+
+// What `x` is in `x.f(a)`, found out once: whether it has a field `f`, which
+// functions take it and which of those is meant are three questions about it.
+static KestType *object_found(Checker *checker, KestExpr *expr,
+                              KestExpr *object) {
+    const KestFound *already = found_already(checker, expr);
+    if (already != NULL && already->object != NULL) {
+        return already->object;
+    }
+    KestType *type = asked_quietly(checker, object);
+    KestFound *found = found_in(checker, expr);
+    if (found != NULL) {
+        found->object = type;
+    }
+    return type;
+}
+
 // What each argument of a call is, found out rather than reported, because a
 // mismatch is said once the function or the copy is known. Every argument,
 // however many: one past a count kept here was never asked about, so a type
 // only the seventeenth tells was told by nothing. In `held` when they fit, so
 // a call of the usual length asks the arena for nothing.
+//
+// And kept, because a call inside a call is asked once to choose the outer
+// function and again once it is chosen: finding its own arguments out both
+// times is twice as much for every call it stands in.
 static KestType **found_out(Checker *checker, KestExpr *expr, KestType **held,
                             uint32_t room) {
     uint32_t count = expr == NULL ? 0 : expr->call.arg_count;
-    KestType **given = count <= room ? held
-                                     : KEST_ARENA_ARRAY(checker->program->arena,
-                                                        KestType *, count);
+    if (count == 0) {
+        return held;
+    }
+    const KestFound *already = found_already(checker, expr);
+    if (already != NULL && already->types != NULL && already->count == count) {
+        return already->types;
+    }
+    bool holds_a_call = false;
+    for (uint32_t i = 0; i < count; i++) {
+        const KestExpr *argument = expr->call.args[i];
+        holds_a_call |=
+            argument->kind != KEST_EXPR_NAME && literal_of(argument) == NULL;
+    }
+    KestType **given =
+        count <= room && !holds_a_call
+            ? held
+            : KEST_ARENA_ARRAY(checker->program->arena, KestType *, count);
     if (given == NULL) {
         checker->out_of_memory = true;
         return NULL;
     }
-    KestDiags *diags = checker->program->diags;
-    kest_diags_mute(diags, true);
     for (uint32_t i = 0; i < count; i++) {
-        given[i] = check_expr(checker, expr->call.args[i], NULL);
+        given[i] = i == 0 && expr->method
+                       ? object_found(checker, expr, expr->call.args[0])
+                       : asked_quietly(checker, expr->call.args[i]);
     }
-    kest_diags_mute(diags, false);
+    if (holds_a_call) {
+        KestFound *found = found_in(checker, expr);
+        if (found == NULL) {
+            return NULL;
+        }
+        found->count = count;
+        found->types = given;
+    }
     return given;
 }
 
@@ -2614,9 +2724,9 @@ static bool takes_these(Checker *checker, KestExpr *expr, const KestType *type,
             // A name that is several functions is like a literal: it takes the
             // shape of the place it is going, so it is asked again with that
             // shape in hand.
-            kest_diags_mute(diags, true);
+            bool was_quiet = kest_diags_mute(diags, true);
             fits = kest_type_equal(check_expr(checker, passed, wanted), wanted);
-            kest_diags_mute(diags, false);
+            kest_diags_mute(diags, was_quiet);
         } else {
             fits = kest_type_equal(given[i], wanted);
         }
@@ -3205,9 +3315,9 @@ static KestType *check_generic(Checker *checker, KestExpr *expr,
         KestType *wanted =
             kest_substitute(program, callee->params[i], names, bindings,
                             generics, program->source, expr->span);
-        kest_diags_mute(diags, true);
+        bool was_quiet = kest_diags_mute(diags, true);
         given[i] = check_expr(checker, expr->call.args[i], wanted);
-        kest_diags_mute(diags, false);
+        kest_diags_mute(diags, was_quiet);
         KestType *was[16] = {0};
         for (uint32_t g = 0; g < generics && g < 16; g++) {
             was[g] = bindings[g];
@@ -3348,10 +3458,7 @@ static bool is_method_call(Checker *checker, const KestExpr *expr) {
 // again on the way that is taken.
 static bool calls_a_field(Checker *checker, KestExpr *expr) {
     const KestExpr *callee = expr->call.callee;
-    KestDiags *diags = checker->program->diags;
-    kest_diags_mute(diags, true);
-    KestType *object = check_expr(checker, callee->field.object, NULL);
-    kest_diags_mute(diags, false);
+    KestType *object = object_found(checker, expr, callee->field.object);
     if (is_error(object) || object->tag != KEST_T_STRUCT) {
         return false;
     }
@@ -3408,7 +3515,7 @@ static size_t module_of(const KestType *type, const char **module) {
 // would have been written as.
 static KestType *check_method(Checker *checker, KestExpr *expr,
                               const KestType *expected) {
-    if (!expr->call.method) {
+    if (!expr->method) {
         KestExpr *callee = expr->call.callee;
         KestExpr **moved = KEST_ARENA_ARRAY(checker->program->arena, KestExpr *,
                                             expr->call.arg_count + 1);
@@ -3427,11 +3534,13 @@ static KestType *check_method(Checker *checker, KestExpr *expr,
         expr->call.callee = named;
         expr->call.args = moved;
         expr->call.arg_count++;
-        expr->call.method = true;
+        expr->method = true;
     }
-    KestType *object = check_expr(checker, expr->call.args[0], NULL);
+    // Said aloud where the arguments are, once the function is known, or here
+    // where there will be none.
+    KestType *object = object_found(checker, expr, expr->call.args[0]);
     if (is_error(object)) {
-        for (uint32_t i = 1; i < expr->call.arg_count; i++) {
+        for (uint32_t i = 0; i < expr->call.arg_count; i++) {
             check_expr(checker, expr->call.args[i], NULL);
         }
         return error_type(checker);
@@ -3575,7 +3684,7 @@ static bool calls_a_field(Checker *checker, KestExpr *expr);
 
 static KestType *check_call(Checker *checker, KestExpr *expr,
                             const KestType *expected) {
-    if (expr->call.method ||
+    if (expr->method ||
         (is_method_call(checker, expr) && !calls_a_field(checker, expr))) {
         return check_method(checker, expr, expected);
     }
@@ -5835,7 +5944,7 @@ static bool is_fields_walk(Checker *checker, const KestStmt *stmt) {
     const KestExpr *sequence = stmt->each->sequence;
     if (stmt->each->until != NULL || sequence == NULL ||
         sequence->kind != KEST_EXPR_CALL || sequence->call.arg_count != 1 ||
-        sequence->call.method || sequence->call.callee == NULL ||
+        sequence->method || sequence->call.callee == NULL ||
         sequence->call.callee->kind != KEST_EXPR_NAME ||
         !kest_word_same("fields",
                         span_text(checker, sequence->call.callee->span),
@@ -6273,7 +6382,7 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
             // writes went somewhere else, so it counts as written.
             stmt->each->name_written = checker->local_count <= counted ||
                                        checker->locals[counted].written;
-            checker->local_count = counted;
+            forget_from(checker, counted);
             break;
         }
         KestType *sequence = check_expr(checker, stmt->each->sequence, NULL);
@@ -6714,7 +6823,7 @@ static void check_contracts(Checker *checker, const KestDecl *decl,
     for (uint32_t c = held.requires_count; c < count; c++) {
         check_condition(checker, held.items[c], "`ensures`");
     }
-    checker->local_count = before;
+    forget_from(checker, before);
 }
 
 // One body against one signature. A generic copy is the same thing with its
@@ -6723,6 +6832,7 @@ static bool check_function(KestProgram *program, Checker *checker,
                            const KestDecl *decl, KestType *signature) {
     const char *name = kest_span_text(program->source, decl->name);
     checker->local_count = 0;
+    checker->among = ++program->scopes;
     checker->depth = 0;
     checker->loop_depth = 0;
     checker->result = signature->result;
@@ -6972,12 +7082,12 @@ bool kest_retype_instance(KestProgram *program, KestInstance *instance) {
     }
     Checker checker = {0};
     checker.program = program;
-    kest_diags_mute(program->diags, true);
+    bool was_quiet = kest_diags_mute(program->diags, true);
     kest_bind_types(program, instance->names, instance->bindings,
                     instance->count);
     bool ok = check_function(program, &checker, instance->decl, instance->type);
     kest_unbind_types(program);
-    kest_diags_mute(program->diags, false);
+    kest_diags_mute(program->diags, was_quiet);
     return ok;
 }
 
@@ -7010,6 +7120,7 @@ bool kest_check_bodies(KestProgram *program, KestUnits *units) {
     // this runs until nothing new appears rather than once over a list.
     Checker checker = {0};
     checker.program = program;
+    KestSpoken spoken = {0};
     bool more = true;
     while (more) {
         more = false;
@@ -7034,6 +7145,9 @@ bool kest_check_bodies(KestProgram *program, KestUnits *units) {
             checker.asking.length = 0;
             checker.asking_source = NULL;
             kest_unbind_types(program);
+            // What the body says of itself is said once, however many copies
+            // of it there are.
+            kest_diags_once(program->diags, &spoken, before);
             // Everything this copy's body had to say is about this copy, so
             // each of them is told which copy and where it was asked for. A
             // body says more than one thing, which is why the note goes on

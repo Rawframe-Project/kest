@@ -282,8 +282,10 @@ void kest_diags_in(KestDiags *diags, const KestSource *source) {
     diags->source = source;
 }
 
-void kest_diags_mute(KestDiags *diags, bool muted) {
+bool kest_diags_mute(KestDiags *diags, bool muted) {
+    bool was = diags->muted;
     diags->muted = muted;
+    return was;
 }
 
 static bool diags_reserve(KestDiags *diags) {
@@ -533,22 +535,120 @@ void kest_diags_absorb(KestDiags *into, const KestDiags *from) {
     }
 }
 
-void kest_diags_sort(KestDiags *diags) {
-    // Insertion sort: a run holds tens of diagnostics, and keeping equal
-    // offsets in the order they were reported keeps a cause ahead of its
-    // consequence.
-    for (uint32_t i = 1; i < diags->count; i++) {
-        KestDiag moving = diags->items[i];
-        uint32_t j = i;
-        // Within a file, by position. Between files, the order they were read
-        // in, which is the order the imports were followed.
-        while (j > 0 && diags->items[j - 1].source != NULL &&
-               diags->items[j - 1].source == moving.source &&
-               diags->items[j - 1].span.offset > moving.span.offset) {
-            diags->items[j] = diags->items[j - 1];
-            j--;
+// Where a diagnostic belongs among those already said: the place that holds one
+// like it, or the empty one it would take.
+static uint32_t place_said(const KestDiags *diags, const KestSpoken *said,
+                           const KestDiag *one) {
+    uint32_t at = one->span.offset * 2654435761u ^ one->span.length;
+    for (;; at++) {
+        at &= said->room - 1;
+        if (said->at[at] == 0) {
+            return at;
         }
-        diags->items[j] = moving;
+        const KestDiag *other = &diags->items[said->at[at] - 1];
+        if (other->source == one->source &&
+            other->span.offset == one->span.offset &&
+            other->span.length == one->span.length &&
+            strcmp(other->code, one->code) == 0 &&
+            strcmp(other->message, one->message) == 0 &&
+            strcmp(other->suggestion == NULL ? "" : other->suggestion,
+                   one->suggestion == NULL ? "" : one->suggestion) == 0) {
+            return at;
+        }
+    }
+}
+
+void kest_diags_once(KestDiags *diags, KestSpoken *said, uint32_t from) {
+    if (diags->count == from) {
+        return;
+    }
+    if (said->room / 2 < diags->count) {
+        uint32_t room = said->room == 0 ? 64 : said->room;
+        while (room / 2 < diags->count) {
+            room *= 2;
+        }
+        uint32_t *at = KEST_ARENA_ARRAY(diags->arena, uint32_t, room);
+        if (at == NULL) {
+            kest_diags_starve(diags);
+            return;
+        }
+        memset(at, 0, sizeof(uint32_t) * room);
+        *said = (KestSpoken){at, room, 0};
+    }
+    uint32_t kept = said->upto;
+    for (uint32_t i = kept; i < diags->count; i++) {
+        uint32_t at = place_said(diags, said, &diags->items[i]);
+        if (said->at[at] == 0) {
+            said->at[at] = kept + 1;
+        } else if (i >= from) {
+            // The one said already is an error too, so there is still one.
+            if (diags->items[i].severity == KEST_SEVERITY_ERROR) {
+                diags->error_count--;
+            }
+            continue;
+        }
+        if (kept != i) {
+            diags->items[kept] = diags->items[i];
+        }
+        kept++;
+    }
+    diags->count = kept;
+    said->upto = kept;
+}
+
+static bool comes_before(const KestDiag *a, const KestDiag *b) {
+    return a->span.offset != b->span.offset ? a->span.offset < b->span.offset
+                                            : a->reported < b->reported;
+}
+
+// One run of diagnostics about one file, by position. What is at the same place
+// stays in the order it was reported, which keeps a cause ahead of its
+// consequence.
+static void sort_run(KestDiag *items, uint32_t count) {
+    // Heaped by position and then by the order they were reported in, so it
+    // takes no room and no longer for many than for few: a generic copied
+    // thousands of times can say something in each.
+    for (uint32_t i = 0; i < count; i++) {
+        items[i].reported = i;
+    }
+    for (uint32_t end = count, from = count / 2; end > 1;) {
+        uint32_t at = 0;
+        KestDiag moving;
+        if (from > 0) {
+            at = --from;
+            moving = items[at];
+        } else {
+            moving = items[--end];
+            items[end] = items[0];
+        }
+        for (uint32_t below = at * 2 + 1; below < end; below = at * 2 + 1) {
+            if (below + 1 < end &&
+                comes_before(&items[below], &items[below + 1])) {
+                below++;
+            }
+            if (!comes_before(&moving, &items[below])) {
+                break;
+            }
+            items[at] = items[below];
+            at = below;
+        }
+        items[at] = moving;
+    }
+}
+
+// Within a file, by position. Between files, the order they were read in, which
+// is the order the imports were followed.
+void kest_diags_sort(KestDiags *diags) {
+    uint32_t at = 0;
+    while (at < diags->count) {
+        const KestSource *source = diags->items[at].source;
+        uint32_t end = at + 1;
+        while (end < diags->count && source != NULL &&
+               diags->items[end].source == source) {
+            end++;
+        }
+        sort_run(diags->items + at, end - at);
+        at = end;
     }
 }
 

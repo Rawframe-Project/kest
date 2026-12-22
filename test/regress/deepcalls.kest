@@ -1,0 +1,130 @@
+// A call inside a call is asked once to choose the outer function and again once
+// it is chosen, and what stands inside it was asked both times: twice as long for
+// every call around it, so thirty of them never ended. One for each way a function
+// is chosen: by which of several it is, by what a generic is copied over, by the
+// value a method is called on, and for a struct that is copied.
+
+module test.regress.deepcalls
+
+struct Box<T> {
+    held: T
+}
+
+fn same(x: i32) -> i32 {
+    return x
+}
+
+fn same(x: f32) -> f32 {
+    return x
+}
+
+fn kept<T>(x: T) -> T {
+    return x
+}
+
+fn added(x: i32, y: i32) -> i32 {
+    return x + y
+}
+
+fn added(x: f32, y: f32) -> f32 {
+    return x + y
+}
+
+fn main() -> i32 {
+    let several = same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(1))))))))))))))))))))))))))))))
+    let copied = kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(kept(2))))))))))))))))))))))))))))))
+    let methods = several.kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept().kept()
+    let sides = added(
+        1,
+        added(
+            1,
+            added(
+                1,
+                added(
+                    1,
+                    added(
+                        1,
+                        added(
+                            1,
+                            added(
+                                1,
+                                added(
+                                    1,
+                                    added(
+                                        1,
+                                        added(
+                                            1,
+                                            added(
+                                                1,
+                                                added(
+                                                    1,
+                                                    added(
+                                                        1,
+                                                        added(
+                                                            1,
+                                                            added(
+                                                                1,
+                                                                added(
+                                                                    1,
+                                                                    added(
+                                                                        1,
+                                                                        added(
+                                                                            1,
+                                                                            added(
+                                                                                1,
+                                                                                added(
+                                                                                    1,
+                                                                                    added(
+                                                                                        1,
+                                                                                        added(
+                                                                                            1,
+                                                                                            added(
+                                                                                                1,
+                                                                                                added(
+                                                                                                    1,
+                                                                                                    added(
+                                                                                                        1,
+                                                                                                        added(
+                                                                                                            1,
+                                                                                                            added(
+                                                                                                                1,
+                                                                                                                added(
+                                                                                                                    1,
+                                                                                                                    added(
+                                                                                                                        1,
+                                                                                                                        1
+                                                                                                                    )
+                                                                                                                )
+                                                                                                            )
+                                                                                                        )
+                                                                                                    )
+                                                                                                )
+                                                                                            )
+                                                                                        )
+                                                                                    )
+                                                                                )
+                                                                            )
+                                                                        )
+                                                                    )
+                                                                )
+                                                            )
+                                                        )
+                                                    )
+                                                )
+                                            )
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        )
+    )
+    let boxed = Box(Box(Box(Box(Box(Box(Box(Box(3))))))))
+    if several != 1 || copied != 2 || methods != 1 || sides != 30 {
+        return 1
+    }
+    return boxed.held.held.held.held.held.held.held.held - 3
+}

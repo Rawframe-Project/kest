@@ -68,6 +68,11 @@ typedef enum {
 } KestExprKind;
 
 typedef struct KestExpr KestExpr;
+
+// Resolved by the checker. The compiler reads it to choose between an integer
+// and a floating point instruction, rather than working the type out again.
+typedef struct KestType KestType;
+
 typedef struct KestArm KestArm;
 typedef struct KestBranch KestBranch;
 typedef struct KestLambda KestLambda;
@@ -93,10 +98,6 @@ typedef struct {
     KestExpr *value;
 } KestTextPart;
 
-// Resolved by the checker. The compiler reads it to choose between an integer
-// and a floating point instruction, rather than working the type out again.
-typedef struct KestType KestType;
-
 struct KestExpr {
     KestExprKind kind;
     // Set by the checker where a plain value stands in a place that wants an
@@ -109,6 +110,11 @@ struct KestExpr {
     // Set by the checker on a call to a builtin whose `bool` says whether it
     // worked, which has no declaration to say so with `fails`: `fit`.
     bool fails;
+    // Set by the checker on a call written `x.f(a)` and read as `f(x, a)`: it
+    // moves `x` to the front of what is passed and names `f` by its own name,
+    // and this says so for everything after it, which would otherwise take a
+    // local called `f` for the function.
+    bool method;
     KestSpan span;
     KestType *type;
     union {
@@ -126,11 +132,11 @@ struct KestExpr {
             KestExpr *callee;
             KestExpr **args;
             uint32_t arg_count;
-            // Written `x.f(a)` and read as `f(x, a)`: the checker moves `x` to
-            // the front of what is passed and names `f` by its own name, and
-            // this says so for everything after it, which would otherwise
-            // take a local called `f` for the function.
-            bool method;
+            // Which of the program's `founds` holds what each argument was
+            // found to be before the function was chosen, one more than its
+            // place. Nought until it was asked. Four bytes that were spare
+            // here, where a pointer would widen every node there is.
+            uint32_t found;
         } call;
         struct {
             KestExpr *object;
