@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
-## [0.16.0](https://github.com/Rawframe-Project/kest/compare/v0.15.0...v0.16.0) (2026-12-22)
+## [0.16.0](https://github.com/Rawframe-Project/kest/compare/v0.15.0...v0.16.0) (2026-12-23)
 
 This release compiles generic types in any order and generic trees, gives 3D games turns, places far from the origin and draws that need no generator, refuses compiled C that does not belong to the program beside it, and stops the source of a program from taking all the memory of a machine or writing outside the compiler's own.
 
@@ -10,7 +10,7 @@ This release compiles generic types in any order and generic trees, gives 3D gam
 
 **If `K0505` stopped you,** a program with generic types is the likely reason: a type declared below the one that uses it, a tree such as `struct Node<T> { v: T, below: [Node<T>?] }`, or a generic enum in a field. They compile now, whatever the order.
 
-**Take it soon if you compile programs other people wrote,** in an editor, on a server or in a client: what the entries under Security mend is in every release before this one.
+**Take it soon if you compile programs other people wrote,** in an editor, on a server or in a client: what the entries under Security mend is in 0.15.0 and, by its source, in earlier releases.
 
 What to do when taking it:
 
@@ -27,7 +27,7 @@ The ABI version (5), the JSON schema (4) and the edition (2026) are what they we
 - **An array of a struct with no fields was written past its room** ([#482](https://github.com/Rawframe-Project/kest/pull/482)). `[Nothing(), Nothing()]` has places of one byte, and each was written as eight, over whatever stood beside the array. Whoever marks things with an empty struct meets it.
 - **A generic that holds what a function gives was written past its room** ([#482](https://github.com/Rawframe-Project/kest/pull/482)) over a function that gives nothing: `struct Pair<T> { a: T, b: T }` in the answer of `fn pairs<T>(run: fn() -> T)`, called with a `fn quiet()`.
 - **The source of a program could make the compiler write outside its memory** ([#482](https://github.com/Rawframe-Project/kest/pull/482)). The size of a type was added in 32 bits, so 65,538 fields of 65,535 bytes each passed for a legal value, and `kest emit` or a host's build wrote past the room it had made. Enums that each hold the one before them twice did the same, or did not end, and comparing two of a struct that contains itself ran out of stack. Whoever compiles a program somebody else wrote is reached: an editor, a server, a client that plays downloaded games or mods. Sizes are added in 64 bits now, and each is refused where it is declared.
-- **An array of an optional whose type is declared further down was written past its room** ([#482](https://github.com/Rawframe-Project/kest/pull/482)) before the program was refused with `K0505`: `struct Bag { maybes: [Piece?] }` above `struct Piece`. It compiles now.
+- **An array of an optional struct in a field made the compiler write outside its memory** ([#482](https://github.com/Rawframe-Project/kest/pull/482)), wherever the struct is declared: `struct Bag { maybes: [Piece?] }` with a `Piece` of three fields. It was then refused with `K0505`. It compiles now.
 - **On a 32-bit build a program could write outside what it was given** ([#484](https://github.com/Rawframe-Project/kest/pull/484)). The room for a very large array, store or text came out small there. Whoever runs Kest as WebAssembly is reached, inside the module's own memory; 64-bit builds are not. It is refused now, with `K0605` or `K0630`.
 - **A file of a few hundred bytes could take all the memory of a machine** ([#479](https://github.com/Rawframe-Project/kest/pull/479)). With a function type that takes a function type, `fn(fn(fn(...)))`, every level doubled the time and the memory of `kest check` and of the language server: 24 levels took 1.5 seconds, and 100 had taken 34 GB when it was ended. 127 levels take 94 KB now. A long run of `?` after a type overflowed the stack.
 
