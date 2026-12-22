@@ -4,27 +4,48 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.15.0](https://github.com/Rawframe-Project/kest/compare/v0.14.0...v0.15.0) (2026-12-22)
 
+This release makes `kest check` answer at once where some ordinary programs took seconds or minutes, and puts right three more things a program meets early: `kest fmt -w` on Windows, the first draws from a random seed, and an error that pointed far from the line to change. It adds the mathematics games were writing for themselves.
 
-### ⚠ BREAKING CHANGES
+**Programs that were slow to check, in every release before this one** ([#470](https://github.com/Rawframe-Project/kest/pull/470)):
 
-* **std:** a program that seeds `std.random` draws other numbers from the same seed, and the determinism profile is `kest-det 8`. A replay or a save that depends on those draws may not come out the same. A program that does not use `std.random` answers what it did.
+- **Calls inside calls, and methods in a chain,** where the name has several functions or is a generic. Each one more doubled the time or worse: 14 methods of one generic took 1.2 seconds, 16 took 9, and 18 more than a minute. All of them take under a tenth of a second now.
+- **A mistyped name inside such calls.** Inside 14 of them it was reported with 24,575 errors, and now with 15.
+- **A generic that asks for thousands of copies of itself,** which is refused. Its body's own warnings were said again for every copy, 163,851 of them in 66 seconds for one program. Each is said once now, and the refusal comes in under half a second. What is about one copy is still said, with which copy.
+- **Names nothing declares in a generic that is copied thousands of times.** One such program took 23 seconds and takes about one.
+- **A host that gives compiling a ceiling on its work** now has it kept in all of these. The checker went on past it before.
+
+What to do when taking it:
+
+- **Look at replays and saves.** The determinism profile is `kest-det 8`. A `deterministic` program answers differently only if it seeds `std.random`: the same seed gives other draws. Two peers in lockstep both need this release. `kest doctor` now says when a `kest.project` names another profile; change its `profile` line once the replays and saves were looked at. A project coming from 0.13 should also read what 0.14.0 says about `kest-det 7`.
+
+- **Run `kest check` over code that is not built yet.** It refuses a few calls of a generic that it passed before, listed under Fixed. No program that ran is among them: none of them could be compiled.
 
 ### Added
 
-* **std:** add exp, the logarithms, hypot, wrap and smoothstep ([#464](https://github.com/Rawframe-Project/kest/issues/464)) ([4aca5c2](https://github.com/Rawframe-Project/kest/commit/4aca5c264de8c2c98f182c3b1541b1c3e1d5df9a))
-
+- **`exp`, `log`, `log2`, `log10`, `hypot`, `wrap` and `smoothstep` in `std.math`, with `PI` and `TAU`** ([#464](https://github.com/Rawframe-Project/kest/pull/464)). Each function comes in `f32` and `f64`, and answers the same bits on every platform.
+  - `1.0 - math.exp(-rate * dt)` is how much of the way to go in a step of `dt` seconds to arrive as fast at any frame rate. The new example `examples/easing.kest` shows it.
+  - `wrap(value, around)` keeps a heading within a turn, below nought too, and is exact however large the value is. `smoothstep` between two equal ends is a step.
+  - `exp`, the logarithms and `hypot` were within an ulp of the true value wherever they were asked, and `hypot` does not overflow where the length itself fits.
+- **`kest doctor` says when a project names another deterministic profile** ([#463](https://github.com/Rawframe-Project/kest/pull/463)). It is no fault, so the exit status does not change. Under `--json` the project gains `profileSame`: `true`, `false`, or `null` where it names none.
+- **A warning, `K0514`, for `f64(1.0 / 3.0)`** ([#466](https://github.com/Rawframe-Project/kest/pull/466)), which divides in `f32` and then widens what is left. `f64(1.0) / 3.0` divides in `f64`. The answer itself is what it was.
 
 ### Fixed
 
-* **checker:** ask what stands inside a call once ([#470](https://github.com/Rawframe-Project/kest/issues/470)) ([995283e](https://github.com/Rawframe-Project/kest/commit/995283e82079ec321e9f8e80b606322821eb9123))
-* **checker:** say where a number got the type its place refuses ([#466](https://github.com/Rawframe-Project/kest/issues/466)) ([a72ecfb](https://github.com/Rawframe-Project/kest/commit/a72ecfbc16c3ddd276ce0a73da7b3656799730ef))
-* **cli:** write over a file on Windows and name another profile ([#463](https://github.com/Rawframe-Project/kest/issues/463)) ([2fac231](https://github.com/Rawframe-Project/kest/commit/2fac23174468ad29e37a9ce664b7fd77a6c1ec68))
-* **std:** spread a random seed over the whole state ([#467](https://github.com/Rawframe-Project/kest/issues/467)) ([7833d5e](https://github.com/Rawframe-Project/kest/commit/7833d5e624fe242e9668e8cc5f141ed91024f0ec))
-
+- **`kest fmt -w` never wrote a file on Windows** ([#463](https://github.com/Rawframe-Project/kest/pull/463)). Every file answered `K0706`, "could not be written".
+- **The first draws from a small seed were not random** ([#467](https://github.com/Rawframe-Project/kest/pull/467)). Every seed from 1 to 1,000 drew under a hundredth first, and the second draw was the seed times a sixteenth, so a game that seeds by a level and draws once got the same thing every time. `random.from` now spreads the seed first.
+- **A number that became an `f32` far from where an `f64` was wanted** ([#466](https://github.com/Rawframe-Project/kest/pull/466)). After `let quarter = 1.57`, the error stood only at the call that refused `quarter`. It now also shows the `let` and how to write it: `let quarter: f64 = ...`. The same for whole numbers.
+- **`step(at, 1.0 / 30.0)` found no function where `at` is an `f64`** ([#466](https://github.com/Rawframe-Project/kest/pull/466)) and there is a `step` for each width. Where nothing else fits, a number made of nothing but literals now takes its type from the call, as a bare `30.0` did. A call that found its function finds the same one.
+- **A word of the language used as a name** ([#466](https://github.com/Rawframe-Project/kest/pull/466)), such as a field called `none`, is now said to be one.
+- **`kest check` accepted some programs that nothing could compile** ([#470](https://github.com/Rawframe-Project/kest/pull/470)), and `kest run` and `kest emit` then said `K0505`, a fault in the compiler. All of them call a generic, and each is refused by `kest check` now, with the error that is meant. With `fn both<T>(a: T, b: T) -> T`:
+  - `both(missing, true)`: `missing` is an unknown name (`K0306`).
+  - `both(none, none)`, `both([], [])`, `both(none, 1)`: `none` and `[]` have no type there (`K0322`, `K0320`). Give each value a name and its type first, `let nothing: i32? = none` and `let one: i32? = 1`, and call it with those.
+  - `both(less, less)`, where `less` is a generic too: it is called and not named (`K0362`).
+  - `let p: Pair<text, text> = made(1)`, where `made` gives a `Pair<text, i32>`: the error shows both types (`K0310`).
+- **A call that is refused also says what is wrong inside its arguments** ([#470](https://github.com/Rawframe-Project/kest/pull/470)), so one run of `kest check` shows both.
 
 ### Changed
 
-* **vm:** read a cell and write an element in fewer steps ([#459](https://github.com/Rawframe-Project/kest/issues/459)) ([226ae8e](https://github.com/Rawframe-Project/kest/commit/226ae8e468eb71fdb5edc0058f0284a4ae998946))
+- **The machine reads a cell of a grid and writes an element in fewer steps** ([#459](https://github.com/Rawframe-Project/kest/pull/459)). In instructions the machine takes, built with Clang 20, against the commit before the last change in 0.14.0, which touched only sines of far angles: `matrixmult` 34% fewer, `life` 33%, `fannkuch` 21%, `control` 10%. A program that does neither runs as it did; `graph`, the most against, takes 0.16% more. Compiled C does not change.
 
 ## [0.14.0](https://github.com/Rawframe-Project/kest/compare/v0.13.1...v0.14.0) (2026-12-22)
 
