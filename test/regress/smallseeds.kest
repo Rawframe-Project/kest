@@ -60,5 +60,10 @@ fn main() -> i32 {
     if random.number(random.from(1)) != 10451216379200822465 {
         return 4
     }
+    // The one seed that mixes to nought, which a source could not leave.
+    let source = random.from(7046029254386353131)
+    if random.number(source) == 0 || random.number(random.next(source)) == 0 {
+        return 5
+    }
     return 0
 }

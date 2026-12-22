@@ -324,7 +324,7 @@ jobs:
         run: |
           KEST_LIB=lib/ xvfb-run -a -s "-screen 0 800x700x24" \
               out/dev/examples/tetris/host --frames 1500 --shot tetromino.png | tee said
-          grep -q "1500 frame(s), score 3$" said
+          grep -q "1500 frame(s), score 2$" said
           test -s tetromino.png
       - name: The colony, its rules run both ways
         run: |
