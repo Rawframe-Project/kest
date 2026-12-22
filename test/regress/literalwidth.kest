@@ -37,6 +37,16 @@ fn added(a: i32, b: i32) -> i32 {
     return a - b
 }
 
+// Which of these a call finds is told by the first argument alone, so taking
+// that one for either width would leave two that fit.
+fn mix(a: f32, b: u8) -> i32 {
+    return 1
+}
+
+fn mix(a: f64, b: u16) -> i32 {
+    return 2
+}
+
 fn main() -> i32 {
     let zero: f64 = 0.0
     let third: f64 = 1.0 / 3.0
@@ -56,6 +66,16 @@ fn main() -> i32 {
     // Past an `i32`, and worked out as the `u64` the other side is.
     if added(u64(1), 65536 * 65536) != 4294967297 || added(5, 1 + 1) != 3 {
         return 5
+    }
+    let far: f64 = 2.0
+    if mix(1.0 / 2.0, 3) != 1 ||
+            mix(far, 3) != 2 ||
+            mix(1.0 / 2.0, u16(3)) != 2 {
+        return 6
+    }
+    // A remainder of these is exact in either width.
+    if f64(1.0 % 3.0) != 1.0 || f64(-7.5 % 2.0) != -1.5 {
+        return 7
     }
     return 0
 }

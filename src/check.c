@@ -764,11 +764,12 @@ static double worked_out(const Checker *checker, const KestExpr *expr,
         double left = worked_out(checker, expr->binary.left, narrow);
         double right = worked_out(checker, expr->binary.right, narrow);
         KestTokenKind op = expr->binary.op;
-        value = op == KEST_TOK_PLUS    ? left + right
-                : op == KEST_TOK_MINUS ? left - right
-                : op == KEST_TOK_STAR  ? left * right
-                : right == 0.0         ? 0.0
-                                       : left / right;
+        value = op == KEST_TOK_PLUS      ? left + right
+                : op == KEST_TOK_MINUS   ? left - right
+                : op == KEST_TOK_STAR    ? left * right
+                : op == KEST_TOK_PERCENT ? kest_left_over(left, right)
+                : right == 0.0           ? 0.0
+                                         : left / right;
     }
     return narrow ? (double)(float)value : value;
 }
@@ -778,8 +779,13 @@ static double worked_out(const Checker *checker, const KestExpr *expr,
 // out. Not where the two come to the same number.
 static void say_worked_out_narrow(Checker *checker, const KestExpr *expr) {
     const KestExpr *literal = literals_only(expr);
-    if (literal == NULL || literal->kind != KEST_EXPR_FLOAT ||
-        worked_out(checker, expr, true) == worked_out(checker, expr, false)) {
+    if (literal == NULL || literal->kind != KEST_EXPR_FLOAT) {
+        return;
+    }
+    // What is not a number in either is the same answer twice.
+    double narrow = worked_out(checker, expr, true);
+    double wide = worked_out(checker, expr, false);
+    if (narrow == wide || (narrow != narrow && wide != wide)) {
         return;
     }
     kest_diags_add(checker->program->diags, KEST_SEVERITY_WARNING, "K0514",
@@ -2591,6 +2597,36 @@ static KestType **found_out(Checker *checker, KestExpr *expr, KestType **held,
     return given;
 }
 
+// Whether a function takes what a call passes. A literal takes the type of
+// where it is going, any of its kind or, `exactly`, the one it has alone; a
+// number made of nothing but literals does where it is `worked` out so.
+static bool takes_these(Checker *checker, KestExpr *expr, const KestType *type,
+                        KestType *const *given, bool exactly, bool worked) {
+    KestDiags *diags = checker->program->diags;
+    for (uint32_t i = 0; i < expr->call.arg_count; i++) {
+        KestExpr *passed = expr->call.args[i];
+        KestType *wanted = type->params[i];
+        bool fits = false;
+        if (worked ? literals_only(passed) != NULL : is_literal(passed)) {
+            fits = literal_suits(checker, passed, wanted, exactly);
+        } else if (given[i] != NULL && given[i]->tag == KEST_T_FN &&
+                   wanted != NULL && wanted->tag == KEST_T_FN) {
+            // A name that is several functions is like a literal: it takes the
+            // shape of the place it is going, so it is asked again with that
+            // shape in hand.
+            kest_diags_mute(diags, true);
+            fits = kest_type_equal(check_expr(checker, passed, wanted), wanted);
+            kest_diags_mute(diags, false);
+        } else {
+            fits = kest_type_equal(given[i], wanted);
+        }
+        if (!fits) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static KestType *check_overloaded(Checker *checker, KestExpr *expr,
                                   KestSymbol **candidates, uint32_t count) {
     // What each argument is, found out rather than reported, because the
@@ -2609,52 +2645,40 @@ static KestType *check_overloaded(Checker *checker, KestExpr *expr,
     // the family too, so a family pass that found nothing is an exact pass
     // that would find nothing, and it is asked only where the first left more
     // than one standing.
+    //
+    // And both again where nothing fitted, with a number made of nothing but
+    // literals taken for the literal it stands for: `1.0 / 60.0` fits an `f64`.
+    // Only there, so a call that finds its function without it finds the same
+    // one.
     KestSymbol *chosen = NULL;
     uint32_t matches = 0;
     uint32_t by_family = 0;
     bool fitted[16] = {false};
-    for (uint32_t pass = 0; pass < 2; pass++) {
-        chosen = NULL;
-        matches = 0;
-        for (uint32_t c = 0; c < count; c++) {
-            const KestType *type = candidates[c]->type;
-            if (type->param_count != expr->call.arg_count) {
-                continue;
-            }
-            bool fits = true;
-            for (uint32_t i = 0; i < argument_count && fits; i++) {
-                if (literals_only(expr->call.args[i]) != NULL) {
-                    fits = literal_suits(checker, expr->call.args[i],
-                                         type->params[i], pass == 1);
-                } else if (given[i] != NULL && given[i]->tag == KEST_T_FN &&
-                           type->params[i] != NULL &&
-                           type->params[i]->tag == KEST_T_FN) {
-                    // A name that is several functions is like a literal: it
-                    // takes the shape of the place it is going, so it is
-                    // asked again with that shape in hand.
-                    kest_diags_mute(diags, true);
-                    fits =
-                        kest_type_equal(check_expr(checker, expr->call.args[i],
-                                                   type->params[i]),
-                                        type->params[i]);
-                    kest_diags_mute(diags, false);
-                } else {
-                    fits = kest_type_equal(given[i], type->params[i]);
+    for (uint32_t again = 0; again < 2 && by_family == 0; again++) {
+        bool worked = again == 1;
+        for (uint32_t pass = 0; pass < 2; pass++) {
+            chosen = NULL;
+            matches = 0;
+            for (uint32_t c = 0; c < count; c++) {
+                const KestType *type = candidates[c]->type;
+                if (type->param_count != expr->call.arg_count) {
+                    continue;
+                }
+                if (takes_these(checker, expr, type, given, pass == 1,
+                                worked)) {
+                    chosen = candidates[c];
+                    chosen->named = true;
+                    matches++;
+                    if (pass == 0 && c < 16) {
+                        fitted[c] = true;
+                    }
                 }
             }
-            if (fits) {
-                chosen = candidates[c];
-                chosen->named = true;
-                matches++;
-                if (pass == 0 && c < 16) {
-                    fitted[c] = true;
+            if (pass == 0) {
+                by_family = matches;
+                if (matches < 2) {
+                    break;
                 }
-            }
-        }
-        if (pass == 0) {
-            by_family = matches;
-            if (matches < 2) {
-                break;
             }
         }
     }
