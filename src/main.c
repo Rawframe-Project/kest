@@ -31,18 +31,25 @@
 #include <unistd.h>
 #define KEST_MAKE_DIRECTORY(path) mkdir((path), 0755)
 #define KEST_WORKING_DIRECTORY(into, room) getcwd((into), (room))
+#define KEST_MOVE_OVER(from, to) (rename((from), (to)) == 0)
 #endif
 
 #if defined(_WIN32)
-// Two doors out of the platform, declared here rather than by including
+// Three doors out of the platform, declared here rather than by including
 // `<windows.h>`. That header defines `near` and `far` as nothing -- names from
 // a memory model this machine has not had for thirty years and names this file
-// uses -- and brings in some tens of thousands of lines for two functions. The
-// types are what the platform documents: `BOOL` is `int`, `WINAPI` is
+// uses -- and brings in some tens of thousands of lines for three functions.
+// The types are what the platform documents: `BOOL` is `int`, `WINAPI` is
 // `__stdcall`, and a `LARGE_INTEGER` is a union whose whole is a signed
 // sixty-four-bit count, which is what is read out of it.
 __declspec(dllimport) int __stdcall QueryPerformanceCounter(long long *count);
 __declspec(dllimport) int __stdcall QueryPerformanceFrequency(long long *rate);
+__declspec(dllimport) int __stdcall
+MoveFileExA(const char *from, const char *to, unsigned long how);
+
+// `rename` here refuses where a file of that name is already, which is every
+// time a file is written over. The 1 is `MOVEFILE_REPLACE_EXISTING`.
+#define KEST_MOVE_OVER(from, to) (MoveFileExA((from), (to), 1) != 0)
 
 // And the two streams put in the mode where a byte written is the byte that
 // comes out. Windows writes two bytes for a line end in the mode it starts in,
@@ -1357,7 +1364,7 @@ static bool replace_file(const char *path, const char *text, size_t length) {
         return false;
     }
     bool written = fwrite(text, 1, length, file) == length;
-    if (fclose(file) != 0 || !written || rename(temporary, path) != 0) {
+    if (fclose(file) != 0 || !written || !KEST_MOVE_OVER(temporary, path)) {
         remove(temporary);
         free(temporary);
         return false;
@@ -2722,6 +2729,13 @@ static int look_over(const char *executable, const char *where, bool json) {
         if (!entry_there) {
             wrong = true;
         }
+        // Another profile is no fault in the project: it builds and runs, and
+        // only what was written down under the other one is in question. So it
+        // is said, and what this answers does not change.
+        bool profile_named = project->profile[0] != '\0';
+        char own[sizeof(KEST_PROFILE_NAME) + 16];
+        snprintf(own, sizeof(own), "%s %u", named, profile);
+        bool profile_same = strcmp(project->profile, own) == 0;
         if (json) {
             printf(",\"project\":{\"name\":");
             kest_json_text(project->name, stdout);
@@ -2732,7 +2746,9 @@ static int look_over(const char *executable, const char *where, bool json) {
             kest_json_text(project->needs_kest, stdout);
             printf(",\"profile\":");
             kest_json_text(project->profile, stdout);
-            printf(",\"edition\":");
+            const char *same = profile_same ? "true" : "false";
+            printf(",\"profileSame\":%s,\"edition\":",
+                   profile_named ? same : "null");
             kest_json_text(project->edition, stdout);
             printf(",\"sources\":[");
             for (uint32_t i = 0; i < project->source_count; i++) {
@@ -2746,6 +2762,14 @@ static int look_over(const char *executable, const char *where, bool json) {
                    entry_there ? "" : "  NOT there");
             printf("written    against kest %s, profile %s, edition %s\n",
                    project->needs_kest, project->profile, project->edition);
+            if (profile_named && !profile_same) {
+                printf("profile    this is %s, so a replay or a save written "
+                       "under %s\n"
+                       "           may not come out the same. Change the "
+                       "project's line once\n"
+                       "           they were looked at\n",
+                       own, project->profile);
+            }
             for (uint32_t i = 0; i < project->source_count; i++) {
                 printf("source     %s\n", project->sources[i]);
             }

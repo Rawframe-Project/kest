@@ -32,7 +32,7 @@ Before 1.0.0, nothing a host or a tool reads is frozen. The C API, the JSON and 
 
 - A host compares `KEST_ABI_VERSION` with `kest_abi_version()` before calling anything and stops when they differ. The ABI number goes up whenever anything a host can see changes: a function's arguments or answer, a struct's fields or their order, an enum's cases or their numbers, or what any of them mean. It does not go up for something added at the end, which an older host never sees.
 - A tool reads `schema` first. It goes up when a field changes meaning, is removed, or is added to a list that was said to be complete, and not when a field is added beside the others.
-- A host keeping a replay or a save writes the profile down beside it. Its number goes up when anything a deterministic program observes changes: its arithmetic, or an answer an earlier compiler got wrong.
+- A host keeping a replay or a save writes the profile down beside it. Its number goes up when anything a deterministic program observes changes: its arithmetic, or an answer an earlier compiler got wrong. `kest doctor` compares the `profile` line of a `kest.project` with its own and says when they differ, and `profileSame` is the same under `--json`: `null` where the project names none. Nothing changes the line but the project's author, once its replays and saves were looked at.
 
 From 1.0 on, these become the promises: the ABI frozen for all of 1.x except additions at the end, schema 4 objects readable by schema 4 tools for all of 1.x, and a program that checks under one 1.x checking under every later one.
 
