@@ -649,9 +649,12 @@ KestType *kest_substitute(KestProgram *program, KestType *type,
                           KestSpan span);
 
 // Works out what each type name has to stand for by putting a declared type
-// beside the one that was passed. False when two uses disagree.
-bool kest_unify(const KestType *declared, const KestType *given,
-                const char **names, KestType **bindings, uint32_t count);
+// beside the one that was passed. False when two uses disagree. A function
+// named where a value goes stands for its type and not for itself: a name
+// bound to it would be that one function everywhere the copy says the name.
+bool kest_unify(KestProgram *program, const KestType *declared,
+                const KestType *given, const char **names, KestType **bindings,
+                uint32_t count);
 
 // Binds the type names a generic declaration or instance brought into scope.
 // Anything resolved while they are bound sees them and nothing else does.

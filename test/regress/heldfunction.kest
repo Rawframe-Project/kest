@@ -1,0 +1,106 @@
+// A generic struct built over a named function called that function whatever
+// its field held: the copy was made for the function rather than for its type,
+// and a second one of the same type found the first one's copy. With one field
+// it answered wrongly and said nothing. And a function taken out of an
+// optional that is nought on every way was refused as called as a type it is
+// not.
+
+module test.regress.heldfunction
+
+struct Only<T> {
+    held: T
+}
+
+struct Beside<T> {
+    held: T
+    n: i32
+}
+
+struct Slot<T> {
+    v: T?
+}
+
+fn bumped(n: i32) -> i32 {
+    return n + 1
+}
+
+fn doubled(n: i32) -> i32 {
+    return n * 2
+}
+
+fn quiet(n: i32) -> i32 no.alloc deterministic {
+    return n * 3
+}
+
+fn louder(n: i32) -> i32 no.alloc deterministic {
+    return n * 5
+}
+
+fn put<T>(b: Only<T>, x: T) -> T {
+    let mine = b
+    mine.held = x
+    let y = mine.held
+    y = x
+    return y
+}
+
+fn handed(b: Beside<fn(i32) -> i32>) -> i32 {
+    return b.held(b.n)
+}
+
+fn steady(n: i32) -> i32 no.alloc deterministic {
+    let a = Only(quiet)
+    let b = Only(louder)
+    return a.held(n) * 100 + b.held(n)
+}
+
+fn empty(n: i32) -> i32 no.alloc deterministic {
+    let s: Slot<fn(i32) -> i32 no.alloc deterministic> = Slot(none)
+    if let f = s.v {
+        return f(n)
+    }
+    return n
+}
+
+fn main() -> i32 {
+    let one = Only(bumped)
+    let two = Only(doubled)
+    if one.held(4) != 5 || two.held(4) != 8 {
+        return 1
+    }
+    let a = Beside(bumped, 1)
+    let b = Beside(doubled, 1)
+    if a.held(4) != 5 || b.held(4) != 8 {
+        return 2
+    }
+    let g = b.held
+    if g(4) != 8 {
+        return 3
+    }
+    a.held = doubled
+    if a.held(4) != 8 {
+        return 4
+    }
+    let under = Only(Only(bumped))
+    under = Only(Only(doubled))
+    if under.held.held(4) != 8 {
+        return 5
+    }
+    if put(Only(bumped), doubled)(4) != 8 {
+        return 6
+    }
+    if handed(Beside(bumped, 4)) != 5 || handed(Beside(doubled, 4)) != 8 {
+        return 7
+    }
+    if steady(2) != 610 {
+        return 8
+    }
+    let s: Slot<fn(i32) -> i32> = Slot(none)
+    if let f = s.v {
+        return f(9)
+    }
+    if empty(7) != 7 {
+        return 10
+    }
+    return 0
+}

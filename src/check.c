@@ -2736,12 +2736,12 @@ static KestType *copy_for_shape(Checker *checker, const KestType *callee,
 
     bool agreed = true;
     for (uint32_t i = 0; i < callee->param_count; i++) {
-        agreed = kest_unify(callee->params[i], expected->params[i], names,
-                            bindings, generics) &&
+        agreed = kest_unify(checker->program, callee->params[i],
+                            expected->params[i], names, bindings, generics) &&
                  agreed;
     }
-    agreed = kest_unify(callee->result, expected->result, names, bindings,
-                        generics) &&
+    agreed = kest_unify(checker->program, callee->result, expected->result,
+                        names, bindings, generics) &&
              agreed;
     for (uint32_t g = 0; g < generics && agreed; g++) {
         agreed = bindings[g] != NULL;
@@ -2844,7 +2844,7 @@ static void told_two_ways(Checker *checker, KestExpr *expr, const char *what,
                           uint32_t generics, uint32_t at) {
     KestType *alone[16] = {0};
     uint32_t room = generics < 16 ? generics : 16;
-    kest_unify(wanted, given, names, alone, room);
+    kest_unify(checker->program, wanted, given, names, alone, room);
     for (uint32_t g = 0; g < room; g++) {
         if (was[g] == NULL || alone[g] == NULL || from[g] == 0 ||
             kest_type_equal(was[g], alone[g])) {
@@ -2920,8 +2920,8 @@ static KestType *copy_wanted(Checker *checker, KestExpr *expr, KestType *shape,
         for (uint32_t g = 0; g < generics && g < 16; g++) {
             was[g] = bindings[g];
         }
-        if (!kest_unify(shape->members[i].type, given[i], names, bindings,
-                        generics)) {
+        if (!kest_unify(checker->program, shape->members[i].type, given[i],
+                        names, bindings, generics)) {
             agreed = false;
             if (said == 0) {
                 told_two_ways(checker, expr, "field", shape->members[i].type,
@@ -2990,7 +2990,8 @@ static KestType *copy_of_case(Checker *checker, KestExpr *expr, KestType *shape,
         bindings[g] = NULL;
     }
     for (uint32_t i = 0; i < count && i < one->payload_count; i++) {
-        kest_unify(one->payload[i], given[i], names, bindings, generics);
+        kest_unify(checker->program, one->payload[i], given[i], names, bindings,
+                   generics);
     }
     // And what the case carries nothing of, from where the value is going.
     if (expected != NULL && expected->tag == KEST_T_ENUM &&
@@ -3071,8 +3072,8 @@ static KestType *check_generic(Checker *checker, KestExpr *expr,
         for (uint32_t g = 0; g < generics && g < 16; g++) {
             was[g] = bindings[g];
         }
-        if (!kest_unify(callee->params[i], given[i], names, bindings,
-                        generics)) {
+        if (!kest_unify(checker->program, callee->params[i], given[i], names,
+                        bindings, generics)) {
             agreed = false;
             if (said == 0) {
                 told_two_ways(checker, expr, "argument", callee->params[i],
@@ -3096,8 +3097,8 @@ static KestType *check_generic(Checker *checker, KestExpr *expr,
         for (uint32_t g = 0; g < generics && g < 16; g++) {
             was[g] = bindings[g];
         }
-        if (!kest_unify(callee->params[i], given[i], names, bindings,
-                        generics)) {
+        if (!kest_unify(checker->program, callee->params[i], given[i], names,
+                        bindings, generics)) {
             agreed = false;
             if (said == 0) {
                 told_two_ways(checker, expr, "argument", callee->params[i],
@@ -3114,9 +3115,9 @@ static KestType *check_generic(Checker *checker, KestExpr *expr,
         wanting = wanting || bindings[g] == NULL;
     }
     if (wanting && expected != NULL) {
-        agreed =
-            kest_unify(callee->result, expected, names, bindings, generics) &&
-            agreed;
+        agreed = kest_unify(checker->program, callee->result, expected, names,
+                            bindings, generics) &&
+                 agreed;
     }
     for (uint32_t g = 0; g < generics; g++) {
         if (bindings[g] == NULL) {
@@ -5441,7 +5442,19 @@ static KestType *check_expr(Checker *checker, KestExpr *expr,
     if (expected != NULL && expected->tag == KEST_T_OPTIONAL && type != NULL &&
         type->tag != KEST_T_ERROR && kest_type_equal(type, expected->element)) {
         expr->wrapped = true;
-        type = (KestType *)expected;
+        // A function named here is an optional of that function's own type:
+        // its symbol is how the compiler finds which function it is, and the
+        // type wanted has none. The two are laid out alike and the function's
+        // fits wherever the one wanted does.
+        if (type->tag == KEST_T_FN && type->symbol != NULL) {
+            KestType *own = kest_optional_of(checker->program, type);
+            if (own == NULL) {
+                checker->out_of_memory = true;
+            }
+            type = own != NULL ? own : (KestType *)expected;
+        } else {
+            type = (KestType *)expected;
+        }
     }
 
     expr->type = type;
@@ -5979,10 +5992,13 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
         if (vector_step) {
             as_component(checker, stmt->assign.value, &value);
         }
+        // What is written has to fit where it goes, and not the other way
+        // round: a function goes into a place only if it promises at least
+        // what the place does, since a call through the place counts on it.
         if (vector_step &&
             vector_answer(stmt->assign.op, target, value) == target) {
             // One of the four, with what it may take.
-        } else if (!kest_type_equal(target, value)) {
+        } else if (!kest_type_equal(value, target)) {
             expected_but(checker, stmt->assign.value->span, target, value,
                          "this assignment");
         }

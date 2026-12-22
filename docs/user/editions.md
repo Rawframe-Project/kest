@@ -3,7 +3,7 @@
 `kest --version` prints five numbers, and each moves for a different reason:
 
 ```
-kest 0.0.1, abi 5, json 4, profile kest-det 6, edition 2026
+kest 0.0.1, abi 5, json 4, profile kest-det 7, edition 2026
 ```
 
 | Number | What it versions | Read by |
@@ -11,7 +11,7 @@ kest 0.0.1, abi 5, json 4, profile kest-det 6, edition 2026
 | `kest 0.0.1` | the release, by Semantic Versioning | people |
 | `abi 5` | the shape of the C API in `include/kest.h` (`KEST_ABI_VERSION`, `kest_abi_version()`) | hosts |
 | `json 4` | the shape of the JSON every command writes under `--json` (`schema` in each object, `KEST_JSON_SCHEMA`); `lsp` and `dap` speak their own protocols instead | tools |
-| `profile kest-det 6` | what `deterministic` promises (`kest_profile()`), see [Determinism](determinism.md) | hosts keeping replays and saves |
+| `profile kest-det 7` | what `deterministic` promises (`kest_profile()`), see [Determinism](determinism.md) | hosts keeping replays and saves |
 | `edition 2026` | the language a program is read in (`KEST_EDITION`) | programs |
 
 ## What a program is promised
@@ -32,7 +32,7 @@ Before 1.0.0, nothing a host or a tool reads is frozen. The C API, the JSON and 
 
 - A host compares `KEST_ABI_VERSION` with `kest_abi_version()` before calling anything and stops when they differ. The ABI number goes up whenever anything a host can see changes: a function's arguments or answer, a struct's fields or their order, an enum's cases or their numbers, or what any of them mean. It does not go up for something added at the end, which an older host never sees.
 - A tool reads `schema` first. It goes up when a field changes meaning, is removed, or is added to a list that was said to be complete, and not when a field is added beside the others.
-- A host keeping a replay or a save writes the profile down beside it. Its number goes up only when what a program can observe about arithmetic changes.
+- A host keeping a replay or a save writes the profile down beside it. Its number goes up when anything a deterministic program observes changes: its arithmetic, or an answer an earlier compiler got wrong.
 
 From 1.0 on, these become the promises: the ABI frozen for all of 1.x except additions at the end, schema 4 objects readable by schema 4 tools for all of 1.x, and a program that checks under one 1.x checking under every later one.
 

@@ -1,0 +1,97 @@
+// Guards against a function value in an optional failing to compile, and the
+// verifier refusing to call one taken out of it. A function named where an
+// optional was wanted lost which function it was; a declared function's type
+// was no slots wide, so a generic copy over it and an optional of it laid out
+// nothing; and nought, which an optional holding no function holds, is the
+// first function there is, so the verifier read every function slot of an
+// optional as anything at all, and a way where one was set met a way where it
+// was not as nothing a call could be made through. A call through a value now
+// enters only a function of the type it names, nought among them, so the slot
+// stays a function.
+
+module test.regress.optionalfunction
+
+struct Slot<T> {
+    v: T?
+}
+
+fn bumped(n: i32) -> i32 no.alloc deterministic {
+    return n + 1
+}
+
+fn doubled(n: i32) -> i32 no.alloc deterministic {
+    return n * 2
+}
+
+fn missing<T>(like: T) -> T? {
+    if false {
+        return like
+    }
+    return none
+}
+
+fn kept<T>(x: T) -> T? {
+    return x
+}
+
+fn passed<T>(x: T) -> T {
+    return x
+}
+
+// Through a field, from a body that promises what the type does.
+fn applied(s: Slot<fn(i32) -> i32 no.alloc deterministic>, n: i32) -> i32 no.alloc deterministic {
+    if let f = s.v {
+        return f(n)
+    }
+    return -1
+}
+
+fn main() -> i32 {
+    // Set on one way and not on the other, then taken out.
+    let cb = missing(bumped)
+    if passed(bumped)(1) == 2 {
+        cb = bumped
+    }
+    if let f = cb {
+        if f(1) != 2 {
+            return 1
+        }
+    } else {
+        return 2
+    }
+    // Never set.
+    let none_set = missing(bumped)
+    if let f = none_set {
+        return 3 + f(0)
+    }
+    // Held from the start.
+    let held = kept(doubled)
+    if let f = held {
+        if f(4) != 8 {
+            return 4
+        }
+    } else {
+        return 5
+    }
+    // In a field, with nothing, then something, then the other one.
+    let s: Slot<fn(i32) -> i32 no.alloc deterministic> = Slot(none)
+    if applied(s, 3) != -1 {
+        return 6
+    }
+    s.v = bumped
+    if applied(s, 3) != 4 {
+        return 7
+    }
+    if applied(Slot(doubled), 3) != 6 {
+        return 8
+    }
+    // Met where two ways each set it, one to nothing.
+    let t: Slot<fn(i32) -> i32 no.alloc deterministic> = Slot(none)
+    if applied(s, 0) == 1 {
+        t.v = doubled
+    }
+    if applied(t, 5) != 10 {
+        return 9
+    }
+    return 0
+}

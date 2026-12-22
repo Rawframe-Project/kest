@@ -766,9 +766,10 @@ static Kind case_holds(Verifying *v, const KestType *type, uint32_t c,
                        uint32_t k);
 
 // Whether nought in slot `k` of an enum is what that slot is read as through
-// any case: a number, text, a length, an array, a store or a tag of an enum
-// inside it are each nought; a function value is the first function and an
-// address is none.
+// any case: a number, text, a length, an array, a store, a function value or
+// a tag of an enum inside it are each nought; an address is none. Nought as a
+// function is the first function, which a call enters only if it is of the
+// type the call names.
 static bool zero_carried(Verifying *v, uint32_t laid, uint32_t k,
                          uint32_t deep) {
     const KestType *type =
@@ -779,7 +780,7 @@ static bool zero_carried(Verifying *v, uint32_t laid, uint32_t k,
     for (uint32_t c = 0; c < type->case_count; c++) {
         Kind one = case_holds(v, type, c, k);
         Holds is = HOLDS_OF(one);
-        if (is == HOLDS_FUNCTION || is == HOLDS_ADDRESS ||
+        if (is == HOLDS_ADDRESS ||
             (is == HOLDS_PAYLOAD &&
              !zero_carried(v, ENUM_OF(one), BELOW_DEPTH(one), deep - 1))) {
             return false;
@@ -789,16 +790,19 @@ static bool zero_carried(Verifying *v, uint32_t laid, uint32_t k,
 }
 
 // Nought on one way and `other` on the other. Nought is case 0, the number
-// 0, a length of 0 and an empty piece of text, array or store, so what
-// `other` says beyond its kind is kept only where nought is that too: a tag
-// can be case 0 as well and is no case exactly, and a number or a length
-// keeps its value only where that is 0.
+// 0, a length of 0, an empty piece of text, array or store, and the first
+// function, so what `other` says beyond its kind is kept only where nought is
+// that too: a tag can be case 0 as well and is no case exactly, and a number
+// or a length keeps its value only where that is 0. A function keeps its
+// type, because a call enters the first function only if it is of the type
+// the call names, which is what an optional holding no function holds.
 static Kind joined_with_zero(Verifying *v, Kind other) {
     switch (HOLDS_OF(other)) {
     case HOLDS_ZERO:
     case HOLDS_TEXT:
     case HOLDS_ARRAY:
     case HOLDS_STORE:
+    case HOLDS_FUNCTION:
     case HOLDS_JUNK:
         return other;
     case HOLDS_TAG:
@@ -812,11 +816,9 @@ static Kind joined_with_zero(Verifying *v, Kind other) {
         return zero_carried(v, LAID_OF(other), BELOW_DEPTH(other), 8)
                    ? other
                    : KIND(HOLDS_ANY, 0);
-    // Nought is a function too -- the first one -- and nowhere near an
-    // address, so neither is read as one after this.
+    // Nought is nowhere near an address.
     case HOLDS_ADDRESS:
     case HOLDS_ANY:
-    case HOLDS_FUNCTION:
         return KIND(HOLDS_ANY, 0);
     }
     return KIND(HOLDS_ANY, 0);
@@ -914,20 +916,13 @@ static void typed(Verifying *v, const KestType *type, Kind *into, uint32_t *at,
     case KEST_T_STORE:
         into[(*at)++] = KIND(HOLDS_STORE, laid_for(module, type->element));
         return;
-    case KEST_T_OPTIONAL: {
-        // What is not there is nought, which text and a handle read safely,
-        // so the value's slots are what the value's type says -- but for a
-        // function, whose nought is the first one there is.
-        uint32_t from = *at;
+    case KEST_T_OPTIONAL:
+        // What is not there is nought, which text, a handle and a function
+        // value read safely, so the value's slots are what the value's type
+        // says.
         typed(v, type->element, into, at, flat);
-        for (uint32_t s = from; s < *at; s++) {
-            if (HOLDS_OF(into[s]) == HOLDS_FUNCTION) {
-                into[s] = HOLDS_ANY;
-            }
-        }
         into[(*at)++] = HOLDS_NUMBER;
         return;
-    }
     case KEST_T_FN: {
         uint32_t laid = laid_for(module, type);
         if (laid == 0) {
@@ -1198,9 +1193,13 @@ static bool will_do(const Verifying *v, Kind has, Needs wants, uint32_t of) {
     case NEEDS_ADDRESS:
         return is == HOLDS_ADDRESS &&
                (of == 0 || same_laid(module, LAID_OF(has), of));
+    // Nought where a function is written is the first function, which a
+    // call enters only as its own type.
     case NEEDS_FUNCTION:
-        return is == HOLDS_FUNCTION && LAID_OF(has) != 0 &&
-               (of == 0 || function_as(v, LAID_OF(has), function_type(v, of)));
+        return is == HOLDS_ZERO ||
+               (is == HOLDS_FUNCTION && LAID_OF(has) != 0 &&
+                (of == 0 ||
+                 function_as(v, LAID_OF(has), function_type(v, of))));
     case NEEDS_ANYTHING:
         return is != HOLDS_JUNK;
     }
@@ -2929,9 +2928,10 @@ static const char *kinds_step(Kinds *w) {
         // Which function is a number a run knows, and the type it is called
         // as is the one the instruction names: the machine enters nothing
         // whose type is not that one, so what is handed over and what comes
-        // back are that type's.
-        const KestType *as = module->layout_types[u[2]];
-        if (as == NULL || as->tag != KEST_T_FN || as->block ||
+        // back are that type's. That holds where the slot says exactly which
+        // function it is too, since it may hold nought beside that one.
+        const KestType *type = module->layout_types[u[2]];
+        if (type == NULL || type->tag != KEST_T_FN || type->block ||
             module->called_as == NULL || module->called_as[u[2]] == 0) {
             snprintf(w->said, w->room,
                      "`%s` at %u calls a function value as something that is "
@@ -2942,41 +2942,13 @@ static const char *kinds_step(Kinds *w) {
         if ((wrong = needs_top(w, 1, NEEDS_FUNCTION)) != NULL) {
             return wrong;
         }
-        uint32_t of = LAID_OF(FROM_TOP(w, 1));
+        // Nought is whichever function is first, which the machine enters as
+        // the type named here or not at all.
+        Kind held = FROM_TOP(w, 1);
+        uint32_t of = HOLDS_OF(held) == HOLDS_ZERO ? u[2] + 1u : LAID_OF(held);
         if ((wrong = called_as_promised(w, of)) != NULL) {
             return wrong;
         }
-        if (of & EXACTLY) {
-            const KestChunk *callee = module->functions[of & ~EXACTLY];
-            uint32_t n = u[0] + 1;
-            if (u[0] != callee->param_slots || u[1] != callee->result_slots) {
-                snprintf(w->said, w->room,
-                         "`%s` at %u calls a function taking %u and giving %u "
-                         "as one taking %u and giving %u",
-                         w->name, w->at, callee->param_slots,
-                         callee->result_slots, u[0], u[1]);
-                return "K0411";
-            }
-            for (uint32_t p = 0; p < callee->takes_count; p++) {
-                if ((wrong = fits_top(w, callee->takes[p], n)) != NULL) {
-                    return wrong;
-                }
-                n -= module->layouts[callee->takes[p]].slots;
-            }
-            if ((wrong = handed_to_keep(w, u[0] + 1)) != NULL) {
-                return wrong;
-            }
-            bool handed = hands_over_a_handle(w, u[0] + 1);
-            w->depth -= u[0] + 1;
-            if (handed) {
-                forget_addresses(w);
-            }
-            if (callee->result_slots > 0) {
-                push_laid_at(w, callee->gives, w->region);
-            }
-            return NULL;
-        }
-        const KestType *type = as;
         uint32_t n = u[0] + 1;
         if (!function_as(v, of, type)) {
             snprintf(w->said, w->room,
