@@ -6597,6 +6597,36 @@ if [ -z "$wrong" ]; then
     esac
 fi
 if [ -z "$wrong" ]; then
+    # A project written under another deterministic profile, which is said and
+    # is no fault, and one that names none, which has nothing to be told.
+    mkdir -p "$scratch"/projects/older/src "$scratch"/projects/unsaid/src
+    cp "$scratch"/projects/demo/src/main.kest "$scratch"/projects/older/src/
+    cp "$scratch"/projects/demo/src/main.kest "$scratch"/projects/unsaid/src/
+    sed 's/^profile .*/profile kest-det 1/' \
+        "$scratch"/projects/demo/kest.project \
+        >"$scratch"/projects/older/kest.project
+    sed '/^profile /d' "$scratch"/projects/demo/kest.project \
+        >"$scratch"/projects/unsaid/kest.project
+    if ! (cd "$scratch"/projects/older && "$kest" doctor) \
+            >"$scratch"/projects/told 2>&1; then
+        wrong="another profile was called a fault"
+    elif ! grep -q "written under kest-det 1$" "$scratch"/projects/told; then
+        wrong="a project written under another profile was not told so"
+    fi
+    for one in demo:true older:false unsaid:null; do
+        said=$(cd "$scratch"/projects/"${one%%:*}" && "$kest" doctor --json)
+        case "$said" in
+        *"\"profileSame\":${one#*:},"*) ;;
+        *) wrong="\`kest doctor --json\` misread the profile of ${one%%:*}" ;;
+        esac
+        if [ "${one#*:}" != false ] &&
+            (cd "$scratch"/projects/"${one%%:*}" && "$kest" doctor) |
+            grep -q "^profile "; then
+            wrong="\`kest doctor\` told ${one%%:*} of a profile it is not under"
+        fi
+    done
+fi
+if [ -z "$wrong" ]; then
     # `build` with no file at all, which is what being inside a project means,
     # and nothing said, which is what a build that worked says.
     if ! (cd "$scratch"/projects/demo && "$kest" build) \

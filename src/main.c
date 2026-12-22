@@ -2729,6 +2729,13 @@ static int look_over(const char *executable, const char *where, bool json) {
         if (!entry_there) {
             wrong = true;
         }
+        // Another profile is no fault in the project: it builds and runs, and
+        // only what was written down under the other one is in question. So it
+        // is said, and what this answers does not change.
+        bool profile_named = project->profile[0] != '\0';
+        char own[sizeof(KEST_PROFILE_NAME) + 16];
+        snprintf(own, sizeof(own), "%s %u", named, profile);
+        bool profile_same = strcmp(project->profile, own) == 0;
         if (json) {
             printf(",\"project\":{\"name\":");
             kest_json_text(project->name, stdout);
@@ -2739,7 +2746,9 @@ static int look_over(const char *executable, const char *where, bool json) {
             kest_json_text(project->needs_kest, stdout);
             printf(",\"profile\":");
             kest_json_text(project->profile, stdout);
-            printf(",\"edition\":");
+            const char *same = profile_same ? "true" : "false";
+            printf(",\"profileSame\":%s,\"edition\":",
+                   profile_named ? same : "null");
             kest_json_text(project->edition, stdout);
             printf(",\"sources\":[");
             for (uint32_t i = 0; i < project->source_count; i++) {
@@ -2753,6 +2762,14 @@ static int look_over(const char *executable, const char *where, bool json) {
                    entry_there ? "" : "  NOT there");
             printf("written    against kest %s, profile %s, edition %s\n",
                    project->needs_kest, project->profile, project->edition);
+            if (profile_named && !profile_same) {
+                printf("profile    this is %s, so a replay or a save written "
+                       "under %s\n"
+                       "           may not come out the same. Change the "
+                       "project's line once\n"
+                       "           they were looked at\n",
+                       own, project->profile);
+            }
             for (uint32_t i = 0; i < project->source_count; i++) {
                 printf("source     %s\n", project->sources[i]);
             }
