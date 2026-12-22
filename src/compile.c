@@ -3619,6 +3619,24 @@ static void give_back(Compiler *compiler, const KestType *type, KestSpan span) {
     ir_carries(compiler, at, size, 0, 0);
 }
 
+// Whether the case left once every other was asked is asked too. What a tag
+// can be is a set the verifier keeps in 24 bits, the last of them for case 23
+// and every one after it, so in an enum of more cases asking the others never
+// takes that bit off: the way into the last arm could still be any late case,
+// and what the arm reads out of its own case could be what one of those
+// carries. Asked, it is exactly its own.
+static bool asks_the_last(const KestType *choice) {
+    return choice->case_count > 24;
+}
+
+// Reached only if a value held a tag outside the cases of its enum.
+static void emit_unreachable_case(Compiler *compiler, KestSpan span) {
+    uint32_t at = ir_emit(compiler, KEST_IR_BROKEN, NULL, 0, NULL, 0, span);
+    if (!compiler->out_of_memory) {
+        ir_carries(compiler, at, 2, 0, 0);
+    }
+}
+
 // The tag of the value in `slot` against one case, asked: the branch is taken
 // when it is that case or, with `when` false, when it is not.
 static uint32_t ask_case(Compiler *compiler, uint16_t slot, uint32_t which,
@@ -3692,8 +3710,9 @@ static void try_failure(Compiler *compiler, const KestExpr *expr,
             for (uint32_t later = c + 1; later < made->case_count; later++) {
                 last = last && later == ok;
             }
+            bool test = !last || asks_the_last(made);
             uint32_t other = 0;
-            if (!last) {
+            if (test) {
                 other = ask_case(compiler, held, c, false, expr->span);
             }
             uint16_t carried = 0;
@@ -3723,8 +3742,11 @@ static void try_failure(Compiler *compiler, const KestExpr *expr,
                                       gives->slots, expr->span);
             ir_carries(compiler, turned, gives->slots, 0, 0);
             give_back(compiler, gives, expr->span);
-            if (!last) {
+            if (test) {
                 ir_lands(compiler, other);
+                if (last) {
+                    emit_unreachable_case(compiler, expr->span);
+                }
             }
         }
     }
@@ -4389,8 +4411,8 @@ static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
             uint32_t nexts[8];
             uint32_t next_count = 0;
             bool unknown = false;
-            for (uint32_t p = 0;
-                 !blanket && !last && p < arm->part_count && p < count; p++) {
+            for (uint32_t p = 0; !blanket && p < arm->part_count && p < count;
+                 p++) {
                 const KestArmPart *part = &arm->parts[p];
                 if (part->name.length == 0) {
                     continue;
@@ -4402,11 +4424,15 @@ static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
                     unknown = true;
                     break;
                 }
+                uint32_t index = (uint32_t)(variant - chosen[p]->cases);
+                if (last && !asks_the_last(chosen[p])) {
+                    continue;
+                }
                 stack_push(compiler, 1);
                 load_slots(compiler, subject[p], 1, whole_type(compiler),
                            expr->span);
                 KestValue tag = {0};
-                tag.integer = (int64_t)(variant - chosen[p]->cases);
+                tag.integer = (int64_t)index;
                 emit_constant(compiler, tag, KEST_CONST_INT,
                               whole_type(compiler), expr->span);
                 stack_pop(compiler, 1);
@@ -4456,6 +4482,14 @@ static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
             // the operation after itself.
             if (!last && leave_count < MAX_BREAKS) {
                 leaves[leave_count++] = ir_go(compiler, expr->span);
+            } else if (last && next_count > 0) {
+                uint32_t past = ir_go(compiler, expr->span);
+                for (uint32_t i = 0; i < next_count; i++) {
+                    ir_lands(compiler, nexts[i]);
+                }
+                emit_unreachable_case(compiler, expr->span);
+                ir_lands(compiler, past);
+                next_count = 0;
             }
             for (uint32_t i = 0; i < next_count; i++) {
                 ir_lands(compiler, nexts[i]);

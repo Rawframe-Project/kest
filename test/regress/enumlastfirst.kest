@@ -1,0 +1,73 @@
+// The last arm of a `match` over an enum of more than twenty-four cases was
+// refused when what its case carries is not a number, whichever case it is:
+// the verifier keeps the cases from the twenty-fourth on as one, so asking the
+// others never left the last arm's alone. Here that arm is the first case.
+
+module test.regress.enumlastfirst
+
+enum E {
+    A(text)
+    C1
+    C2
+    C3
+    C4
+    C5
+    C6
+    C7
+    C8
+    C9
+    C10
+    C11
+    C12
+    C13
+    C14
+    C15
+    C16
+    C17
+    C18
+    C19
+    C20
+    C21
+    C22
+    X
+    Y(i32)
+}
+
+fn said(e: E) -> text {
+    return match e {
+        Y(n) -> if n > 0 -> "y" else -> "n"
+        X -> "x"
+        C1 -> "C1"
+        C2 -> "C2"
+        C3 -> "C3"
+        C4 -> "C4"
+        C5 -> "C5"
+        C6 -> "C6"
+        C7 -> "C7"
+        C8 -> "C8"
+        C9 -> "C9"
+        C10 -> "C10"
+        C11 -> "C11"
+        C12 -> "C12"
+        C13 -> "C13"
+        C14 -> "C14"
+        C15 -> "C15"
+        C16 -> "C16"
+        C17 -> "C17"
+        C18 -> "C18"
+        C19 -> "C19"
+        C20 -> "C20"
+        C21 -> "C21"
+        C22 -> "C22"
+        A(s) -> s
+    }
+}
+
+fn main() -> i32 {
+    if said(E.A("first")) != "first" ||
+            said(E.Y(2)) != "y" ||
+            said(E.X) != "x" {
+        return 1
+    }
+    return if said(E.C22) == "C22" -> 0 else -> 2
+}

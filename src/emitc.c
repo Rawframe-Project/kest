@@ -3119,7 +3119,10 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         say(c, out,
             "    return kest_native_stopped(rt, %u, \"K0670\",\n"
             "        \"%s does not hold\");\n",
-            op->span.offset, op->imm[0] == 0 ? "a `requires`" : "an `ensures`");
+            op->span.offset,
+            op->imm[0] == 0   ? "a `requires`"
+            : op->imm[0] == 1 ? "an `ensures`"
+                              : "an enum tag");
         break;
     default:
         // Everything else: the heap, text, stores, the host, working memory,
