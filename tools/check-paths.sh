@@ -42,6 +42,8 @@ import json, os, re, subprocess, sys, urllib.parse
 
 kest, top = sys.argv[1], os.path.abspath(sys.argv[2])
 windows = os.name == "nt"
+# What was refused names paths the console's own code page has not got.
+sys.stdout.reconfigure(encoding="utf-8")
 wrong = []
 
 # The manifest, as the linker embedded it: the platform reads it out of the
@@ -153,6 +155,18 @@ else:
                                       wanted not in told(answer)):
             wrong.append("%s: %s" % (words[1], told(answer)))
 
+    # A file written over, which is a move onto a name that is taken and which
+    # Windows refuses unless it is asked for.
+    with open(shape, "w", encoding="utf-8", newline="\n") as written:
+        written.write(SHAPE.replace("    x", "  x"))
+    answer = ran([kest, "fmt", "-w", shape])
+    with open(shape, "rb") as reading:
+        formed = reading.read()
+    if answer.returncode != 0 or formed != SHAPE.encode() or \
+            sorted(os.listdir(os.path.dirname(shape))) != \
+            ["main.kest", "shape.kest"]:
+        wrong.append("fmt -w: %s" % told(answer))
+
     # What is wrong, read through the import, and what is right after a change.
     uri = uri_of(main)
     broken = MAIN.replace("shape.Point(2)", "shape.Point(true)")
@@ -247,6 +261,6 @@ if [ "$said" != "yes" ]; then
     echo "a path no code page has: $said"
     exit 1
 fi
-echo "a project under a CJK and an emoji directory made, checked, run, built" \
-    "and tested, answered over by the language server, and renamed through a" \
+echo "a project under a CJK and an emoji directory made, checked, run, built," \
+    "tested and formatted in place, answered over by the language server, and renamed through a" \
     "link without reaching the directory beside it"
