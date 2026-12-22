@@ -4713,6 +4713,10 @@ K0310|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {
 K0307|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {\n    return add(1, "x").nosuch()\n}|nothing called `nosuch` takes a `i32` first
 K0310|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn both<T>(a: T, b: T) -> T {\n    return a\n}\n\nfn main() -> i32 {\n    return add(1, "x").both(true)\n}|`b` expects `i32`, found `text`
 K0310|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn both<T>(a: T, b: T) -> T {\n    return a\n}\n\nfn main() -> i32 {\n    return both(true, add(1, "x"))\n}|`b` expects `i32`, found `text`
+K0306|fn both<T>(a: T, b: T) -> T {\n    return a\n}\n\nfn main() -> i32 {\n    return both(missing, 1)\n}|unknown name `missing`
+K0306|fn made<T>(n: i32) -> T? {\n    return none\n}\n\nfn main() -> i32 {\n    let v = made(missing)\n    return 0\n}|unknown name `missing`
+K0322|fn both<T>(a: T, b: T) -> T {\n    return a\n}\n\nfn main() -> i32 {\n    let v = both(none, none)\n    return 0\n}|`none` has no type here
+K0306|fn main() -> i32 {\n    let v = 1\n    return v(missing)\n}|unknown name `missing`
 K0310|struct Pair<T> {\n    a: T\n    b: T\n}\n\nfn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {\n    let p = Pair(true, add(1, "x"))\n    return p.b\n}|`b` expects `i32`, found `text`
 K0310|import std.io\n\nfn main() -> i32 {\n    io.print(3)\n    return 0\n}|a hole makes text of it
 K0201|fn main() -> i32 {\n    let a = 1\n    let b = a > 0 ? 1 : 2\n    return b\n}|there is no ternary here and `?` means optional

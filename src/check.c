@@ -2741,15 +2741,11 @@ static KestType *asked_quietly(Checker *checker, KestExpr *expr,
 }
 
 // What is wrong inside the arguments of a call that is refused before they are
-// checked against anything. One that could not be told without what it is
-// handed to is not asked here: there is nothing to tell it.
+// checked against anything: asked quietly to choose it and never again, a name
+// nothing declares would be in a program nothing was said about.
 static void say_inside(Checker *checker, KestExpr *expr) {
     for (uint32_t i = 0; expr != NULL && i < expr->call.arg_count; i++) {
-        KestExpr *argument = expr->call.args[i];
-        if ((i == 0 && expr->call.method) ||
-            !is_error(asked_quietly(checker, argument, NULL))) {
-            check_expr(checker, argument, NULL);
-        }
+        check_expr(checker, expr->call.args[i], NULL);
     }
 }
 
@@ -4050,6 +4046,7 @@ static KestType *check_call(Checker *checker, KestExpr *expr,
                 }
             }
         }
+        say_inside(checker, expr);
         return error_type(checker);
     }
 
