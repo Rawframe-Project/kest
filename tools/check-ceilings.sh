@@ -241,6 +241,11 @@ def nesting():
             % ("(" * 129, ")" * 129))
 
 
+def nested_types():
+    return ("fn main() -> i32 {\n    let a: i32%s = none\n    return 0\n}\n"
+            % ("?" * 128))
+
+
 def loops():
     out = ""
     for i in range(17):
@@ -402,7 +407,9 @@ PROBES = [
     ("names in a function", names, "K0502", "emit"),
     ("names in a function", binding, "K0502", "emit"),
     ("loops one inside another", loops, "K0502", "emit"),
+    # Two sentences under one row, one for each.
     ("expressions one inside another", nesting, "K0215", "emit"),
+    ("types one inside another", nested_types, "K0215", "emit"),
     # The other row with two sentences in it: what a loop holds of each.
     ("`break`s in one loop", breaks, "K0502", "emit"),
     ("`break`s in one loop", continues, "K0502", "emit"),
@@ -445,7 +452,7 @@ LOWERED = ("elements an array or a store holds",
 rows = [
     ("256", "names in a function, counting its parameters"),
     ("16", "loops one inside another"),
-    ("128", "expressions one inside another"),
+    ("128", "expressions one inside another, and types one inside another"),
     ("32", "`break`s in one loop, and 32 `continue`s"),
     ("32", "`defer`s in a function"),
     ("65535", "bytes of code a jump reaches, or a loop reaches back"),
