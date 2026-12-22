@@ -3826,6 +3826,604 @@ static void compile_try(Compiler *compiler, const KestExpr *expr) {
     compiler->value_count = values - 1;
 }
 
+static void compile_name(Compiler *compiler, const KestExpr *expr) {
+    Local *local = find_local(compiler, expr->span);
+    if (local == NULL) {
+        compile_constant(compiler, expr);
+        return;
+    }
+    if (local->folded != NULL) {
+        emit_value_slots(compiler, local->holds, local->folded, local->size,
+                         expr->span);
+        return;
+    }
+    stack_push(compiler, local->size);
+    load_slots(compiler, local->slot, local->size, local->type, expr->span);
+}
+
+static void compile_field(Compiler *compiler, const KestExpr *expr) {
+    if (compile_folded(compiler, expr)) {
+        return;
+    }
+    // `sort.ascending` is one name with a dot in it, not a field of a
+    // `sort`, and where a value is wanted it is which function it is.
+    if (compile_function_value(compiler, expr)) {
+        return;
+    }
+    // `box.CELLS` is one name with a dot in it, the same way
+    // `sort.ascending` is: a constant another module declared, which
+    // crosses out of the file it is in.
+    const KestSymbol *elsewhere = kest_lookup_global(
+        compiler->program, span_text(compiler, expr->span), expr->span.length);
+    if (elsewhere != NULL && elsewhere->is_const) {
+        compile_constant(compiler, expr);
+        return;
+    }
+    // A named bit is a constant: which bit it is, is where it was
+    // written, so nothing is stored and nothing can drift.
+    if (expr->field.object->type != NULL &&
+        expr->field.object->type->tag == KEST_T_FLAGS) {
+        const KestType *set = expr->field.object->type;
+        const KestVariantType *bit =
+            case_named(set, span_text(compiler, expr->field.name),
+                       expr->field.name.length);
+        KestValue value = {0};
+        if (bit != NULL) {
+            value.integer = (int64_t)1 << (bit - set->cases);
+        }
+        emit_constant(compiler, value, KEST_CONST_INT, expr->type, expr->span);
+        return;
+    }
+    if (expr->field.object->type != NULL &&
+        expr->field.object->type->tag == KEST_T_ENUM) {
+        compile_case_tail(compiler, expr, expr->field.object->type,
+                          expr->field.name);
+        return;
+    }
+    uint16_t slot = 0;
+    uint16_t size = 0;
+    if (resolve_place(compiler, expr, &slot, &size)) {
+        stack_push(compiler, size);
+        load_slots(compiler, slot, size, expr->type, expr->span);
+        return;
+    }
+    const KestMember *member = find_member(
+        expr->field.object->type, span_text(compiler, expr->field.name),
+        expr->field.name.length);
+    if (member == NULL) {
+        fault(compiler, expr->span,
+              "this reads a field the type does not have");
+        return;
+    }
+    // A field of something that has an address is read from that address.
+    // Otherwise the whole value would be unpacked out of the host's bytes
+    // to keep one piece of it, which is what a frame reads most.
+    //
+    // What comes off is the member, which is what the struct holds and
+    // not what the expression is: a value standing where an optional is
+    // wanted is widened by the checker, and read at the width of the
+    // widened type this took the member and the bytes after it out of a
+    // struct that has no tag in it. The tag goes on afterwards, the same
+    // as it does after a call and after one of a run.
+    uint16_t offset = 0;
+    if (can_address(compiler, expr) &&
+        compile_address(compiler, expr, &offset)) {
+        stack_pop(compiler, 1);
+        stack_push(compiler, value_slots(member->type));
+        load_at(compiler, offset, member->type, expr->span);
+        return;
+    }
+    // The struct is not in a slot, so it has to be built on the stack and
+    // the member kept out of it.
+    uint16_t total = value_slots(expr->field.object->type);
+    uint16_t kept = value_slots(member->type);
+    compile_expr(compiler, expr->field.object);
+    stack_pop(compiler, (uint32_t)(total - kept));
+    uint32_t part = ir_emit(compiler, KEST_IR_PART, expr->type, 1, expr->type,
+                            kept, expr->span);
+    ir_carries(compiler, part, member->offset, kept, total);
+}
+
+static void compile_index(Compiler *compiler, const KestExpr *expr) {
+    if (compile_folded(compiler, expr)) {
+        return;
+    }
+    const KestType *object = expr->index.object->type;
+    // That many of something is a value, so one of them is at a slot the
+    // index works out rather than behind a handle.
+    if (object != NULL && object->tag == KEST_T_FIXED) {
+        uint16_t stride = value_slots(object->element);
+        uint16_t slot = 0;
+        uint16_t size = 0;
+        // One of a run the chunk holds. The folder cannot see a local, so
+        // what says the run is settled is the name rather than another
+        // fold -- and a position written down is one value rather than a
+        // reach into the run.
+        Local *by_name = expr->index.object->kind == KEST_EXPR_NAME
+                             ? find_local(compiler, expr->index.object->span)
+                             : NULL;
+        if (by_name != NULL && by_name->folded != NULL) {
+            int64_t at = written_index(compiler, expr->index.index);
+            if (at >= 0 && (uint64_t)at < object->count) {
+                emit_value_slots(compiler, object->element,
+                                 by_name->folded + at * stride, stride,
+                                 expr->span);
+                return;
+            }
+            uint32_t first = 0;
+            if (!constant_run(compiler, object, by_name->folded, by_name->size,
+                              expr->span, &first)) {
+                return;
+            }
+            compile_expr(compiler, expr->index.index);
+            stack_pop(compiler, 1);
+            stack_push(compiler, stride);
+            uint32_t one = ir_emit(compiler, KEST_IR_CONST_AT, object->element,
+                                   1, object->element, stride, expr->span);
+            ir_carries(compiler, one, (uint16_t)first, stride,
+                       (uint16_t)object->count);
+            return;
+        }
+        // An index written down is a slot, the same way a field is, or a
+        // byte offset where the run is memory the host laid out.
+        if (resolve_place(compiler, expr, &slot, &size)) {
+            stack_push(compiler, size);
+            load_slots(compiler, slot, size, expr->type, expr->span);
+            return;
+        }
+        uint16_t written = 0;
+        if (can_address(compiler, expr) &&
+            compile_address(compiler, expr, &written)) {
+            stack_pop(compiler, 1);
+            stack_push(compiler, stride);
+            load_at(compiler, written, object->element, expr->span);
+            return;
+        }
+        if (resolve_place(compiler, expr->index.object, &slot, &size)) {
+            compile_expr(compiler, expr->index.index);
+            stack_pop(compiler, 1);
+            stack_push(compiler, stride);
+            uint32_t held =
+                run_place(compiler, slot, stride, (uint16_t)object->count,
+                          stride, object->element, expr->span);
+            uint32_t one = ir_emit(compiler, KEST_IR_LOAD, object->element, 1,
+                                   object->element, stride, expr->span);
+            ir_place_of(compiler, one, held);
+            return;
+        }
+        uint16_t offset = 0;
+        if (can_address(compiler, expr->index.object) &&
+            compile_address(compiler, expr->index.object, &offset)) {
+            // One step from the address of what holds the run, and the
+            // run's own place in it read with the element: the address
+            // is still the holder's, which is what the step is checked
+            // against.
+            compile_expr(compiler, expr->index.index);
+            stack_pop(compiler, 1);
+            offset_addr(compiler, object->element->byte_size,
+                        (uint16_t)object->count, object->element, expr->span);
+            stack_pop(compiler, 1);
+            stack_push(compiler, stride);
+            load_at(compiler, offset, object->element, expr->span);
+            return;
+        }
+        // The run is a constant, so it is in the chunk already: one of
+        // it is read there rather than copied into slots to be read back.
+        uint16_t wide = object->slots;
+        KestValue *held = KEST_ARENA_ARRAY(compiler->ir->arena, KestValue,
+                                           wide == 0 ? 1 : wide);
+        const char *why = NULL;
+        if (held != NULL && wide > 0 &&
+            kest_fold_const(compiler->program, expr->index.object, held, wide,
+                            &why, NULL) == wide) {
+            uint32_t first = 0;
+            if (!constant_run(compiler, object, held, wide, expr->span,
+                              &first)) {
+                return;
+            }
+            counted_fold(compiler, wide);
+            compile_expr(compiler, expr->index.index);
+            stack_pop(compiler, 1);
+            stack_push(compiler, stride);
+            uint32_t one = ir_emit(compiler, KEST_IR_CONST_AT, object->element,
+                                   1, object->element, stride, expr->span);
+            ir_carries(compiler, one, (uint16_t)first, stride,
+                       (uint16_t)object->count);
+            return;
+        }
+
+        // Not a place and not an address, which is what a value where
+        // it stands is: what a call gave back. It goes into slots of its
+        // own and is indexed there, the same way a walk of one copies it
+        // before walking it.
+        if (object->slots > 0) {
+            uint16_t kept = reserve_slot(compiler, object->slots);
+            compile_expr(compiler, expr->index.object);
+            stack_pop(compiler, object->slots);
+            store_slots(compiler, kept, object->slots, object, expr->span);
+            compile_expr(compiler, expr->index.index);
+            stack_pop(compiler, 1);
+            stack_push(compiler, stride);
+            uint32_t where =
+                run_place(compiler, kept, stride, (uint16_t)object->count,
+                          stride, object->element, expr->span);
+            uint32_t one = ir_emit(compiler, KEST_IR_LOAD, object->element, 1,
+                                   object->element, stride, expr->span);
+            ir_place_of(compiler, one, where);
+            return;
+        }
+        fault(compiler, expr->span, "this indexes a run of nothing");
+        return;
+    }
+    compile_expr(compiler, expr->index.object);
+    compile_expr(compiler, expr->index.index);
+    // What comes off is one element, which is what the run holds and not
+    // what the expression is: a value standing where an optional is
+    // wanted is widened by the checker, and read at the width of the
+    // widened type this took the element and the bytes after it out of a
+    // run that has no tag in it. The tag goes on afterwards, the same as
+    // it does after a call.
+    const KestType *one = object == NULL || object->element == NULL
+                              ? expr->type
+                              : object->element;
+    stack_pop(compiler, (uint32_t)(value_slots(object) + 1));
+    if (object != NULL && object->tag == KEST_T_TEXT) {
+        stack_push(compiler, 1);
+        ir_emit(compiler, KEST_IR_TEXT_AT, object, 2, expr->type, 1,
+                expr->span);
+        return;
+    }
+    stack_push(compiler, value_slots(one));
+    uint32_t held = elem_place(compiler, ir_top(compiler, 1),
+                               ir_top(compiler, 0), 0, one, expr->span);
+    uint32_t read = ir_emit(compiler, KEST_IR_LOAD, one, 2, one,
+                            value_slots(one), expr->span);
+    ir_place_of(compiler, read, held);
+}
+
+static void compile_text(Compiler *compiler, const KestExpr *expr) {
+    // A signed whole number is handed to the join as it is and written
+    // into the text being made, rather than made into a text of its own
+    // first and copied: three numbers in one line of a log were four
+    // pieces of text made and three thrown away. Sixteen pieces is as
+    // many as the join can say this about. `KEST_NOOPT` makes every
+    // number a text first, which is what the gate holds this to.
+    //
+    // A number on its own is `text.i` and nothing after it: joining one
+    // piece is a copy of a text nobody else holds.
+    static atomic_int plain = -1;
+    bool optimizing = !kest_ir_asked_off("KEST_NOOPT", &plain);
+    bool numbers_in = optimizing && expr->text.count > 1 &&
+                      expr->text.count <= KEST_NUMBERED_MOST;
+    uint16_t which = 0;
+    uint16_t numbered = 0;
+    for (uint32_t i = 0; i < expr->text.count; i++) {
+        const KestTextPart *part = &expr->text.parts[i];
+        if (part->value == NULL) {
+            KestValue value = {0};
+            size_t length = 0;
+            value.text = literal_text(compiler, part->text, &length);
+            emit_text_constant(compiler, value.text, length, expr->type,
+                               expr->span);
+            continue;
+        }
+        compile_expr(compiler, part->value);
+        const KestType *type = part->value->type;
+        if (type == NULL || type->tag == KEST_T_TEXT) {
+            continue;
+        }
+        if (numbers_in && type->tag == KEST_T_INT && !kest_is_unsigned(type) &&
+            value_slots(type) == 1) {
+            which |= (uint16_t)(1u << i);
+            numbered++;
+            continue;
+        }
+        // A set of bits is written the way it is built, so the names it
+        // holds have to come with it. The layout already carries the
+        // type, so nothing new is stored for it.
+        // A run of slots whose text is a piece of text, so what the
+        // walk of the parts counts has to come back to the two slots one
+        // is. An optional is the same shape: what it holds, and a tag
+        // after it.
+        bool laid_out = type->tag == KEST_T_FLAGS || type->tag == KEST_T_ENUM ||
+                        type->tag == KEST_T_OPTIONAL ||
+                        type->tag == KEST_T_STRUCT || type->tag == KEST_T_FIXED;
+        stack_pop(compiler, value_slots(type));
+        stack_push(compiler, 2);
+        uint32_t written = ir_emit(compiler, KEST_IR_TEXT_OF, type, 1,
+                                   expr->type, 2, expr->span);
+        if (laid_out) {
+            ir_carries(compiler, written, layout_of(compiler, type), 0, 0);
+        }
+    }
+    if (optimizing && expr->text.count == 1 &&
+        expr->text.parts[0].value != NULL &&
+        expr->text.parts[0].value->type != NULL &&
+        expr->text.parts[0].value->type->tag != KEST_T_TEXT) {
+        return;
+    }
+    stack_pop(compiler, (uint32_t)(expr->text.count * 2 - numbered));
+    stack_push(compiler, 2);
+    uint32_t joined =
+        ir_emit(compiler, KEST_IR_TEXT_JOIN, expr->type,
+                (uint16_t)expr->text.count, expr->type, 2, expr->span);
+    ir_carries(compiler, joined, (uint16_t)expr->text.count, which, 0);
+}
+
+static void compile_if(Compiler *compiler, const KestExpr *expr) {
+    const KestBranch *branch = expr->branch;
+    uint16_t gives = branch->gives ? value_slots(expr->type) : 0;
+
+    // A condition settled where it is written: the arm that runs is the
+    // only one compiled, and it leaves what the `if` would.
+    bool settled;
+    if (branch->binding.length == 0 &&
+        known_truth(compiler, branch->condition, &settled)) {
+        if (settled) {
+            if (branch->then_value != NULL) {
+                compile_expr(compiler, branch->then_value);
+            } else {
+                compile_block(compiler, &branch->then_body);
+            }
+        } else if (branch->otherwise != NULL) {
+            compile_expr(compiler, branch->otherwise);
+        } else if (branch->else_value != NULL) {
+            compile_expr(compiler, branch->else_value);
+        } else if (branch->has_else) {
+            compile_block(compiler, &branch->else_body);
+        }
+        return;
+    }
+
+    Exits otherwise = compile_condition(compiler, branch->condition,
+                                        branch->binding.length > 0);
+
+    // `if let` leaves what the optional held below the tag the jump
+    // consumed. The taken arm binds it; the other arm drops it.
+    uint16_t held = 0;
+    uint16_t names = compiler->local_count;
+    uint32_t slots = compiler->next_slot;
+    // What the condition left, which the arm that runs binds and the one
+    // that does not drops. It is one value read on either way out.
+    KestIrRef bound = KEST_IR_NONE;
+    if (branch->binding.length > 0) {
+        const KestType *optional = branch->condition->type;
+        held = (uint16_t)(value_slots(optional) - 1);
+        compiler->depth++;
+        uint16_t slot =
+            declare_local(compiler, branch->binding,
+                          optional == NULL ? NULL : optional->element);
+        bound = ir_top(compiler, 0);
+        stack_pop(compiler, held);
+        store_slots(compiler, slot, held,
+                    optional == NULL ? NULL : optional->element, expr->span);
+    }
+
+    uint16_t ways = 0;
+    if (branch->then_value != NULL) {
+        compile_expr(compiler, branch->then_value);
+        // Both ways leave the same thing, so the depth after the `if` is
+        // the depth after either one of them.
+        stack_pop(compiler, gives);
+        ways = (uint16_t)(ways + (gives > 0 ? 1 : 0));
+    } else {
+        compile_block(compiler, &branch->then_body);
+    }
+
+    if (branch->binding.length > 0) {
+        compiler->depth--;
+        compiler->local_count = names;
+        compiler->next_slot = slots;
+    }
+
+    if (!branch->has_else && held == 0) {
+        land_exits(compiler, &otherwise);
+        return;
+    }
+    uint32_t done = ir_go(compiler, expr->span);
+    land_exits(compiler, &otherwise);
+    if (held > 0) {
+        ir_leaves(compiler, bound);
+        ir_emit(compiler, KEST_IR_DROP, NULL, 1, NULL, 0, expr->span);
+    }
+    if (branch->otherwise != NULL) {
+        compile_expr(compiler, branch->otherwise);
+        stack_pop(compiler, gives);
+        ways = (uint16_t)(ways + (gives > 0 ? 1 : 0));
+    } else if (branch->else_value != NULL) {
+        compile_expr(compiler, branch->else_value);
+        stack_pop(compiler, gives);
+        ways = (uint16_t)(ways + (gives > 0 ? 1 : 0));
+    } else if (branch->has_else) {
+        compile_block(compiler, &branch->else_body);
+    }
+    ir_lands(compiler, done);
+    stack_push(compiler, gives);
+    if (ways > 0) {
+        ir_emit(compiler, KEST_IR_MEET, expr->type, ways, expr->type, gives,
+                expr->span);
+    }
+}
+
+static void compile_match(Compiler *compiler, const KestExpr *expr) {
+    const KestChoose *choose = expr->choose;
+    uint32_t count = choose->subject_count;
+    if (count > 8) {
+        fault(compiler, expr->span,
+              "this matches more things at once than there are "
+              "instructions for");
+        return;
+    }
+    const KestType *chosen[8];
+    uint16_t subject[8];
+    for (uint32_t i = 0; i < count; i++) {
+        chosen[i] = choose->subjects[i]->type;
+        if (chosen[i] == NULL || chosen[i]->tag != KEST_T_ENUM) {
+            fault(compiler, expr->span,
+                  "this matches something that is "
+                  "not an enum");
+            return;
+        }
+    }
+    uint16_t gives = value_slots(expr->type);
+
+    uint16_t names = compiler->local_count;
+    uint32_t slots = compiler->next_slot;
+    compiler->depth++;
+
+    // Each subject goes into slots of its own, so an arm can name what a
+    // case was carrying without moving anything.
+    for (uint32_t i = 0; i < count; i++) {
+        subject[i] = reserve_slot(compiler, chosen[i]->slots);
+        compile_expr(compiler, choose->subjects[i]);
+        stack_pop(compiler, chosen[i]->slots);
+        store_slots(compiler, subject[i], chosen[i]->slots, chosen[i],
+                    expr->span);
+    }
+
+    uint32_t leaves[MAX_BREAKS];
+    uint32_t leave_count = 0;
+    // How many arms left a value behind them, which is how many ways
+    // there are of arriving at what the match is worth.
+    uint16_t ways = 0;
+    for (uint32_t a = 0; a < choose->arm_count; a++) {
+        const KestArm *arm = &choose->arms[a];
+        bool blanket = arm->part_count == 1 && arm->parts[0].name.length == 0;
+
+        // One test per position that names a case. A position that says
+        // `else` tests nothing, so an arm of them tests nothing at all.
+        // Nor does the last arm: the checker refuses a `match` that does
+        // not answer every combination, and a tag is a case of its type
+        // wherever it came from -- a host's is asked at the crossing and
+        // one read out of memory where it is read -- so a run that got
+        // past every other arm is in this one.
+        bool last = a + 1 == choose->arm_count;
+        uint32_t nexts[8];
+        uint32_t next_count = 0;
+        bool unknown = false;
+        for (uint32_t p = 0; !blanket && p < arm->part_count && p < count;
+             p++) {
+            const KestArmPart *part = &arm->parts[p];
+            if (part->name.length == 0) {
+                continue;
+            }
+            const KestVariantType *variant = case_named(
+                chosen[p], span_text(compiler, part->name), part->name.length);
+            if (variant == NULL) {
+                unknown = true;
+                break;
+            }
+            uint32_t index = (uint32_t)(variant - chosen[p]->cases);
+            if (last && !asks_the_last(chosen[p])) {
+                continue;
+            }
+            stack_push(compiler, 1);
+            load_slots(compiler, subject[p], 1, whole_type(compiler),
+                       expr->span);
+            KestValue tag = {0};
+            tag.integer = (int64_t)index;
+            emit_constant(compiler, tag, KEST_CONST_INT, whole_type(compiler),
+                          expr->span);
+            stack_pop(compiler, 1);
+            ir_emit(compiler, KEST_IR_EQ, whole_type(compiler), 2,
+                    truth_type(compiler), 1, expr->span);
+            stack_pop(compiler, 1);
+            nexts[next_count++] = ir_ask(compiler, false, expr->span);
+        }
+        if (unknown) {
+            continue;
+        }
+
+        uint16_t arm_names = compiler->local_count;
+        compiler->depth++;
+        for (uint32_t p = 0; !blanket && p < arm->part_count && p < count;
+             p++) {
+            const KestArmPart *part = &arm->parts[p];
+            if (part->name.length == 0) {
+                continue;
+            }
+            const KestVariantType *variant = case_named(
+                chosen[p], span_text(compiler, part->name), part->name.length);
+            for (uint32_t b = 0; b < part->binding_count && variant != NULL &&
+                                 b < variant->payload_count;
+                 b++) {
+                bind_local(compiler, part->bindings[b],
+                           (uint16_t)(subject[p] + variant->offsets[b]),
+                           value_slots(variant->payload[b]));
+            }
+        }
+        if (arm->value != NULL) {
+            compile_expr(compiler, arm->value);
+            // Every arm leaves the same thing, so the depth after the
+            // match is the depth after any one of them.
+            stack_pop(compiler, gives);
+            ways = (uint16_t)(ways + (gives > 0 ? 1 : 0));
+        } else {
+            compile_block(compiler, &arm->body);
+        }
+        compiler->depth--;
+        compiler->local_count = arm_names;
+
+        // And the last arm falls through to where the others meet, the
+        // way an `if`'s second arm does: a branch from it would land on
+        // the operation after itself.
+        if (!last && leave_count < MAX_BREAKS) {
+            leaves[leave_count++] = ir_go(compiler, expr->span);
+        } else if (last && next_count > 0) {
+            uint32_t past = ir_go(compiler, expr->span);
+            for (uint32_t i = 0; i < next_count; i++) {
+                ir_lands(compiler, nexts[i]);
+            }
+            emit_unreachable_case(compiler, expr->span);
+            ir_lands(compiler, past);
+            next_count = 0;
+        }
+        for (uint32_t i = 0; i < next_count; i++) {
+            ir_lands(compiler, nexts[i]);
+        }
+    }
+    for (uint32_t i = 0; i < leave_count; i++) {
+        ir_lands(compiler, leaves[i]);
+    }
+    stack_push(compiler, gives);
+    if (ways > 0) {
+        ir_emit(compiler, KEST_IR_MEET, expr->type, ways, expr->type, gives,
+                expr->span);
+    }
+
+    compiler->depth--;
+    compiler->local_count = names;
+    compiler->next_slot = slots;
+}
+
+static void compile_array(Compiler *compiler, const KestExpr *expr) {
+    const KestType *element = expr->type == NULL ? NULL : expr->type->element;
+    // That many of something is the values themselves, one after another,
+    // and nothing is built: they are already where they belong.
+    if (expr->type != NULL && expr->type->tag == KEST_T_FIXED) {
+        for (uint32_t i = 0; i < expr->array.count; i++) {
+            compile_expr(compiler, expr->array.items[i]);
+        }
+        if (expr->array.count != 1) {
+            ir_emit(compiler, KEST_IR_MAKE, expr->type,
+                    (uint16_t)expr->array.count, expr->type,
+                    value_slots(expr->type), expr->span);
+        }
+        return;
+    }
+    uint16_t slots = value_slots(element);
+    for (uint32_t i = 0; i < expr->array.count; i++) {
+        compile_expr(compiler, expr->array.items[i]);
+    }
+    stack_pop(compiler, (uint32_t)(expr->array.count * slots));
+    stack_push(compiler, 1);
+    uint32_t made =
+        ir_emit(compiler, KEST_IR_ARRAY, expr->type,
+                (uint16_t)expr->array.count, expr->type, 1, expr->span);
+    ir_carries(compiler, made, (uint16_t)expr->array.count,
+               layout_of(compiler, element), 0);
+}
+
 static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
     switch (expr->kind) {
     // Compiled where the function it is handed to calls it, and nowhere
@@ -3886,21 +4484,9 @@ static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
     case KEST_EXPR_TRY:
         compile_try(compiler, expr);
         break;
-    case KEST_EXPR_NAME: {
-        Local *local = find_local(compiler, expr->span);
-        if (local == NULL) {
-            compile_constant(compiler, expr);
-            break;
-        }
-        if (local->folded != NULL) {
-            emit_value_slots(compiler, local->holds, local->folded, local->size,
-                             expr->span);
-            break;
-        }
-        stack_push(compiler, local->size);
-        load_slots(compiler, local->slot, local->size, local->type, expr->span);
+    case KEST_EXPR_NAME:
+        compile_name(compiler, expr);
         break;
-    }
     case KEST_EXPR_UNARY:
         if (kest_is_vector(expr->unary.operand->type)) {
             vector_negated(compiler, expr->unary.operand,
@@ -3944,606 +4530,28 @@ static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
     case KEST_EXPR_CALL:
         compile_call(compiler, expr);
         break;
-    case KEST_EXPR_FIELD: {
-        if (compile_folded(compiler, expr)) {
-            break;
-        }
-        // `sort.ascending` is one name with a dot in it, not a field of a
-        // `sort`, and where a value is wanted it is which function it is.
-        if (compile_function_value(compiler, expr)) {
-            break;
-        }
-        // `box.CELLS` is one name with a dot in it, the same way
-        // `sort.ascending` is: a constant another module declared, which
-        // crosses out of the file it is in.
-        const KestSymbol *elsewhere = kest_lookup_global(
-            compiler->program, span_text(compiler, expr->span),
-            expr->span.length);
-        if (elsewhere != NULL && elsewhere->is_const) {
-            compile_constant(compiler, expr);
-            break;
-        }
-        // A named bit is a constant: which bit it is, is where it was
-        // written, so nothing is stored and nothing can drift.
-        if (expr->field.object->type != NULL &&
-            expr->field.object->type->tag == KEST_T_FLAGS) {
-            const KestType *set = expr->field.object->type;
-            const KestVariantType *bit =
-                case_named(set, span_text(compiler, expr->field.name),
-                           expr->field.name.length);
-            KestValue value = {0};
-            if (bit != NULL) {
-                value.integer = (int64_t)1 << (bit - set->cases);
-            }
-            emit_constant(compiler, value, KEST_CONST_INT, expr->type,
-                          expr->span);
-            break;
-        }
-        if (expr->field.object->type != NULL &&
-            expr->field.object->type->tag == KEST_T_ENUM) {
-            compile_case_tail(compiler, expr, expr->field.object->type,
-                              expr->field.name);
-            break;
-        }
-        uint16_t slot = 0;
-        uint16_t size = 0;
-        if (resolve_place(compiler, expr, &slot, &size)) {
-            stack_push(compiler, size);
-            load_slots(compiler, slot, size, expr->type, expr->span);
-            break;
-        }
-        const KestMember *member = find_member(
-            expr->field.object->type, span_text(compiler, expr->field.name),
-            expr->field.name.length);
-        if (member == NULL) {
-            fault(compiler, expr->span,
-                  "this reads a field the type does not have");
-            break;
-        }
-        // A field of something that has an address is read from that address.
-        // Otherwise the whole value would be unpacked out of the host's bytes
-        // to keep one piece of it, which is what a frame reads most.
-        //
-        // What comes off is the member, which is what the struct holds and
-        // not what the expression is: a value standing where an optional is
-        // wanted is widened by the checker, and read at the width of the
-        // widened type this took the member and the bytes after it out of a
-        // struct that has no tag in it. The tag goes on afterwards, the same
-        // as it does after a call and after one of a run.
-        uint16_t offset = 0;
-        if (can_address(compiler, expr) &&
-            compile_address(compiler, expr, &offset)) {
-            stack_pop(compiler, 1);
-            stack_push(compiler, value_slots(member->type));
-            load_at(compiler, offset, member->type, expr->span);
-            break;
-        }
-        // The struct is not in a slot, so it has to be built on the stack and
-        // the member kept out of it.
-        uint16_t total = value_slots(expr->field.object->type);
-        uint16_t kept = value_slots(member->type);
-        compile_expr(compiler, expr->field.object);
-        stack_pop(compiler, (uint32_t)(total - kept));
-        uint32_t part = ir_emit(compiler, KEST_IR_PART, expr->type, 1,
-                                expr->type, kept, expr->span);
-        ir_carries(compiler, part, member->offset, kept, total);
+    case KEST_EXPR_FIELD:
+        compile_field(compiler, expr);
         break;
-    }
-    case KEST_EXPR_INDEX: {
-        if (compile_folded(compiler, expr)) {
-            break;
-        }
-        const KestType *object = expr->index.object->type;
-        // That many of something is a value, so one of them is at a slot the
-        // index works out rather than behind a handle.
-        if (object != NULL && object->tag == KEST_T_FIXED) {
-            uint16_t stride = value_slots(object->element);
-            uint16_t slot = 0;
-            uint16_t size = 0;
-            // One of a run the chunk holds. The folder cannot see a local, so
-            // what says the run is settled is the name rather than another
-            // fold -- and a position written down is one value rather than a
-            // reach into the run.
-            Local *by_name =
-                expr->index.object->kind == KEST_EXPR_NAME
-                    ? find_local(compiler, expr->index.object->span)
-                    : NULL;
-            if (by_name != NULL && by_name->folded != NULL) {
-                int64_t at = written_index(compiler, expr->index.index);
-                if (at >= 0 && (uint64_t)at < object->count) {
-                    emit_value_slots(compiler, object->element,
-                                     by_name->folded + at * stride, stride,
-                                     expr->span);
-                    break;
-                }
-                uint32_t first = 0;
-                if (!constant_run(compiler, object, by_name->folded,
-                                  by_name->size, expr->span, &first)) {
-                    break;
-                }
-                compile_expr(compiler, expr->index.index);
-                stack_pop(compiler, 1);
-                stack_push(compiler, stride);
-                uint32_t one =
-                    ir_emit(compiler, KEST_IR_CONST_AT, object->element, 1,
-                            object->element, stride, expr->span);
-                ir_carries(compiler, one, (uint16_t)first, stride,
-                           (uint16_t)object->count);
-                break;
-            }
-            // An index written down is a slot, the same way a field is, or a
-            // byte offset where the run is memory the host laid out.
-            if (resolve_place(compiler, expr, &slot, &size)) {
-                stack_push(compiler, size);
-                load_slots(compiler, slot, size, expr->type, expr->span);
-                break;
-            }
-            uint16_t written = 0;
-            if (can_address(compiler, expr) &&
-                compile_address(compiler, expr, &written)) {
-                stack_pop(compiler, 1);
-                stack_push(compiler, stride);
-                load_at(compiler, written, object->element, expr->span);
-                break;
-            }
-            if (resolve_place(compiler, expr->index.object, &slot, &size)) {
-                compile_expr(compiler, expr->index.index);
-                stack_pop(compiler, 1);
-                stack_push(compiler, stride);
-                uint32_t held =
-                    run_place(compiler, slot, stride, (uint16_t)object->count,
-                              stride, object->element, expr->span);
-                uint32_t one = ir_emit(compiler, KEST_IR_LOAD, object->element,
-                                       1, object->element, stride, expr->span);
-                ir_place_of(compiler, one, held);
-                break;
-            }
-            uint16_t offset = 0;
-            if (can_address(compiler, expr->index.object) &&
-                compile_address(compiler, expr->index.object, &offset)) {
-                // One step from the address of what holds the run, and the
-                // run's own place in it read with the element: the address
-                // is still the holder's, which is what the step is checked
-                // against.
-                compile_expr(compiler, expr->index.index);
-                stack_pop(compiler, 1);
-                offset_addr(compiler, object->element->byte_size,
-                            (uint16_t)object->count, object->element,
-                            expr->span);
-                stack_pop(compiler, 1);
-                stack_push(compiler, stride);
-                load_at(compiler, offset, object->element, expr->span);
-                break;
-            }
-            // The run is a constant, so it is in the chunk already: one of
-            // it is read there rather than copied into slots to be read back.
-            uint16_t wide = object->slots;
-            KestValue *held = KEST_ARENA_ARRAY(compiler->ir->arena, KestValue,
-                                               wide == 0 ? 1 : wide);
-            const char *why = NULL;
-            if (held != NULL && wide > 0 &&
-                kest_fold_const(compiler->program, expr->index.object, held,
-                                wide, &why, NULL) == wide) {
-                uint32_t first = 0;
-                if (!constant_run(compiler, object, held, wide, expr->span,
-                                  &first)) {
-                    break;
-                }
-                counted_fold(compiler, wide);
-                compile_expr(compiler, expr->index.index);
-                stack_pop(compiler, 1);
-                stack_push(compiler, stride);
-                uint32_t one =
-                    ir_emit(compiler, KEST_IR_CONST_AT, object->element, 1,
-                            object->element, stride, expr->span);
-                ir_carries(compiler, one, (uint16_t)first, stride,
-                           (uint16_t)object->count);
-                break;
-            }
-
-            // Not a place and not an address, which is what a value where
-            // it stands is: what a call gave back. It goes into slots of its
-            // own and is indexed there, the same way a walk of one copies it
-            // before walking it.
-            if (object->slots > 0) {
-                uint16_t kept = reserve_slot(compiler, object->slots);
-                compile_expr(compiler, expr->index.object);
-                stack_pop(compiler, object->slots);
-                store_slots(compiler, kept, object->slots, object, expr->span);
-                compile_expr(compiler, expr->index.index);
-                stack_pop(compiler, 1);
-                stack_push(compiler, stride);
-                uint32_t where =
-                    run_place(compiler, kept, stride, (uint16_t)object->count,
-                              stride, object->element, expr->span);
-                uint32_t one = ir_emit(compiler, KEST_IR_LOAD, object->element,
-                                       1, object->element, stride, expr->span);
-                ir_place_of(compiler, one, where);
-                break;
-            }
-            fault(compiler, expr->span, "this indexes a run of nothing");
-            break;
-        }
-        compile_expr(compiler, expr->index.object);
-        compile_expr(compiler, expr->index.index);
-        // What comes off is one element, which is what the run holds and not
-        // what the expression is: a value standing where an optional is
-        // wanted is widened by the checker, and read at the width of the
-        // widened type this took the element and the bytes after it out of a
-        // run that has no tag in it. The tag goes on afterwards, the same as
-        // it does after a call.
-        const KestType *one = object == NULL || object->element == NULL
-                                  ? expr->type
-                                  : object->element;
-        stack_pop(compiler, (uint32_t)(value_slots(object) + 1));
-        if (object != NULL && object->tag == KEST_T_TEXT) {
-            stack_push(compiler, 1);
-            ir_emit(compiler, KEST_IR_TEXT_AT, object, 2, expr->type, 1,
-                    expr->span);
-            break;
-        }
-        stack_push(compiler, value_slots(one));
-        uint32_t held = elem_place(compiler, ir_top(compiler, 1),
-                                   ir_top(compiler, 0), 0, one, expr->span);
-        uint32_t read = ir_emit(compiler, KEST_IR_LOAD, one, 2, one,
-                                value_slots(one), expr->span);
-        ir_place_of(compiler, read, held);
+    case KEST_EXPR_INDEX:
+        compile_index(compiler, expr);
         break;
-    }
 
-    case KEST_EXPR_TEXT: {
-        // A signed whole number is handed to the join as it is and written
-        // into the text being made, rather than made into a text of its own
-        // first and copied: three numbers in one line of a log were four
-        // pieces of text made and three thrown away. Sixteen pieces is as
-        // many as the join can say this about. `KEST_NOOPT` makes every
-        // number a text first, which is what the gate holds this to.
-        //
-        // A number on its own is `text.i` and nothing after it: joining one
-        // piece is a copy of a text nobody else holds.
-        static atomic_int plain = -1;
-        bool optimizing = !kest_ir_asked_off("KEST_NOOPT", &plain);
-        bool numbers_in = optimizing && expr->text.count > 1 &&
-                          expr->text.count <= KEST_NUMBERED_MOST;
-        uint16_t which = 0;
-        uint16_t numbered = 0;
-        for (uint32_t i = 0; i < expr->text.count; i++) {
-            const KestTextPart *part = &expr->text.parts[i];
-            if (part->value == NULL) {
-                KestValue value = {0};
-                size_t length = 0;
-                value.text = literal_text(compiler, part->text, &length);
-                emit_text_constant(compiler, value.text, length, expr->type,
-                                   expr->span);
-                continue;
-            }
-            compile_expr(compiler, part->value);
-            const KestType *type = part->value->type;
-            if (type == NULL || type->tag == KEST_T_TEXT) {
-                continue;
-            }
-            if (numbers_in && type->tag == KEST_T_INT &&
-                !kest_is_unsigned(type) && value_slots(type) == 1) {
-                which |= (uint16_t)(1u << i);
-                numbered++;
-                continue;
-            }
-            // A set of bits is written the way it is built, so the names it
-            // holds have to come with it. The layout already carries the
-            // type, so nothing new is stored for it.
-            // A run of slots whose text is a piece of text, so what the
-            // walk of the parts counts has to come back to the two slots one
-            // is. An optional is the same shape: what it holds, and a tag
-            // after it.
-            bool laid_out =
-                type->tag == KEST_T_FLAGS || type->tag == KEST_T_ENUM ||
-                type->tag == KEST_T_OPTIONAL || type->tag == KEST_T_STRUCT ||
-                type->tag == KEST_T_FIXED;
-            stack_pop(compiler, value_slots(type));
-            stack_push(compiler, 2);
-            uint32_t written = ir_emit(compiler, KEST_IR_TEXT_OF, type, 1,
-                                       expr->type, 2, expr->span);
-            if (laid_out) {
-                ir_carries(compiler, written, layout_of(compiler, type), 0, 0);
-            }
-        }
-        if (optimizing && expr->text.count == 1 &&
-            expr->text.parts[0].value != NULL &&
-            expr->text.parts[0].value->type != NULL &&
-            expr->text.parts[0].value->type->tag != KEST_T_TEXT) {
-            break;
-        }
-        stack_pop(compiler, (uint32_t)(expr->text.count * 2 - numbered));
-        stack_push(compiler, 2);
-        uint32_t joined =
-            ir_emit(compiler, KEST_IR_TEXT_JOIN, expr->type,
-                    (uint16_t)expr->text.count, expr->type, 2, expr->span);
-        ir_carries(compiler, joined, (uint16_t)expr->text.count, which, 0);
+    case KEST_EXPR_TEXT:
+        compile_text(compiler, expr);
         break;
-    }
 
-    case KEST_EXPR_IF: {
-        const KestBranch *branch = expr->branch;
-        uint16_t gives = branch->gives ? value_slots(expr->type) : 0;
-
-        // A condition settled where it is written: the arm that runs is the
-        // only one compiled, and it leaves what the `if` would.
-        bool settled;
-        if (branch->binding.length == 0 &&
-            known_truth(compiler, branch->condition, &settled)) {
-            if (settled) {
-                if (branch->then_value != NULL) {
-                    compile_expr(compiler, branch->then_value);
-                } else {
-                    compile_block(compiler, &branch->then_body);
-                }
-            } else if (branch->otherwise != NULL) {
-                compile_expr(compiler, branch->otherwise);
-            } else if (branch->else_value != NULL) {
-                compile_expr(compiler, branch->else_value);
-            } else if (branch->has_else) {
-                compile_block(compiler, &branch->else_body);
-            }
-            break;
-        }
-
-        Exits otherwise = compile_condition(compiler, branch->condition,
-                                            branch->binding.length > 0);
-
-        // `if let` leaves what the optional held below the tag the jump
-        // consumed. The taken arm binds it; the other arm drops it.
-        uint16_t held = 0;
-        uint16_t names = compiler->local_count;
-        uint32_t slots = compiler->next_slot;
-        // What the condition left, which the arm that runs binds and the one
-        // that does not drops. It is one value read on either way out.
-        KestIrRef bound = KEST_IR_NONE;
-        if (branch->binding.length > 0) {
-            const KestType *optional = branch->condition->type;
-            held = (uint16_t)(value_slots(optional) - 1);
-            compiler->depth++;
-            uint16_t slot =
-                declare_local(compiler, branch->binding,
-                              optional == NULL ? NULL : optional->element);
-            bound = ir_top(compiler, 0);
-            stack_pop(compiler, held);
-            store_slots(compiler, slot, held,
-                        optional == NULL ? NULL : optional->element,
-                        expr->span);
-        }
-
-        uint16_t ways = 0;
-        if (branch->then_value != NULL) {
-            compile_expr(compiler, branch->then_value);
-            // Both ways leave the same thing, so the depth after the `if` is
-            // the depth after either one of them.
-            stack_pop(compiler, gives);
-            ways = (uint16_t)(ways + (gives > 0 ? 1 : 0));
-        } else {
-            compile_block(compiler, &branch->then_body);
-        }
-
-        if (branch->binding.length > 0) {
-            compiler->depth--;
-            compiler->local_count = names;
-            compiler->next_slot = slots;
-        }
-
-        if (!branch->has_else && held == 0) {
-            land_exits(compiler, &otherwise);
-            break;
-        }
-        uint32_t done = ir_go(compiler, expr->span);
-        land_exits(compiler, &otherwise);
-        if (held > 0) {
-            ir_leaves(compiler, bound);
-            ir_emit(compiler, KEST_IR_DROP, NULL, 1, NULL, 0, expr->span);
-        }
-        if (branch->otherwise != NULL) {
-            compile_expr(compiler, branch->otherwise);
-            stack_pop(compiler, gives);
-            ways = (uint16_t)(ways + (gives > 0 ? 1 : 0));
-        } else if (branch->else_value != NULL) {
-            compile_expr(compiler, branch->else_value);
-            stack_pop(compiler, gives);
-            ways = (uint16_t)(ways + (gives > 0 ? 1 : 0));
-        } else if (branch->has_else) {
-            compile_block(compiler, &branch->else_body);
-        }
-        ir_lands(compiler, done);
-        stack_push(compiler, gives);
-        if (ways > 0) {
-            ir_emit(compiler, KEST_IR_MEET, expr->type, ways, expr->type, gives,
-                    expr->span);
-        }
+    case KEST_EXPR_IF:
+        compile_if(compiler, expr);
         break;
-    }
 
-    case KEST_EXPR_MATCH: {
-        const KestChoose *choose = expr->choose;
-        uint32_t count = choose->subject_count;
-        if (count > 8) {
-            fault(compiler, expr->span,
-                  "this matches more things at once than there are "
-                  "instructions for");
-            break;
-        }
-        const KestType *chosen[8];
-        uint16_t subject[8];
-        for (uint32_t i = 0; i < count; i++) {
-            chosen[i] = choose->subjects[i]->type;
-            if (chosen[i] == NULL || chosen[i]->tag != KEST_T_ENUM) {
-                fault(compiler, expr->span,
-                      "this matches something that is "
-                      "not an enum");
-                return;
-            }
-        }
-        uint16_t gives = value_slots(expr->type);
-
-        uint16_t names = compiler->local_count;
-        uint32_t slots = compiler->next_slot;
-        compiler->depth++;
-
-        // Each subject goes into slots of its own, so an arm can name what a
-        // case was carrying without moving anything.
-        for (uint32_t i = 0; i < count; i++) {
-            subject[i] = reserve_slot(compiler, chosen[i]->slots);
-            compile_expr(compiler, choose->subjects[i]);
-            stack_pop(compiler, chosen[i]->slots);
-            store_slots(compiler, subject[i], chosen[i]->slots, chosen[i],
-                        expr->span);
-        }
-
-        uint32_t leaves[MAX_BREAKS];
-        uint32_t leave_count = 0;
-        // How many arms left a value behind them, which is how many ways
-        // there are of arriving at what the match is worth.
-        uint16_t ways = 0;
-        for (uint32_t a = 0; a < choose->arm_count; a++) {
-            const KestArm *arm = &choose->arms[a];
-            bool blanket =
-                arm->part_count == 1 && arm->parts[0].name.length == 0;
-
-            // One test per position that names a case. A position that says
-            // `else` tests nothing, so an arm of them tests nothing at all.
-            // Nor does the last arm: the checker refuses a `match` that does
-            // not answer every combination, and a tag is a case of its type
-            // wherever it came from -- a host's is asked at the crossing and
-            // one read out of memory where it is read -- so a run that got
-            // past every other arm is in this one.
-            bool last = a + 1 == choose->arm_count;
-            uint32_t nexts[8];
-            uint32_t next_count = 0;
-            bool unknown = false;
-            for (uint32_t p = 0; !blanket && p < arm->part_count && p < count;
-                 p++) {
-                const KestArmPart *part = &arm->parts[p];
-                if (part->name.length == 0) {
-                    continue;
-                }
-                const KestVariantType *variant =
-                    case_named(chosen[p], span_text(compiler, part->name),
-                               part->name.length);
-                if (variant == NULL) {
-                    unknown = true;
-                    break;
-                }
-                uint32_t index = (uint32_t)(variant - chosen[p]->cases);
-                if (last && !asks_the_last(chosen[p])) {
-                    continue;
-                }
-                stack_push(compiler, 1);
-                load_slots(compiler, subject[p], 1, whole_type(compiler),
-                           expr->span);
-                KestValue tag = {0};
-                tag.integer = (int64_t)index;
-                emit_constant(compiler, tag, KEST_CONST_INT,
-                              whole_type(compiler), expr->span);
-                stack_pop(compiler, 1);
-                ir_emit(compiler, KEST_IR_EQ, whole_type(compiler), 2,
-                        truth_type(compiler), 1, expr->span);
-                stack_pop(compiler, 1);
-                nexts[next_count++] = ir_ask(compiler, false, expr->span);
-            }
-            if (unknown) {
-                continue;
-            }
-
-            uint16_t arm_names = compiler->local_count;
-            compiler->depth++;
-            for (uint32_t p = 0; !blanket && p < arm->part_count && p < count;
-                 p++) {
-                const KestArmPart *part = &arm->parts[p];
-                if (part->name.length == 0) {
-                    continue;
-                }
-                const KestVariantType *variant =
-                    case_named(chosen[p], span_text(compiler, part->name),
-                               part->name.length);
-                for (uint32_t b = 0;
-                     b < part->binding_count && variant != NULL &&
-                     b < variant->payload_count;
-                     b++) {
-                    bind_local(compiler, part->bindings[b],
-                               (uint16_t)(subject[p] + variant->offsets[b]),
-                               value_slots(variant->payload[b]));
-                }
-            }
-            if (arm->value != NULL) {
-                compile_expr(compiler, arm->value);
-                // Every arm leaves the same thing, so the depth after the
-                // match is the depth after any one of them.
-                stack_pop(compiler, gives);
-                ways = (uint16_t)(ways + (gives > 0 ? 1 : 0));
-            } else {
-                compile_block(compiler, &arm->body);
-            }
-            compiler->depth--;
-            compiler->local_count = arm_names;
-
-            // And the last arm falls through to where the others meet, the
-            // way an `if`'s second arm does: a branch from it would land on
-            // the operation after itself.
-            if (!last && leave_count < MAX_BREAKS) {
-                leaves[leave_count++] = ir_go(compiler, expr->span);
-            } else if (last && next_count > 0) {
-                uint32_t past = ir_go(compiler, expr->span);
-                for (uint32_t i = 0; i < next_count; i++) {
-                    ir_lands(compiler, nexts[i]);
-                }
-                emit_unreachable_case(compiler, expr->span);
-                ir_lands(compiler, past);
-                next_count = 0;
-            }
-            for (uint32_t i = 0; i < next_count; i++) {
-                ir_lands(compiler, nexts[i]);
-            }
-        }
-        for (uint32_t i = 0; i < leave_count; i++) {
-            ir_lands(compiler, leaves[i]);
-        }
-        stack_push(compiler, gives);
-        if (ways > 0) {
-            ir_emit(compiler, KEST_IR_MEET, expr->type, ways, expr->type, gives,
-                    expr->span);
-        }
-
-        compiler->depth--;
-        compiler->local_count = names;
-        compiler->next_slot = slots;
+    case KEST_EXPR_MATCH:
+        compile_match(compiler, expr);
         break;
-    }
 
-    case KEST_EXPR_ARRAY: {
-        const KestType *element =
-            expr->type == NULL ? NULL : expr->type->element;
-        // That many of something is the values themselves, one after another,
-        // and nothing is built: they are already where they belong.
-        if (expr->type != NULL && expr->type->tag == KEST_T_FIXED) {
-            for (uint32_t i = 0; i < expr->array.count; i++) {
-                compile_expr(compiler, expr->array.items[i]);
-            }
-            if (expr->array.count != 1) {
-                ir_emit(compiler, KEST_IR_MAKE, expr->type,
-                        (uint16_t)expr->array.count, expr->type,
-                        value_slots(expr->type), expr->span);
-            }
-            break;
-        }
-        uint16_t slots = value_slots(element);
-        for (uint32_t i = 0; i < expr->array.count; i++) {
-            compile_expr(compiler, expr->array.items[i]);
-        }
-        stack_pop(compiler, (uint32_t)(expr->array.count * slots));
-        stack_push(compiler, 1);
-        uint32_t made =
-            ir_emit(compiler, KEST_IR_ARRAY, expr->type,
-                    (uint16_t)expr->array.count, expr->type, 1, expr->span);
-        ir_carries(compiler, made, (uint16_t)expr->array.count,
-                   layout_of(compiler, element), 0);
+    case KEST_EXPR_ARRAY:
+        compile_array(compiler, expr);
         break;
-    }
     }
 }
 
@@ -5721,195 +5729,651 @@ static void compile_fields_walk(Compiler *compiler, const KestStmt *stmt) {
     compiler->loop_count--;
 }
 
-static void compile_stmt_kind(Compiler *compiler, const KestStmt *stmt) {
-    switch (stmt->kind) {
-    case KEST_STMT_LET: {
-        const KestType *type =
-            stmt->let.value == NULL ? NULL : stmt->let.value->type;
-        uint16_t size = value_slots(type);
-        // `let _` names nothing, so its value is worked out and dropped the
-        // way a call written on its own is.
-        if (stmt->let.name.length == 1 &&
-            span_text(compiler, stmt->let.name)[0] == '_') {
-            compile_expr(compiler, stmt->let.value);
-            if (size > 0) {
-                stack_pop(compiler, size);
-                ir_emit(compiler, KEST_IR_DROP, type, 1, NULL, 0, stmt->span);
-            }
-            break;
-        }
-        // A value worked out where it is written whose name nothing assigns
-        // to is a value the chunk holds. A run of four numbers in a body was
-        // four pushes and a store on every call, and the same run written as
-        // a `const` was read where it stood: the reference says a run of
-        // numbers indexed by one is a value a frame does not pay for, and
-        // where it was written decided whether that was true. Sixteen for the
-        // reason every other fold stops there, which is that a value wider
-        // than that is a table rather than a value.
-        if (!stmt->let.name_written && stmt->let.value != NULL &&
-            compiler->body != NULL && size > 0 && size <= 16) {
-            KestValue held[16];
-            const char *why = NULL;
-            if (kest_fold_const(compiler->program, stmt->let.value, held, size,
-                                &why, NULL) == size) {
-                KestValue *kept =
-                    KEST_ARENA_ARRAY(compiler->ir->arena, KestValue, size);
-                if (kept == NULL) {
-                    compiler->out_of_memory = true;
-                    break;
-                }
-                memcpy(kept, held, sizeof(KestValue) * size);
-                counted_fold(compiler, size);
-                hold_local(compiler, stmt->let.name, type, kept, size);
-                break;
-            }
-        }
+static void compile_let(Compiler *compiler, const KestStmt *stmt) {
+    const KestType *type =
+        stmt->let.value == NULL ? NULL : stmt->let.value->type;
+    uint16_t size = value_slots(type);
+    // `let _` names nothing, so its value is worked out and dropped the
+    // way a call written on its own is.
+    if (stmt->let.name.length == 1 &&
+        span_text(compiler, stmt->let.name)[0] == '_') {
         compile_expr(compiler, stmt->let.value);
-        uint16_t slot = declare_local(compiler, stmt->let.name, type);
-        stack_pop(compiler, size);
-        store_slots(compiler, slot, size == 0 ? 1 : size, type, stmt->span);
-        break;
+        if (size > 0) {
+            stack_pop(compiler, size);
+            ir_emit(compiler, KEST_IR_DROP, type, 1, NULL, 0, stmt->span);
+        }
+        return;
+    }
+    // A value worked out where it is written whose name nothing assigns
+    // to is a value the chunk holds. A run of four numbers in a body was
+    // four pushes and a store on every call, and the same run written as
+    // a `const` was read where it stood: the reference says a run of
+    // numbers indexed by one is a value a frame does not pay for, and
+    // where it was written decided whether that was true. Sixteen for the
+    // reason every other fold stops there, which is that a value wider
+    // than that is a table rather than a value.
+    if (!stmt->let.name_written && stmt->let.value != NULL &&
+        compiler->body != NULL && size > 0 && size <= 16) {
+        KestValue held[16];
+        const char *why = NULL;
+        if (kest_fold_const(compiler->program, stmt->let.value, held, size,
+                            &why, NULL) == size) {
+            KestValue *kept =
+                KEST_ARENA_ARRAY(compiler->ir->arena, KestValue, size);
+            if (kept == NULL) {
+                compiler->out_of_memory = true;
+                return;
+            }
+            memcpy(kept, held, sizeof(KestValue) * size);
+            counted_fold(compiler, size);
+            hold_local(compiler, stmt->let.name, type, kept, size);
+            return;
+        }
+    }
+    compile_expr(compiler, stmt->let.value);
+    uint16_t slot = declare_local(compiler, stmt->let.name, type);
+    stack_pop(compiler, size);
+    store_slots(compiler, slot, size == 0 ? 1 : size, type, stmt->span);
+}
+
+static void compile_assign(Compiler *compiler, const KestStmt *stmt) {
+    const KestExpr *target = stmt->assign.target;
+    uint16_t size = value_slots(target->type);
+
+    uint16_t slot = 0;
+    uint16_t place_size = 0;
+    bool in_slots = resolve_place(compiler, target, &slot, &place_size);
+
+    // One of a run, or of a run of runs, at an index worked out while
+    // running, or a field of one. In a local, the index goes on the
+    // stack under the value. Inside an element, it is held apart too,
+    // above the element's.
+    RunWay way = {0};
+    bool stepped = !in_slots && run_way(compiler, target, &way);
+    uint16_t base = 0;
+    uint16_t holder_size = 0;
+    bool in_a_run =
+        stepped && resolve_place(compiler, way.holder, &base, &holder_size);
+    bool in_an_elements_run = stepped && !in_a_run &&
+                              can_address(compiler, way.holder) &&
+                              in_an_element(compiler, way.holder);
+    if (stepped && !in_a_run && !in_an_elements_run &&
+        assign_through_runs(compiler, stmt)) {
+        return;
+    }
+    uint16_t stride = 0;
+    uint16_t count = 0;
+    if (in_a_run || in_an_elements_run) {
+        stride = in_a_run ? value_slots(way.one) : (uint16_t)way.one->byte_size;
+        count = (uint16_t)way.count;
+    }
+    uint32_t slots_before = compiler->next_slot;
+    uint16_t kept = 0;
+    if (in_a_run) {
+        compile_run_index(compiler, &way, stmt->span);
+        if (stmt->assign.op != KEST_TOK_EQ) {
+            // Read and then written, and each takes the index, so it is
+            // kept where both can have it.
+            const KestType *whole = whole_type(compiler);
+            kept = reserve_slot(compiler, 1);
+            hold_slots(compiler, stmt->span);
+            stack_pop(compiler, 1);
+            store_slots(compiler, kept, 1, whole, stmt->span);
+            stack_push(compiler, 1);
+            load_slots(compiler, kept, 1, whole, stmt->span);
+        }
     }
 
-    case KEST_STMT_ASSIGN: {
-        const KestExpr *target = stmt->assign.target;
-        uint16_t size = value_slots(target->type);
-
-        uint16_t slot = 0;
-        uint16_t place_size = 0;
-        bool in_slots = resolve_place(compiler, target, &slot, &place_size);
-
-        // One of a run, or of a run of runs, at an index worked out while
-        // running, or a field of one. In a local, the index goes on the
-        // stack under the value. Inside an element, it is held apart too,
-        // above the element's.
-        RunWay way = {0};
-        bool stepped = !in_slots && run_way(compiler, target, &way);
-        uint16_t base = 0;
-        uint16_t holder_size = 0;
-        bool in_a_run =
-            stepped && resolve_place(compiler, way.holder, &base, &holder_size);
-        bool in_an_elements_run = stepped && !in_a_run &&
-                                  can_address(compiler, way.holder) &&
-                                  in_an_element(compiler, way.holder);
-        if (stepped && !in_a_run && !in_an_elements_run &&
-            assign_through_runs(compiler, stmt)) {
-            break;
-        }
-        uint16_t stride = 0;
-        uint16_t count = 0;
-        if (in_a_run || in_an_elements_run) {
-            stride =
-                in_a_run ? value_slots(way.one) : (uint16_t)way.one->byte_size;
-            count = (uint16_t)way.count;
-        }
-        uint32_t slots_before = compiler->next_slot;
-        uint16_t kept = 0;
-        if (in_a_run) {
+    uint16_t offset = 0;
+    uint16_t held = in_an_elements_run ? 3 : 2;
+    if (!in_slots && !in_a_run) {
+        // Held apart: the array and the index rather than an address
+        // worked out from them, because what is between here and the
+        // store may move the block.
+        compiler->place_apart = true;
+        bool made = compile_address(
+            compiler, in_an_elements_run ? way.holder : target, &offset);
+        compiler->place_apart = false;
+        if (made && in_an_elements_run) {
             compile_run_index(compiler, &way, stmt->span);
-            if (stmt->assign.op != KEST_TOK_EQ) {
-                // Read and then written, and each takes the index, so it is
-                // kept where both can have it.
-                const KestType *whole = whole_type(compiler);
-                kept = reserve_slot(compiler, 1);
-                hold_slots(compiler, stmt->span);
-                stack_pop(compiler, 1);
-                store_slots(compiler, kept, 1, whole, stmt->span);
-                stack_push(compiler, 1);
-                load_slots(compiler, kept, 1, whole, stmt->span);
-            }
         }
-
-        uint16_t offset = 0;
-        uint16_t held = in_an_elements_run ? 3 : 2;
-        if (!in_slots && !in_a_run) {
-            // Held apart: the array and the index rather than an address
-            // worked out from them, because what is between here and the
-            // store may move the block.
-            compiler->place_apart = true;
-            bool made = compile_address(
-                compiler, in_an_elements_run ? way.holder : target, &offset);
-            compiler->place_apart = false;
-            if (made && in_an_elements_run) {
-                compile_run_index(compiler, &way, stmt->span);
-            }
-            if (!made) {
-                fault(compiler, target->span,
-                      "this assigns to something that is not a place");
-                break;
-            }
+        if (!made) {
+            fault(compiler, target->span,
+                  "this assigns to something that is not a place");
+            return;
         }
-        // A vector is read whole and worked out a component at a time, which
-        // is what its operators are anywhere.
-        bool stepping_vector =
-            stmt->assign.op != KEST_TOK_EQ && kest_is_vector(target->type);
-        uint16_t read = stepping_vector ? size : 1;
-        // In slots, it is read where it is.
-        bool read_in_place = stepping_vector && in_slots;
-        if (stmt->assign.op != KEST_TOK_EQ && !read_in_place) {
-            // The operator applies to what is there, so the target is read
-            // before it is written. Through an address that means keeping a
-            // second copy of it, because storing consumes one.
-            if (in_slots) {
-                stack_push(compiler, read);
-                load_slots(compiler, slot, read, target->type, stmt->span);
-            } else if (in_a_run) {
-                stack_push(compiler, 1);
-                load_slots(compiler, kept, 1, whole_type(compiler), stmt->span);
-                stack_pop(compiler, 1);
-                stack_push(compiler, read);
-                uint32_t where =
-                    run_place(compiler, (uint16_t)(base + way.slots), stride,
-                              count, size, target->type, stmt->span);
-                uint32_t at = ir_emit(compiler, KEST_IR_LOAD, target->type, 1,
-                                      target->type, read, stmt->span);
-                ir_place_of(compiler, at, where);
-            } else {
-                // The place stays where it is and the read is made from it,
-                // because the write below wants it again.
-                stack_push(compiler, read);
-                uint32_t where =
-                    elem_place(compiler, ir_top(compiler, held - 1),
-                               ir_top(compiler, held - 2), offset, target->type,
-                               stmt->span);
-                if (in_an_elements_run) {
-                    in_the_run(compiler, where, stride, count,
-                               (uint16_t)way.bytes);
-                }
-                uint32_t at = ir_emit(compiler, KEST_IR_LOAD, target->type, 0,
-                                      target->type, read, stmt->span);
-                ir_place_of(compiler, at, where);
-            }
-        }
-
-        assigned_value(compiler, stmt, slot, read_in_place);
-
+    }
+    // A vector is read whole and worked out a component at a time, which
+    // is what its operators are anywhere.
+    bool stepping_vector =
+        stmt->assign.op != KEST_TOK_EQ && kest_is_vector(target->type);
+    uint16_t read = stepping_vector ? size : 1;
+    // In slots, it is read where it is.
+    bool read_in_place = stepping_vector && in_slots;
+    if (stmt->assign.op != KEST_TOK_EQ && !read_in_place) {
+        // The operator applies to what is there, so the target is read
+        // before it is written. Through an address that means keeping a
+        // second copy of it, because storing consumes one.
         if (in_slots) {
-            stack_pop(compiler, size);
-            store_slots(compiler, slot, size, target->type, stmt->span);
+            stack_push(compiler, read);
+            load_slots(compiler, slot, read, target->type, stmt->span);
         } else if (in_a_run) {
-            stack_pop(compiler, (uint32_t)(size + 1));
+            stack_push(compiler, 1);
+            load_slots(compiler, kept, 1, whole_type(compiler), stmt->span);
+            stack_pop(compiler, 1);
+            stack_push(compiler, read);
             uint32_t where =
                 run_place(compiler, (uint16_t)(base + way.slots), stride, count,
                           size, target->type, stmt->span);
-            uint32_t at = ir_emit(compiler, KEST_IR_PUT, target->type, 2, NULL,
-                                  0, stmt->span);
+            uint32_t at = ir_emit(compiler, KEST_IR_LOAD, target->type, 1,
+                                  target->type, read, stmt->span);
             ir_place_of(compiler, at, where);
-            compiler->next_slot = slots_before;
         } else {
-            stack_pop(compiler, (uint32_t)(size + held));
-            uint32_t where = elem_place(compiler, ir_top(compiler, held),
-                                        ir_top(compiler, held - 1), offset,
+            // The place stays where it is and the read is made from it,
+            // because the write below wants it again.
+            stack_push(compiler, read);
+            uint32_t where = elem_place(compiler, ir_top(compiler, held - 1),
+                                        ir_top(compiler, held - 2), offset,
                                         target->type, stmt->span);
             if (in_an_elements_run) {
                 in_the_run(compiler, where, stride, count, (uint16_t)way.bytes);
             }
-            uint32_t at = ir_emit(compiler, KEST_IR_PUT, target->type,
-                                  (uint16_t)(held + 1), NULL, 0, stmt->span);
+            uint32_t at = ir_emit(compiler, KEST_IR_LOAD, target->type, 0,
+                                  target->type, read, stmt->span);
             ir_place_of(compiler, at, where);
         }
-        break;
     }
+
+    assigned_value(compiler, stmt, slot, read_in_place);
+
+    if (in_slots) {
+        stack_pop(compiler, size);
+        store_slots(compiler, slot, size, target->type, stmt->span);
+    } else if (in_a_run) {
+        stack_pop(compiler, (uint32_t)(size + 1));
+        uint32_t where =
+            run_place(compiler, (uint16_t)(base + way.slots), stride, count,
+                      size, target->type, stmt->span);
+        uint32_t at = ir_emit(compiler, KEST_IR_PUT, target->type, 2, NULL, 0,
+                              stmt->span);
+        ir_place_of(compiler, at, where);
+        compiler->next_slot = slots_before;
+    } else {
+        stack_pop(compiler, (uint32_t)(size + held));
+        uint32_t where = elem_place(compiler, ir_top(compiler, held),
+                                    ir_top(compiler, held - 1), offset,
+                                    target->type, stmt->span);
+        if (in_an_elements_run) {
+            in_the_run(compiler, where, stride, count, (uint16_t)way.bytes);
+        }
+        uint32_t at = ir_emit(compiler, KEST_IR_PUT, target->type,
+                              (uint16_t)(held + 1), NULL, 0, stmt->span);
+        ir_place_of(compiler, at, where);
+    }
+}
+
+static void compile_while(Compiler *compiler, const KestStmt *stmt) {
+    uint16_t names = compiler->local_count;
+    uint32_t slots = compiler->next_slot;
+    bool opening = stmt->loop.binding.length > 0;
+    if (opening) {
+        compiler->depth++;
+    }
+    Loop *loop = open_loop(compiler, stmt->span);
+    if (loop == NULL) {
+        return;
+    }
+    // `while true` asks nothing: a loop written to be left by a `return`
+    // or a `break` is one whose condition is not a way out, and asking it
+    // anyway wrote a way out to the end of the body -- a `return` of
+    // nothing in a function that gives something, which no run reaches
+    // and the verifier, walking every path, cannot tell from one that
+    // does.
+    Exits exit = {NULL, 0, 0};
+    if (opening || stmt->loop.condition == NULL ||
+        stmt->loop.condition->kind != KEST_EXPR_BOOL ||
+        !stmt->loop.condition->boolean) {
+        exit = compile_condition(compiler, stmt->loop.condition, opening);
+    }
+
+    // `while let` leaves what the optional held below the tag the jump
+    // consumed. The turn that ran binds it; the turn that stopped drops
+    // it, which is why the way out is not where a `break` lands.
+    uint16_t held = 0;
+    KestIrRef bound = KEST_IR_NONE;
+    if (opening) {
+        const KestType *optional = stmt->loop.condition->type;
+        held = (uint16_t)(value_slots(optional) - 1);
+        uint16_t slot =
+            declare_local(compiler, stmt->loop.binding,
+                          optional == NULL ? NULL : optional->element);
+        bound = ir_top(compiler, 0);
+        stack_pop(compiler, held);
+        store_slots(compiler, slot, held,
+                    optional == NULL ? NULL : optional->element, stmt->span);
+    }
+
+    compile_block(compiler, &stmt->loop.body);
+
+    if (held == 0) {
+        close_loop(compiler, loop, &exit, stmt->span);
+    } else {
+        land_continues(compiler, loop);
+        ir_go_back(compiler, loop->start, stmt->span);
+        land_exits(compiler, &exit);
+        ir_leaves(compiler, bound);
+        ir_emit(compiler, KEST_IR_DROP, NULL, 1, NULL, 0, stmt->span);
+        for (uint32_t i = 0; i < loop->break_count; i++) {
+            ir_lands(compiler, loop->breaks[i]);
+        }
+        compiler->loop_count--;
+    }
+
+    if (opening) {
+        compiler->depth--;
+        compiler->local_count = names;
+        compiler->next_slot = slots;
+    }
+}
+
+static void compile_for(Compiler *compiler, const KestStmt *stmt) {
+    if (stmt->each->fields) {
+        compile_fields_walk(compiler, stmt);
+        return;
+    }
+    // `for x in a` is a walk written here rather than in the parser, so
+    // the counter and the thing being walked sit in slots nobody can name
+    // or assign to.
+    // `for i in from..to` counts. The end is worked out once and kept in
+    // a slot nobody can name, so a call in it happens once rather than
+    // every turn.
+    if (stmt->each->until != NULL) {
+        compile_counting(compiler, stmt);
+        return;
+    }
+
+    const KestType *sequence = stmt->each->sequence->type;
+    bool over_store = sequence != NULL && sequence->tag == KEST_T_STORE;
+    bool over_bits = sequence != NULL && sequence->tag == KEST_T_FLAGS;
+    bool over_run = sequence != NULL && sequence->tag == KEST_T_FIXED;
+    bool over_text = sequence != NULL && sequence->tag == KEST_T_TEXT;
+    if (sequence == NULL || (sequence->tag != KEST_T_ARRAY && !over_store &&
+                             !over_bits && !over_run && !over_text)) {
+        fault(compiler, stmt->span,
+              "this walks something there is no walk for");
+        return;
+    }
+
+    // That many of something is a value, so the walk is over a copy of
+    // it. Walking it where it stands would let a write to it in the body
+    // change what the walk reads, and the name is what the element was
+    // when the turn began.
+    if (over_run) {
+        uint16_t stride = value_slots(sequence->element);
+        uint16_t names = compiler->local_count;
+        uint32_t slots = compiler->next_slot;
+        compiler->depth++;
+
+        uint16_t run_slot = reserve_slot(compiler, sequence->slots);
+        compile_expr(compiler, stmt->each->sequence);
+        stack_pop(compiler, sequence->slots);
+        store_slots(compiler, run_slot, sequence->slots, NULL, stmt->span);
+
+        uint16_t index_slot = reserve_slot(compiler, 1);
+        KestValue zero = {0};
+        emit_constant(compiler, zero, KEST_CONST_INT, whole_type(compiler),
+                      stmt->span);
+        stack_pop(compiler, 1);
+        store_slots(compiler, index_slot, 1, whole_type(compiler), stmt->span);
+
+        // How many there are is written in the program, and it goes in a
+        // slot beside the count anyway: a turn is then the one
+        // instruction that counts and tests, the same as every other walk.
+        uint16_t limit_slot = reserve_slot(compiler, 1);
+        KestValue how_many = {0};
+        how_many.integer = sequence->count;
+        emit_constant(compiler, how_many, KEST_CONST_INT, whole_type(compiler),
+                      stmt->span);
+        stack_pop(compiler, 1);
+        store_slots(compiler, limit_slot, 1, whole_type(compiler), stmt->span);
+
+        Walk walk = {index_slot, limit_slot, whole_type(compiler),
+                     false,      false,      0};
+        uint32_t exit = open_walk(compiler, walk, stmt->span);
+
+        Loop *loop = open_loop(compiler, stmt->span);
+        if (loop == NULL) {
+            return;
+        }
+
+        if (stmt->each->index.length > 0) {
+            if (stmt->each->index_written) {
+                uint16_t named =
+                    declare_local(compiler, stmt->each->index, NULL);
+                stack_push(compiler, 1);
+                load_slots(compiler, index_slot, 1, whole_type(compiler),
+                           stmt->span);
+                stack_pop(compiler, 1);
+                store_slots(compiler, named, 1, whole_type(compiler),
+                            stmt->span);
+            } else {
+                bind_local(compiler, stmt->each->index, index_slot, 1);
+            }
+        }
+
+        stack_push(compiler, 1);
+        load_slots(compiler, index_slot, 1, whole_type(compiler), stmt->span);
+        stack_pop(compiler, 1);
+        stack_push(compiler, stride);
+        uint32_t where =
+            run_place(compiler, run_slot, stride, (uint16_t)sequence->count,
+                      stride, sequence->element, stmt->span);
+        uint32_t one = ir_emit(compiler, KEST_IR_LOAD, sequence->element, 1,
+                               sequence->element, stride, stmt->span);
+        ir_place_of(compiler, one, where);
+
+        uint16_t held =
+            declare_local(compiler, stmt->each->name, sequence->element);
+        stack_pop(compiler, stride);
+        store_slots(compiler, held, stride, sequence->element, stmt->span);
+
+        compile_block(compiler, &stmt->each->body);
+        close_walk(compiler, loop, exit, walk, stmt->span);
+
+        compiler->depth--;
+        compiler->local_count = names;
+        compiler->next_slot = slots;
+        return;
+    }
+    uint16_t stride = over_store || over_bits || over_text
+                          ? 1
+                          : value_slots(sequence->element);
+
+    uint16_t names = compiler->local_count;
+    uint32_t slots = compiler->next_slot;
+    compiler->depth++;
+
+    // How wide the thing being walked is: a piece of text is two slots
+    // and everything else a walk goes over is one.
+    uint16_t walked = value_slots(sequence);
+    uint16_t walked_slot = reserve_slot(compiler, walked);
+    uint16_t index_slot = reserve_slot(compiler, 1);
+
+    compile_expr(compiler, stmt->each->sequence);
+    stack_pop(compiler, walked);
+    store_slots(compiler, walked_slot, walked, sequence, stmt->span);
+
+    KestValue zero = {0};
+    emit_constant(compiler, zero, KEST_CONST_INT, whole_type(compiler),
+                  stmt->span);
+    stack_pop(compiler, 1);
+    store_slots(compiler, index_slot, 1, whole_type(compiler), stmt->span);
+
+    // What there is to walk, once. For an array that is how long it is:
+    // a walk is over what it held when it began, so the body cannot
+    // lengthen what it is walking by pushing to it. For a set of bits it
+    // is how many names the set declares, which is known here. Either way
+    // the limit is a slot beside the count, which is what makes a turn one
+    // instruction.
+    bool counted = !over_store;
+    uint16_t limit_slot = 0;
+    if (counted) {
+        limit_slot = reserve_slot(compiler, 1);
+        if (over_bits) {
+            KestValue names_count = {0};
+            names_count.integer = (int64_t)sequence->case_count;
+            emit_constant(compiler, names_count, KEST_CONST_INT,
+                          whole_type(compiler), stmt->span);
+        } else {
+            stack_push(compiler, walked);
+            load_slots(compiler, walked_slot, walked, sequence, stmt->span);
+            stack_pop(compiler, walked);
+            stack_push(compiler, 1);
+            ir_emit(compiler, over_text ? KEST_IR_TEXT_LEN : KEST_IR_LEN,
+                    sequence, 1, whole_type(compiler), 1, stmt->span);
+        }
+        stack_pop(compiler, 1);
+        store_slots(compiler, limit_slot, 1, whole_type(compiler), stmt->span);
+    }
+
+    Walk walk = {index_slot, limit_slot, whole_type(compiler),
+                 false,      !counted,   walked_slot};
+    uint32_t before = open_walk(compiler, walk, stmt->span);
+
+    Loop *loop = open_loop(compiler, stmt->span);
+    if (loop == NULL) {
+        return;
+    }
+
+    uint32_t exit = before;
+
+    // The loop's own counter stays where nobody can reach it, and the
+    // name the author asked for is a copy of it, so assigning to that
+    // name cannot make the walk go wrong -- unless nothing assigns to it,
+    // when the name is the counter.
+    if (stmt->each->index.length > 0) {
+        if (stmt->each->index_written) {
+            uint16_t named = declare_local(compiler, stmt->each->index, NULL);
+            stack_push(compiler, 1);
+            load_slots(compiler, index_slot, 1, whole_type(compiler),
+                       stmt->span);
+            stack_pop(compiler, 1);
+            store_slots(compiler, named, 1, whole_type(compiler), stmt->span);
+        } else {
+            bind_local(compiler, stmt->each->index, index_slot, 1);
+        }
+    }
+
+    uint32_t absent = 0;
+    if (over_bits) {
+        // The flag this turn is about, which is the bit at the counter.
+        KestValue one = {0};
+        one.integer = 1;
+        emit_constant(compiler, one, KEST_CONST_INT, whole_type(compiler),
+                      stmt->span);
+        stack_push(compiler, 1);
+        load_slots(compiler, index_slot, 1, whole_type(compiler), stmt->span);
+        stack_pop(compiler, 1);
+        ir_emit(compiler, KEST_IR_SHL, whole_type(compiler), 2,
+                whole_type(compiler), 1, stmt->span);
+
+        // It goes into the name first, so a bit that is not there leaves
+        // nothing on the stack to clean up on the way past.
+        uint16_t held = declare_local(compiler, stmt->each->name, sequence);
+        stack_pop(compiler, 1);
+        store_slots(compiler, held, 1, sequence, stmt->span);
+
+        stack_push(compiler, 1);
+        load_slots(compiler, held, 1, sequence, stmt->span);
+        stack_push(compiler, 1);
+        load_slots(compiler, walked_slot, 1, sequence, stmt->span);
+        stack_pop(compiler, 1);
+        ir_emit(compiler, KEST_IR_AND, sequence, 2, sequence, 1, stmt->span);
+        stack_pop(compiler, 1);
+        absent = ir_ask(compiler, false, stmt->span);
+
+        compile_block(compiler, &stmt->each->body);
+
+        // A bit that is not set skips the body and lands on the step,
+        // which is where `continue` lands too.
+        ir_lands(compiler, absent);
+        close_walk(compiler, loop, exit, walk, stmt->span);
+
+        compiler->depth--;
+        compiler->local_count = names;
+        compiler->next_slot = slots;
+        return;
+    }
+
+    // A body that only ever reads fields of the element does not need the
+    // element: where it is, is enough, and the fields it does not read are
+    // never touched.
+    //
+    // And it must not be able to write what it is walking. A copy is what
+    // the element was when the turn began; an address is what it is now,
+    // and the two differ the moment the body writes the array. Nothing
+    // here can tell whether a call would write it, so the rule is that
+    // the body does not name the thing being walked at all.
+    const KestExpr *root = stmt->each->sequence;
+    while (root != NULL &&
+           (root->kind == KEST_EXPR_FIELD || root->kind == KEST_EXPR_INDEX)) {
+        root = root->kind == KEST_EXPR_FIELD ? root->field.object
+                                             : root->index.object;
+    }
+    bool untouched = root != NULL && root->kind == KEST_EXPR_NAME &&
+                     reads_only_fields(compiler, &stmt->each->body,
+                                       span_text(compiler, root->span),
+                                       root->span.length, false) &&
+                     writes_no_arrays(compiler, &stmt->each->body);
+    bool by_address = !over_store && untouched && sequence->element != NULL &&
+                      sequence->element->tag == KEST_T_STRUCT &&
+                      reads_only_fields(compiler, &stmt->each->body,
+                                        span_text(compiler, stmt->each->name),
+                                        stmt->each->name.length, true);
+
+    // The byte the walk is on. It reads the two slots itself rather than
+    // taking them off the stack, because the walk measured the text when
+    // it began and nothing it does can move a byte.
+    if (over_text) {
+        stack_push(compiler, 1);
+        uint32_t byte = ir_emit(compiler, KEST_IR_TEXT_IN, sequence, 0,
+                                whole_type(compiler), 1, stmt->span);
+        ir_carries(compiler, byte, walked_slot, index_slot, 0);
+    } else {
+        stack_push(compiler, 1);
+        load_slots(compiler, walked_slot, 1, sequence, stmt->span);
+        stack_push(compiler, 1);
+        load_slots(compiler, index_slot, 1, whole_type(compiler), stmt->span);
+        stack_pop(compiler, 2);
+        stack_push(compiler, by_address ? 1 : stride);
+    }
+    if (over_text) {
+        // Read already.
+    } else if (over_store) {
+        ir_emit(compiler, KEST_IR_STORE_REF, sequence, 2, NULL, 1, stmt->span);
+    } else if (by_address) {
+        uint32_t where =
+            elem_place(compiler, ir_top(compiler, 1), ir_top(compiler, 0), 0,
+                       sequence->element, stmt->span);
+        uint32_t at = ir_emit(compiler, KEST_IR_ADDR, sequence->element, 2,
+                              NULL, 1, stmt->span);
+        ir_place_of(compiler, at, where);
+    } else {
+        uint32_t where =
+            elem_place(compiler, ir_top(compiler, 1), ir_top(compiler, 0), 0,
+                       sequence->element, stmt->span);
+        uint32_t at = ir_emit(compiler, KEST_IR_LOAD, sequence->element, 2,
+                              sequence->element, stride, stmt->span);
+        ir_place_of(compiler, at, where);
+    }
+
+    const KestType *bound = over_store || over_text ? NULL : sequence->element;
+    uint16_t element_slot =
+        declare_local(compiler, stmt->each->name, by_address ? NULL : bound);
+    if (by_address) {
+        Local *held = &compiler->locals[compiler->local_count - 1];
+        held->is_address = true;
+        // The name was written down as the local was declared, which is
+        // before this was known. A slot that holds where the element is
+        // says so to whatever asks the body about itself -- and what asks
+        // is a host reading a stopped machine, which would otherwise be
+        // handed an address as though it were a `Body`.
+        if (!compiler->ir->out_of_memory) {
+            compiler->body->names[held->name_at].by_address = true;
+        }
+    }
+    stack_pop(compiler, by_address ? 1 : stride);
+    store_slots(compiler, element_slot, by_address ? 1 : stride,
+                by_address ? NULL : bound, stmt->span);
+
+    compile_block(compiler, &stmt->each->body);
+    // The element the walk reads each turn is inside the array it is
+    // walking, which is held where nothing can name it, if nothing in
+    // the walk made it shorter.
+    if (!over_store && !over_text && sequence->tag == KEST_T_ARRAY) {
+        prove_walk(compiler, loop->start, walked_slot, index_slot, -1);
+    }
+
+    close_walk(compiler, loop, exit, walk, stmt->span);
+
+    compiler->depth--;
+    compiler->local_count = names;
+    compiler->next_slot = slots;
+}
+
+static void compile_wait(Compiler *compiler, const KestStmt *stmt) {
+    // Where it is waiting written into what it resumes from, that given
+    // back, and the next call's way in landed after it. Nothing else is
+    // in reach here -- the checker saw to that -- so nothing else has to
+    // be kept.
+    if (compiler->resuming == NULL || stmt->wait.ordinal == 0 ||
+        stmt->wait.ordinal > MOST_WAITS) {
+        fault(compiler, stmt->span,
+              "this waits in a body that does not "
+              "resume");
+        return;
+    }
+    KestValue tag = {0};
+    tag.integer = (int64_t)stmt->wait.tag;
+    emit_constant(compiler, tag, KEST_CONST_INT, whole_type(compiler),
+                  stmt->span);
+    stack_pop(compiler, 1);
+    store_slots(compiler, compiler->resume_tag_slot, 1, whole_type(compiler),
+                stmt->span);
+    // A wait gives the caller what it resumes from as surely as a
+    // `return` does, so what is promised about that is asked here too,
+    // of the value where it already is.
+    if (compiler->ensured != NULL) {
+        uint16_t names = compiler->local_count;
+        bind_named(compiler, "result", compiler->resume_slot,
+                   compiler->resume_size, compiler->resume_type, stmt->span);
+        hold_contracts(compiler, compiler->ensured, true);
+        compiler->local_count = names;
+    }
+    stack_push(compiler, compiler->resume_size);
+    load_slots(compiler, compiler->resume_slot, compiler->resume_size,
+               compiler->resume_type, stmt->span);
+    stack_pop(compiler, compiler->resume_size);
+    uint32_t at = ir_emit(compiler, KEST_IR_GIVE, compiler->resume_type, 1,
+                          NULL, 0, stmt->span);
+    ir_carries(compiler, at, compiler->resume_size, 0, 0);
+    ir_lands(compiler, compiler->resume_jumps[stmt->wait.ordinal]);
+}
+
+static void compile_scratch(Compiler *compiler, const KestStmt *stmt) {
+    if (compiler->region_count == MAX_REGIONS) {
+        refuse_limit(compiler, stmt->span,
+                     "working-memory blocks nest more than %d deep",
+                     MAX_REGIONS);
+        return;
+    }
+    uint16_t names = compiler->local_count;
+    uint32_t slots = compiler->next_slot;
+    uint16_t which = reserve_slot(compiler, 1);
+    uint32_t opened =
+        ir_emit(compiler, KEST_IR_REGION_OPEN, NULL, 0, NULL, 0, stmt->span);
+    // Which slot holds it, and where the names declared inside it start:
+    // a value written into a name below that is a value kept past the
+    // block, and the walk over the body reads both.
+    ir_carries(compiler, opened, which, (uint16_t)compiler->next_slot, 0);
+    compiler->regions[compiler->region_count++] = which;
+    compile_block(compiler, &stmt->block);
+    close_regions(compiler, (uint16_t)(compiler->region_count - 1), false,
+                  stmt->span);
+    compiler->region_count--;
+    compiler->local_count = names;
+    compiler->next_slot = slots;
+}
+
+static void compile_stmt_kind(Compiler *compiler, const KestStmt *stmt) {
+    switch (stmt->kind) {
+    case KEST_STMT_LET:
+        compile_let(compiler, stmt);
+        break;
+
+    case KEST_STMT_ASSIGN:
+        compile_assign(compiler, stmt);
+        break;
 
     case KEST_STMT_EXPR:
         compile_expr(compiler, stmt->value);
@@ -5926,409 +6390,13 @@ static void compile_stmt_kind(Compiler *compiler, const KestStmt *stmt) {
         }
         break;
 
-    case KEST_STMT_WHILE: {
-        uint16_t names = compiler->local_count;
-        uint32_t slots = compiler->next_slot;
-        bool opening = stmt->loop.binding.length > 0;
-        if (opening) {
-            compiler->depth++;
-        }
-        Loop *loop = open_loop(compiler, stmt->span);
-        if (loop == NULL) {
-            break;
-        }
-        // `while true` asks nothing: a loop written to be left by a `return`
-        // or a `break` is one whose condition is not a way out, and asking it
-        // anyway wrote a way out to the end of the body -- a `return` of
-        // nothing in a function that gives something, which no run reaches
-        // and the verifier, walking every path, cannot tell from one that
-        // does.
-        Exits exit = {NULL, 0, 0};
-        if (opening || stmt->loop.condition == NULL ||
-            stmt->loop.condition->kind != KEST_EXPR_BOOL ||
-            !stmt->loop.condition->boolean) {
-            exit = compile_condition(compiler, stmt->loop.condition, opening);
-        }
-
-        // `while let` leaves what the optional held below the tag the jump
-        // consumed. The turn that ran binds it; the turn that stopped drops
-        // it, which is why the way out is not where a `break` lands.
-        uint16_t held = 0;
-        KestIrRef bound = KEST_IR_NONE;
-        if (opening) {
-            const KestType *optional = stmt->loop.condition->type;
-            held = (uint16_t)(value_slots(optional) - 1);
-            uint16_t slot =
-                declare_local(compiler, stmt->loop.binding,
-                              optional == NULL ? NULL : optional->element);
-            bound = ir_top(compiler, 0);
-            stack_pop(compiler, held);
-            store_slots(compiler, slot, held,
-                        optional == NULL ? NULL : optional->element,
-                        stmt->span);
-        }
-
-        compile_block(compiler, &stmt->loop.body);
-
-        if (held == 0) {
-            close_loop(compiler, loop, &exit, stmt->span);
-        } else {
-            land_continues(compiler, loop);
-            ir_go_back(compiler, loop->start, stmt->span);
-            land_exits(compiler, &exit);
-            ir_leaves(compiler, bound);
-            ir_emit(compiler, KEST_IR_DROP, NULL, 1, NULL, 0, stmt->span);
-            for (uint32_t i = 0; i < loop->break_count; i++) {
-                ir_lands(compiler, loop->breaks[i]);
-            }
-            compiler->loop_count--;
-        }
-
-        if (opening) {
-            compiler->depth--;
-            compiler->local_count = names;
-            compiler->next_slot = slots;
-        }
+    case KEST_STMT_WHILE:
+        compile_while(compiler, stmt);
         break;
-    }
 
-    case KEST_STMT_FOR: {
-        if (stmt->each->fields) {
-            compile_fields_walk(compiler, stmt);
-            break;
-        }
-        // `for x in a` is a walk written here rather than in the parser, so
-        // the counter and the thing being walked sit in slots nobody can name
-        // or assign to.
-        // `for i in from..to` counts. The end is worked out once and kept in
-        // a slot nobody can name, so a call in it happens once rather than
-        // every turn.
-        if (stmt->each->until != NULL) {
-            compile_counting(compiler, stmt);
-            break;
-        }
-
-        const KestType *sequence = stmt->each->sequence->type;
-        bool over_store = sequence != NULL && sequence->tag == KEST_T_STORE;
-        bool over_bits = sequence != NULL && sequence->tag == KEST_T_FLAGS;
-        bool over_run = sequence != NULL && sequence->tag == KEST_T_FIXED;
-        bool over_text = sequence != NULL && sequence->tag == KEST_T_TEXT;
-        if (sequence == NULL || (sequence->tag != KEST_T_ARRAY && !over_store &&
-                                 !over_bits && !over_run && !over_text)) {
-            fault(compiler, stmt->span,
-                  "this walks something there is no walk for");
-            break;
-        }
-
-        // That many of something is a value, so the walk is over a copy of
-        // it. Walking it where it stands would let a write to it in the body
-        // change what the walk reads, and the name is what the element was
-        // when the turn began.
-        if (over_run) {
-            uint16_t stride = value_slots(sequence->element);
-            uint16_t names = compiler->local_count;
-            uint32_t slots = compiler->next_slot;
-            compiler->depth++;
-
-            uint16_t run_slot = reserve_slot(compiler, sequence->slots);
-            compile_expr(compiler, stmt->each->sequence);
-            stack_pop(compiler, sequence->slots);
-            store_slots(compiler, run_slot, sequence->slots, NULL, stmt->span);
-
-            uint16_t index_slot = reserve_slot(compiler, 1);
-            KestValue zero = {0};
-            emit_constant(compiler, zero, KEST_CONST_INT, whole_type(compiler),
-                          stmt->span);
-            stack_pop(compiler, 1);
-            store_slots(compiler, index_slot, 1, whole_type(compiler),
-                        stmt->span);
-
-            // How many there are is written in the program, and it goes in a
-            // slot beside the count anyway: a turn is then the one
-            // instruction that counts and tests, the same as every other walk.
-            uint16_t limit_slot = reserve_slot(compiler, 1);
-            KestValue how_many = {0};
-            how_many.integer = sequence->count;
-            emit_constant(compiler, how_many, KEST_CONST_INT,
-                          whole_type(compiler), stmt->span);
-            stack_pop(compiler, 1);
-            store_slots(compiler, limit_slot, 1, whole_type(compiler),
-                        stmt->span);
-
-            Walk walk = {index_slot, limit_slot, whole_type(compiler),
-                         false,      false,      0};
-            uint32_t exit = open_walk(compiler, walk, stmt->span);
-
-            Loop *loop = open_loop(compiler, stmt->span);
-            if (loop == NULL) {
-                break;
-            }
-
-            if (stmt->each->index.length > 0) {
-                if (stmt->each->index_written) {
-                    uint16_t named =
-                        declare_local(compiler, stmt->each->index, NULL);
-                    stack_push(compiler, 1);
-                    load_slots(compiler, index_slot, 1, whole_type(compiler),
-                               stmt->span);
-                    stack_pop(compiler, 1);
-                    store_slots(compiler, named, 1, whole_type(compiler),
-                                stmt->span);
-                } else {
-                    bind_local(compiler, stmt->each->index, index_slot, 1);
-                }
-            }
-
-            stack_push(compiler, 1);
-            load_slots(compiler, index_slot, 1, whole_type(compiler),
-                       stmt->span);
-            stack_pop(compiler, 1);
-            stack_push(compiler, stride);
-            uint32_t where =
-                run_place(compiler, run_slot, stride, (uint16_t)sequence->count,
-                          stride, sequence->element, stmt->span);
-            uint32_t one = ir_emit(compiler, KEST_IR_LOAD, sequence->element, 1,
-                                   sequence->element, stride, stmt->span);
-            ir_place_of(compiler, one, where);
-
-            uint16_t held =
-                declare_local(compiler, stmt->each->name, sequence->element);
-            stack_pop(compiler, stride);
-            store_slots(compiler, held, stride, sequence->element, stmt->span);
-
-            compile_block(compiler, &stmt->each->body);
-            close_walk(compiler, loop, exit, walk, stmt->span);
-
-            compiler->depth--;
-            compiler->local_count = names;
-            compiler->next_slot = slots;
-            break;
-        }
-        uint16_t stride = over_store || over_bits || over_text
-                              ? 1
-                              : value_slots(sequence->element);
-
-        uint16_t names = compiler->local_count;
-        uint32_t slots = compiler->next_slot;
-        compiler->depth++;
-
-        // How wide the thing being walked is: a piece of text is two slots
-        // and everything else a walk goes over is one.
-        uint16_t walked = value_slots(sequence);
-        uint16_t walked_slot = reserve_slot(compiler, walked);
-        uint16_t index_slot = reserve_slot(compiler, 1);
-
-        compile_expr(compiler, stmt->each->sequence);
-        stack_pop(compiler, walked);
-        store_slots(compiler, walked_slot, walked, sequence, stmt->span);
-
-        KestValue zero = {0};
-        emit_constant(compiler, zero, KEST_CONST_INT, whole_type(compiler),
-                      stmt->span);
-        stack_pop(compiler, 1);
-        store_slots(compiler, index_slot, 1, whole_type(compiler), stmt->span);
-
-        // What there is to walk, once. For an array that is how long it is:
-        // a walk is over what it held when it began, so the body cannot
-        // lengthen what it is walking by pushing to it. For a set of bits it
-        // is how many names the set declares, which is known here. Either way
-        // the limit is a slot beside the count, which is what makes a turn one
-        // instruction.
-        bool counted = !over_store;
-        uint16_t limit_slot = 0;
-        if (counted) {
-            limit_slot = reserve_slot(compiler, 1);
-            if (over_bits) {
-                KestValue names_count = {0};
-                names_count.integer = (int64_t)sequence->case_count;
-                emit_constant(compiler, names_count, KEST_CONST_INT,
-                              whole_type(compiler), stmt->span);
-            } else {
-                stack_push(compiler, walked);
-                load_slots(compiler, walked_slot, walked, sequence, stmt->span);
-                stack_pop(compiler, walked);
-                stack_push(compiler, 1);
-                ir_emit(compiler, over_text ? KEST_IR_TEXT_LEN : KEST_IR_LEN,
-                        sequence, 1, whole_type(compiler), 1, stmt->span);
-            }
-            stack_pop(compiler, 1);
-            store_slots(compiler, limit_slot, 1, whole_type(compiler),
-                        stmt->span);
-        }
-
-        Walk walk = {index_slot, limit_slot, whole_type(compiler),
-                     false,      !counted,   walked_slot};
-        uint32_t before = open_walk(compiler, walk, stmt->span);
-
-        Loop *loop = open_loop(compiler, stmt->span);
-        if (loop == NULL) {
-            break;
-        }
-
-        uint32_t exit = before;
-
-        // The loop's own counter stays where nobody can reach it, and the
-        // name the author asked for is a copy of it, so assigning to that
-        // name cannot make the walk go wrong -- unless nothing assigns to it,
-        // when the name is the counter.
-        if (stmt->each->index.length > 0) {
-            if (stmt->each->index_written) {
-                uint16_t named =
-                    declare_local(compiler, stmt->each->index, NULL);
-                stack_push(compiler, 1);
-                load_slots(compiler, index_slot, 1, whole_type(compiler),
-                           stmt->span);
-                stack_pop(compiler, 1);
-                store_slots(compiler, named, 1, whole_type(compiler),
-                            stmt->span);
-            } else {
-                bind_local(compiler, stmt->each->index, index_slot, 1);
-            }
-        }
-
-        uint32_t absent = 0;
-        if (over_bits) {
-            // The flag this turn is about, which is the bit at the counter.
-            KestValue one = {0};
-            one.integer = 1;
-            emit_constant(compiler, one, KEST_CONST_INT, whole_type(compiler),
-                          stmt->span);
-            stack_push(compiler, 1);
-            load_slots(compiler, index_slot, 1, whole_type(compiler),
-                       stmt->span);
-            stack_pop(compiler, 1);
-            ir_emit(compiler, KEST_IR_SHL, whole_type(compiler), 2,
-                    whole_type(compiler), 1, stmt->span);
-
-            // It goes into the name first, so a bit that is not there leaves
-            // nothing on the stack to clean up on the way past.
-            uint16_t held = declare_local(compiler, stmt->each->name, sequence);
-            stack_pop(compiler, 1);
-            store_slots(compiler, held, 1, sequence, stmt->span);
-
-            stack_push(compiler, 1);
-            load_slots(compiler, held, 1, sequence, stmt->span);
-            stack_push(compiler, 1);
-            load_slots(compiler, walked_slot, 1, sequence, stmt->span);
-            stack_pop(compiler, 1);
-            ir_emit(compiler, KEST_IR_AND, sequence, 2, sequence, 1,
-                    stmt->span);
-            stack_pop(compiler, 1);
-            absent = ir_ask(compiler, false, stmt->span);
-
-            compile_block(compiler, &stmt->each->body);
-
-            // A bit that is not set skips the body and lands on the step,
-            // which is where `continue` lands too.
-            ir_lands(compiler, absent);
-            close_walk(compiler, loop, exit, walk, stmt->span);
-
-            compiler->depth--;
-            compiler->local_count = names;
-            compiler->next_slot = slots;
-            break;
-        }
-
-        // A body that only ever reads fields of the element does not need the
-        // element: where it is, is enough, and the fields it does not read are
-        // never touched.
-        //
-        // And it must not be able to write what it is walking. A copy is what
-        // the element was when the turn began; an address is what it is now,
-        // and the two differ the moment the body writes the array. Nothing
-        // here can tell whether a call would write it, so the rule is that
-        // the body does not name the thing being walked at all.
-        const KestExpr *root = stmt->each->sequence;
-        while (root != NULL && (root->kind == KEST_EXPR_FIELD ||
-                                root->kind == KEST_EXPR_INDEX)) {
-            root = root->kind == KEST_EXPR_FIELD ? root->field.object
-                                                 : root->index.object;
-        }
-        bool untouched = root != NULL && root->kind == KEST_EXPR_NAME &&
-                         reads_only_fields(compiler, &stmt->each->body,
-                                           span_text(compiler, root->span),
-                                           root->span.length, false) &&
-                         writes_no_arrays(compiler, &stmt->each->body);
-        bool by_address =
-            !over_store && untouched && sequence->element != NULL &&
-            sequence->element->tag == KEST_T_STRUCT &&
-            reads_only_fields(compiler, &stmt->each->body,
-                              span_text(compiler, stmt->each->name),
-                              stmt->each->name.length, true);
-
-        // The byte the walk is on. It reads the two slots itself rather than
-        // taking them off the stack, because the walk measured the text when
-        // it began and nothing it does can move a byte.
-        if (over_text) {
-            stack_push(compiler, 1);
-            uint32_t byte = ir_emit(compiler, KEST_IR_TEXT_IN, sequence, 0,
-                                    whole_type(compiler), 1, stmt->span);
-            ir_carries(compiler, byte, walked_slot, index_slot, 0);
-        } else {
-            stack_push(compiler, 1);
-            load_slots(compiler, walked_slot, 1, sequence, stmt->span);
-            stack_push(compiler, 1);
-            load_slots(compiler, index_slot, 1, whole_type(compiler),
-                       stmt->span);
-            stack_pop(compiler, 2);
-            stack_push(compiler, by_address ? 1 : stride);
-        }
-        if (over_text) {
-            // Read already.
-        } else if (over_store) {
-            ir_emit(compiler, KEST_IR_STORE_REF, sequence, 2, NULL, 1,
-                    stmt->span);
-        } else if (by_address) {
-            uint32_t where =
-                elem_place(compiler, ir_top(compiler, 1), ir_top(compiler, 0),
-                           0, sequence->element, stmt->span);
-            uint32_t at = ir_emit(compiler, KEST_IR_ADDR, sequence->element, 2,
-                                  NULL, 1, stmt->span);
-            ir_place_of(compiler, at, where);
-        } else {
-            uint32_t where =
-                elem_place(compiler, ir_top(compiler, 1), ir_top(compiler, 0),
-                           0, sequence->element, stmt->span);
-            uint32_t at = ir_emit(compiler, KEST_IR_LOAD, sequence->element, 2,
-                                  sequence->element, stride, stmt->span);
-            ir_place_of(compiler, at, where);
-        }
-
-        const KestType *bound =
-            over_store || over_text ? NULL : sequence->element;
-        uint16_t element_slot = declare_local(compiler, stmt->each->name,
-                                              by_address ? NULL : bound);
-        if (by_address) {
-            Local *held = &compiler->locals[compiler->local_count - 1];
-            held->is_address = true;
-            // The name was written down as the local was declared, which is
-            // before this was known. A slot that holds where the element is
-            // says so to whatever asks the body about itself -- and what asks
-            // is a host reading a stopped machine, which would otherwise be
-            // handed an address as though it were a `Body`.
-            if (!compiler->ir->out_of_memory) {
-                compiler->body->names[held->name_at].by_address = true;
-            }
-        }
-        stack_pop(compiler, by_address ? 1 : stride);
-        store_slots(compiler, element_slot, by_address ? 1 : stride,
-                    by_address ? NULL : bound, stmt->span);
-
-        compile_block(compiler, &stmt->each->body);
-        // The element the walk reads each turn is inside the array it is
-        // walking, which is held where nothing can name it, if nothing in
-        // the walk made it shorter.
-        if (!over_store && !over_text && sequence->tag == KEST_T_ARRAY) {
-            prove_walk(compiler, loop->start, walked_slot, index_slot, -1);
-        }
-
-        close_walk(compiler, loop, exit, walk, stmt->span);
-
-        compiler->depth--;
-        compiler->local_count = names;
-        compiler->next_slot = slots;
+    case KEST_STMT_FOR:
+        compile_for(compiler, stmt);
         break;
-    }
 
     case KEST_STMT_RETURN:
         if (stmt->result != NULL) {
@@ -6338,46 +6406,9 @@ static void compile_stmt_kind(Compiler *compiler, const KestStmt *stmt) {
                   stmt->span);
         break;
 
-    case KEST_STMT_WAIT: {
-        // Where it is waiting written into what it resumes from, that given
-        // back, and the next call's way in landed after it. Nothing else is
-        // in reach here -- the checker saw to that -- so nothing else has to
-        // be kept.
-        if (compiler->resuming == NULL || stmt->wait.ordinal == 0 ||
-            stmt->wait.ordinal > MOST_WAITS) {
-            fault(compiler, stmt->span,
-                  "this waits in a body that does not "
-                  "resume");
-            break;
-        }
-        KestValue tag = {0};
-        tag.integer = (int64_t)stmt->wait.tag;
-        emit_constant(compiler, tag, KEST_CONST_INT, whole_type(compiler),
-                      stmt->span);
-        stack_pop(compiler, 1);
-        store_slots(compiler, compiler->resume_tag_slot, 1,
-                    whole_type(compiler), stmt->span);
-        // A wait gives the caller what it resumes from as surely as a
-        // `return` does, so what is promised about that is asked here too,
-        // of the value where it already is.
-        if (compiler->ensured != NULL) {
-            uint16_t names = compiler->local_count;
-            bind_named(compiler, "result", compiler->resume_slot,
-                       compiler->resume_size, compiler->resume_type,
-                       stmt->span);
-            hold_contracts(compiler, compiler->ensured, true);
-            compiler->local_count = names;
-        }
-        stack_push(compiler, compiler->resume_size);
-        load_slots(compiler, compiler->resume_slot, compiler->resume_size,
-                   compiler->resume_type, stmt->span);
-        stack_pop(compiler, compiler->resume_size);
-        uint32_t at = ir_emit(compiler, KEST_IR_GIVE, compiler->resume_type, 1,
-                              NULL, 0, stmt->span);
-        ir_carries(compiler, at, compiler->resume_size, 0, 0);
-        ir_lands(compiler, compiler->resume_jumps[stmt->wait.ordinal]);
+    case KEST_STMT_WAIT:
+        compile_wait(compiler, stmt);
         break;
-    }
 
     case KEST_STMT_CONTINUE: {
         if (compiler->loop_count == 0) {
@@ -6411,31 +6442,9 @@ static void compile_stmt_kind(Compiler *compiler, const KestStmt *stmt) {
         break;
     }
 
-    case KEST_STMT_SCRATCH: {
-        if (compiler->region_count == MAX_REGIONS) {
-            refuse_limit(compiler, stmt->span,
-                         "working-memory blocks nest more than %d deep",
-                         MAX_REGIONS);
-            break;
-        }
-        uint16_t names = compiler->local_count;
-        uint32_t slots = compiler->next_slot;
-        uint16_t which = reserve_slot(compiler, 1);
-        uint32_t opened = ir_emit(compiler, KEST_IR_REGION_OPEN, NULL, 0, NULL,
-                                  0, stmt->span);
-        // Which slot holds it, and where the names declared inside it start:
-        // a value written into a name below that is a value kept past the
-        // block, and the walk over the body reads both.
-        ir_carries(compiler, opened, which, (uint16_t)compiler->next_slot, 0);
-        compiler->regions[compiler->region_count++] = which;
-        compile_block(compiler, &stmt->block);
-        close_regions(compiler, (uint16_t)(compiler->region_count - 1), false,
-                      stmt->span);
-        compiler->region_count--;
-        compiler->local_count = names;
-        compiler->next_slot = slots;
+    case KEST_STMT_SCRATCH:
+        compile_scratch(compiler, stmt);
         break;
-    }
 
     case KEST_STMT_BLOCK:
         compile_block(compiler, &stmt->block);
