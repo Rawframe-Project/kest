@@ -193,9 +193,11 @@ static void suggest(Checker *checker, const char *format, ...) {
 }
 
 // The last thing said is so only because nothing was wanted, if nothing was:
-// what a call that is refused leaves out of what its arguments say.
+// what a call that is refused leaves out of what its arguments say. A second
+// arm or element is asked with what the first one was, and where that was
+// refused for the same want, nothing was wanted of this one either.
 static void unless_wanted(Checker *checker, const KestType *expected) {
-    if (expected == NULL) {
+    if (expected == NULL || expected->tag == KEST_T_ERROR) {
         kest_diags_unwanted(checker->program->diags);
     }
 }
@@ -3559,16 +3561,19 @@ static bool names_a_type(const KestExpr *expr) {
 
 // Whether `x.f(...)` is a function called on a value rather than a function
 // under a module, an extern under its host type or a case under its enum:
-// what the dotted chain starts from is a name this body holds, a constant, or
-// something worked out -- a call, an index -- and nothing that only names a
-// place. And not a field the value has, which is called as the value it is.
+// what the dotted chain starts from is a name this body holds, a constant, the
+// file's own or one with its module in front, or something worked out -- a
+// call, an index -- and nothing that only names a place. And not a field the
+// value has, which is called as the value it is.
 static bool is_method_call(Checker *checker, const KestExpr *expr) {
     const KestExpr *callee = expr->call.callee;
     if (callee->kind != KEST_EXPR_FIELD) {
         return false;
     }
     const KestExpr *root = callee->field.object;
+    const KestExpr *over = NULL;
     while (root->kind == KEST_EXPR_FIELD || root->kind == KEST_EXPR_INDEX) {
+        over = root;
         root = root->kind == KEST_EXPR_FIELD ? root->field.object
                                              : root->index.object;
     }
@@ -3582,6 +3587,12 @@ static bool is_method_call(Checker *checker, const KestExpr *expr) {
     }
     const KestSymbol *global =
         kest_lookup_global(checker->program, text, root->span.length);
+    if (global == NULL && over != NULL && over->kind == KEST_EXPR_FIELD) {
+        // `math.PI`, which is one name with a dot in it.
+        global =
+            kest_lookup_global(checker->program, span_text(checker, over->span),
+                               over->span.length);
+    }
     return global != NULL && global->is_const;
 }
 

@@ -6640,7 +6640,7 @@ EOF
         sed -n 's/^error\[\(K[0-9]*\)\].*/\1/p' | tr '\n' ' ')
     [ "$said" = "$codes " ] || wrong="$wrong \`$call\` said \`$said\`"
 done <<'EOF'
-K0306|all(missing, v, 3000000000, none, less, |x| id(x))
+K0306|all(missing, v, 3000000000, none, if v == 1 -> less else -> less, |x| id(x))
 K0310 K0307|takes(v).nosuch()
 K0308 K0306|v(missing)
 K0322|id(none)

@@ -1,6 +1,7 @@
 module examples.methods
 
 import std.io
+import std.math
 import std.table
 import std.vec
 
@@ -21,6 +22,10 @@ struct Rule {
 
 fn fill(p: Pot, by: i32) -> Pot no.alloc {
     return Pot(p.level + by)
+}
+
+fn half(x: f64) -> f64 no.alloc {
+    return x / 2.0
 }
 
 fn twice(n: i32) -> i32 no.alloc {
@@ -68,6 +73,10 @@ fn main() -> i32 {
     }
     if Rule(twice).apply(3) != 6 {
         return 5
+    }
+    // A constant of another module is a value like any other.
+    if math.PI.half() != math.PI / 2.0 {
+        return 8
     }
     // A name this body holds is not the function that is called.
     let fill = 4
