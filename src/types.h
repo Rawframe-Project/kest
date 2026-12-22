@@ -187,6 +187,9 @@ struct KestType {
     // Set while the size is being worked out, so a struct that contains
     // itself is caught rather than followed forever.
     bool sizing;
+    // How many values it is one inside another, itself among them, set with
+    // its size: nought until then, and for what is one word.
+    uint8_t deep;
     // Whether anything in the program wrote its name: a field, a parameter,
     // a binding, a value built out of it. A type nothing names is compiled,
     // laid out, and never reachable -- see the warning `check` gives for it.
@@ -267,6 +270,8 @@ typedef struct {
     // first that is refused are over it for what is left, which says nothing
     // about them.
     bool spread;
+    // And on how deep values stand one inside another.
+    bool deep;
 } KestCeilings;
 
 // A set of names in scope, as the one it was made from and the name that was
@@ -534,7 +539,9 @@ typedef struct {
     // of shapes are having theirs filled in; and the types made meanwhile,
     // which have no size until neither is going on.
     bool reading;
-    uint32_t filling;
+    bool filling;
+    // How many types are being given a size, each for the one before it.
+    uint32_t sizing;
     KestType **unsettled;
     uint32_t unsettled_count;
     uint32_t unsettled_capacity;
@@ -703,8 +710,9 @@ KestType *kest_struct_of(KestProgram *program, KestType *shape, KestType **args,
 
 // How deep `type` is: one, and one more than the deepest type it is made of --
 // what it holds, what it takes and gives, and what it is a copy over -- and
-// never more than one past `KEST_MOST_TYPE_DEPTH`. A struct's fields are not
-// what it is made of here, because a field may name the struct again.
+// never more than one past `KEST_MOST_TYPES`. A struct's fields are not what it
+// is made of here, because a field may name the struct again. What holds
+// another is given its depth as it is made, so nothing walks far for it.
 uint32_t kest_type_depth(KestType *type);
 
 // How many types `type` is written with: one, and every mention of each type
@@ -769,13 +777,17 @@ void kest_say_unsaid(KestProgram *program, KestType *type);
 // holds.
 void kest_types_hold_together(const KestProgram *program);
 
-KestType *kest_array_of(KestProgram *program, KestType *element);
+// Something that holds another. One made of more than `KEST_MOST_TYPES`, or too
+// big for a value, is refused at `where` and is a type that is wrong.
+KestType *kest_array_of(KestProgram *program, KestType *element,
+                        const KestSource *where, KestSpan span);
 // What has no type because something was wrong with it. It is one word, so what
 // holds one has a size like any other.
 KestType *kest_error_type(KestProgram *program);
 KestType *kest_optional_of(KestProgram *program, KestType *element,
                            const KestSource *where, KestSpan span);
-KestType *kest_ref_of(KestProgram *program, KestType *element);
+KestType *kest_ref_of(KestProgram *program, KestType *element,
+                      const KestSource *where, KestSpan span);
 // That many of something, laid out where it stands rather than behind a
 // handle. Copying one copies all of it. One bigger than a value may be is
 // refused with K0327 at `where`, and is a type that is wrong.
@@ -1146,6 +1158,8 @@ typedef struct {
     const KestType **met;
     size_t count;
     size_t room;
+    // How many of them have what they hold folded.
+    size_t folded;
 } KestTypeWalk;
 
 // Everything a type is made of folded into `*mark`: the whole graph reachable

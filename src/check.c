@@ -1962,7 +1962,8 @@ static bool bytes_run(const KestType *array) {
 
 static void check_ref_argument(Checker *checker, KestExpr *expr, uint32_t at,
                                const KestType *store) {
-    KestType *wanted = kest_ref_of(checker->program, store->element);
+    KestType *wanted = kest_ref_of(checker->program, store->element,
+                                   checker->program->source, expr->span);
     KestType *handle = check_expr(checker, expr->call.args[at], wanted);
     if (!kest_type_equal(handle, wanted)) {
         expected_but(checker, expr->call.args[at]->span, wanted, handle,
@@ -2072,7 +2073,8 @@ static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
         // What it holds comes from what it is filled with, so nothing has to
         // be written down twice.
         KestType *element = check_expr(checker, expr->call.args[1], NULL);
-        return kest_array_of(checker->program, element);
+        return kest_array_of(checker->program, element,
+                             checker->program->source, expr->span);
     }
 
     if (is_builtin(checker, expr, name, "push")) {
@@ -2488,7 +2490,8 @@ static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
             expected_but(checker, expr->call.args[1]->span, store->element,
                          value, "this value");
         }
-        return kest_ref_of(checker->program, store->element);
+        return kest_ref_of(checker->program, store->element,
+                           checker->program->source, expr->span);
     }
 
     if (is_builtin(checker, expr, name, "get")) {
@@ -4875,7 +4878,8 @@ static KestType *check_array(Checker *checker, KestExpr *expr,
         return kest_fixed_of(checker->program, element, expr->array.count,
                              checker->program->source, expr->span);
     }
-    return kest_array_of(checker->program, element);
+    return kest_array_of(checker->program, element, checker->program->source,
+                         expr->span);
 }
 
 // True when the number is known here, whatever it is, so that a caller with
@@ -6651,7 +6655,8 @@ static void check_for(Checker *checker, KestStmt *stmt) {
             // a reference is what removing and writing take. The value is
             // a `get` away, and that `get` returns an optional it cannot
             // fail, which is noise.
-            element = kest_ref_of(checker->program, sequence->element);
+            element = kest_ref_of(checker->program, sequence->element,
+                                  checker->program->source, stmt->span);
         } else if (sequence->tag == KEST_T_FLAGS) {
             if (stmt->each->index.length > 0) {
                 report(checker, stmt->each->index, "K0317",

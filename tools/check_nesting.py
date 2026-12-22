@@ -11,10 +11,14 @@ And every way a type stands inside a type, held to the bytes a check of it
 takes: sixteen deep, which costs little even where it doubles, and then as deep
 as a type may be written. One deeper is refused, once.
 
+And the dearest programs as deep as one may be, on the smallest stack the
+compiler is promised to fit; and a wide one, which is not deep.
+
     tools/check_nesting.py KEST
 """
 import json
 import os
+import resource
 import subprocess
 import sys
 import tempfile
@@ -202,6 +206,61 @@ def of_types(kest, path, wrong):
                 break
 
 
+# The smallest stack a thread that compiles may have, and the forms whose walks
+# take the most of it, as deep as each may be.
+SMALL_STACK = 512 * 1024
+DEAREST = {
+    "a row of `else if`": "    if yes {\n    }%s\n    return 0" %
+                          (" else if yes {\n    }" * 252),
+    "a row of `&&`": "    let all = yes%s\n    return if all -> 0 else -> 1" %
+                     (" && yes" * 253),
+    "a row of calls": "    return 0%s" % (".one()" * 126),
+    "a `match` in a `match`": "%s    return 0" %
+                              ("".join("match kind {\nSome(a%d) {\n" % one
+                                       for one in range(126)) +
+                               "}\nNothing {\n}\n}\n" * 126),
+    "ten thousand side by side": "    let all = [%s]\n    return len(all) - "
+                                 "10000" % ", ".join(["P(1 + 1)"] * 10000),
+}
+
+
+# And a row of generic structs that each hold a run of the next, copied by one
+# mention of the first.
+ROW = 1000
+
+
+def row_of_copies():
+    return "".join("struct G%d<T> {\n    held: T\n    next: [G%d<T>]\n}\n\n" %
+                   (one, one + 1) for one in range(ROW)) + (
+        "struct G%d<T> {\n    held: T\n}\n\n"
+        "fn first(g: G0<i32>) -> i32 {\n    return g.held\n}\n\n"
+        "fn main() -> i32 {\n    return 0\n}\n" % ROW)
+
+
+def small_stack():
+    resource.setrlimit(resource.RLIMIT_STACK, (SMALL_STACK, SMALL_STACK))
+
+
+def of_stack(kest, path, wrong):
+    programs = {name: TOP + "fn main() -> i32 {\n    let yes = true\n"
+                "    let kind: Maybe<i32> = Maybe.Some(1)\n" + body + "\n}\n"
+                for name, body in DEAREST.items()}
+    programs["a row of copies"] = row_of_copies()
+    for name, program_text in programs.items():
+        with open(path, "w", encoding="utf-8", newline="\n") as out:
+            out.write(program_text)
+        for how in ("fmt", "emit"):
+            ran = subprocess.run([kest, how, path], capture_output=True,
+                                 stdin=subprocess.DEVNULL, timeout=60,
+                                 preexec_fn=small_stack)
+            if ran.returncode != 0:
+                said = ran.stderr.decode("utf-8", "replace")
+                wrong.append("%s, in `%s` on %d KB of stack: answered %d%s" % (
+                    name, how, SMALL_STACK // 1024, ran.returncode,
+                    "".join([", " + line for line in said.splitlines()
+                             if line.startswith("error[")][:1])))
+
+
 def filled(form, depth, inner):
     parts = form.split("%s")
     made = inner.join(parts)
@@ -252,13 +311,15 @@ def main():
                         errors[0] if errors else "answered %d" %
                         ran.returncode))
         of_types(kest, path, wrong)
+        of_stack(kest, path, wrong)
     if wrong:
         for one in wrong:
             print(one)
         return 1
     print("%d ways of nesting %d deep, each within %d of work, and %d of "
-          "nesting a type %d deep and no deeper" %
-          (asked, DEEP, MOST_WORK, len(TYPES), DEEPEST_TYPE))
+          "nesting a type %d deep and no deeper, and %d of the dearest on "
+          "%d KB of stack" % (asked, DEEP, MOST_WORK, len(TYPES), DEEPEST_TYPE,
+                              len(DEAREST) + 1, SMALL_STACK // 1024))
     return 0
 
 

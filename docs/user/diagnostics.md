@@ -98,7 +98,8 @@ A few numbers are limits because an instruction holds them in two bytes or a fra
 | --- | --- |
 | 256 | names in a function, counting its parameters |
 | 16 | loops one inside another |
-| 128 | expressions one inside another, and types one inside another |
+| 256 | deep in one body or constant: an operator, a field and an `else if` count one, and everything else that holds another counts two, `x.f()` as one call and `( )` too. So a sum has some 250 terms, and a chain or a nest some 127 calls. What stands side by side, elements, arguments, arms and statements, is as deep as the deepest of it. A function that takes a block counts in the body it is written into (`K0215`) |
+| 128 | types one inside another, written or worked out, and values one inside another by value, a `T?` and a `[T; N]` among them (`K0215`) |
 | 32 | `break`s in one loop, and 32 `continue`s |
 | 32 | `defer`s in a function |
 | 65535 | bytes of code a jump reaches, or a loop reaches back |

@@ -17,6 +17,26 @@ typedef enum {
 
 typedef struct KestTypeRef KestTypeRef;
 
+// How deep the tree of a body or a constant may go. Everything after the parser
+// follows it with the machine's own stack, so what bounds that is how far down
+// a leaf is and not how it was read: `a + b + c` and `x.f().g()` are read in a
+// loop and are as deep as they are long. An operator, a field and an `else if`
+// count one, since a level of those takes less than half of the stack in every
+// walk, and everything else that holds another counts two, `x.f()` as one call.
+// What stands side by side, arguments, elements, arms and statements, is as
+// deep as the deepest of it.
+//
+// A number rather than a guard on the stack, because a stack that has run out
+// cannot be asked about portably and a program that is refused knows where it
+// stands. A tree this deep fits the smallest stack a thread is given on what
+// this runs on, 512 KB, in the walk with the largest frames, with room left for
+// what called it.
+#define KEST_MOST_DEPTH 256u
+
+// And how many types one is made of, one inside another, written or worked out
+// from what is held: `[[i32]]` is three.
+#define KEST_MOST_TYPES 128u
+
 struct KestTypeRef {
     KestTypeKind kind;
     KestSpan span;
@@ -111,6 +131,9 @@ struct KestExpr {
     // Set by the checker on a call to a builtin whose `bool` says whether it
     // worked, which has no declaration to say so with `fails`: `fit`.
     bool fails;
+    // How deep what it holds goes, by the count of `KEST_MOST_DEPTH`. Here for
+    // the reason the two above are.
+    uint16_t depth;
     KestSpan span;
     KestType *type;
     union {
@@ -167,6 +190,8 @@ typedef struct KestStmt KestStmt;
 typedef struct {
     KestStmt **items;
     uint32_t count;
+    // That of the deepest of them: they stand side by side.
+    uint32_t depth;
 } KestBlock;
 
 // What an `if` is, whichever it is used as. An arm gives a value when it is

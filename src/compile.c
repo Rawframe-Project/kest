@@ -179,11 +179,14 @@ typedef struct {
     uint16_t unrolling;
 
     // The function taking a block that is being written into where it was
-    // called, innermost, and how many deep that is; the lowest name that is
-    // this body's to see; and the place every instruction is said to come
-    // from while what is written comes from another file.
+    // called, innermost, and how many deep that is; how deep this body goes
+    // with every one of those bodies in it, by the count of `KEST_MOST_DEPTH`;
+    // the lowest name that is this body's to see; and the place every
+    // instruction is said to come from while what is written comes from
+    // another file.
     struct Expanding *expanding;
     uint32_t expansion_depth;
+    uint32_t written_depth;
     uint16_t visible_floor;
     KestSpan span_here;
 
@@ -3056,6 +3059,16 @@ static const KestDecl *declared_as(Compiler *compiler, const KestType *callee,
 // was written; then its body is compiled with its names bound to those slots
 // and nothing else in sight, and its `return` is a jump to the end with the
 // answer in slots kept for it.
+// How deep the trees of a function go, what it asks and promises included.
+static uint32_t function_depth(const KestDecl *decl) {
+    uint32_t most = decl->function.body.depth;
+    KestContracts held = kest_contracts(decl);
+    for (uint32_t i = 0; i < held.count; i++) {
+        most = held.items[i]->depth > most ? held.items[i]->depth : most;
+    }
+    return most;
+}
+
 static void compile_expansion(Compiler *compiler, const KestExpr *expr) {
     KestProgram *program = compiler->program;
     const KestType *callee = expr->call.callee->type;
@@ -3063,8 +3076,20 @@ static void compile_expansion(Compiler *compiler, const KestExpr *expr) {
     const KestUnitInfo *unit = NULL;
     KestInstance *instance = NULL;
     const KestDecl *decl = declared_as(compiler, callee, &unit, &instance);
-    if (decl == NULL || compiler->expansion_depth >= DEEPEST_EXPANSION) {
-        if (decl != NULL) {
+    uint32_t added = decl == NULL ? 0 : function_depth(decl);
+    // Every one of them is on the stack at once, so what the parser held each
+    // to holds for them together.
+    bool deep = compiler->written_depth + added > KEST_MOST_DEPTH;
+    if (decl == NULL || deep ||
+        compiler->expansion_depth >= DEEPEST_EXPANSION) {
+        if (decl != NULL && deep) {
+            refuse(compiler, expr->span, "K0215",
+                   "a function that takes a block is written into where it is "
+                   "called, and with this one the body is more than %u deep",
+                   KEST_MOST_DEPTH);
+            kest_diags_suggest(compiler->program->diags,
+                               "give a piece of either a function of its own");
+        } else if (decl != NULL) {
             refuse(compiler, expr->span, "K0367",
                    "a function that takes a block is written into where it "
                    "is called, and this one is written into itself more "
@@ -3167,6 +3192,7 @@ static void compile_expansion(Compiler *compiler, const KestExpr *expr) {
     compiler->visible_floor = here.base;
     compiler->expanding = &here;
     compiler->expansion_depth++;
+    compiler->written_depth += added;
     for (uint32_t i = 0;
          i < decl->function.param_count && i < 16 && i < callee->param_count;
          i++) {
@@ -3200,6 +3226,7 @@ static void compile_expansion(Compiler *compiler, const KestExpr *expr) {
 
     // And back out to where it was called.
     compiler->expansion_depth--;
+    compiler->written_depth -= added;
     compiler->expanding = here.outer;
     compiler->local_count = here.base;
     compiler->visible_floor = was_floor;
@@ -6684,6 +6711,7 @@ static void resume_where_waiting(Compiler *compiler, const KestBlock *block) {
 
 static bool close_body(Compiler *compiler, const KestDecl *decl,
                        const KestBlock *block, KestSpan declared) {
+    compiler->written_depth = function_depth(decl);
     // Cut to two bytes only in a body `hold_slots` refuses, below or before.
     compiler->body->param_slots = (uint16_t)compiler->next_slot;
     Written opened = written_so_far(compiler);
