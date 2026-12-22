@@ -376,6 +376,9 @@ typedef struct {
     // rather than a flag because the formatter leads a field from where it
     // begins, and where a marked one begins is the word.
     KestSpan own;
+    // A parameter the body assigns to, or something inside it. Known once the
+    // body is checked.
+    bool written;
 } KestField;
 
 // One case of an enum: its name and what it carries, by position.

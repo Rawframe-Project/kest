@@ -886,7 +886,10 @@ bool kest_entry_of(KestRuntime *runtime, const char *name, uint32_t at,
 // -- has no list to ask from, and learning the names one refused lookup at a
 // time is a walk of every name the program has for each name it guesses. This
 // is the list itself, and the spelling is the one `kest_entry` takes back,
-// including what a copy of a generic is compiled under.
+// including what a copy of a generic is compiled under. After the last of them
+// come the bodies the compiler wrote again for calls that hand over a function
+// they name, each under the name of the one it is a copy of and ` known ` and
+// a number: what a stopped machine may be standing in, and nothing to call.
 //
 // It says nothing at the end: a walk ending is not news, the same as the walk
 // of what a program asks the host for. Asking what a frame holds is not a walk

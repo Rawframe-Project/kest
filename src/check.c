@@ -7260,6 +7260,14 @@ static bool check_function(KestProgram *program, Checker *checker,
     // rewinds: a block inside it is dropped where it ends, and this is where
     // the outermost one does.
     drop_locals(checker, body);
+    // A parameter the body writes is not what it was called with all the way
+    // through, which is what the compiler asks before it takes one as known.
+    for (uint32_t p = 0;
+         p < decl->function.param_count && p < checker->local_count; p++) {
+        if (checker->locals[p].written_into) {
+            decl->function.params[p]->written = true;
+        }
+    }
 
     // Nothing is said about a result nobody could read. A signature already
     // refused is a signature this has no opinion about, and saying `can end

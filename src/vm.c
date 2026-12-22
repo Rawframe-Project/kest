@@ -9036,7 +9036,8 @@ static int32_t nth_named(const KestModule *module, const char *name,
     uint32_t seen = 0;
     for (uint32_t i = 0; i < module->count; i++) {
         const char *candidate = module->functions[i]->name;
-        if (strncmp(candidate, name, length) != 0 || candidate[length] != '#') {
+        if (module->functions[i]->of_known ||
+            strncmp(candidate, name, length) != 0 || candidate[length] != '#') {
             continue;
         }
         if (seen == at) {

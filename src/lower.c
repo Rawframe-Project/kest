@@ -1058,6 +1058,12 @@ static const struct {
     {KEST_OP_JUMP_TRUE_GE_FK, {A_SLOT, A_CONSTANT, A_DISTANCE}},
     {KEST_OP_JUMP_TRUE_EQ_FK, {A_SLOT, A_CONSTANT, A_DISTANCE}},
     {KEST_OP_JUMP_TRUE_NE_FK, {A_SLOT, A_CONSTANT, A_DISTANCE}},
+    {KEST_OP_EQ_T, {NO_OPERAND}},
+    {KEST_OP_NE_T, {NO_OPERAND}},
+    {KEST_OP_LT_T, {NO_OPERAND}},
+    {KEST_OP_LE_T, {NO_OPERAND}},
+    {KEST_OP_GT_T, {NO_OPERAND}},
+    {KEST_OP_GE_T, {NO_OPERAND}},
     // Carried as a jump to the end, which is the one thing about it that
     // changes.
     {KEST_OP_RETURN, {A_DISTANCE}},
@@ -1066,11 +1072,28 @@ static const struct {
 // Which of those can stop the program: every one that cuts a whole number
 // and asks whether it fit.
 static const uint8_t STOPS[] = {
-    KEST_OP_NARROW,          KEST_OP_ADD_I_NARROW,   KEST_OP_SUB_I_NARROW,
-    KEST_OP_MUL_I_NARROW,    KEST_OP_NEG_I_NARROW,   KEST_OP_ADD_I_NARROW_TO,
-    KEST_OP_SUB_I_NARROW_TO, KEST_OP_ADD_I_NARROW_C, KEST_OP_SUB_I_NARROW_C,
-    KEST_OP_MUL_I_NARROW_C,  KEST_OP_ADD_I_NARROW_K, KEST_OP_SUB_I_NARROW_K,
-    KEST_OP_MUL_I_NARROW_K,  KEST_OP_ADD_K_SELF,     KEST_OP_SUB_K_SELF,
+    KEST_OP_NARROW,
+    KEST_OP_ADD_I_NARROW,
+    KEST_OP_SUB_I_NARROW,
+    KEST_OP_MUL_I_NARROW,
+    KEST_OP_NEG_I_NARROW,
+    KEST_OP_ADD_I_NARROW_TO,
+    KEST_OP_SUB_I_NARROW_TO,
+    KEST_OP_ADD_I_NARROW_C,
+    KEST_OP_SUB_I_NARROW_C,
+    KEST_OP_MUL_I_NARROW_C,
+    KEST_OP_ADD_I_NARROW_K,
+    KEST_OP_SUB_I_NARROW_K,
+    KEST_OP_MUL_I_NARROW_K,
+    KEST_OP_ADD_K_SELF,
+    KEST_OP_SUB_K_SELF,
+    // The two pieces are read against the budget a run was given.
+    KEST_OP_EQ_T,
+    KEST_OP_NE_T,
+    KEST_OP_LT_T,
+    KEST_OP_LE_T,
+    KEST_OP_GT_T,
+    KEST_OP_GE_T,
 };
 
 static bool among(const uint8_t *ops, size_t count, uint8_t op) {
@@ -1346,6 +1369,55 @@ static void keep_stopping(Lower *lower, uint32_t from, uint16_t index,
     kept->callee = index;
 }
 
+// How far into a carried body the loads go that put every argument on the
+// stack in the order the caller pushed them, where nothing after them reads or
+// writes a parameter: nought for a body that starts any other way. The caller
+// left the arguments there, so storing them for the body to load again was two
+// copies of each, and `a < b` over two pieces of text spent more on those than
+// on the reading.
+static uint32_t arguments_as_pushed(const Lower *lower, const KestChunk *callee,
+                                    uint16_t argument_slots) {
+    if (argument_slots == 0 || argument_slots != callee->param_slots) {
+        return 0;
+    }
+    uint32_t at = 0;
+    uint16_t loaded = 0;
+    while (loaded < argument_slots && at < callee->code_count) {
+        uint8_t op = callee->code[at];
+        if (op != KEST_OP_LOAD && op != KEST_OP_LOAD2 && op != KEST_OP_LOADN) {
+            return 0;
+        }
+        uint16_t slot = operand_at(callee->code, at + 1);
+        uint16_t many = op == KEST_OP_LOAD ? 1
+                        : op == KEST_OP_LOAD2
+                            ? 2
+                            : operand_at(callee->code, at + 3);
+        if (slot != loaded || many > argument_slots - loaded ||
+            (op == KEST_OP_LOAD2 &&
+             operand_at(callee->code, at + 3) != loaded + 1)) {
+            return 0;
+        }
+        loaded = (uint16_t)(loaded + many);
+        at += kest_op_wide(op);
+    }
+    if (loaded != argument_slots) {
+        return 0;
+    }
+    for (uint32_t rest = at; rest < callee->code_count;) {
+        const Operand *operands = carried_operands(lower, callee->code[rest]);
+        uint32_t read = rest + 1;
+        for (int o = 0; o < 3 && operands[o] != NO_OPERAND; o++) {
+            if (operands[o] == A_SLOT &&
+                operand_at(callee->code, read) < argument_slots) {
+                return 0;
+            }
+            read += 2;
+        }
+        rest += kest_op_wide(callee->code[rest]);
+    }
+    return at;
+}
+
 // The function at `index`, written where it is called. The arguments are on
 // the stack where the call would have handed them over, so they are stored
 // into the slots the body calls its parameters, and the body runs above the
@@ -1374,7 +1446,8 @@ static void carry(Lower *lower, uint16_t index, uint16_t argument_slots,
     into->carried[into->carried_count++] = index;
     uint16_t from[MOST_ALIASED];
     uint16_t aliased = 0;
-    if (argument_slots == callee->param_slots &&
+    uint32_t begins = arguments_as_pushed(lower, callee, argument_slots);
+    if (begins == 0 && argument_slots == callee->param_slots &&
         !writes_a_parameter(lower, callee)) {
         aliased = loaded_just_now(lower, argument_slots, from);
         if (aliased > 0 &&
@@ -1390,7 +1463,7 @@ static void carry(Lower *lower, uint16_t index, uint16_t argument_slots,
     if (aliased > 0) {
         take_back(lower);
     }
-    if (stored > 0) {
+    if (stored > 0 && begins == 0) {
         emit_store(lower, base, stored, span);
     }
     uint32_t first = 0;
@@ -1446,7 +1519,7 @@ static void carry(Lower *lower, uint16_t index, uint16_t argument_slots,
         before = at;
     }
     uint32_t written = 0;
-    for (uint32_t at = 0; at < end;) {
+    for (uint32_t at = begins; at < end;) {
         uint32_t wide = kest_op_wide(callee->code[at]);
         moved_to[at] = (uint16_t)written;
         written += callee->code[at] == KEST_OP_CONST && at + wide < end &&
@@ -1459,8 +1532,11 @@ static void carry(Lower *lower, uint16_t index, uint16_t argument_slots,
     uint32_t began = lower->chunk->code_count;
     bool stopping = false;
     uint32_t which = 0;
+    for (uint32_t at = 0; at < begins; at += kest_op_wide(callee->code[at])) {
+        which++;
+    }
     uint32_t made = 0;
-    for (uint32_t at = 0; at < end; which++) {
+    for (uint32_t at = begins; at < end; which++) {
         uint8_t op = callee->code[at];
         uint32_t wide = kest_op_wide(op);
         KestSpan where = {which < callee->origin_count ? callee->origins[which]

@@ -72,7 +72,34 @@ typedef struct {
     // own names and no others, and a block run inside one sees the names
     // where it was written and not the function's.
     bool hidden;
+    // Which function a parameter is, one more than its number, in a body
+    // written for calls that hand it that one. Nought where only a run knows.
+    uint32_t known;
 } Local;
+
+// How many of a function's parameters a copy of it is made for, and how many
+// such copies a program is given. Past either, the call goes to the function
+// as it is written, which is the same answer in more instructions.
+#define MOST_KNOWN 4
+#define MOST_KNOWN_COPIES 64
+
+// A function to write again with the functions it is handed known.
+typedef struct {
+    // The one it is a copy of, and which function each of the first of its
+    // parameters is: one more than its number, and nought for one that is
+    // not known.
+    uint32_t of;
+    uint32_t known[MOST_KNOWN];
+} KnownCopy;
+
+// What a function of the module was written from.
+typedef struct {
+    const KestDecl *decl;
+    const KestType *type;
+    uint32_t unit;
+    // The copy of a generic it is, or NULL.
+    KestInstance *instance;
+} Origin;
 
 typedef struct {
     uint32_t start;
@@ -111,6 +138,13 @@ typedef struct {
     // The files, so a name that is not a local can be looked up rather than
     // becoming a load from somewhere.
     const KestUnits *units;
+
+    // Every function a program declares, by its number, and the copies of
+    // them asked for so far, whose numbers follow.
+    Origin *origins;
+    uint32_t origin_count;
+    KnownCopy copies[MOST_KNOWN_COPIES];
+    uint32_t copy_count;
 
     Local locals[MAX_LOCALS];
     uint16_t local_count;
@@ -2906,12 +2940,125 @@ static void compile_case_tail(Compiler *compiler, const KestExpr *expr,
 // Through a value: the arguments are on the stack, then which function it is,
 // which the instruction takes off the top. What it promises is in its type, so
 // a cost contract holds without knowing which function it will be.
+// Which function an expression is, one more than its number, or nought where
+// only a run knows: a function named where it stands, a name bound to one, and
+// a parameter this body was written for. The checker keeps a name bound to a
+// function on that one, but a walk's name over several of them has the type of
+// the first, so a name in the frame is asked what this compiler knows of it
+// and never what its type says.
+static uint32_t known_function(Compiler *compiler, const KestExpr *expr) {
+    const KestType *type = expr->type;
+    if (type == NULL || type->tag != KEST_T_FN || expr->wrapped) {
+        return 0;
+    }
+    if (expr->kind == KEST_EXPR_NAME) {
+        const Local *local = find_local(compiler, expr->span);
+        if (local != NULL) {
+            return local->known;
+        }
+    } else if (expr->kind != KEST_EXPR_FIELD) {
+        return 0;
+    }
+    if (type->symbol == NULL) {
+        return 0;
+    }
+    int32_t index = kest_module_find(compiler->module, type->symbol);
+    return index < 0 ? 0 : (uint32_t)index + 1u;
+}
+
+// The function a call goes to where it hands over functions it knows: a copy
+// of `index` written for those, or `index` where there is none to write. A
+// call through a value finds which function it is, holds it to its type and
+// opens a frame for a body as short as `a < b`; known, it is a call like any
+// other, and one that short is written where it is called.
+static uint32_t copy_for_known(Compiler *compiler, uint32_t index,
+                               const KestExpr *expr) {
+    static atomic_int plain = -1;
+    if (compiler->module->carrying_off ||
+        kest_ir_asked_off("KEST_NOOPT", &plain) ||
+        index >= compiler->origin_count) {
+        return index;
+    }
+    const Origin *from = &compiler->origins[index];
+    if (from->decl == NULL || from->type == NULL ||
+        from->decl->function.resumes > 0 ||
+        from->type->param_count != expr->call.arg_count ||
+        from->decl->function.param_count != expr->call.arg_count) {
+        return index;
+    }
+    KnownCopy wanted = {.of = index};
+    bool any = false;
+    for (uint32_t p = 0; p < expr->call.arg_count && p < MOST_KNOWN; p++) {
+        const KestType *type = from->type->params[p];
+        if (type != NULL && type->tag == KEST_T_FN && !type->block &&
+            !from->decl->function.params[p]->written) {
+            wanted.known[p] = known_function(compiler, expr->call.args[p]);
+            any = any || wanted.known[p] != 0;
+        }
+    }
+    if (!any) {
+        return index;
+    }
+    for (uint32_t c = 0; c < compiler->copy_count; c++) {
+        if (compiler->copies[c].of == wanted.of &&
+            memcmp(compiler->copies[c].known, wanted.known,
+                   sizeof wanted.known) == 0) {
+            return compiler->origin_count + c;
+        }
+    }
+    if (compiler->copy_count == MOST_KNOWN_COPIES ||
+        compiler->module->count > UINT16_MAX) {
+        return index;
+    }
+    // Called what the function is called and then which copy of it, after the
+    // `#` that ends what a program calls it.
+    KestModule *module = compiler->module;
+    const KestChunk *one = module->functions[index];
+    size_t room = strlen(one->name) + 24;
+    char *name = kest_arena_alloc(module->arena, room, 1);
+    if (name == NULL) {
+        compiler->out_of_memory = true;
+        return index;
+    }
+    kest_put(name, room, 0, "%s known %u", one->name,
+             compiler->copy_count + 1u);
+    KestChunk *made = kest_module_add(module, name);
+    if (made == NULL) {
+        compiler->out_of_memory = true;
+        return index;
+    }
+    made->source = one->source;
+    made->declared = one->declared;
+    made->returns_value = one->returns_value;
+    made->result_slots = one->result_slots;
+    made->no_alloc = one->no_alloc;
+    made->no_host = one->no_host;
+    made->deterministic = one->deterministic;
+    // It does what the one it is a copy of does.
+    made->keeps_runs = one->keeps_runs;
+    made->of_known = true;
+    compiler->copies[compiler->copy_count++] = wanted;
+    return compiler->origin_count + compiler->copy_count - 1u;
+}
+
 static void compile_value_call(Compiler *compiler, const KestExpr *expr) {
     uint16_t through = 0;
     for (uint32_t i = 0; i < expr->call.arg_count; i++) {
         through += value_slots(expr->call.args[i]->type);
     }
     const KestType *shape = expr->call.callee->type;
+    uint32_t known = known_function(compiler, expr->call.callee);
+    if (known != 0) {
+        const KestChunk *callee = compiler->module->functions[known - 1u];
+        stack_pop(compiler, through);
+        stack_push(compiler, callee->result_slots);
+        uint32_t at = ir_emit(compiler, KEST_IR_CALL, shape,
+                              (uint16_t)expr->call.arg_count, expr->type,
+                              callee->result_slots, expr->span);
+        ir_carries(compiler, at, (uint16_t)(known - 1u), through,
+                   callee->no_alloc ? 1 : 0);
+        return;
+    }
     compile_expr(compiler, expr->call.callee);
     stack_pop(compiler, (uint32_t)(through + 1));
     // What it gives rather than what the expression is, for the reason above.
@@ -3519,7 +3666,9 @@ static void compile_call(Compiler *compiler, const KestExpr *expr) {
                               result_slots, expr->span);
         // And whether it promises to reach no heap, which is what says a
         // call inside a working-memory block cannot grow what it was handed.
-        ir_carries(compiler, at, (uint16_t)index, (uint16_t)argument_slots,
+        ir_carries(compiler, at,
+                   (uint16_t)copy_for_known(compiler, (uint32_t)index, expr),
+                   (uint16_t)argument_slots,
                    callee->type != NULL && callee->type->no_alloc ? 1 : 0);
         return;
     }
@@ -6792,6 +6941,48 @@ static void two_of_one_name(KestProgram *program, const char *symbol,
                      "program is");
 }
 
+// What every function of the module was written from, in the order they were
+// registered, which is the order their bodies are written in.
+static bool origins_found(Compiler *compiler) {
+    KestProgram *program = compiler->program;
+    uint32_t index = 0;
+    for (uint32_t u = 0; u < compiler->units->count; u++) {
+        const KestUnit *unit = &compiler->units->items[u].unit;
+        kest_program_in(program, &compiler->units->items[u]);
+        for (uint32_t i = 0; i < unit->count; i++) {
+            const KestDecl *decl = unit->items[i];
+            if (decl->kind != KEST_DECL_FN || decl->function.is_extern) {
+                continue;
+            }
+            KestSymbol *symbol =
+                kest_symbol_at(program, program->source, decl->name);
+            if (symbol == NULL || symbol->type->symbol == NULL ||
+                symbol->type->type_param_count > 0 ||
+                kest_takes_a_block(symbol->type)) {
+                continue;
+            }
+            if (index < compiler->origin_count) {
+                compiler->origins[index] =
+                    (Origin){decl, symbol->type, u, NULL};
+            }
+            index++;
+        }
+    }
+    for (uint32_t i = 0; i < program->instance_count; i++) {
+        KestInstance *instance = &program->instances[i];
+        if (instance->symbol == NULL || kest_takes_a_block(instance->type)) {
+            continue;
+        }
+        if (index < compiler->origin_count) {
+            compiler->origins[index] =
+                (Origin){instance->decl, instance->type,
+                         unit_index(compiler->units, instance->unit), instance};
+        }
+        index++;
+    }
+    return index == compiler->origin_count;
+}
+
 bool kest_compile(KestProgram *program, const KestUnits *units,
                   KestModule *module, KestIrProgram *ir) {
     Compiler compiler = {0};
@@ -6947,6 +7138,17 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
     if (!kest_ir_program_functions(ir, module->count)) {
         return false;
     }
+    // What each was written from, for a call that wants one written again.
+    compiler.origin_count = module->count;
+    compiler.origins =
+        KEST_ARENA_ARRAY(program->arena, Origin, module->count + 1u);
+    if (compiler.origins == NULL) {
+        return false;
+    }
+    memset(compiler.origins, 0, sizeof(Origin) * (module->count + 1u));
+    if (!origins_found(&compiler)) {
+        return false;
+    }
     for (uint32_t u = 0; u < units->count; u++) {
         kest_program_in(program, &units->items[u]);
         kest_diags_in(program->diags, program->source);
@@ -7025,6 +7227,44 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
         bool went =
             close_body(&compiler, decl, &decl->function.body, decl->name);
         kest_unbind_types(program);
+        if (!went) {
+            return false;
+        }
+    }
+    // And each function asked for with the functions it is handed known. One
+    // of these may ask for another, whose number is after the last.
+    for (uint32_t c = 0; c < compiler.copy_count; c++) {
+        const KnownCopy copy = compiler.copies[c];
+        const Origin *from = &compiler.origins[copy.of];
+        kest_program_in(program, (KestUnitInfo *)&units->items[from->unit]);
+        kest_diags_in(program->diags, program->source);
+        if (from->instance != NULL) {
+            if (!kest_retype_instance(program, from->instance)) {
+                return false;
+            }
+            kest_bind_types(program, from->instance->names,
+                            from->instance->bindings, from->instance->count);
+        }
+        if (!open_body(&compiler, module->functions[index], index,
+                       from->type)) {
+            return false;
+        }
+        index++;
+        compiler.unit = from->unit;
+        const KestDecl *decl = from->decl;
+        for (uint32_t p = 0; p < decl->function.param_count; p++) {
+            declare_local(&compiler, decl->function.params[p]->name,
+                          p < from->type->param_count ? from->type->params[p]
+                                                      : NULL);
+            if (p < MOST_KNOWN && compiler.local_count == p + 1u) {
+                compiler.locals[p].known = copy.known[p];
+            }
+        }
+        bool went =
+            close_body(&compiler, decl, &decl->function.body, decl->name);
+        if (from->instance != NULL) {
+            kest_unbind_types(program);
+        }
         if (!went) {
             return false;
         }

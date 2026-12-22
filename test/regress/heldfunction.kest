@@ -3,7 +3,10 @@
 // and a second one of the same type found the first one's copy. With one field
 // it answered wrongly and said nothing. And a function taken out of an
 // optional that is nought on every way was refused as called as a type it is
-// not.
+// not. And a function is written again for a call that names the function it
+// hands over, so what it does with another by then has to be the other's: one
+// put in its parameter, one handed on to itself in the other's place, one held
+// in a name that may change.
 
 module test.regress.heldfunction
 
@@ -62,6 +65,23 @@ fn empty(n: i32) -> i32 no.alloc deterministic {
     return n
 }
 
+fn replaced(n: i32, f: fn(i32) -> i32) -> i32 {
+    let first = f(n)
+    f = doubled
+    return first * 100 + f(n)
+}
+
+fn exchanged(left: i32, f: fn(i32) -> i32, g: fn(i32) -> i32) -> i32 {
+    if left == 0 {
+        return f(10)
+    }
+    return exchanged(left - 1, g, f)
+}
+
+fn through<T>(x: T, f: fn(T) -> T) -> T {
+    return f(x)
+}
+
 fn main() -> i32 {
     let one = Only(bumped)
     let two = Only(doubled)
@@ -101,6 +121,22 @@ fn main() -> i32 {
     }
     if empty(7) != 7 {
         return 10
+    }
+    if replaced(4, bumped) != 508 {
+        return 11
+    }
+    if exchanged(2, bumped, doubled) != 11 ||
+            exchanged(3, bumped, doubled) != 20 {
+        return 12
+    }
+    let held: fn(i32) -> i32 = bumped
+    if through(4, held) == 5 {
+        held = doubled
+    }
+    if through(4, held) != 8 ||
+            through(4, bumped) != 5 ||
+            through(4, a.held) != 8 {
+        return 13
     }
     return 0
 }

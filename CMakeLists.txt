@@ -182,12 +182,14 @@ target_compile_definitions(fuzz PRIVATE KEST_TREE="${PROJECT_SOURCE_DIR}/")
 kest_tool(measure bench bench/measure.c)
 kest_tool(numbers tools tools/numbers.c)
 
-# The frame host, linked with what the C backend writes for the same program.
+# The frame host, linked with what the C backend writes for the same program:
+# written again when the program or a library module it could read changes.
+file(GLOB kest_std CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/lib/std/*.kest)
 add_custom_command(OUTPUT ${PROJECT_BINARY_DIR}/build/frame-native.c
   COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/build
   COMMAND kest emit --c ${PROJECT_SOURCE_DIR}/bench/frame.kest
           > ${PROJECT_BINARY_DIR}/build/frame-native.c
-  DEPENDS kest ${PROJECT_SOURCE_DIR}/bench/frame.kest
+  DEPENDS kest ${PROJECT_SOURCE_DIR}/bench/frame.kest ${kest_std}
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_library(frame_native OBJECT ${PROJECT_BINARY_DIR}/build/frame-native.c)
 target_compile_definitions(frame_native PRIVATE KEST_NO_MAIN)
@@ -354,7 +356,7 @@ if(KEST_RAYLIB)
     COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/build/colony
     COMMAND kest emit --c examples/colony/game/colony.kest
             > ${PROJECT_BINARY_DIR}/build/colony/native.c
-    DEPENDS kest ${colony_rules}
+    DEPENDS kest ${colony_rules} ${kest_std}
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
   add_executable(colony examples/colony/host/colony.c ${PROJECT_BINARY_DIR}/build/colony/native.c)
   set_source_files_properties(${PROJECT_BINARY_DIR}/build/colony/native.c PROPERTIES
