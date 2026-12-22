@@ -670,13 +670,13 @@ static bool add_primitive(KestProgram *program, const char *name,
     // A handle is a machine word. A piece of text is two of them where it is
     // laid out in memory, for the same reason it is two slots: what it is made
     // of, and how many bytes that is. A number is what it says it is.
-    type->byte_size = tag == KEST_T_VOID         ? 0
-                      : tag == KEST_T_TEXT       ? 16
+    // What gives nothing is no slot where it is given and a word where a type
+    // holds it, which a generic over a function that gives nothing does: see
+    // `taken_by`.
+    type->byte_size = tag == KEST_T_TEXT         ? 16
                       : width == 0 || width == 1 ? (tag == KEST_T_BOOL ? 1 : 8)
                                                  : (uint16_t)(width / 8);
-    type->byte_align = type->byte_size == 0 ? 1
-                       : tag == KEST_T_TEXT ? 8
-                                            : type->byte_size;
+    type->byte_align = tag == KEST_T_TEXT ? 8 : type->byte_size;
     type->width = width;
     type->is_signed = is_signed;
     return register_type(program, type, name);
@@ -4402,6 +4402,28 @@ static bool sized_within(KestProgram *program, KestType *type, uint64_t bytes,
 
 static bool settle(KestProgram *program, KestType *type);
 
+// What a type takes in a type that holds it, which is the one place that says
+// so: whatever is measured, and the check of what was, asks here. Every type
+// that can be held has these by the time it is asked but two, and each of
+// those is a word that nothing is ever put in, as every walk of a value has
+// it: no type at all, where there was no memory for one, and the type of what
+// gives nothing. A struct with no fields is a slot and a byte, and an enum with
+// no cases a slot and its tag.
+typedef struct {
+    uint64_t slots;
+    uint64_t bytes;
+    uint64_t align;
+    uint64_t spread;
+} Takes;
+
+static Takes taken_by(const KestType *type) {
+    if (type == NULL) {
+        return (Takes){1, 8, 8, 1};
+    }
+    return (Takes){type->slots == 0 ? 1u : type->slots, type->byte_size,
+                   type->byte_align, spread_of(type)};
+}
+
 static void refuse_cycle(KestProgram *program, KestType *type) {
     const KestSource *was = program->diags->source;
     kest_diags_in(program->diags, type->declared_in);
@@ -4418,23 +4440,17 @@ static void refuse_cycle(KestProgram *program, KestType *type) {
 // laid out the way a C struct of the two would be, or that many of something
 // one after another.
 static bool measure_run(KestProgram *program, KestType *type) {
-    const KestType *element = type->element;
     if (!settle(program, type->element)) {
         return false;
     }
+    Takes one = taken_by(type->element);
     uint64_t many = type->tag == KEST_T_FIXED ? type->count : 1;
-    uint64_t slots =
-        element == NULL || element->slots == 0 ? 1 : element->slots;
-    uint64_t bytes =
-        element == NULL || element->byte_size == 0 ? 8 : element->byte_size;
-    uint16_t align =
-        element == NULL || element->byte_align == 0 ? 8 : element->byte_align;
-    slots *= many;
-    bytes *= many;
-    uint64_t spread = spread_of(element) * many;
+    uint64_t slots = one.slots * many;
+    uint64_t bytes = one.bytes * many;
+    uint64_t spread = one.spread * many;
     if (type->tag == KEST_T_OPTIONAL) {
         slots += 1;
-        bytes = (bytes + 1 + align - 1) / align * align;
+        bytes = (bytes + 1 + one.align - 1) / one.align * one.align;
         spread += 1;
     }
     // Where it was written is kept until here and no longer: a run and an
@@ -4444,7 +4460,7 @@ static bool measure_run(KestProgram *program, KestType *type) {
     type->declared_in = NULL;
     type->span = (KestSpan){0, 0};
     if (sized_within(program, type, bytes, slots, spread, where, span)) {
-        type->byte_align = align;
+        type->byte_align = (uint16_t)one.align;
     }
     return true;
 }
@@ -4461,20 +4477,17 @@ static bool measure_struct(KestProgram *program, KestType *type) {
             refuse_cycle(program, type);
             return false;
         }
-        type->members[i].offset = (uint16_t)offset;
-        offset += member == NULL ? 1 : member->slots;
-        spread += spread_of(member);
-
         // The bytes are laid out the way a C compiler would, so an array of
         // these can be the array the host already has.
-        uint16_t member_size = member == NULL ? 8 : member->byte_size;
-        uint16_t member_align =
-            member == NULL || member->byte_align == 0 ? 8 : member->byte_align;
-        bytes = (bytes + member_align - 1) / member_align * member_align;
+        Takes held = taken_by(member);
+        bytes = (bytes + held.align - 1) / held.align * held.align;
+        type->members[i].offset = (uint16_t)offset;
         type->members[i].byte_offset = (uint16_t)bytes;
-        bytes += member_size;
-        if (member_align > align) {
-            align = member_align;
+        offset += held.slots;
+        bytes += held.bytes;
+        spread += held.spread;
+        if (held.align > align) {
+            align = (uint16_t)held.align;
         }
     }
 
@@ -4504,17 +4517,16 @@ static bool measure_enum(KestProgram *program, KestType *type) {
                 refuse_cycle(program, type);
                 return false;
             }
-            uint16_t held_align =
-                held == NULL || held->byte_align == 0 ? 8 : held->byte_align;
-            if (held_align > align) {
-                align = held_align;
-            }
+            Takes one = taken_by(held);
+            bytes = (bytes + one.align - 1) / one.align * one.align;
             variant->offsets[p] = (uint16_t)slots;
-            slots += held == NULL ? 1 : held->slots;
-            spread += spread_of(held);
-            bytes = (bytes + held_align - 1) / held_align * held_align;
             variant->byte_offsets[p] = (uint16_t)bytes;
-            bytes += held == NULL ? 8 : held->byte_size;
+            slots += one.slots;
+            bytes += one.bytes;
+            spread += one.spread;
+            if (one.align > align) {
+                align = (uint16_t)one.align;
+            }
         }
         if (slots > payload_slots) {
             payload_slots = slots;
@@ -4638,24 +4650,17 @@ static bool settle_read(KestProgram *program) {
 }
 
 #if KEST_CHECKED
-// What a row of values is so far, which the next one is put after.
-typedef struct {
-    uint64_t slots;
-    uint64_t bytes;
-    uint64_t spread;
-    uint64_t align;
-} Laid;
-
-// Puts one more after them, and says whether it stands where it says it does.
-static bool stands_next(Laid *laid, const KestType *held, uint64_t offset,
+// Puts one more after a row of them, and says whether it stands where it says
+// it does.
+static bool stands_next(Takes *row, const KestType *held, uint64_t offset,
                         uint64_t byte_offset) {
-    uint64_t align = held == NULL ? 8 : held->byte_align;
-    laid->bytes = (laid->bytes + align - 1) / align * align;
-    bool there = laid->slots == offset && laid->bytes == byte_offset;
-    laid->slots += held == NULL ? 1 : held->slots;
-    laid->bytes += held == NULL ? 8 : held->byte_size;
-    laid->spread += spread_of(held);
-    laid->align = align > laid->align ? align : laid->align;
+    Takes one = taken_by(held);
+    row->bytes = (row->bytes + one.align - 1) / one.align * one.align;
+    bool there = row->slots == offset && row->bytes == byte_offset;
+    row->slots += one.slots;
+    row->bytes += one.bytes;
+    row->spread += one.spread;
+    row->align = one.align > row->align ? one.align : row->align;
     return there;
 }
 
@@ -4667,7 +4672,7 @@ static bool holds_its_parts(const KestType *type) {
     if (type->type_param_count > 0 || type->refused) {
         return true;
     }
-    Laid laid = {0, 0, 0, 1};
+    Takes laid = {0, 0, 1, 0};
     bool there = true;
     switch (type->tag) {
     case KEST_T_STRUCT:
@@ -4684,10 +4689,10 @@ static bool holds_its_parts(const KestType *type) {
         // The tag, and then the widest case in slots and the widest in bytes.
         uint64_t start = (4 + (uint64_t)type->byte_align - 1) /
                          type->byte_align * type->byte_align;
-        Laid whole = {1, start, 1 + (uint64_t)type->case_count, 4};
+        Takes whole = {1, start, 4, 1 + (uint64_t)type->case_count};
         for (uint32_t c = 0; c < type->case_count; c++) {
             const KestVariantType *one = &type->cases[c];
-            laid = (Laid){1, start, whole.spread, whole.align};
+            laid = (Takes){1, start, whole.align, whole.spread};
             for (uint32_t p = 0; p < one->payload_count; p++) {
                 there = stands_next(&laid, one->payload[p], one->offsets[p],
                                     one->byte_offsets[p]) &&
@@ -4709,12 +4714,16 @@ static bool holds_its_parts(const KestType *type) {
             laid.bytes *= type->count;
             laid.spread *= type->count;
         } else {
-            laid = (Laid){laid.slots + 1, laid.bytes + 1, laid.spread + 1,
-                          laid.align};
+            laid.slots += 1;
+            laid.bytes += 1;
+            laid.spread += 1;
         }
         break;
+    // The rest are sized as they are made, and what gives nothing is the one
+    // with no slot.
     default:
-        return true;
+        return type->byte_size > 0 && type->byte_align > 0 &&
+               (type->slots > 0 || type->tag == KEST_T_VOID);
     }
     return there && type->byte_align == laid.align &&
            type->slots == laid.slots &&
@@ -4773,6 +4782,13 @@ static bool declare_cased(KestProgram *program, const KestUnit *unit,
         type->declared_in = program->source;
         type->unit = program->unit;
         type->failure = wanted == KEST_DECL_ENUM && decl->choice.failure;
+        // A word until the width it sits over is read, and for good where that
+        // is refused.
+        if (tag == KEST_T_FLAGS) {
+            type->slots = 1;
+            type->byte_size = 8;
+            type->byte_align = 8;
+        }
 
         // An enum that takes types is not a type but the shape of one, the
         // same as a struct that does: `Answer<i32>` is a type and `Answer` on
