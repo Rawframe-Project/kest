@@ -2019,14 +2019,10 @@ static const char *kinds_step(Kinds *w) {
             (wrong = needs_slot(w, u[1], NEEDS_ANYTHING)) != NULL) {
             return wrong;
         }
-        // Two slots side by side are what they were side by side, and a tag
-        // among them is a tag only where all its enum carries came too.
+        // Two slots side by side are a run of two, as `load.n` loads one.
         if (u[1] == u[0] + 1) {
-            Kind two[2] = {resolved(v, w->now, 0, u[0]),
-                           resolved(v, w->now, 0, u[1])};
-            tags_whole(v, two, 2);
-            push(w, two[0]);
-            push(w, two[1]);
+            carried_over(w, u[0], 0, chunk->slot_count + w->depth, 2);
+            w->depth += 2;
         } else {
             push(w, alone(resolved(v, w->now, 0, u[0])));
             push(w, alone(resolved(v, w->now, 0, u[1])));

@@ -733,8 +733,8 @@ int main(int argc, char **argv) {
         }
     }
     // A piece of text and another piece's length, side by side and each
-    // what it says it is: `load.n` of the first text's two slots made a
-    // `load2` of its text and the second text's length, which is as wide.
+    // what it says it is: the `load2` of the first text's two slots made one
+    // of its text and the second text's length.
     {
         KestChunk *chunk = NULL;
         uint32_t at = 0;
@@ -749,8 +749,9 @@ int main(int argc, char **argv) {
             }
             for (uint32_t i = 0; i < one->code_count;
                  i += kest_op_wide(one->code[i])) {
-                if (strcmp(kest_op_name(one->code[i]), "load.n") == 0 &&
-                    one->code[i + 3] == 2 && one->code[i + 4] == 0) {
+                if (one->code[i] == load2 &&
+                    (one->code[i + 3] | (one->code[i + 4] << 8)) ==
+                        (one->code[i + 1] | (one->code[i + 2] << 8)) + 1) {
                     chunk = one;
                     at = i;
                     break;
@@ -766,7 +767,6 @@ int main(int argc, char **argv) {
             memcpy(was, chunk->code + at, 5);
             uint32_t first = (uint32_t)(was[1] | (was[2] << 8));
             uint32_t other = first + 3;
-            chunk->code[at] = load2;
             chunk->code[at + 3] = (uint8_t)(other & 0xFF);
             chunk->code[at + 4] = (uint8_t)(other >> 8);
             if (refused_with(build, "K0411")) {
@@ -1469,10 +1469,6 @@ int main(int argc, char **argv) {
                 chunk = build->module.functions[f];
             }
         }
-        uint8_t load2 = 0;
-        while (load2 < 255 && strcmp(kest_op_name(load2), "load2") != 0) {
-            load2++;
-        }
         // Where each array is kept: the slot each `make.array` is stored to,
         // in the order they are made.
         uint32_t kept_at[4] = {0};
@@ -1492,10 +1488,8 @@ int main(int argc, char **argv) {
                 into = i;
             } else if (next < chunk->code_count &&
                        strcmp(kest_op_name(chunk->code[next]), "call") == 0 &&
-                       strcmp(name, "load.n") == 0 &&
-                       kest_op_wide(chunk->code[i]) == kest_op_wide(load2)) {
-                // The two slots of `inner` and `made`, read as one run and
-                // written as one `load2` of two places, which is as wide.
+                       strcmp(name, "load2") == 0) {
+                // The two slots of `inner` and `made`.
                 handing = i;
             }
         }
@@ -1514,7 +1508,6 @@ int main(int argc, char **argv) {
             for (uint32_t s = 0; s < 2; s++) {
                 uint8_t was[5];
                 memcpy(was, &chunk->code[sites[s]], 5);
-                chunk->code[sites[s]] = load2;
                 chunk->code[sites[s] + 1] = (uint8_t)kept_at[0];
                 chunk->code[sites[s] + 2] = 0;
                 chunk->code[sites[s] + 3] = (uint8_t)kept_at[3];
