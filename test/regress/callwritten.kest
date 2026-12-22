@@ -1,0 +1,33 @@
+// A function written into an array, read back and called: the write was held
+// to the type of the elements by one rule and the call to the type of the
+// value by another, and each was put right on its own. This is both at once.
+
+module test.regress.callwritten
+
+struct Turn<T> {
+    steps: [T]
+}
+
+fn bumped(n: i32) -> i32 deterministic {
+    return n + 1
+}
+
+fn doubled(n: i32) -> i32 deterministic {
+    return n * 2
+}
+
+fn swapped(fs: [fn(i32) -> i32 deterministic], at: i32, f: fn(i32) -> i32 deterministic) -> i32 deterministic {
+    fs[at] = f
+    return f(at + 3) * 10 + fs[at](at + 3)
+}
+
+fn main() -> i32 {
+    let turn = Turn([bumped, bumped])
+    if swapped(turn.steps, 1, doubled) != 88 {
+        return 1
+    }
+    if turn.steps[0](5) != 6 || turn.steps[1](5) != 10 {
+        return 2
+    }
+    return 0
+}
