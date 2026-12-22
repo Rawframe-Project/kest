@@ -44,5 +44,5 @@ fn main() -> i32 {
         sum = both(sum, f64(i) * 1.5707963267948966)
         sum = both(sum, f64(i) * 397.25)
     }
-    return if sum == u64(3831750159487046367) -> 0 else -> 1
+    return if sum == u64(5745286215556092515) -> 0 else -> 1
 }

@@ -22,7 +22,7 @@ import std.wrapping
 // `cos`, `atan2` and `pow`, which are written in Kest rather than being the
 // host's libm.
 
-const ANSWER: u64 = 1130490413983204738
+const ANSWER: u64 = 7689629386524004351
 
 struct Piece {
     name: text
@@ -302,11 +302,10 @@ fn turned() -> u64 no.alloc no.host deterministic {
     }
     // And the sine and the cosine where a sweep of fifty either way never
     // goes: under a hundred-millionth, where each is its first term, a
-    // million turns out, a hundred million billion out, where a quarter
-    // turn is taken off in three pieces, and past four billion billion,
-    // where which quarter it is is no longer known. The machine answers
-    // these two with instructions of its own, and this is what holds those
-    // to the library.
+    // million turns out, where a quarter turn is taken off in three pieces,
+    // and a hundred million billion and more out, where it is taken off in
+    // whole numbers. The machine answers these two with instructions of its
+    // own, and this is what holds those to the library.
     for i in 0..300 {
         let k = f64(i)
         mark = hash.join(mark, bits(math.sin(1.0e-9 * k)))
