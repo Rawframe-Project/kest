@@ -105,11 +105,23 @@ fn turnsAreRight() -> i32 {
             }
         }
     }
-    if turn.facing(y, vec3(0.0, -3.0, 0.0)) != none {
+    // Nor where up is along it, nor where only rounding tells the two apart.
+    if turn.facing(y, vec3(0.0, -3.0, 0.0)) != none ||
+            turn.facing(vec3(2.0, 3.0, 6.0), vec3(2.0, 3.0, 6.0000005)) !=
+                    none {
         return 10
     }
     if turn.about(vec3(0.0, 0.0, 0.0), 1.0) != none {
         return 11
+    }
+    // Carried on for as long as it likes, a settled turn stretches nothing.
+    let step = turn.euler(0.013, 0.0071, -0.0043)
+    let carried = turn.NONE
+    for tick in 0..5000 {
+        carried = carried.then(step).settled()
+    }
+    if math.abs(vec.length(carried.turned(v)) - vec.length(v)) > 0.00001 {
+        return 12
     }
     return 0
 }

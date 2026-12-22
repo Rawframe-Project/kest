@@ -11,7 +11,7 @@ Importing a module compiles all of it and asks the host for every door it declar
 | `std.io` | `print` (text and a line end) and `write` (text alone), through the host door `Io.write` |
 | `std.math` | `min`, `max`, `abs`, `clamp`, `sign`, `lerp`, `isNumber`, `sqrt`, `floor`, `ceil`, `round`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `pow`, `exp`, `log`, `log2`, `log10`, `hypot`, `wrap`, `smoothstep`, and the constants `PI` and `TAU` |
 | `std.vec` | `dot`, `length`, `lengthSquared`, `distance`, `distanceSquared`, `direction`, `lerp`, `perpendicular`, `cross` for `vec2`, `vec3` and `vec4` |
-| `std.turn` | `Turn`, a rotation as a unit quaternion: `NONE`, `about`, `euler`, `facing`, `ofAxes`, `then`, `turned` |
+| `std.turn` | `Turn`, a rotation as a unit quaternion: `NONE`, `about`, `euler`, `facing`, `ofAxes`, `then`, `settled`, `turned` |
 | `std.place` | `Place`, a position in `f64`: `moved`, `between`, `apart`, `distance`; and `Frame`, a place with a turn: `within` |
 | `std.text` | reading and writing numbers, searching, trimming, splitting, joining, case, characters; see [Text](text.md#stdtext) |
 | `std.table` | `Table<K, V>`, a hash table: `empty`, `set`, `get`, `orElse`, `has`, `remove`, `count`, `keyAt`, `valueAt`, `keysOf`, `fit`, `refill`, `compact` |
@@ -31,7 +31,9 @@ Most functions promise `no.alloc no.host deterministic` where they can; `kest ch
 
 **`std.vec`.** `length`, `distance` and `direction` scale by the largest component before squaring, so they work for any vector whose answer fits an `f32`. `lengthSquared`, `distanceSquared` and `dot` are plain arithmetic and overflow where the squares do; they are for comparing. `direction` answers `none` for a zero vector.
 
-**`std.turn`.** Right-handed, in radians, with `y` up and `-z` ahead. `euler(yaw, pitch, roll)` turns about `y`, then the turned `x`, then the turned `z`; one angle and two noughts is a turn about that axis. `a.then(b)` is `a` and after it `b`, so what a turning thing holds is `held.then(holder)`. `facing(forward, up)` answers `none` where the two are along one line, and `about` for an axis of no length.
+**`std.turn`.** Right-handed, in radians, with `y` up and `-z` ahead. `euler(yaw, pitch, roll)` turns about `y`, then the turned `x`, then the turned `z`; one angle and two noughts is a turn about that axis. `a.then(b)` is `a` and after it `b`, so what a turning thing holds is `held.then(holder)`. `facing(forward, up)` answers `none` where the two are along one line or within a thousandth of a radian of it, where which way the head goes would be rounding: a camera that can look straight up needs another way to tell its head. `about` answers `none` for an axis of no length. `ofAxes(x, y, z)` takes three axes of length one, square to each other and right-handed, and does not check: any other three give what is no turn.
+
+A `Turn` is of length one, and `turned` counts on it. Every `then` rounds, so one carried on from tick to tick drifts, by three thousandths in an hour at sixty a second in one that was measured, and what it turns shrinks or leans by as much. Carry it on as `t = t.then(step).settled()`, which makes it one again.
 
 **`std.place`.** An `f32` a thousand kilometers from the origin moves in steps of six centimeters, so a wide world keeps where things are in `f64` and everything near them in `vec3`. `a.apart(b)` is the offset from `a` to `b`, taken away in `f64` and then made an `f32`. A `Frame` is what other things are fixed to, and `frame.within(offset)` is where one of them stands:
 

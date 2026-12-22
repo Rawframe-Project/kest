@@ -63,22 +63,46 @@ fn then(first: Turn, second: Turn) -> Turn no.alloc no.host deterministic {
     )
 }
 
-// A direction or an offset, turned. Its length is what it was.
+// The same turn of length one again. Each `then` rounds, so a turn carried on
+// from tick to tick, `t = t.then(step)`, drifts from it, and what is turned by
+// one that is not of length one is stretched and leans: carry it on as
+// `t = t.then(step).settled()`. Four noughts, or anything that is not four
+// numbers, is no turn and settles to `NONE`.
+fn settled(t: Turn) -> Turn no.alloc deterministic {
+    if let even = vec.direction(vec4(t.x, t.y, t.z, t.w)) {
+        return Turn(even.x, even.y, even.z, even.w)
+    }
+    return NONE
+}
+
+// A direction or an offset, turned by a turn of length one. Its length is what
+// it was.
 fn turned(by: Turn, v: vec3) -> vec3 no.alloc no.host deterministic {
     let axis = vec3(by.x, by.y, by.z)
     let across = vec.cross(axis, v) * 2.0
     return v + across * by.w + vec.cross(axis, across)
 }
 
+// How far apart `forward` and `up` have to be for `facing` to say which way the
+// head is: the sine of the angle between them, a seventeenth of a degree. What
+// an `f32` rounds away is a ten thousandth of that.
+const LEAST_APART: f32 = 0.001
+
 // The turn that looks along `forward` with its head as near `up` as that
 // leaves it: `-z` comes to `forward`. Neither has to be of length one. There
-// is none where either has no length or the two are along one line, which
-// leaves the head nowhere to be.
+// is none where either has no length or the two are along one line, or so near
+// it that where the head goes would be rounding: a camera that looks straight
+// up has to be told another way which way its head is.
 fn facing(forward: vec3, up: vec3) -> Turn? no.alloc deterministic {
     if let ahead = vec.direction(forward) {
         if let above = vec.direction(up) {
-            if let right = vec.direction(vec.cross(ahead, above)) {
-                return ofAxes(right, vec.cross(right, ahead), -ahead)
+            let side = vec.cross(ahead, above)
+            if vec.lengthSquared(side) < LEAST_APART * LEAST_APART {
+                return none
+            }
+            // Square to `ahead` again, which the rounding in `side` is not.
+            if let head = vec.direction(vec.cross(side, ahead)) {
+                return ofAxes(vec.cross(ahead, head), head, -ahead)
             }
         }
     }
@@ -86,8 +110,10 @@ fn facing(forward: vec3, up: vec3) -> Turn? no.alloc deterministic {
 }
 
 // The turn that brings `x`, `y` and `z` to these three, which are of length
-// one and square to each other. Worked out from whichever part of it is
-// largest, because dividing by a small one is where the others go wrong.
+// one, square to each other and right-handed: the third is the cross of the
+// first two. That is the caller's to see to, and any other three give what is
+// no turn. Worked out from whichever part of it is largest, because dividing
+// by a small one is where the others go wrong.
 fn ofAxes(x: vec3, y: vec3, z: vec3) -> Turn no.alloc deterministic {
     let trace = x.x + y.y + z.z
     if trace > 0.0 {
