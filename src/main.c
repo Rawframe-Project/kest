@@ -1752,6 +1752,21 @@ static int per_file(char **paths, int count, FileCommand what, FormatMode mode,
 // printed by the program. NULL when there is nothing to write -- a function
 // that gives nothing back, and then `without` is NULL, or one that gives back
 // something the language has no text for, and then `without` names it.
+// Something of this command's own that there was no room for: more than is left
+// of what it was given, or more than the machine underneath had.
+static void no_room_for(KestDiags *diags, const char *what, size_t bytes) {
+    if (!kest_arena_refused_by_ceiling(diags->arena)) {
+        kest_diags_starve(diags);
+        return;
+    }
+    KestSpan nowhere = {0, 0};
+    kest_diags_in(diags, NULL);
+    kest_diags_add(diags, KEST_SEVERITY_ERROR, KEST_CRAMPED_CODE, nowhere,
+                   "%s is %zu bytes, and %zu are left of what this command "
+                   "was given",
+                   what, bytes, kest_arena_ceiling_left(diags->arena));
+}
+
 // What came back, as words. The machine writes it: `kest_gave_text` is what a
 // host is given for this, and the command line is one, so it asks the same
 // question through the same door rather than reaching past it.
@@ -1781,7 +1796,7 @@ static const char *result_text(KestRuntime *runtime, int32_t entry,
     // one that fits, which is what the number is for.
     char *out = kest_arena_alloc(diags->arena, needed + 1, 1);
     if (out == NULL) {
-        kest_diags_starve(diags);
+        no_room_for(diags, "what this gave", needed + 1);
         return NULL;
     }
     return kest_gave_text(runtime, entry, frame, out, needed + 1, &needed)
@@ -2278,6 +2293,20 @@ static KestRuntime *a_machine_within(KestBuild *build, KestHost *host,
         return NULL;
     }
     return runtime;
+}
+
+// Once the program has run, what its heap does not hold is this command's
+// again, to write an answer out in: `--room` is one number, and what was lent
+// to the program and not used is not spent. The program may have no more than
+// it holds from here on, so that the two are never more than the number.
+static void take_back_the_rest(KestBuild *build, KestRuntime *runtime,
+                               size_t room) {
+    size_t holds = kest_heap_used(runtime);
+    size_t others = kest_runtime_cost(runtime) + ENOUGH_TO_SAY + holds;
+    if (room > others && room - others > kest_arena_ceiling(build->arena) &&
+        kest_heap_allow(runtime, holds == 0 ? 1 : holds)) {
+        kest_arena_cap(build->arena, room - others);
+    }
 }
 
 // One body and how many times it was entered, kept past the machine that
@@ -3463,6 +3492,7 @@ static int run(const char *command, const char *executable, char **paths,
                         failed_to_choose = true;
                     } else if (kest_call(runtime, entry, frame, width + 1)) {
                         const KestType *without = NULL;
+                        take_back_the_rest(build, runtime, room);
                         gave = result_text(runtime, entry, frame,
                                            chosen->type->result, &build->diags,
                                            wrote, sizeof(wrote), &without);
@@ -3706,11 +3736,13 @@ static int run(const char *command, const char *executable, char **paths,
                     // Read out while the machine is still there, because the
                     // object a run writes is written after it is gone.
                     if (was_counted) {
-                        bodies = KEST_ARENA_ARRAY(
-                            build->arena, Entered,
-                            build->module.count == 0 ? 1 : build->module.count);
+                        size_t many =
+                            build->module.count == 0 ? 1 : build->module.count;
+                        take_back_the_rest(build, runtime, room);
+                        bodies = KEST_ARENA_ARRAY(build->arena, Entered, many);
                         if (bodies == NULL) {
-                            kest_diags_starve(&build->diags);
+                            no_room_for(&build->diags, "the list of functions",
+                                        many * sizeof(Entered));
                         }
                         for (uint32_t which = 0;
                              bodies != NULL && which < build->module.count;

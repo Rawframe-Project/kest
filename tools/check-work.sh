@@ -175,12 +175,18 @@ done
 nested=$(python3 tools/check_nesting.py "$build_dir/kest" 2>&1) ||
     complain "nested: $nested"
 
+# And a value with no type ends in words wherever it is handed on.
+untyped=$(python3 tools/check_untyped.py "$build_dir/kest" \
+    "$build_dir/kest-debug" 2>&1) ||
+    complain "untyped: $untyped"
+
 if [ $failed -eq 0 ]; then
     echo "compiling counts its work and stops where it is told: $held" \
          "program(s) each counted the same twice, let through at their own" \
          "count and refused one under it, $rungs rung(s) between nought and" \
          "done each refused in words at the units it was given, a copy" \
          "doubling with every level counted $eight then $ten and stopped" \
-         "at $half, one twenty-two deep refused for its size, and $nested"
+         "at $half, one twenty-two deep refused for its size, $nested," \
+         "and $untyped"
 fi
 exit $failed
