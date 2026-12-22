@@ -80,6 +80,14 @@ fn fraction(s: Source) -> f32 no.alloc no.host deterministic {
     return f32(s.state >> 40) / 16777216.0
 }
 
+// Between nought and one from two numbers and nothing else, the same for the
+// same two. There is no source to carry, so what is drawn for one thing does
+// not move when something is drawn for another: `seed` is which thing, and
+// `salt` which of the draws about it.
+fn drawn(seed: u64, salt: u64) -> f64 no.alloc no.host deterministic {
+    return f64(from(from(seed).state ^ salt).state >> 11) / 9007199254740992.0
+}
+
 // True about that many times in a hundred.
 fn chance(s: Source, hundredths: i32) -> bool no.alloc no.host deterministic {
     return below(s, 100) < hundredths

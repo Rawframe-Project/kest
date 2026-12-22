@@ -11,10 +11,12 @@ Importing a module compiles all of it and asks the host for every door it declar
 | `std.io` | `print` (text and a line end) and `write` (text alone), through the host door `Io.write` |
 | `std.math` | `min`, `max`, `abs`, `clamp`, `sign`, `lerp`, `isNumber`, `sqrt`, `floor`, `ceil`, `round`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `pow`, `exp`, `log`, `log2`, `log10`, `hypot`, `wrap`, `smoothstep`, and the constants `PI` and `TAU` |
 | `std.vec` | `dot`, `length`, `lengthSquared`, `distance`, `distanceSquared`, `direction`, `lerp`, `perpendicular`, `cross` for `vec2`, `vec3` and `vec4` |
+| `std.turn` | `Turn`, a rotation as a unit quaternion: `NONE`, `about`, `euler`, `facing`, `ofAxes`, `then`, `turned` |
+| `std.place` | `Place`, a position in `f64`: `moved`, `between`, `apart`, `distance`; and `Frame`, a place with a turn: `within` |
 | `std.text` | reading and writing numbers, searching, trimming, splitting, joining, case, characters; see [Text](text.md#stdtext) |
 | `std.table` | `Table<K, V>`, a hash table: `empty`, `set`, `get`, `orElse`, `has`, `remove`, `count`, `keyAt`, `valueAt`, `keysOf`, `fit`, `refill`, `compact` |
 | `std.sort` | `by`, `byWith`, `ascending`, `descending` |
-| `std.random` | `Source`, a seeded generator: `from`, `next`, `number`, `below`, `between`, `fraction`, `chance`, `one`, `shuffle` |
+| `std.random` | `Source`, a seeded generator: `from`, `next`, `number`, `below`, `between`, `fraction`, `chance`, `one`, `shuffle`; and `drawn`, from two numbers alone |
 | `std.hash` | `start` and `join`, to fold several hashes into one |
 | `std.wrapping` | `add`, `sub`, `mul`, `neg`, `div`, `shl` and `shr` that wrap at their width, and `toI8` to `toU64`, conversions that keep the low bits |
 | `std.bytes` | numbers, truths and text written into and read out of `[u8]`, for saves and records |
@@ -28,6 +30,23 @@ Most functions promise `no.alloc no.host deterministic` where they can; `kest ch
 **`std.math`.** Every function comes in both widths a program works in (`f32` and `f64`, `i32` and `i64`). `asin` and `acos` answer `none` outside -1 to 1. `sqrt` of a negative and `0.0 / 0.0` give `nan`, and a value too large to hold gives an infinity; `math.isNumber(x)` is the test for a value a program can go on with, since `nan` is not equal to itself. `abs` of the smallest `i32` does not fit an `i32`, and stops the program as negating it does. `log`, `log2` and `log10` of nought are an infinity below nought, and of a number below nought `nan`. `wrap(value, around)` answers from nought up to `around` and never `around` itself, where `%` keeps the sign of `value`; `around` is above nought, and the answer is exact however large `value` is. `smoothstep(from, to, value)` runs from 0 to 1, or back again when `from` is the larger, steps from 0 to 1 at `from` when the two are equal, and answers `nan` for a `nan`. `sqrt`, `floor` and `ceil` are host doors; the rest is Kest, which is what makes them [deterministic](determinism.md).
 
 **`std.vec`.** `length`, `distance` and `direction` scale by the largest component before squaring, so they work for any vector whose answer fits an `f32`. `lengthSquared`, `distanceSquared` and `dot` are plain arithmetic and overflow where the squares do; they are for comparing. `direction` answers `none` for a zero vector.
+
+**`std.turn`.** Right-handed, in radians, with `y` up and `-z` ahead. `euler(yaw, pitch, roll)` turns about `y`, then the turned `x`, then the turned `z`; one angle and two noughts is a turn about that axis. `a.then(b)` is `a` and after it `b`, so what a turning thing holds is `held.then(holder)`. `facing(forward, up)` answers `none` where the two are along one line, and `about` for an axis of no length.
+
+**`std.place`.** An `f32` a thousand kilometers from the origin moves in steps of six centimeters, so a wide world keeps where things are in `f64` and everything near them in `vec3`. `a.apart(b)` is the offset from `a` to `b`, taken away in `f64` and then made an `f32`. A `Frame` is what other things are fixed to, and `frame.within(offset)` is where one of them stands:
+
+```kest
+import std.io
+import std.place
+import std.turn
+
+fn main() -> i32 {
+    let carriage = place.Frame(place.Place(4000000.0, 120.0, 0.0), turn.euler(1.5707964, 0.0, 0.0))
+    let lamp = carriage.within(vec3(0.0, 2.0, -9.0))
+    io.print("{lamp.x} {lamp.y}")
+    return 0
+}
+```
 
 **`std.table`.** Keys are anything that compares, structs included. `get` answers `V?`; `orElse(t, k, fallback)` is the lookup with a fallback. Pairs are walked by place, `keyAt(t, at)` and `valueAt(t, at)` for `at` below `count(t)`, without copying. `set` may grow, so a `no.alloc` frame uses `fit`, which writes only where the key already is, after `refill` made room before the frame. A table keeps the room it has held; `t = table.compact(t)` gives it back. A key that is not equal to itself (a `nan`, or a struct holding one) is not stored.
 
@@ -66,7 +85,7 @@ fn main() -> i32 {
 
 **`std.sort`.** Sorts in place, allocating nothing, by a function that promises `no.alloc no.host`. `ascending` and `descending` are the usual orders for anything that `orders`; `byWith(xs, context, before)` passes something to the order. A struct has no order of its own, so a sort of structs is always told one.
 
-**`std.random`.** A `Source` is a value the program carries: `source = random.next(source)` before each number. Nothing is global and nothing asks the host, so one seed gives one run on every machine. `shuffle` rearranges an array in place and answers the source it left off at; `one` picks an element or answers `none` for an empty array.
+**`std.random`.** A `Source` is a value the program carries: `source = random.next(source)` before each number. Nothing is global and nothing asks the host, so one seed gives one run on every machine. `shuffle` rearranges an array in place and answers the source it left off at; `one` picks an element or answers `none` for an empty array. `drawn(seed, salt)` carries nothing: it is a number from nought to one that the two always give, for what has to look the same however often and in whatever order it is asked, a tree by its place or a wagon by its number.
 
 ```kest
 module dice
