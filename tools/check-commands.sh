@@ -4531,6 +4531,8 @@ K0110|fn main() -> i32 {\n    let s = "\\u{1234567}"\n    return len(s)\n}|at mo
 K0110|fn main() -> i32 {\n    let s = "\\u{41"\n    return len(s)\n}|are not closed
 K0110|fn main() -> i32 {\n    let s = "\\u{d800}"\n    return len(s)\n}|is not a character
 K0201|fn main() -> i32 \n    return 0\n}|expected
+K0201|struct P {\n    none: i32\n}\n\nfn main() -> i32 {\n    return 0\n}|`none` is a word of the language, so nothing can be named it
+K0201|fn main() -> i32 {\n    let match = 1\n    return 0\n}|`match` is a word of the language, so nothing can be named it
 K0201|struct P {\n    break: i32\n}\n\nfn main() -> i32 {\n    return 0\n}|expected identifier, found `break`
 K0202|what\n|expected a declaration
 K0204|fn main() -> i32 {\n    let a = \n    return 0\n}|expected an expression
@@ -4704,6 +4706,9 @@ K0204|fn main() -> i32 {\n    let a = 1\n    let b = 2\n    if a\n            > 
 K0204|enum Door {\n    Shut\n    Locked(i32)\n}\n\nfn main() -> i32 {\n    let d = Door.Shut\n    match d {\n        Shut -> {\n            return 0\n        }\n        Locked(key) -> {\n            return key\n        }\n    }\n    return 1\n}|an arm that does something is a block with no `->` before it: `Locked(key) {`
 K0201|struct P {\n    x: i32\n    y: i32\n}\n\nfn main() -> i32 {\n    let p = P { x: 1, y: 2 }\n    return p.x\n}|a struct is built by position, in the order its fields are declared: `P(...)`
 K0201|struct P {\n    x: i32\n    y: i32\n}\n\nfn main() -> i32 {\n    let p = P(x: 1, y: 2)\n    return p.x\n}|nothing is passed by name: `P(...)` takes what it takes in the order it is declared
+K0310|fn noon(at: f64) -> f64 {\n    return at\n}\n\nfn main() -> i32 {\n    let quarter = 1.5\n    return i32(noon(quarter))\n}|`quarter` is an `f32` because nothing says otherwise: `let quarter: f64 = ...`
+K0310|fn seen(at: u64) -> u64 {\n    return at\n}\n\nfn main() -> i32 {\n    let first = 3 * 4\n    return i32(seen(first))\n}|`first` is an `i32` because nothing says otherwise: `let first: u64 = ...`
+K0314|fn main() -> i32 {\n    let half = 0.5\n    let whole: f64 = 2.0\n    return i32(whole * half)\n}|`half` is an `f32` because nothing says otherwise: `let half: f64 = ...`
 K0310|import std.io\n\nfn main() -> i32 {\n    io.print(3)\n    return 0\n}|a hole makes text of it
 K0201|fn main() -> i32 {\n    let a = 1\n    let b = a > 0 ? 1 : 2\n    return b\n}|there is no ternary here and `?` means optional
 K0314|fn main() -> i32 {\n    let a = "x" + "y"\n    return len(a)\n}|a hole joins them
@@ -5305,6 +5310,7 @@ K0508|check|const N: i32 = 1\n\nfn main() -> i32 {\n    return 0\n}|nothing in t
 K0509|check|struct P {\n    x: i32\n}\n\nfn main() -> i32 {\n    return 0\n}|nothing in this program names
 K0511|check|import std.sort\n\nfn main() -> i32 {\n    return 0\n}|nothing in this file writes
 K0513|check|fn spare<T: orders>(a: T) -> i32 no.alloc {\n    return 1\n}\n\nfn main() -> i32 {\n    return spare(1) - 1\n}|nothing in this body orders
+K0514|check|fn main() -> i32 {\n    return i32(f64(1.0 / 3.0))\n}|this is worked out in `f32` and only then made an `f64`
 K0512|check|fn first(n: i32) -> i32 {\n    return n\n}\n\nfn main() -> i32 {\n    let spare = 5\n    return first(1)\n}|nothing in this body reads
 K0512|check|fn held(n: i32) -> i32? no.alloc {\n    return n\n}\n\nfn main() -> i32 {\n    if let there = held(1) {\n        return 1\n    }\n    return 0\n}|ask whether it holds anything instead
 K0512|check|fn main() -> i32 {\n    let xs: [i32] = array()\n    push(xs, 7)\n    let total = 0\n    for at, one in xs {\n        total += one\n    }\n    return total\n}|binds no position

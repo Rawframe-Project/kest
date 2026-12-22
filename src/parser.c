@@ -287,6 +287,18 @@ static bool expect(Parser *parser, KestTokenKind kind) {
     KestToken found = peek(parser);
     error_at(parser, found.span, "K0201", "expected %s, found %s",
              kest_token_name(kind), kest_token_name(found.kind));
+    // A word of the language standing where a name goes. What follows says it
+    // was meant as one: before another name it begins something, and what is
+    // missing there is something else.
+    const char *word = span_text(parser, found.span);
+    bool letters = found.span.length > 0 && word[0] >= 'a' && word[0] <= 'z';
+    if (kind == KEST_TOK_IDENT && found.kind != KEST_TOK_IDENT && letters &&
+        peek_at(parser, 1).kind != KEST_TOK_IDENT) {
+        suggest(parser,
+                "`%.*s` is a word of the language, so nothing can be "
+                "named it",
+                (int)found.span.length, word);
+    }
     return false;
 }
 

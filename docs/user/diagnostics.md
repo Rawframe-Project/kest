@@ -57,6 +57,7 @@ Three mistakes the compiler cannot refuse: a field of a parameter written and no
 | `K0508`, `K0509` | nothing reads a constant, nothing names a type | dead declarations |
 | `K0511` | nothing writes through an import | an import is read and compiled whether used or not |
 | `K0512` | nothing reads a local | a value worked out for nobody, or an `if let` whose name could be `!= none` |
+| `K0514` | an `f64` made of a number worked out in `f32` | `f64(1.0 / 3.0)` divides in `f32` first; `f64(1.0) / 3.0`, or a `let` with its type, divides in `f64` |
 
 These are said about the file that was named, not the library it imports.
 
