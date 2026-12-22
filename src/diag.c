@@ -217,6 +217,13 @@ void kest_diags_init(KestDiags *diags, KestArena *arena) {
     diags->worked_out = false;
 }
 
+// Whether what is said now goes nowhere: while something is asked quietly, and
+// once the work given is done. What a stage says of a body it stopped half way
+// through is about the half it did not reach.
+static bool says_nothing(const KestDiags *diags) {
+    return diags->muted || diags->worked_out;
+}
+
 bool kest_diags_worked_out(KestDiags *diags) {
     if (!diags->worked_out) {
         diags->worked_out = true;
@@ -347,7 +354,7 @@ static void add_formatted(KestDiags *diags, KestSeverity severity,
 // middle of a name, which is what every one of them used to do.
 void kest_diags_addv(KestDiags *diags, KestSeverity severity, const char *code,
                      KestSpan span, const char *format, va_list args) {
-    if (diags->muted) {
+    if (says_nothing(diags)) {
         return;
     }
     // Asked before anything here takes room of its own, so that what it says
@@ -377,7 +384,7 @@ void kest_diags_addv(KestDiags *diags, KestSeverity severity, const char *code,
 
 void kest_diags_add(KestDiags *diags, KestSeverity severity, const char *code,
                     KestSpan span, const char *format, ...) {
-    if (diags->muted) {
+    if (says_nothing(diags)) {
         return;
     }
     bool after_the_room = kest_arena_refused_anywhere(diags->arena);
@@ -407,7 +414,7 @@ void kest_diags_add(KestDiags *diags, KestSeverity severity, const char *code,
 }
 
 void kest_diags_suggestv(KestDiags *diags, const char *format, va_list args) {
-    if (diags->muted || diags->held_back || diags->count == 0) {
+    if (says_nothing(diags) || diags->held_back || diags->count == 0) {
         return;
     }
     diags->items[diags->count - 1].suggestion =
@@ -415,7 +422,7 @@ void kest_diags_suggestv(KestDiags *diags, const char *format, va_list args) {
 }
 
 void kest_diags_suggest(KestDiags *diags, const char *format, ...) {
-    if (diags->muted || diags->held_back || diags->count == 0) {
+    if (says_nothing(diags) || diags->held_back || diags->count == 0) {
         return;
     }
 
@@ -462,7 +469,7 @@ static void note_on(KestDiags *diags, KestDiag *diag, const KestSource *source,
 
 void kest_diags_note(KestDiags *diags, const KestSource *source, KestSpan span,
                      const char *format, ...) {
-    if (diags->muted || diags->held_back || diags->count == 0) {
+    if (says_nothing(diags) || diags->held_back || diags->count == 0) {
         return;
     }
     va_list args;
@@ -535,6 +542,30 @@ void kest_diags_absorb(KestDiags *into, const KestDiags *from) {
     }
 }
 
+static bool same_words(const char *a, const char *b) {
+    return a == b || (a != NULL && b != NULL && strcmp(a, b) == 0);
+}
+
+// Whether two are one said twice: the same words at the same place, and the
+// same words at every other place they point at.
+static bool says_the_same(const KestDiag *a, const KestDiag *b) {
+    if (a->source != b->source || a->span.offset != b->span.offset ||
+        a->span.length != b->span.length || !same_words(a->code, b->code) ||
+        !same_words(a->message, b->message) ||
+        !same_words(a->suggestion, b->suggestion) ||
+        a->note_count != b->note_count) {
+        return false;
+    }
+    for (uint8_t i = 0; i < a->note_count; i++) {
+        if (a->notes[i].source != b->notes[i].source ||
+            a->notes[i].span.offset != b->notes[i].span.offset ||
+            !same_words(a->notes[i].label, b->notes[i].label)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Where a diagnostic belongs among those already said: the place that holds one
 // like it, or the empty one it would take.
 static uint32_t place_said(const KestDiags *diags, const KestSpoken *said,
@@ -545,14 +576,7 @@ static uint32_t place_said(const KestDiags *diags, const KestSpoken *said,
         if (said->at[at] == 0) {
             return at;
         }
-        const KestDiag *other = &diags->items[said->at[at] - 1];
-        if (other->source == one->source &&
-            other->span.offset == one->span.offset &&
-            other->span.length == one->span.length &&
-            strcmp(other->code, one->code) == 0 &&
-            strcmp(other->message, one->message) == 0 &&
-            strcmp(other->suggestion == NULL ? "" : other->suggestion,
-                   one->suggestion == NULL ? "" : one->suggestion) == 0) {
+        if (says_the_same(&diags->items[said->at[at] - 1], one)) {
             return at;
         }
     }

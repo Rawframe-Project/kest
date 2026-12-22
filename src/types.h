@@ -224,15 +224,26 @@ struct KestType {
 // whose arena checks itself at every allocation.
 #define KEST_MOST_COPIES 16384u
 
-// What the arguments of a call were found to be, and among which names.
-// `object` is what `x` was in `x.f(a)`, which is asked before there is an `f`.
-// Each is NULL until it was asked.
+// What a value was found to be when it was asked without a word said: which
+// one, among which names, and with what wanted of it, which is NULL for
+// nothing.
 typedef struct {
+    const KestExpr *asked;
+    const KestType *wanted;
+    KestType *type;
     uint32_t among;
-    uint32_t count;
-    KestType **types;
-    KestType *object;
-} KestFound;
+} KestAnswer;
+
+// A set of names in scope, as the one it was made from and the name that was
+// added. A body read twice adds the same names to the same sets, and is among
+// the same ones both times.
+typedef struct {
+    const KestSource *source;
+    const KestType *type;
+    uint32_t from;
+    uint32_t offset;
+    uint32_t among;
+} KestScope;
 
 typedef struct KestInstance KestInstance;
 
@@ -418,14 +429,17 @@ typedef struct {
     // Copies of generic structs and enums made so far, which with
     // `instance_count` is what `KEST_MOST_COPIES` holds.
     uint32_t struct_copies;
-    // How many sets of names in scope the checker has been in, which is what
-    // tells one from another.
+    // How many sets of names in scope there have been, and each with a name
+    // of its own in it. Tables with room for twice what they hold, whose empty
+    // places hold no set and nothing asked.
     uint32_t scopes;
-    // What the arguments of calls were found to be, one for each call that
-    // holds something worked out.
-    KestFound *founds;
-    uint32_t found_count;
-    uint32_t found_capacity;
+    KestScope *scoped;
+    uint32_t scope_count;
+    uint32_t scope_room;
+    // What has been asked quietly.
+    KestAnswer *answers;
+    uint32_t answer_count;
+    uint32_t answer_room;
     // Set when a copy was refused for being one too many, so the refusal is
     // said once rather than at every call that would have made another.
     bool copies_full;

@@ -117,7 +117,8 @@ jobs:
   # tools/fuzz_target.sh, which prints neither the seed nor a finding's input.
   # A pull request fuzzes a minute from the committed programs alone; the
   # night fuzzes longer from the corpus the nights before kept, minimizes it
-  # and saves it from main. Nothing of a corpus or a finding is uploaded.
+  # and saves it from main. Nothing of a corpus is uploaded, and of a finding
+  # only what is sealed.
   fuzz:
     needs: changes
     if: needs.changes.outputs.code == 'true'

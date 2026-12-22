@@ -3297,7 +3297,7 @@ static void compile_call(Compiler *compiler, const KestExpr *expr) {
     const KestExpr *callee = expr->call.callee;
     // A block this function was handed, called; and a function that takes
     // one, written in.
-    if (callee->kind == KEST_EXPR_NAME && !expr->method &&
+    if (callee->kind == KEST_EXPR_NAME && !expr->call.method &&
         find_local(compiler, callee->span) == NULL) {
         const BlockBinding *bound = block_named(compiler, callee->span);
         if (bound != NULL) {
@@ -3442,12 +3442,12 @@ static void compile_call(Compiler *compiler, const KestExpr *expr) {
     // A local holds a function rather than being one, and a function type
     // with no symbol is a value rather than a declaration. `io.print` is a
     // declaration with a dot in its name and goes the other way.
-    bool through_value = callee->type != NULL &&
-                         callee->type->tag == KEST_T_FN &&
-                         !callee->type->is_foreign &&
-                         (callee->type->symbol == NULL ||
-                          (callee->kind == KEST_EXPR_NAME && !expr->method &&
-                           find_local(compiler, callee->span) != NULL));
+    bool through_value =
+        callee->type != NULL && callee->type->tag == KEST_T_FN &&
+        !callee->type->is_foreign &&
+        (callee->type->symbol == NULL ||
+         (callee->kind == KEST_EXPR_NAME && !expr->call.method &&
+          find_local(compiler, callee->span) != NULL));
     if (through_value) {
         compile_value_call(compiler, expr);
         return;

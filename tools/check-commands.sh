@@ -4709,6 +4709,11 @@ K0201|struct P {\n    x: i32\n    y: i32\n}\n\nfn main() -> i32 {\n    let p = P
 K0310|fn noon(at: f64) -> f64 {\n    return at\n}\n\nfn main() -> i32 {\n    let quarter = 1.5\n    return i32(noon(quarter))\n}|`quarter` is an `f32` because nothing says otherwise: `let quarter: f64 = ...`
 K0310|fn seen(at: u64) -> u64 {\n    return at\n}\n\nfn main() -> i32 {\n    let first = 3 * 4\n    return i32(seen(first))\n}|`first` is an `i32` because nothing says otherwise: `let first: u64 = ...`
 K0314|fn main() -> i32 {\n    let half = 0.5\n    let whole: f64 = 2.0\n    return i32(whole * half)\n}|`half` is an `f32` because nothing says otherwise: `let half: f64 = ...`
+K0310|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {\n    return add(1, "x").nosuch()\n}|`b` expects `i32`, found `text`
+K0307|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {\n    return add(1, "x").nosuch()\n}|nothing called `nosuch` takes a `i32` first
+K0310|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn both<T>(a: T, b: T) -> T {\n    return a\n}\n\nfn main() -> i32 {\n    return add(1, "x").both(true)\n}|`b` expects `i32`, found `text`
+K0310|fn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn both<T>(a: T, b: T) -> T {\n    return a\n}\n\nfn main() -> i32 {\n    return both(true, add(1, "x"))\n}|`b` expects `i32`, found `text`
+K0310|struct Pair<T> {\n    a: T\n    b: T\n}\n\nfn add(a: i32, b: i32) -> i32 {\n    return a + b\n}\n\nfn main() -> i32 {\n    let p = Pair(true, add(1, "x"))\n    return p.b\n}|`b` expects `i32`, found `text`
 K0310|import std.io\n\nfn main() -> i32 {\n    io.print(3)\n    return 0\n}|a hole makes text of it
 K0201|fn main() -> i32 {\n    let a = 1\n    let b = a > 0 ? 1 : 2\n    return b\n}|there is no ternary here and `?` means optional
 K0314|fn main() -> i32 {\n    let a = "x" + "y"\n    return len(a)\n}|a hole joins them
