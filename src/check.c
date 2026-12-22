@@ -3579,8 +3579,9 @@ static KestSymbol **methods_taking(Checker *checker, const KestType *object,
 //
 // Under a module, `parts.Kind.A(1)` is a case where `Kind` is a type there,
 // and `parts.NONE.f()` is called on a value where `NONE` is a constant and no
-// type. A function no `f` takes is passed over only for something that is
-// there, so that `math.max(a, b)` beside a `fn math` is the module's and
+// type. Beside a function of the word's name `parts.Kind.B.f()` is too. A
+// function no `f` takes is passed over only for something that is there, so
+// that `math.max(a, b)` beside a `fn math` is the module's and
 // `turned.nosuch()` is refused as the method it was written as. 4 to 6 are
 // settled where the name is looked up: here they are all no value.
 //
@@ -3641,7 +3642,9 @@ static bool is_method_call(Checker *checker, const KestExpr *expr) {
                     case_called(checker, cases, callee->field.name) != NULL;
         return function && !names && !type && !made;
     }
-    return function ? names || !type : names && !type;
+    // Further along than the type itself is a case of it or a bit, a value.
+    bool direct = callee->field.object == over;
+    return function ? names || !type || !direct : names && !type;
 }
 
 // Whether the value has a field of that name, which is a function held in the

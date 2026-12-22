@@ -6702,6 +6702,14 @@ import | parts.NONE.over(6) | K0307 | import
 fn import | parts.NONE.over(6) | import | import
 import | parts.Kind.over(6) | import | import
 fn import | parts.Kind.over(6) | a constant | a constant
+import | parts.Plain.less.over(6) | K0307 | K0307
+fn import | parts.Plain.less.over(6) | import | import
+import | parts.Marks.Seen.over(6) | K0307 | K0307
+fn import | parts.Marks.Seen.over(6) | import | import
+import | parts.NONE.held.over(6) | K0307 | import
+fn import | parts.NONE.held.over(6) | import | import
+import | parts.RUN[0].over(6) | K0307 | import
+fn import | parts.RUN[0].over(6) | import | import
 """
 OF_A_VALUE = """struct Held {
     what: text
@@ -6731,13 +6739,29 @@ fn less(n: i32) -> text {
 # `Kind` is an enum and a constant there. A case comes before a method on the
 # constant, except beside a function of the file's, where 0.15.0 had it so.
 IMPORTED = """
-struct Kept {
+struct Held {
     what: text
 }
 
-const NONE: Kept = Kept("import")
+struct Kept {
+    what: text
+    held: Held
+}
 
-const Kind: Kept = Kept("a constant")
+enum Plain {
+    more
+    less
+}
+
+flags Marks: u8 {
+    Seen
+}
+
+const NONE: Kept = Kept("import", Held("import"))
+
+const RUN: [Kept; 1] = [Kept("import", Held("import"))]
+
+const Kind: Kept = Kept("a constant", Held(""))
 
 enum Kind {
     over(i32)
@@ -6745,6 +6769,18 @@ enum Kind {
 
 fn over(k: Kept, n: i32) -> text {
     return k.what
+}
+
+fn over(h: Held, n: i32) -> text {
+    return h.what
+}
+
+fn over(p: Plain, n: i32) -> text {
+    return "import"
+}
+
+fn over(m: Marks, n: i32) -> text {
+    return "import"
 }
 """
 CASES = """
