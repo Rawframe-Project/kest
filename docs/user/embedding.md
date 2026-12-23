@@ -127,7 +127,7 @@ A host that did not write the program reads what it asks for before deciding: `k
 
 A bound function receives the frame: its arguments laid out in slots, which it overwrites with its answer. A door that cannot do what it was asked calls `kest_native_failed(runtime, why)` and returns; the call in the program then fails with the host's words (`K0662`) and whatever the door wrote is not read.
 
-`std.io`, `std.math` and `std.os` declare doors too. A program that imports `std.math` asks for `Math.sqrt`, `Math.floor` and `Math.ceil`, whichever functions it calls, because the host may call any function of the program.
+`std.io` and `std.os` declare doors too. `std.math` declares none, so a program that only works things out asks a host for nothing.
 
 ## Calling in: frames
 

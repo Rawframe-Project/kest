@@ -281,27 +281,22 @@ fn roomed() -> u64 {
     return mark
 }
 
-// The four host doors that are inside the profile. IEEE 754 requires a square
-// root to be correctly rounded and floor and ceil to be exact, and requires
-// nothing at all of a sine -- which is why `std.math` declares these four
-// `deterministic` and the other seven not. That declaration is the host's word
-// rather than something this compiler can prove, so it is the one part of the
-// profile a platform can break without breaking anything else, and the promise
-// on this very function is the proof that the four are inside: a body that
-// promises `deterministic` may call them and may not call the others.
+// The root, the whole numbers beside a number and the nearest one. IEEE 754
+// requires a square root to be correctly rounded and floor and ceil to be
+// exact, so there is one answer to each, and the library has it in Kest.
 //
 // Negatives are where a floor written as a truncation stops being a floor, and
 // a square root through `f64` and back is where the claim that two roundings
 // are one rounding is either true or not.
-fn rounded() -> u64 no.alloc deterministic {
+fn rounded() -> u64 no.alloc no.host deterministic {
     let mark = hash.start
 
     let two = math.sqrt(2.0)
     mark = hash.join(mark, u64(u64(two * 1000000000000000.0)))
     let four = math.sqrt(4.0)
     mark = hash.join(mark, u64(u64(four * 1000000000000000.0)))
-    // The same root asked for in the width a frame works in, which goes out
-    // through the wide door and is narrowed coming back.
+    // The same root asked for in the width a frame works in, which is the wide
+    // one narrowed.
     let narrow: f32 = 2.0
     let rooted = math.sqrt(narrow)
     mark = hash.join(mark, u64(u32(rooted * 100000000.0)))

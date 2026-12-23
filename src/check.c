@@ -1436,9 +1436,10 @@ static KestType *check_name(Checker *checker, KestExpr *expr,
         // Where the module ends is wherever this name begins, which is the
         // only split that answers the question being asked: a name lives under
         // the whole of its module and what comes after may hold dots of its
-        // own -- `std.math.Math.floor` is a crossing the file declares, and
-        // what a reader would write for that is `math.Math.floor` rather than
-        // `floor`. So the tail is matched and the head is whatever is left.
+        // own -- `std.os.Host.clock` is a crossing the file declares, and
+        // what a reader would write for that is `os.Host.clock` rather
+        // than `clock`. So the tail is matched and the head is whatever is
+        // left.
         size_t reach = strlen(whole);
         const char *dot =
             reach > length + 1 && whole[reach - length - 1] == '.' &&

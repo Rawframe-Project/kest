@@ -6,12 +6,16 @@ import std.io
 // it takes, what it returns and whether it allocates are all written down,
 // because its body is not here to be read. The command line binds these three;
 // an engine embedding Kest binds its own.
+//
+// A door may be declared `deterministic` too, which is the host's word that it
+// answers the same on every machine: a root is rounded one way. A body that
+// promises it may call this one and may not call the clock.
 
-extern fn Host.sqrt(value: f64) -> f64 no.alloc
+extern fn Host.sqrt(value: f64) -> f64 no.alloc deterministic
 extern fn Host.write(value: text)
 extern fn Host.clock() -> i64 no.alloc
 
-fn hypotenuse(a: f64, b: f64) -> f64 no.alloc {
+fn hypotenuse(a: f64, b: f64) -> f64 no.alloc deterministic {
     return Host.sqrt(a * a + b * b)
 }
 

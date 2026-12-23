@@ -797,9 +797,8 @@ static void os_file_exists(KestValue *frame, KestRuntime *runtime,
     frame[0].integer = 0;
 }
 
-// What the standard library declares and every host has to provide. A program
-// that never reaches one of these never asks for it.
-// And this one under `Math.sqrt` and `Host.sqrt`, for the same reason.
+// The three a host answers exactly, for a program that declares them as doors
+// of its own. The library declares none of them.
 static void math_sqrt(KestValue *frame, KestRuntime *runtime, void *context) {
     (void)runtime;
     (void)context;
