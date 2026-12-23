@@ -1504,6 +1504,32 @@ fuses"
     fi
 fi
 
+# And arithmetic that may be fast or is wider than its numbers, which neither
+# the C this writes nor the machine keeps its bits under: both refuse the build
+# and name the flag. The single flags are asked of a compiler that has a name
+# for them, which gcc has, and the x87 where there is one to give.
+$build_dir/kest emit --c examples/determinism.kest >"$work"/fast.c 2>"$work"/why
+fast_flags="-ffast-math -ffinite-math-only"
+if $cc -freciprocal-math -dM -E -x c /dev/null 2>/dev/null |
+        grep -q __RECIPROCAL_MATH__; then
+    fast_flags="$fast_flags -freciprocal-math -fno-signed-zeros"
+    fast_flags="$fast_flags -funsafe-math-optimizations"
+fi
+if printf '#include <float.h>\n#if FLT_EVAL_METHOD != 2\n#error\n#endif\n' |
+        $cc -mfpmath=387 -fsyntax-only -x c - 2>/dev/null; then
+    fast_flags="$fast_flags -mfpmath=387"
+fi
+for flags in $fast_flags; do
+    for file in "$work"/fast.c src/vm.c; do
+        if $cc -std=gnu11 $flags -fsyntax-only -Iinclude "$file" \
+                2>"$work"/why ||
+                ! grep -q "error.*build .*Kest" "$work"/why; then
+            echo "    $(basename "$file") was not refused under $flags" >>"$said"
+            wrong=$((wrong + 1))
+        fi
+    done
+done
+
 # And one program run both ways inside one process, by a host of its own. It
 # is the only thing here that holds the seam in the direction a game meets it:
 # a host that calls back into the program while a body the host's compiler
