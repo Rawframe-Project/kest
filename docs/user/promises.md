@@ -79,7 +79,7 @@ An `extern` declares its own promises, because its body is C the compiler cannot
 
 ## Filling a buffer without allocating
 
-`push` may grow, so a `no.alloc` body cannot call it. `fit` is `push` that never grows: it writes where there is room and answers `false` where there is not. Room is made before the frame with `array(n, v)` followed by `clear`, or with `room(xs, n)`; `clear` keeps the room.
+`push` may grow, so a `no.alloc` body cannot call it. `fit` is `push` that never grows: it writes where there is room and answers `false` where there is not. Room is made before the frame with `array(n, v)` followed by `clear`, or with `room(xs, n)`; `clear` keeps the room. Only what the program asked for counts: an array that `push` grew has the room it had before, because how far a growth goes is the machine's to choose and is not the same on every platform.
 
 ```kest
 module gather
@@ -109,7 +109,7 @@ fn main() -> i32 {
 4 4
 ```
 
-`array()` makes an array with no room, and the compiler warns (`K0347`) when a body fills one with `fit` without giving it room first. `table.fit` and `table.refill` do the same for a table, and `text.fitting` for bytes of text.
+`array()` makes an array with no room, and the compiler warns (`K0347`) when a body fills one with `fit` without giving it room first, whether or not it pushed into it. Room that was asked for is taken there and then, so a `fit` that has it cannot fail for want of memory. `table.fit` and `table.refill` do the same for a table, and `text.fitting` for bytes of text.
 
 ## `scratch` blocks
 

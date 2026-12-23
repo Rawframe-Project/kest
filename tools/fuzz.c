@@ -1341,7 +1341,7 @@ static const char MANIFEST[] = "# a project\n"
                                "tests tests\n"
                                "\n"
                                "kest 0.0.1\n"
-                               "profile kest-det 9\n"
+                               "profile kest-det 10\n"
                                "edition " KEST_EDITION_STRING "\n";
 
 static const char *const MANIFEST_PIECES[] = {

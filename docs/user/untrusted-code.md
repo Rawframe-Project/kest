@@ -28,7 +28,7 @@ For that source, Kest is to promise:
 
 1. **No memory error.** No source makes the compiler, the machine or the standard library read or write memory it does not own.
 2. **Nothing but what was given.** A program reaches only the doors the host bound and opened.
-3. **Everything bounded, by counts.** Running time, the heap, call depth and the compiler's own work are bounded by numbers the host sets, and reaching one is a refusal that says which, at the same place on every machine.
+3. **Everything bounded, by counts.** Running time, the heap, call depth and the compiler's own work are bounded by numbers the host sets, and reaching one is a refusal that says which. A count of steps, calls or work is reached at the same place on every machine; the heap is counted in bytes, which follow the size of a pointer.
 4. **Nothing of the process in a value.** No address, and nothing else about the process, can be read out of a value the program holds.
 5. **Only the machine runs it.** Untrusted code never runs as C compiled by the release engine.
 

@@ -151,7 +151,7 @@ fn main() -> i32 {
 1 5 3 14
 ```
 
-An element of an array is a place: `xs[i].health -= 1` writes the element where it is. Reading past the end stops the program. `room(xs, n)` makes room for `n` elements without changing the length, and `fit(xs, v)` is `push` that never grows: it answers `false` when there is no room. Those two are how a function that promises not to allocate fills a buffer, see [Promises](promises.md).
+An element of an array is a place: `xs[i].health -= 1` writes the element where it is. Reading past the end stops the program. `room(xs, n)` makes room for `n` elements without changing the length, and `fit(xs, v)` is `push` that never grows: it answers `false` when the room the program asked for is full. Those two are how a function that promises not to allocate fills a buffer, see [Promises](promises.md).
 
 A `[u8]` holds bytes. `push(bytes, "some text")` appends a whole piece of text, and `text(bytes)` turns bytes back into text, refusing bytes that are not UTF-8.
 
