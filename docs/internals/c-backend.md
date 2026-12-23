@@ -36,6 +36,8 @@ A body that holds something the backend has no C for is named in the file with t
 
 **Calls.** A call asks the ledger what the machine asks: whether there is a frame to spare and whether the stack has room. Then it writes the call down, which is what a refusal inside it reads to say where it was called from and what the collector walks. A body that cannot stop is asked the same two questions and not written down (`KS_n` is 0): every way out of it answers `true`, so it calls nothing, allocates nothing and crosses into no host, and nothing reads the entry while it runs. Which bodies those are is read off the C once every body is written.
 
+A small body that can stop is run without a word first: no question, nothing written down. It is one that the lowering carries into its caller and that changes nothing (`changes_nothing` in `src/emitc.c`): it reads its arguments and works a number out, with no element, store, door, allocation, call or loop in it. It needs no frame, as the machine gives it none. Where it does not go through, the call is written down and the body is run a second time with `aloud` set, to say why. The second run comes out as the first did, since the first left nothing behind, so the words, the place and the trace are the machine's.
+
 **Promises and budgets.** Compiled bodies keep `no.alloc` and `no.host`. They spend no fuel, but they check the cancel flag at the back of every `while`, so a runaway loop in a release still stops when the host asks, without costing a frame anything measurable. A machine started with `KestStartOptions.untrusted` never enters a compiled body; `tools/check-c.sh` counts the instructions the machine itself ran to prove it.
 
 ## Held to the machine

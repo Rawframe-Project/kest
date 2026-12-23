@@ -51,6 +51,11 @@ typedef struct {
     // small body into the one that calls it; then its prototype asks the
     // host's compiler to do the same.
     bool carried_in;
+    // Whether running it twice is running it once: `changes_nothing`.
+    bool again;
+    // How much of what is written is the line that declares it, which is
+    // written again once it is known who calls it.
+    size_t head;
     // And, for one this backend did not write, whether anything it did write
     // calls it: such a body gets a C function of its own all the same, which
     // hands the call to the machine.
@@ -282,6 +287,14 @@ static uint8_t *slot_modes(KestArena *scratch, const KestIrBody *body) {
     return modes;
 }
 
+// Whether a body is run in silence first, and told to say why it stopped once
+// the call is written down. One carried into its callers is, where running it
+// again changes nothing and it uses no frame it is handed.
+static bool runs_in_silence(const Body *body) {
+    return body->written && body->carried_in && body->again &&
+           !body->reads_frame;
+}
+
 static bool carried_here(const Walk *walk, uint32_t which) {
     const KestModule *module = walk->c->module;
     uint32_t caller = (uint32_t)(walk->into - walk->c->bodies);
@@ -493,6 +506,80 @@ static bool reaches_no_heap(const KestEmitC *c, const KestIrBody *body) {
         }
         if (c->module == NULL || op->imm[0] >= c->module->count ||
             !c->module->functions[op->imm[0]]->no_alloc) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether a body run twice with the same arguments is that body run once: it
+// reads its arguments and constants, works numbers out in locals of its own and
+// goes forward, and that is all of it. Held here to what the body is made of,
+// each operation by name and any other refused, so a call, a door, an element,
+// a store, the heap and a loop are all left out by not being here.
+static bool changes_nothing(const KestIrBody *body) {
+    for (uint32_t i = 0; i < body->op_count; i++) {
+        const KestIrOp *op = &body->ops[i];
+        const KestIrPlace *place =
+            op->place == KEST_IR_NO_PLACE ? NULL : &body->places[op->place];
+        if ((op->effects & (KEST_IR_EFFECT_ALLOCATES | KEST_IR_EFFECT_HOST |
+                            KEST_IR_EFFECT_MOVES)) != 0) {
+            return false;
+        }
+        switch ((KestIrKind)op->kind) {
+        case KEST_IR_CONST:
+        case KEST_IR_TRUE:
+        case KEST_IR_FALSE:
+        case KEST_IR_MAKE:
+        case KEST_IR_PART:
+        case KEST_IR_TURN:
+        case KEST_IR_DROP:
+        case KEST_IR_ADD:
+        case KEST_IR_SUB:
+        case KEST_IR_MUL:
+        case KEST_IR_DIV:
+        case KEST_IR_MOD:
+        case KEST_IR_NEG:
+        case KEST_IR_AND:
+        case KEST_IR_OR:
+        case KEST_IR_XOR:
+        case KEST_IR_FLIP:
+        case KEST_IR_SHL:
+        case KEST_IR_SHR:
+        case KEST_IR_NARROW:
+        case KEST_IR_TO_FLOAT:
+        case KEST_IR_TO_WHOLE:
+        case KEST_IR_TO_F32:
+        case KEST_IR_BITS:
+        case KEST_IR_LT:
+        case KEST_IR_LE:
+        case KEST_IR_GT:
+        case KEST_IR_GE:
+        case KEST_IR_EQ:
+        case KEST_IR_NE:
+        case KEST_IR_NOT:
+        case KEST_IR_GIVE:
+        case KEST_IR_MEET:
+        case KEST_IR_NOTHING:
+            break;
+        case KEST_IR_LOAD:
+            if (place == NULL || (place->kind != KEST_IR_PLACE_SLOT &&
+                                  place->kind != KEST_IR_PLACE_HELD)) {
+                return false;
+            }
+            break;
+        case KEST_IR_PUT:
+            if (place == NULL || place->kind != KEST_IR_PLACE_SLOT) {
+                return false;
+            }
+            break;
+        case KEST_IR_GO:
+        case KEST_IR_ASK:
+            if (op->target <= i) {
+                return false;
+            }
+            break;
+        default:
             return false;
         }
     }
@@ -3013,6 +3100,43 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
                 "        }\n    }\n");
             break;
         }
+        if (carried && runs_in_silence(&c->bodies[which])) {
+            // One that can stop, and that neither reads nor writes the frame
+            // it is handed: numbers in and numbers out, with nothing changed
+            // on the way. So it is run without a word, and only where it did
+            // not go through is the call written down and the body run again
+            // for what it has to say, which is the same both times.
+            say(c, out, "        if (!kf_%u(rt, %s, %s%s KQ_%u(", which, handed,
+                leaves > 0 ? "&" : "", leaves > 0 ? first : "NULL", which);
+            for (uint32_t k = 0; k < reads; k++) {
+                at_stack(walk, second, base + k);
+                say(c, out, "%s%s", k == 0 ? "" : ", ", second);
+            }
+            say(c, out,
+                "))) {\n"
+                "            uint32_t was = *led->many;\n"
+                "            if (was > 0) {\n"
+                "                led->calls[was - 1].said_at = %u;\n"
+                "            }\n"
+                "            led->calls[was].chunk = led->chunks[%u];\n"
+                "            led->calls[was].ip = NULL;\n"
+                "            led->calls[was].base = %s;\n"
+                "            led->calls[was].said_at = 0;\n"
+                "            *led->many = was + 1;\n"
+                "            (void)kf_%u(rt, %s, %s%s KC_%u(",
+                op->span.offset, which, handed, which, handed,
+                leaves > 0 ? "&" : "", leaves > 0 ? first : "NULL", which);
+            for (uint32_t k = 0; k < reads; k++) {
+                at_stack(walk, second, base + k);
+                say(c, out, "%s%s", k == 0 ? "" : ", ", second);
+            }
+            say(c, out,
+                "));\n"
+                "            *led->many = was;\n"
+                "            return false;\n"
+                "        }\n");
+            break;
+        }
         // One that can stop is given a frame, which is what says the call
         // when it does, as the machine's range for it says it. It is not
         // counted against how deep calls may nest, because the machine gives
@@ -3266,6 +3390,11 @@ static bool takes_value(const Body *body, bool as_written, uint16_t p) {
            ((body->in_frame >> p) & 1u) == 0;
 }
 
+// And whether it has anything to say.
+static bool speaks_when_told(const Body *body) {
+    return runs_in_silence(body) && can_stop(body);
+}
+
 static void write_head(KestEmitC *c, Text *into, const Body *body,
                        uint32_t which, bool as_written) {
     say(c, into, "static %sbool kf_%u(KestRuntime *rt, KV *frame, KV *out",
@@ -3276,7 +3405,47 @@ static void write_head(KestEmitC *c, Text *into, const Body *body,
             say(c, into, ", KV a%u", (unsigned)p);
         }
     }
+    if (as_written && speaks_when_told(body)) {
+        say(c, into, ", bool aloud");
+    }
     say(c, into, ")");
+}
+
+// A body as it was written, declared as its callers turned out to need it, and
+// with what stops it said only when it is told to.
+static void write_body(KestEmitC *c, Text *file, const Body *body, uint32_t i) {
+    if (body->wrote.bytes == NULL) {
+        return;
+    }
+    write_head(c, file, body, i, true);
+    const char *rest = body->wrote.bytes + body->head;
+    static const char stops[] = "return kest_native_";
+    while (speaks_when_told(body)) {
+        const char *at = strstr(rest, stops);
+        if (at == NULL) {
+            break;
+        }
+        say(c, file, "%.*sreturn aloud && kest_native_", (int)(at - rest),
+            rest);
+        rest = at + sizeof(stops) - 1;
+    }
+    say(c, file, "%s", rest);
+}
+
+// What a call hands over as values, as the name the calls of this body go by.
+static void write_handed(KestEmitC *c, Text *file, const Body *body, uint32_t i,
+                         const char *called, const char *speaking) {
+    say(c, file, "#define %s_%u(", called, i);
+    for (uint16_t p = 0; p < body->params; p++) {
+        say(c, file, "%sa%u", p == 0 ? "" : ", ", (unsigned)p);
+    }
+    say(c, file, ")");
+    for (uint16_t p = 0; p < body->params; p++) {
+        if (takes_value(body, body->written, p)) {
+            say(c, file, " , a%u", (unsigned)p);
+        }
+    }
+    say(c, file, "%s\n", speaks_when_told(body) ? speaking : "");
 }
 
 // A body as this backend reads it, for whoever is growing it. What stops a
@@ -3522,6 +3691,7 @@ bool kest_emitc_body(void *writing, const KestIrBody *body) {
     memset(into, 0, sizeof(*into));
     into->params = body->param_slots;
     into->results = body->result_slots;
+    into->again = changes_nothing(body);
     // The name is copied: a body lives in an arena of its own and is let go
     // before the file is written.
     if (body->symbol != NULL) {
@@ -3598,6 +3768,7 @@ bool kest_emitc_body(void *writing, const KestIrBody *body) {
             }
         }
         write_head(c, &into->wrote, into, c->count - 1, true);
+        into->head = into->wrote.count;
         say(c, &into->wrote, " {\n");
         if (walk.on_the_stack) {
             // On the machine's stack, laid out the way the machine would have
@@ -4188,17 +4359,10 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
     // its own so that keeping none leaves nothing.
     for (uint32_t i = 0; i < c->count; i++) {
         const Body *body = &c->bodies[i];
-        say(c, &file, "#define KC_%u(", i);
-        for (uint16_t p = 0; p < body->params; p++) {
-            say(c, &file, "%sa%u", p == 0 ? "" : ", ", (unsigned)p);
+        write_handed(c, &file, body, i, "KC", ", true");
+        if (runs_in_silence(body)) {
+            write_handed(c, &file, body, i, "KQ", ", false");
         }
-        say(c, &file, ")");
-        for (uint16_t p = 0; p < body->params; p++) {
-            if (takes_value(body, body->written, p)) {
-                say(c, &file, " , a%u", (unsigned)p);
-            }
-        }
-        say(c, &file, "\n");
     }
     say(c, &file, "\n");
     // And what a body needs standing at the top of the file: a run of
@@ -4248,7 +4412,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         }
         say(c, &file, "// %s\n",
             c->bodies[i].symbol == NULL ? "(no name)" : c->bodies[i].symbol);
-        say(c, &file, "%s", c->bodies[i].wrote.bytes);
+        write_body(c, &file, &c->bodies[i], i);
     }
 
     // How many bodies this file holds, and how many times the machine
@@ -4287,9 +4451,9 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
             }
         }
         say(c, &file,
-            ")) {\n        return false;\n    }\n    *gave = %u;\n"
+            "%s)) {\n        return false;\n    }\n    *gave = %u;\n"
             "    return true;\n}\n",
-            (unsigned)body->results);
+            speaks_when_told(body) ? ", true" : "", (unsigned)body->results);
     }
 
     // And which chunk each of them belongs to, once the machine has said that

@@ -2404,6 +2404,57 @@ if [ "$overflow_ways" -eq "$overflow_cases" ] && [ "$overflow_cases" -gt 0 ]; th
 in C with the machine's line, fused, plain and unoptimised"
 fi
 
+# And a body that does something before it stops: writes through a door, writes
+# an element, adds to an array, sets one of a store, or only works out where in
+# a loop it is. In C a small body that changes nothing is run a second time to
+# say why it stopped, and each of these would show it here: the door writes
+# twice, or the index named is one further on. Everything said and written is
+# compared.
+twice_said="no body that stops after doing something was run in C"
+twice_ways=0
+twice_cases=0
+while IFS='@' read -r twice_says twice_body; do
+    [ -n "$twice_says" ] || continue
+    twice_cases=$((twice_cases + 1))
+    printf 'module twice\n\n%b\n' "$twice_body" >"$work"/twice.kest
+    if ! $build_dir/kest emit --c "$work"/twice.kest \
+            >"$work"/twice.c 2>"$work"/why ||
+            ! $cc -O1 -Iinclude -o "$work"/twice "$work"/twice.c \
+                $build_dir/libkest.a -lm 2>>"$work"/why; then
+        {
+            echo "    a body that says \`$twice_says\` will not build \
+against the C this wrote:"
+            sed 's/^/        /' "$work"/why | head -5
+        } >>"$said"
+        wrong=$((wrong + 1))
+        continue
+    fi
+    twice_compiled=$(KEST_LIB=lib/ "$work"/twice "$work"/twice.kest \
+                         2>&1 </dev/null)
+    twice_machine=$(KEST_LIB=lib/ $build_dir/kest run "$work"/twice.kest \
+                        2>&1 </dev/null)
+    case "$twice_compiled" in
+    "$twice_machine")
+        case "$twice_compiled" in
+        *"$twice_says"*) twice_ways=$((twice_ways + 1)); continue ;;
+        esac
+        ;;
+    esac
+    echo "    a body that stops after doing something said \
+\`$twice_compiled\` in C and \`$twice_machine\` by the machine" >>"$said"
+    wrong=$((wrong + 1))
+done <<'CASES'
+once@import std.io\n\nfn f(a: i32) -> i32 {\n    io.print("once")\n    return a + 1\n}\n\nfn main() -> i32 {\n    return f(2147483647)\n}
+index 9 is outside@fn f(xs: [i32]) -> i32 {\n    xs[0] += 1\n    return xs[xs[0]]\n}\n\nfn main() -> i32 {\n    return f(array(3, 8))\n}
+index 5 is outside@fn f(xs: [i32]) -> i32 {\n    push(xs, 1)\n    return xs[len(xs) + 1]\n}\n\nfn main() -> i32 {\n    return f(array(3, 8))\n}
+index 9 is outside@struct Dot {\n    n: i32\n}\n\nfn f(s: store<Dot>, who: ref<Dot>, xs: [i32]) -> i32 {\n    if let dot = get(s, who) {\n        dot.n += 1\n        let _ = set(s, who, dot)\n    }\n    if let dot = get(s, who) {\n        return xs[dot.n]\n    }\n    return 0\n}\n\nfn main() -> i32 {\n    let s: store<Dot> = store()\n    let who = add(s, Dot(8))\n    return f(s, who, array(3, 8))\n}
+6@import std.io\n\nfn f(a: i32, n: i32) -> i32 {\n    return a * n\n}\n\nfn main() -> i32 {\n    let a = 100000\n    for n in 0..9 {\n        a = f(a, n + 1)\n        io.print("{n}")\n    }\n    return 0\n}
+CASES
+if [ "$twice_ways" -eq "$twice_cases" ] && [ "$twice_cases" -gt 0 ]; then
+    twice_said="$twice_ways bodies that stop after doing something doing it \
+once in C"
+fi
+
 # And what the range walk proves, near the edge of each thing it learns from:
 # a walk's count, a comparison on the way, a remainder, a mask, a shift, what
 # a function compiled before gives back, a length, a divisor, a shift's count,
@@ -3698,7 +3749,7 @@ again walking the heap before every allocation with $not_walked left out for \
 growing worlds, $sanitised again under the sanitisers, $fused_said, \
 $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
 $storeref_said, $ranged_said, \
-$runsof_said, $broken_said, $overflow_said, $edges_said, $fuzzed_said, \
+$runsof_said, $broken_said, $overflow_said, $twice_said, $edges_said, $fuzzed_said, \
 $deepest_said, $leafless_said, $reserved_said, \
 $wants_a_host that ask the host for what a file this wrote does not provide, \
 $refused_walked allocation(s) of a host without its door refused in turn, \
