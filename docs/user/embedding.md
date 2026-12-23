@@ -170,6 +170,8 @@ A machine keeps the last sixteen diagnostics nobody has read (`KEST_MOST_UNREAD`
 
 A build may be shared by any number of threads. A machine belongs to one thread while it runs: two machines of one build run on two threads at once without seeing each other, but two threads calling into one machine is undefined, and nothing locks. Start machines from any thread, but handle a failed `kest_start` on one thread at a time, since a failed start writes the build's report. A breakpoint written by the debugger is written into the build, so debug a build no other machine is running.
 
+**Stack.** The thread that builds a program needs at most 512 KB of stack in a release build, whatever the source is: how deep a program may go is [bounded](diagnostics.md#limits). That is what another thread has on macOS. A build with sanitizers and no optimization takes up to 4 MB for the deepest programs, so give its thread 8 MB. For WebAssembly, link with `-Wl,-z,stack-size=1048576 -Wl,--stack-first`: the linker gives 64 KB otherwise, over the module's data, and a program that needs more writes over it.
+
 ## Versions
 
 `kest_version()` is the version string `kest --version` prints. `KEST_ABI_VERSION` is the shape of the header; a host compares it with `kest_abi_version()` before calling anything else and stops if they differ, because a header and a library from two versions disagree about memory in ways C cannot see. `kest_profile()` names the deterministic profile. `kest_checked()` says whether the library was built with its own checks and sanitizers, which catch host mistakes a release build cannot. See [Versions and editions](editions.md).

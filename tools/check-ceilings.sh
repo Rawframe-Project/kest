@@ -241,9 +241,35 @@ def nesting():
             % ("(" * 129, ")" * 129))
 
 
+# As deep as it is long, though nothing in it nests where it is read.
+def summed():
+    return ("fn main() -> i32 {\n    return 1%s\n}\n" % (" + 1" * 256))
+
+
+# And past it only with the function that takes the block written in.
+def written_in():
+    return ("fn each(body: block(i32) -> i32) -> i32 {\n    return body(1)%s\n"
+            "}\n\nfn main() -> i32 {\n    return each(|x| x)%s\n}\n"
+            % (" + 1" * 130, " + 1" * 130))
+
+
+def held_values():
+    shapes = "".join("struct S%d {\n    v: S%d\n}\n\n" % (i, i + 1)
+                     for i in range(128))
+    return (shapes + "struct S128 {\n    v: i32\n}\n\n"
+            "fn main() -> i32 {\n    return 0\n}\n")
+
+
 def nested_types():
     return ("fn main() -> i32 {\n    let a: i32%s = none\n    return 0\n}\n"
             % ("?" * 128))
+
+
+# And one nobody writes, worked out from what each name holds.
+def worked_types():
+    return ("fn main() -> i32 {\n    let a0 = 1\n%s    return len(a128) - 1\n"
+            "}\n" % "".join("    let a%d = [a%d]\n" % (i + 1, i)
+                            for i in range(128)))
 
 
 def loops():
@@ -427,8 +453,12 @@ PROBES = [
     ("names in a function", binding, "K0502", "emit"),
     ("loops one inside another", loops, "K0502", "emit"),
     # Two sentences under one row, one for each.
-    ("expressions one inside another", nesting, "K0215", "emit"),
-    ("types one inside another", nested_types, "K0215", "emit"),
+    ("deep in one body or constant", nesting, "K0215", "emit"),
+    ("deep in one body or constant", summed, "K0215", "emit"),
+    ("deep in one body or constant", written_in, "K0215", "emit"),
+    ("types one inside another, written", nested_types, "K0215", "emit"),
+    ("types one inside another, written", worked_types, "K0215", "emit"),
+    ("types one inside another, written", held_values, "K0215", "emit"),
     # The other row with two sentences in it: what a loop holds of each.
     ("`break`s in one loop", breaks, "K0502", "emit"),
     ("`break`s in one loop", continues, "K0502", "emit"),
@@ -473,7 +503,9 @@ LOWERED = ("elements an array or a store holds",
 rows = [
     ("256", "names in a function, counting its parameters"),
     ("16", "loops one inside another"),
-    ("128", "expressions one inside another, and types one inside another"),
+    ("256", "deep in one body or constant"),
+    ("128", "types one inside another, written or worked out, and values one "
+            "inside another by value"),
     ("32", "`break`s in one loop, and 32 `continue`s"),
     ("32", "`defer`s in a function"),
     ("65535", "bytes of code a jump reaches, or a loop reaches back"),
@@ -530,6 +562,7 @@ DEFINED = [
      "KEST_MOST_TYPE_DEPTH", {}),
     ("types a type a generic is copied over", "src/types.h",
      "KEST_MOST_TYPE_SIZE", {}),
+    ("deep in one body or constant", "src/ast.h", "KEST_MOST_DEPTH", {}),
     ("copies of generics one program makes", "src/types.h", "KEST_MOST_COPIES",
      {}),
     ("values and cases the types of a program are", "src/types.h", "KEST_MOST_SPREAD",
@@ -2836,10 +2869,18 @@ int main(int argc, char **argv) {
     /* A world `save` walks a frame a cell, made deeper than the frames a
        machine has when its walk cannot say how many it needs. */
     bool deep = strcmp(argv[1], "deep") == 0 && argc > 2;
-    KestHeld *held = kest_held_new(deep ? argv[2] : "examples/held.kest", host, NULL);
+    /* A door that gives a type of its own, which a reload holds to what it
+       reaches. */
+    bool row = strcmp(argv[1], "row") == 0 && argc > 2;
+    KestHeld *held = kest_held_new(deep || row ? argv[2] : "examples/held.kest", host, NULL);
     KestValue cells = {.integer = deep ? 2000 : 57};
     if (held == NULL || !kest_held_begin(held, "begin", &cells, 1)) {
         printf("not held\n");
+        return 0;
+    }
+    KestValue answer[4];
+    if (row && !kest_held_call(held, "list", NULL, 0, answer)) {
+        printf("not called\n");
         return 0;
     }
     if (strcmp(argv[1], "watch") == 0) {
@@ -3011,6 +3052,28 @@ KEST
             *)
                 echo "ceilings: a reload whose \`save\` nests deeper than" \
                      "the machine's frames said \`$said\`"
+                failed=1
+                ;;
+            esac
+            # And a world that reaches sixteen thousand structs, each through
+            # an array in the one before it, on the smallest stack a thread
+            # that compiles may have.
+            awk 'BEGIN {
+                for (i = 0; i < 16000; i++)
+                    printf "struct S%d {\n    next: [S%d]\n}\n\n", i, i + 1
+                print "struct S16000 {\n    last: i32\n}\n"
+                print "fn begin(many: i32) -> S0 {\n    return S0(array())\n}\n"
+                print "fn list(s: S0) -> [S1] {\n    return s.next\n}\n"
+                print "fn save(s: S0) -> [u8] {\n    return array()\n}\n"
+                print "fn restore(saved: [u8]) -> S0 {\n    return begin(0)\n}"
+            }' >"$scratch"/own/row.kest
+            said=$(ulimit -s 512; "$scratch"/own/held row \
+                   "$scratch"/own/row.kest 2>&1)
+            case "$said" in
+            "reloaded 1: "*) ;;
+            *)
+                echo "ceilings: a reload of a world that reaches a long row" \
+                     "of structs said \`$said\`"
                 failed=1
                 ;;
             esac

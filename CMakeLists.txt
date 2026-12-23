@@ -318,8 +318,12 @@ if(KEST_WASM)
       DEPENDS ${source} VERBATIM)
     list(APPEND kest_wasm_objects ${object})
   endforeach()
+  # The linker gives 64 KB of stack unless told, which 20 calls in one another
+  # use up, and puts the program's data under it, which they then write over.
+  # First in memory, a stack that runs out is a trap.
   add_custom_command(OUTPUT ${PROJECT_BINARY_DIR}/kest.wasm
     COMMAND ${KEST_WASM_CC} --target=wasm32-wasi -O2 -fuse-ld=${KEST_WASM_LD}
+            -Wl,-z,stack-size=1048576 -Wl,--stack-first
             -o ${PROJECT_BINARY_DIR}/kest.wasm ${kest_wasm_objects} -lm
     DEPENDS ${kest_wasm_objects} VERBATIM)
   set(kest_played chores records blocks vectors methods)

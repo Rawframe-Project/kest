@@ -55,6 +55,7 @@ for source in src/*.c; do
     fi
 done
 if ! clang --target=wasm32-wasi -O2 -fuse-ld="$linker" \
+        -Wl,-z,stack-size=1048576 -Wl,--stack-first \
         -o "$scratch"/kest.wasm "$scratch"/objects/*.o -lm \
         2>"$scratch"/why; then
     echo "wasm: the command line does not link for WebAssembly:"
@@ -153,6 +154,20 @@ case $said in
     failed=1
     ;;
 esac
+# And as deep as a program may be, on the stack the module has.
+{
+    printf 'fn one(x: i32) -> i32 {\n    return x\n}\n\n'
+    printf 'fn main() -> i32 {\n    return 0'
+    printf '%0126d' 0 | sed 's/0/.one()/g'
+    printf '\n}\n'
+} >"$scratch"/runs/deep.kest
+if ! said=$(KEST_LIB="$here"/lib/ node tools/wasi-run.mjs \
+        "$scratch"/kest.wasm run "$scratch"/runs/deep.kest 2>&1 </dev/null); then
+    echo "wasm: 126 calls in a chain said" \
+         "\`$(printf '%s' "$said" | grep -m 1 '^error\|Error:')\`"
+    failed=1
+fi
+
 # And the page: the same module under the system interface the playground
 # gives it in a browser, which is not Node's, over every example that is one
 # file -- what somebody types into the page is one file.
