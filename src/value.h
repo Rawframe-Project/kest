@@ -1,10 +1,24 @@
 #ifndef KEST_VALUE_H
 #define KEST_VALUE_H
 
+#include <float.h>
 #include <stdatomic.h>
 
 #include "kest.h"
 #include "types.h"
+
+// A compiler told that arithmetic may be fast answers other bits than the other
+// engine and other machines do, and takes it that nothing is not a number.
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST) ||                           \
+    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__) ||                 \
+    defined(__ASSOCIATIVE_MATH__) || defined(__RECIPROCAL_MATH__) ||           \
+    defined(__NO_SIGNED_ZEROS__)
+#error "build Kest without -ffast-math, any flag of its group or /fp:fast"
+// Nor one that works a number out wider than it is, as the x87 of 32-bit x86
+// does: 16 is a half as itself and the rest as here.
+#elif FLT_EVAL_METHOD != 0 && FLT_EVAL_METHOD != 16
+#error "build Kest where a float is worked out as one: -msse2 -mfpmath=sse"
+#endif
 
 typedef enum {
     KEST_OP_CONST, // u16 index
