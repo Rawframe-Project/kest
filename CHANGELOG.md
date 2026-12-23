@@ -2,6 +2,77 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.17.1](https://github.com/Rawframe-Project/kest/compare/v0.17.0...v0.17.1) (2026-12-23)
+
+This release is about speed: the same programs, the same answers, fewer instructions. Over sixteen benches the machine runs 17% fewer instructions than 0.17.0 built with clang and 15% fewer built with gcc, and C written by `kest emit --c` 6% and 5% fewer.
+
+What to do when taking it:
+
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+- **If you walk a program's functions with `kest_entry_name`,** expect names that end in ` known ` and a number. They are copies of a function made for the function it is handed ([#498](https://github.com/Rawframe-Project/kest/pull/498)). `kest_entry` and `kest_entry_of` answer as before.
+- **Budgets** go further, since a program takes fewer steps. What a budget pays for is what it was.
+
+Nothing a program answers changes. The ABI version (5), the JSON schema (4), the deterministic profile (`kest-det 10`) and the edition (2026) are what they were.
+
+### Beside Lua and Luau
+
+Milliseconds, the least of the rounds, less is better. Every engine ran once in a round, one after another. Bold is where Kest is behind: the machine against Luau's interpreter, compiled Kest against Luau's native code. Luau is 0.747 at `-O2`, Lua 5.4.9. A dash is a bench that engine does not run. The first ten are Luau's own benches, timed inside the program; the last five are the time of the whole process, reading the program included.
+
+**x86-64:** AMD Ryzen 9 9950X, Linux under WSL 2. Kest built by clang 20.1.2 and by gcc 14.2.0. Five rounds, beside a C++ build that took six of the processor's sixteen cores.
+
+| bench | Lua | Luau | machine, clang | machine, gcc | Luau native | compiled, clang | compiled, gcc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `binarytrees` | 20.3 | 14.4 | **17.9** | **19.7** | 12.0 | 10.5 | 10.4 |
+| `fannkuch` | 7.88 | 6.24 | 5.84 | 6.12 | 3.01 | 1.25 | 1.24 |
+| `life` | 43.1 | 38.9 | 24.8 | 26.3 | 13.6 | 8.06 | 7.77 |
+| `mandel` | 53.6 | 27.5 | 5.71 | 4.47 | 21.7 | 2.18 | 2.33 |
+| `matrixmult` | - | 11.0 | 7.75 | 8.97 | 4.81 | 2.37 | 2.39 |
+| `nbody` | 21.2 | 16.9 | 14.4 | 13.3 | 5.12 | 2.49 | 2.80 |
+| `pcmmix` | - | 4.90 | 3.77 | 3.77 | 0.33 | 0.18 | 0.22 |
+| `qsort` | - | 45.9 | 44.7 | 36.7 | 32.5 | 11.6 | 11.8 |
+| `spectralnorm` | 9.20 | 6.29 | 5.87 | **6.38** | 1.16 | 1.05 | 0.75 |
+| `trig` | - | 12.9 | 10.1 | 10.3 | 4.63 | 2.24 | 2.20 |
+| `kernel` | 46.8 | 40.9 | 21.7 | 22.8 | 18.5 | 3.08 | 3.15 |
+| `control` | 50.1 | 56.7 | 32.7 | 29.7 | 23.7 | 5.53 | 5.16 |
+| `graph` | 8.11 | 7.27 | 4.91 | 3.93 | 6.45 | 2.11 | 2.87 |
+| `words` | 15.3 | 15.8 | 8.21 | 8.04 | 15.3 | 6.74 | 6.79 |
+| `rules` | 309 | 191 | 134 | 133 | 102 | 28.4 | 23.5 |
+
+**arm64:** Apple M5 Pro, macOS. Kest built by Apple clang 21.0.0. Nine rounds, beside a shader compiler on one core, and at the end two tests and the system's indexing on three.
+
+| bench | Lua | Luau | machine | Luau native | compiled |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `binarytrees` | 14.8 | 11.8 | **13.5** | 8.97 | 6.87 |
+| `fannkuch` | 5.00 | 5.89 | **7.64** | 2.33 | 1.05 |
+| `life` | 29.5 | 30.2 | 29.1 | 11.1 | 7.14 |
+| `mandel` | 43.4 | 22.3 | 4.82 | 15.3 | 1.12 |
+| `matrixmult` | - | 7.26 | 6.45 | 3.61 | 1.21 |
+| `nbody` | 15.1 | 11.5 | **11.7** | 3.87 | 1.91 |
+| `pcmmix` | - | 2.77 | **3.24** | 0.25 | 0.16 |
+| `qsort` | - | 44.9 | 41.9 | 23.0 | 9.54 |
+| `spectralnorm` | 6.89 | 3.38 | **5.09** | 0.58 | **0.76** |
+| `trig` | - | 7.11 | **7.83** | 2.71 | 1.53 |
+| `kernel` | 29.7 | 60.4 | 37.7 | 13.7 | 2.24 |
+| `control` | 35.4 | 37.8 | **38.7** | 14.8 | 4.09 |
+| `graph` | 6.81 | 8.18 | 5.40 | 5.75 | 2.32 |
+| `words` | 13.9 | 13.0 | 6.00 | 12.1 | 4.61 |
+| `rules` | 181 | 180 | 162 | 61.3 | 20.3 |
+
+- **Compiled Kest is ahead of Luau's native code** on all fifteen benches on x86-64, with either compiler, and on fourteen on arm64. The one is `spectralnorm`, where the record of a small call is written at every turn ([#511](https://github.com/Rawframe-Project/kest/issues/511)).
+- **The machine is ahead of Luau's interpreter** on fourteen of fifteen on x86-64 built with clang and on thirteen built with gcc, and on eight on arm64.
+- **Where the machine is behind Luau's interpreter:** `binarytrees` on both processors with every compiler, `spectralnorm` on x86-64 built with gcc, by 1.5%, and on arm64 `spectralnorm` by half, `fannkuch`, `pcmmix`, `trig`, `control` and `nbody`. The arm64 processor runs both engines at nearly the same number of instructions a cycle, so there the time follows how many there are. A third of ours only move values. Naming their places in the instruction instead was tried, and did not pay ([#510](https://github.com/Rawframe-Project/kest/issues/510)), so the next release looks at what single instructions cost.
+- **Against Lua 5.4** the machine is behind on `fannkuch`, `kernel` and `control` on arm64, and on none on x86-64.
+
+### Changed
+
+- **A function handed to another by its name** ([#498](https://github.com/Rawframe-Project/kest/pull/498)), as in `sort.by(xs, ascending)`, is known inside it. The call through the parameter becomes an ordinary one, and a short body is written into the loop. `qsort` takes 24% fewer instructions in the machine and about half in compiled code.
+- **A piece of text or a whole word read out of an array** ([#513](https://github.com/Rawframe-Project/kest/pull/513)) by two locals is copied by an instruction that knows what it is. `qsort` takes another 13% fewer.
+- **Real arithmetic on locals** ([#499](https://github.com/Rawframe-Project/kest/pull/499), [#512](https://github.com/Rawframe-Project/kest/pull/512)) and a local written into another take fewer instructions: `mandel` 15% and 7% fewer with clang, `nbody` 5% with the second.
+- **Two values stored at once** ([#514](https://github.com/Rawframe-Project/kest/pull/514)), as a struct of two fields, go without a loop: `mandel` 7% and `spectralnorm` 6% fewer with clang.
+- **`i8` to `u32` made of a real** ([#502](https://github.com/Rawframe-Project/kest/pull/502), [#509](https://github.com/Rawframe-Project/kest/pull/509)) is compiled to C without a branch, so mixing sound past the ends of sixteen bits costs no wrong guesses. `pcmmix`, compiled, takes a third of its time.
+- **Arrays of a few wide elements take less memory** ([#501](https://github.com/Rawframe-Project/kest/pull/501)). The first `push` makes room for four elements wider than four bytes, not eight. `agents` holds 18.0 MB at its most where it held 24.4.
+- **The machine's loop** ([#505](https://github.com/Rawframe-Project/kest/pull/505), [#507](https://github.com/Rawframe-Project/kest/pull/507)) carries less from one instruction to the next, and reaches each by one way. Every program gets some of it.
+
 ## [0.17.0](https://github.com/Rawframe-Project/kest/compare/v0.16.0...v0.17.0) (2026-12-23)
 
 This release bounds how deep a program may nest, so that no source ends the compiler for want of stack, lets a generic give back what a function gives that gives nothing, and takes away the one way a `deterministic` program could answer from where the machine put its memory.
