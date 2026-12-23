@@ -4715,6 +4715,13 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             return false;
         }
 #endif
+#if KEST_THREADED
+        // Through the table here as well, so that a handler is reached one way
+        // and written once. Where the `switch` reaches them too, a compiler
+        // writes most of them twice, and the second time with what the loop
+        // holds in other registers, or on the stack.
+        NEXT;
+#endif
         switch (READ_BYTE()) {
         case KEST_OP_CONST:
             THREADED(KEST_OP_CONST) {
