@@ -327,7 +327,9 @@ typedef enum {
     // branched on is still its own instruction.
     // `a || b` asks whether the first one is true, and `!x` asks the same
     // question of one thing, so both were written as `not` and then a jump
-    // that reads what `not` wrote. The jump asks it directly.
+    // that reads what `not` wrote. The jump asks it directly. Every comparison
+    // of whole numbers has another that is its opposite, and so have equal and
+    // not equal of floats: those are asked as their opposite being false.
     KEST_OP_JUMP_TRUE,       // u16 forward offset, pops
     KEST_OP_JUMP_FALSE_LT_I, // u16 forward offset, pops two
     KEST_OP_JUMP_FALSE_LE_I,
@@ -335,12 +337,6 @@ typedef enum {
     KEST_OP_JUMP_FALSE_GE_I,
     KEST_OP_JUMP_FALSE_EQ_I,
     KEST_OP_JUMP_FALSE_NE_I,
-    KEST_OP_JUMP_TRUE_LT_I,
-    KEST_OP_JUMP_TRUE_LE_I,
-    KEST_OP_JUMP_TRUE_GT_I,
-    KEST_OP_JUMP_TRUE_GE_I,
-    KEST_OP_JUMP_TRUE_EQ_I,
-    KEST_OP_JUMP_TRUE_NE_I,
     KEST_OP_JUMP_FALSE_LT_F,
     KEST_OP_JUMP_FALSE_LE_F,
     KEST_OP_JUMP_FALSE_GT_F,
@@ -351,8 +347,6 @@ typedef enum {
     KEST_OP_JUMP_TRUE_LE_F,
     KEST_OP_JUMP_TRUE_GT_F,
     KEST_OP_JUMP_TRUE_GE_F,
-    KEST_OP_JUMP_TRUE_EQ_F,
-    KEST_OP_JUMP_TRUE_NE_F,
     // A local weighed against a constant and the jump that reads it, as one
     // instruction: `load.k` and then one of the six above was two dispatches
     // for `if one.hp > 20` and every flag test, which are what a rule is made
@@ -387,7 +381,7 @@ typedef enum {
     KEST_OP_JUMP_FALSE_NE_C,
     // A float local weighed against a constant and the jump, both ways round,
     // because a float comparison is written either way by `||` and `&&`:
-    // `load.k` and one of the twelve float jumps above, which is every
+    // `load.k` and one of the ten float jumps above, which is every
     // `one.x < 0.0` a frame asks of a position.
     KEST_OP_JUMP_FALSE_LT_FK, // u16 slot, u16 constant, u16 forward offset
     KEST_OP_JUMP_FALSE_LE_FK,
@@ -399,8 +393,6 @@ typedef enum {
     KEST_OP_JUMP_TRUE_LE_FK,
     KEST_OP_JUMP_TRUE_GT_FK,
     KEST_OP_JUMP_TRUE_GE_FK,
-    KEST_OP_JUMP_TRUE_EQ_FK,
-    KEST_OP_JUMP_TRUE_NE_FK,
     // A float sum or difference of two locals written into a local: `load2`
     // and the arithmetic that writes where it is going, which is every
     // `one.x += one.dx` a frame moves something by.

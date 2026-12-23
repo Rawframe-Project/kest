@@ -588,21 +588,25 @@ static uint8_t by_a_constant(uint8_t narrowed, bool of_a_local) {
 // index is.
 // `a || b` asks whether the first one is true, and `!x` asks the same question
 // of one thing, so both were written as `not` and then a jump that reads what
-// `not` wrote. The jump asks it directly.
+// `not` wrote. The jump asks it directly. Where a comparison has an opposite,
+// asking whether one is true is asking whether the other is false: that is
+// every one of whole numbers, and equal and not equal of floats. A float that
+// is not a number is neither less than another nor not less, so the other four
+// have a jump of their own.
 static uint8_t fused_with_jump(uint8_t compare, bool asking_true) {
     switch (compare) {
     case KEST_OP_LT_I:
-        return asking_true ? KEST_OP_JUMP_TRUE_LT_I : KEST_OP_JUMP_FALSE_LT_I;
+        return asking_true ? KEST_OP_JUMP_FALSE_GE_I : KEST_OP_JUMP_FALSE_LT_I;
     case KEST_OP_LE_I:
-        return asking_true ? KEST_OP_JUMP_TRUE_LE_I : KEST_OP_JUMP_FALSE_LE_I;
+        return asking_true ? KEST_OP_JUMP_FALSE_GT_I : KEST_OP_JUMP_FALSE_LE_I;
     case KEST_OP_GT_I:
-        return asking_true ? KEST_OP_JUMP_TRUE_GT_I : KEST_OP_JUMP_FALSE_GT_I;
+        return asking_true ? KEST_OP_JUMP_FALSE_LE_I : KEST_OP_JUMP_FALSE_GT_I;
     case KEST_OP_GE_I:
-        return asking_true ? KEST_OP_JUMP_TRUE_GE_I : KEST_OP_JUMP_FALSE_GE_I;
+        return asking_true ? KEST_OP_JUMP_FALSE_LT_I : KEST_OP_JUMP_FALSE_GE_I;
     case KEST_OP_EQ_I:
-        return asking_true ? KEST_OP_JUMP_TRUE_EQ_I : KEST_OP_JUMP_FALSE_EQ_I;
+        return asking_true ? KEST_OP_JUMP_FALSE_NE_I : KEST_OP_JUMP_FALSE_EQ_I;
     case KEST_OP_NE_I:
-        return asking_true ? KEST_OP_JUMP_TRUE_NE_I : KEST_OP_JUMP_FALSE_NE_I;
+        return asking_true ? KEST_OP_JUMP_FALSE_EQ_I : KEST_OP_JUMP_FALSE_NE_I;
     case KEST_OP_LT_F:
         return asking_true ? KEST_OP_JUMP_TRUE_LT_F : KEST_OP_JUMP_FALSE_LT_F;
     case KEST_OP_LE_F:
@@ -612,9 +616,9 @@ static uint8_t fused_with_jump(uint8_t compare, bool asking_true) {
     case KEST_OP_GE_F:
         return asking_true ? KEST_OP_JUMP_TRUE_GE_F : KEST_OP_JUMP_FALSE_GE_F;
     case KEST_OP_EQ_F:
-        return asking_true ? KEST_OP_JUMP_TRUE_EQ_F : KEST_OP_JUMP_FALSE_EQ_F;
+        return asking_true ? KEST_OP_JUMP_FALSE_NE_F : KEST_OP_JUMP_FALSE_EQ_F;
     case KEST_OP_NE_F:
-        return asking_true ? KEST_OP_JUMP_TRUE_NE_F : KEST_OP_JUMP_FALSE_NE_F;
+        return asking_true ? KEST_OP_JUMP_FALSE_EQ_F : KEST_OP_JUMP_FALSE_NE_F;
     default:
         return asking_true ? KEST_OP_JUMP_TRUE : KEST_OP_JUMP_FALSE;
     }
@@ -887,8 +891,6 @@ static const struct {
     {KEST_OP_JUMP_TRUE_LE_F, KEST_OP_JUMP_TRUE_LE_FK, 0, 0},
     {KEST_OP_JUMP_TRUE_GT_F, KEST_OP_JUMP_TRUE_GT_FK, 0, 0},
     {KEST_OP_JUMP_TRUE_GE_F, KEST_OP_JUMP_TRUE_GE_FK, 0, 0},
-    {KEST_OP_JUMP_TRUE_EQ_F, KEST_OP_JUMP_TRUE_EQ_FK, 0, 0},
-    {KEST_OP_JUMP_TRUE_NE_F, KEST_OP_JUMP_TRUE_NE_FK, 0, 0},
 };
 
 static uint8_t weighed(uint8_t jump, bool against_local) {
@@ -1058,12 +1060,6 @@ static const struct {
     {KEST_OP_JUMP_FALSE_GE_I, {A_DISTANCE}},
     {KEST_OP_JUMP_FALSE_EQ_I, {A_DISTANCE}},
     {KEST_OP_JUMP_FALSE_NE_I, {A_DISTANCE}},
-    {KEST_OP_JUMP_TRUE_LT_I, {A_DISTANCE}},
-    {KEST_OP_JUMP_TRUE_LE_I, {A_DISTANCE}},
-    {KEST_OP_JUMP_TRUE_GT_I, {A_DISTANCE}},
-    {KEST_OP_JUMP_TRUE_GE_I, {A_DISTANCE}},
-    {KEST_OP_JUMP_TRUE_EQ_I, {A_DISTANCE}},
-    {KEST_OP_JUMP_TRUE_NE_I, {A_DISTANCE}},
     {KEST_OP_JUMP_FALSE_LT_F, {A_DISTANCE}},
     {KEST_OP_JUMP_FALSE_LE_F, {A_DISTANCE}},
     {KEST_OP_JUMP_FALSE_GT_F, {A_DISTANCE}},
@@ -1074,8 +1070,6 @@ static const struct {
     {KEST_OP_JUMP_TRUE_LE_F, {A_DISTANCE}},
     {KEST_OP_JUMP_TRUE_GT_F, {A_DISTANCE}},
     {KEST_OP_JUMP_TRUE_GE_F, {A_DISTANCE}},
-    {KEST_OP_JUMP_TRUE_EQ_F, {A_DISTANCE}},
-    {KEST_OP_JUMP_TRUE_NE_F, {A_DISTANCE}},
     {KEST_OP_JUMP_FALSE_LT_K, {A_SLOT, A_CONSTANT, A_DISTANCE}},
     {KEST_OP_JUMP_FALSE_LE_K, {A_SLOT, A_CONSTANT, A_DISTANCE}},
     {KEST_OP_JUMP_FALSE_GT_K, {A_SLOT, A_CONSTANT, A_DISTANCE}},
@@ -1100,8 +1094,6 @@ static const struct {
     {KEST_OP_JUMP_TRUE_LE_FK, {A_SLOT, A_CONSTANT, A_DISTANCE}},
     {KEST_OP_JUMP_TRUE_GT_FK, {A_SLOT, A_CONSTANT, A_DISTANCE}},
     {KEST_OP_JUMP_TRUE_GE_FK, {A_SLOT, A_CONSTANT, A_DISTANCE}},
-    {KEST_OP_JUMP_TRUE_EQ_FK, {A_SLOT, A_CONSTANT, A_DISTANCE}},
-    {KEST_OP_JUMP_TRUE_NE_FK, {A_SLOT, A_CONSTANT, A_DISTANCE}},
     {KEST_OP_EQ_T, {NO_OPERAND}},
     {KEST_OP_NE_T, {NO_OPERAND}},
     {KEST_OP_LT_T, {NO_OPERAND}},

@@ -4641,8 +4641,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_JUMP_TRUE_LE_FK] = &&thread_KEST_OP_JUMP_TRUE_LE_FK,
         [KEST_OP_JUMP_TRUE_GT_FK] = &&thread_KEST_OP_JUMP_TRUE_GT_FK,
         [KEST_OP_JUMP_TRUE_GE_FK] = &&thread_KEST_OP_JUMP_TRUE_GE_FK,
-        [KEST_OP_JUMP_TRUE_EQ_FK] = &&thread_KEST_OP_JUMP_TRUE_EQ_FK,
-        [KEST_OP_JUMP_TRUE_NE_FK] = &&thread_KEST_OP_JUMP_TRUE_NE_FK,
         [KEST_OP_JUMP_FALSE_LT_K] = &&thread_KEST_OP_JUMP_FALSE_LT_K,
         [KEST_OP_JUMP_FALSE_LE_K] = &&thread_KEST_OP_JUMP_FALSE_LE_K,
         [KEST_OP_JUMP_FALSE_GT_K] = &&thread_KEST_OP_JUMP_FALSE_GT_K,
@@ -4657,12 +4655,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_JUMP_FALSE_GE_I] = &&thread_KEST_OP_JUMP_FALSE_GE_I,
         [KEST_OP_JUMP_FALSE_EQ_I] = &&thread_KEST_OP_JUMP_FALSE_EQ_I,
         [KEST_OP_JUMP_FALSE_NE_I] = &&thread_KEST_OP_JUMP_FALSE_NE_I,
-        [KEST_OP_JUMP_TRUE_LT_I] = &&thread_KEST_OP_JUMP_TRUE_LT_I,
-        [KEST_OP_JUMP_TRUE_LE_I] = &&thread_KEST_OP_JUMP_TRUE_LE_I,
-        [KEST_OP_JUMP_TRUE_GT_I] = &&thread_KEST_OP_JUMP_TRUE_GT_I,
-        [KEST_OP_JUMP_TRUE_GE_I] = &&thread_KEST_OP_JUMP_TRUE_GE_I,
-        [KEST_OP_JUMP_TRUE_EQ_I] = &&thread_KEST_OP_JUMP_TRUE_EQ_I,
-        [KEST_OP_JUMP_TRUE_NE_I] = &&thread_KEST_OP_JUMP_TRUE_NE_I,
         [KEST_OP_JUMP_FALSE_LT_F] = &&thread_KEST_OP_JUMP_FALSE_LT_F,
         [KEST_OP_JUMP_FALSE_LE_F] = &&thread_KEST_OP_JUMP_FALSE_LE_F,
         [KEST_OP_JUMP_FALSE_GT_F] = &&thread_KEST_OP_JUMP_FALSE_GT_F,
@@ -4673,8 +4665,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_JUMP_TRUE_LE_F] = &&thread_KEST_OP_JUMP_TRUE_LE_F,
         [KEST_OP_JUMP_TRUE_GT_F] = &&thread_KEST_OP_JUMP_TRUE_GT_F,
         [KEST_OP_JUMP_TRUE_GE_F] = &&thread_KEST_OP_JUMP_TRUE_GE_F,
-        [KEST_OP_JUMP_TRUE_EQ_F] = &&thread_KEST_OP_JUMP_TRUE_EQ_F,
-        [KEST_OP_JUMP_TRUE_NE_F] = &&thread_KEST_OP_JUMP_TRUE_NE_F,
         [KEST_OP_LOOP] = &&thread_KEST_OP_LOOP,
         [KEST_OP_NEXT_LESS_I] = &&thread_KEST_OP_NEXT_LESS_I,
         [KEST_OP_NEXT_LESS_U] = &&thread_KEST_OP_NEXT_LESS_U,
@@ -7228,14 +7218,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_JUMP_TRUE_GE_FK)
             JUMP_ON_FK(true, left >= right);
             NEXT;
-        case KEST_OP_JUMP_TRUE_EQ_FK:
-            THREADED(KEST_OP_JUMP_TRUE_EQ_FK)
-            JUMP_ON_FK(true, left == right);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_NE_FK:
-            THREADED(KEST_OP_JUMP_TRUE_NE_FK)
-            JUMP_ON_FK(true, left != right);
-            NEXT;
 #undef JUMP_ON_FK
         case KEST_OP_JUMP_FALSE_LT_K:
             THREADED(KEST_OP_JUMP_FALSE_LT_K)
@@ -7309,30 +7291,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_JUMP_FALSE_NE_I)
             JUMP_UNLESS(left.integer != right.integer);
             NEXT;
-        case KEST_OP_JUMP_TRUE_LT_I:
-            THREADED(KEST_OP_JUMP_TRUE_LT_I)
-            JUMP_IF(left.integer < right.integer);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_LE_I:
-            THREADED(KEST_OP_JUMP_TRUE_LE_I)
-            JUMP_IF(left.integer <= right.integer);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_GT_I:
-            THREADED(KEST_OP_JUMP_TRUE_GT_I)
-            JUMP_IF(left.integer > right.integer);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_GE_I:
-            THREADED(KEST_OP_JUMP_TRUE_GE_I)
-            JUMP_IF(left.integer >= right.integer);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_EQ_I:
-            THREADED(KEST_OP_JUMP_TRUE_EQ_I)
-            JUMP_IF(left.integer == right.integer);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_NE_I:
-            THREADED(KEST_OP_JUMP_TRUE_NE_I)
-            JUMP_IF(left.integer != right.integer);
-            NEXT;
         case KEST_OP_JUMP_FALSE_LT_F:
             THREADED(KEST_OP_JUMP_FALSE_LT_F)
             JUMP_UNLESS(left.real < right.real);
@@ -7372,14 +7330,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         case KEST_OP_JUMP_TRUE_GE_F:
             THREADED(KEST_OP_JUMP_TRUE_GE_F)
             JUMP_IF(left.real >= right.real);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_EQ_F:
-            THREADED(KEST_OP_JUMP_TRUE_EQ_F)
-            JUMP_IF(left.real == right.real);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_NE_F:
-            THREADED(KEST_OP_JUMP_TRUE_NE_F)
-            JUMP_IF(left.real != right.real);
             NEXT;
 #undef JUMP_UNLESS
 #undef JUMP_IF
