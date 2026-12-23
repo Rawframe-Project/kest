@@ -4289,6 +4289,19 @@ static bool walked_past(Vm *vmp, Frame *frame, const uint8_t *instruction,
     return false;
 }
 
+// An operand of an `f32` operation, out of its slot. Clang would read the two
+// of them at once, sixteen bytes over two slots that were just written one at a
+// time. A processor cannot hand such a read what two writes hold and waits
+// until they have reached memory, at every such operation: `bench/bodies` took
+// twice its time. A read that is `volatile` is not joined to another.
+static inline float f32_in(const KestValue *slot) {
+#if defined(__clang__)
+    return (float)*(const volatile double *)&slot->real;
+#else
+    return (float)slot->real;
+#endif
+}
+
 // `entry` of -1 is a machine carrying on from where a debugger stopped it:
 // the frames are where they were, and the instruction and the operand stack
 // come out of the frame the stop wrote them into.
@@ -4517,6 +4530,12 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         KestValue right = *--top;                                              \
         KestValue left = *--top;                                               \
         (top++)->field = (expression);                                         \
+    } while (0)
+
+#define BINARY_F32(operation)                                                  \
+    do {                                                                       \
+        top--;                                                                 \
+        top[-1].real = (double)(f32_in(&top[-1]) operation f32_in(top));       \
     } while (0)
 
 #if KEST_THREADED
@@ -7092,19 +7111,19 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 
         case KEST_OP_ADD_F32:
             THREADED(KEST_OP_ADD_F32)
-            BINARY_I(real, (double)((float)left.real + (float)right.real));
+            BINARY_F32(+);
             NEXT;
         case KEST_OP_SUB_F32:
             THREADED(KEST_OP_SUB_F32)
-            BINARY_I(real, (double)((float)left.real - (float)right.real));
+            BINARY_F32(-);
             NEXT;
         case KEST_OP_MUL_F32:
             THREADED(KEST_OP_MUL_F32)
-            BINARY_I(real, (double)((float)left.real * (float)right.real));
+            BINARY_F32(*);
             NEXT;
         case KEST_OP_DIV_F32:
             THREADED(KEST_OP_DIV_F32)
-            BINARY_I(real, (double)((float)left.real / (float)right.real));
+            BINARY_F32(/);
             NEXT;
         case KEST_OP_MOD_F32:
             THREADED(KEST_OP_MOD_F32)
