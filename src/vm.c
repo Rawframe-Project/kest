@@ -587,8 +587,10 @@ static void walk_out(unsigned char *to_bytes, const KestMoving *walk,
     }
 }
 
-// A loop of a few turns, which clang would write out four at a time with what
-// it takes to find out that there are not four.
+// A loop of a few turns over slots, which clang would write out four at a time
+// with what it takes to find out that there are not four, and two slots at
+// once: a read that waits where they were just written one at a time, as
+// `READ_RUN` says.
 #if defined(__clang__)
 #define A_FEW_TURNS                                                            \
     _Pragma("clang loop unroll(disable)")                                      \
@@ -646,8 +648,6 @@ static void runs_out(unsigned char *to, uint32_t runs, const KestValue *from) {
         runs >>= 4;
     } while (runs != 0);
 }
-
-#undef A_FEW_TURNS
 
 // Every value is moved by the walk its layout was written out as: every run of
 // scalars where it sits, and for a tag, the tag and then the steps of the case
@@ -4293,7 +4293,7 @@ static bool walked_past(Vm *vmp, Frame *frame, const uint8_t *instruction,
 // of them at once, sixteen bytes over two slots that were just written one at a
 // time. A processor cannot hand such a read what two writes hold and waits
 // until they have reached memory, at every such operation: `bench/bodies` took
-// twice its time. A read that is `volatile` is not joined to another.
+// 1.6 times its cycles. A read that is `volatile` is not joined to another.
 static inline float f32_in(const KestValue *slot) {
 #if defined(__clang__)
     return (float)*(const volatile double *)&slot->real;
@@ -5542,6 +5542,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     NEXT;
                 }
                 const unsigned char *end = from + array->stride;
+                A_FEW_TURNS
                 do {
                     memcpy(into++, from, 8);
                     from += 8;
@@ -5579,6 +5580,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     NEXT;
                 }
                 const unsigned char *end = into + array->stride;
+                A_FEW_TURNS
                 do {
                     memcpy(into, from++, 8);
                     into += 8;
@@ -5609,6 +5611,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     NEXT;
                 }
                 const unsigned char *end = into + array->stride;
+                A_FEW_TURNS
                 do {
                     memcpy(into, from++, 8);
                     into += 8;
