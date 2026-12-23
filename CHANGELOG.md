@@ -2,6 +2,48 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.17.0](https://github.com/Rawframe-Project/kest/compare/v0.16.0...v0.17.0) (2026-12-23)
+
+This release bounds how deep a program may nest, so that no source ends the compiler for want of stack, lets a generic give back what a function gives that gives nothing, and takes away the one way a `deterministic` program could answer from where the machine put its memory.
+
+**Take it soon if you compile programs other people wrote,** in an editor, on a server, in a client or in a browser: what the entries under Security mend is in 0.16.0 and earlier.
+
+What to do when taking it:
+
+- **Run `kest check` over your programs.** The deepest of 3,571 real Kest files nests 24 deep, and the bound is 256, so written code passes. A generated sum of more than some 250 terms does not: write a `let` every 200 terms.
+- **Look for generics handed a function that gives nothing.** One that would hold what it gives, as a `[T]`, a `T?` or a field, is refused with `K0356`. One that runs it goes on, and may now say `return run()`.
+- **Look for arrays filled with `fit`.** It answers from the room the program asked for, with `array(n, v)` or `room(xs, n)`. A program that filled by `push`, cleared and then used `fit` had what the growth left over: ask for the room. `kest check` points at the local arrays that need it (`K0347`), and says nothing of one handed to a function, nor of a field or a parameter: look at those yourself.
+- **Write `profile kest-det 10` in `kest.project`** once the replays and saves were looked at. A `deterministic` program answers differently only if it used `fit` that way.
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+- **If you link `kest.wasm`'s sources into a module of your own,** give it a stack of 1 MB, first in memory: `-Wl,-z,stack-size=1048576 -Wl,--stack-first`.
+- **If a thread of yours compiles,** it needs 512 KB of stack, and more in a build with sanitizers. [Embedding](https://github.com/Rawframe-Project/kest/blob/main/docs/user/embedding.md#budgets-cancelling-and-threads) has the numbers.
+
+The ABI version (5), the JSON schema (4) and the edition (2026) are what they were. The deterministic profile is `kest-det 10`.
+
+### Security
+
+- **A long chain in the source ended the compiler** ([#493](https://github.com/Rawframe-Project/kest/pull/493)). `x.f().f()`, `1 + 1 + 1` and `else if` after `else if` are trees as deep as they are long, and nothing bounded them: on Windows a chain of 508 calls ended `kest emit` without a word. So did 20,000 structs that each hold the next, and a long row of generic ones. Any source could end a language server, an editor or a client that compiles what it downloaded. Each is `K0215` or compiles now.
+- **`kest.wasm` could write over its own memory** ([#493](https://github.com/Rawframe-Project/kest/pull/493)). It had 64 KB of stack above its data, and 24 calls in one another went past it: some programs trapped, one was told of an error it does not have. It has 1 MB now, placed so that running out is a trap and never a write.
+- **A generic enum that names a case twice crashed the compiler** ([#496](https://github.com/Rawframe-Project/kest/pull/496)), where a case after it carries something. It is refused with `K0303`, as an enum that takes no types was. A generic struct that names a field twice no longer gets false errors after that one.
+
+### Breaking
+
+- **A body or a constant is at most 256 deep** ([#493](https://github.com/Rawframe-Project/kest/pull/493)), and is refused with `K0215` past that. An operator, a field and an `else if` count one and everything else that holds another two: a sum of some 250 terms, or a chain or a nest of 127 calls. A function that takes a block counts in the body it is written into. Give a piece a name with a `let` or a function of its own.
+- **At most 128 values are held in one another by value, and a type is at most 128 deep** ([#493](https://github.com/Rawframe-Project/kest/pull/493)), also one nobody wrote, as `let b = [a]` over and over makes it. Hold a value through a `[T]` or a `ref<T>`.
+- **What would hold a value of nothing is refused** ([#494](https://github.com/Rawframe-Project/kest/pull/494)) with `K0356`, also where no such value is ever made: `maybe(quiet)` with a `fn quiet()` and a `fn maybe<T>(run: fn() -> T) -> T?`. Let the function give a value, or write a generic that does not hold it.
+- **`fit` answers from the room a program asked for** ([#504](https://github.com/Rawframe-Project/kest/pull/504)): how many the array was made with, or the most `room(xs, n)` asked for since. It answered from what a growth had left, which follows the size of a pointer, so a browser and a server could part ways in a `deterministic` function.
+
+### Added
+
+- **`return run()` where `run` gives nothing** ([#494](https://github.com/Rawframe-Project/kest/pull/494)), in a function that gives nothing. So one `fn once<T>(run: fn() -> T) -> T` serves a function that gives a value and one that does not.
+
+### Fixed
+
+- **A generic handed something that gives nothing** ([#494](https://github.com/Rawframe-Project/kest/pull/494)), as `Box(quiet())` or `list(quiet)`, ended in `K0505`, which says the compiler is at fault. The error is `K0356` now and names the place, and the call that asked for it.
+- **A long answer under `--room`** ([#495](https://github.com/Rawframe-Project/kest/pull/495)). `kest call` and `kest profile` had some kilobytes to write it in, whatever `--room` said, and refused a longer one with `K0658`. They write it out of all that the program did not use. Where the machine itself has no memory left, they say `K0639`.
+- **A budget stops at the same place on every platform** ([#504](https://github.com/Rawframe-Project/kest/pull/504)), as the guide says. A `push` was charged for a copy where its array had to move, which follows the layout of the heap. It is not charged for one now, so a program that pushes goes further on the same budget.
+- **The pages on budgets** ([#500](https://github.com/Rawframe-Project/kest/pull/500)): how many steps a program takes is no part of the deterministic profile. Two machines of one release stop at the same place; another release may take fewer steps.
+
 ## [0.16.0](https://github.com/Rawframe-Project/kest/compare/v0.15.0...v0.16.0) (2026-12-23)
 
 This release compiles generic types in any order and generic trees, gives 3D games turns, places far from the origin and draws that need no generator, refuses compiled C that does not belong to the program beside it, and stops the source of a program from taking all the memory of a machine or writing outside the compiler's own.
