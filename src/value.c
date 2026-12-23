@@ -2121,12 +2121,6 @@ static const Instruction INSTRUCTIONS[] = {
     {"jump.false.ge.i", JUMP, {IS_FORWARD}},
     {"jump.false.eq.i", JUMP, {IS_FORWARD}},
     {"jump.false.ne.i", JUMP, {IS_FORWARD}},
-    {"jump.true.lt.i", JUMP, {IS_FORWARD}},
-    {"jump.true.le.i", JUMP, {IS_FORWARD}},
-    {"jump.true.gt.i", JUMP, {IS_FORWARD}},
-    {"jump.true.ge.i", JUMP, {IS_FORWARD}},
-    {"jump.true.eq.i", JUMP, {IS_FORWARD}},
-    {"jump.true.ne.i", JUMP, {IS_FORWARD}},
     {"jump.false.lt.f", JUMP, {IS_FORWARD}},
     {"jump.false.le.f", JUMP, {IS_FORWARD}},
     {"jump.false.gt.f", JUMP, {IS_FORWARD}},
@@ -2137,8 +2131,6 @@ static const Instruction INSTRUCTIONS[] = {
     {"jump.true.le.f", JUMP, {IS_FORWARD}},
     {"jump.true.gt.f", JUMP, {IS_FORWARD}},
     {"jump.true.ge.f", JUMP, {IS_FORWARD}},
-    {"jump.true.eq.f", JUMP, {IS_FORWARD}},
-    {"jump.true.ne.f", JUMP, {IS_FORWARD}},
     {"store.k", U16_U16, {IS_SLOT, IS_CONSTANT}},
     {"add.k.self", U16_U16_U16, {IS_NUMBER, IS_SLOT, IS_CONSTANT}},
     {"sub.k.self", U16_U16_U16, {IS_NUMBER, IS_SLOT, IS_CONSTANT}},
@@ -2166,8 +2158,6 @@ static const Instruction INSTRUCTIONS[] = {
     {"jump.true.le.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
     {"jump.true.gt.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
     {"jump.true.ge.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
-    {"jump.true.eq.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
-    {"jump.true.ne.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
     {"add.f.ll", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_SLOT}},
     {"sub.f.ll", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_SLOT}},
     {"mul.f.ll", U16_U16, {IS_SLOT, IS_SLOT}},
@@ -2222,6 +2212,10 @@ static const Instruction INSTRUCTIONS[] = {
 _Static_assert(sizeof(INSTRUCTIONS) / sizeof(INSTRUCTIONS[0]) ==
                    KEST_OP_STOP + 1,
                "every instruction has a name and nothing else does");
+// An instruction is one byte. The last twenty numbers are kept for what nobody
+// has thought of yet, so past this a new one takes the place of another.
+_Static_assert(KEST_OP_STOP + 1 <= 236,
+               "a new instruction says which one it replaces");
 
 const KestInstruction *const kest_instructions = INSTRUCTIONS;
 
@@ -2816,12 +2810,6 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_JUMP_FALSE_GE_I:
     case KEST_OP_JUMP_FALSE_EQ_I:
     case KEST_OP_JUMP_FALSE_NE_I:
-    case KEST_OP_JUMP_TRUE_LT_I:
-    case KEST_OP_JUMP_TRUE_LE_I:
-    case KEST_OP_JUMP_TRUE_GT_I:
-    case KEST_OP_JUMP_TRUE_GE_I:
-    case KEST_OP_JUMP_TRUE_EQ_I:
-    case KEST_OP_JUMP_TRUE_NE_I:
     case KEST_OP_JUMP_FALSE_LT_F:
     case KEST_OP_JUMP_FALSE_LE_F:
     case KEST_OP_JUMP_FALSE_GT_F:
@@ -2832,8 +2820,6 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_JUMP_TRUE_LE_F:
     case KEST_OP_JUMP_TRUE_GT_F:
     case KEST_OP_JUMP_TRUE_GE_F:
-    case KEST_OP_JUMP_TRUE_EQ_F:
-    case KEST_OP_JUMP_TRUE_NE_F:
     case KEST_OP_STORE_K:
     case KEST_OP_ADD_K_SELF:
     case KEST_OP_SUB_K_SELF:
@@ -2860,8 +2846,6 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_JUMP_TRUE_LE_FK:
     case KEST_OP_JUMP_TRUE_GT_FK:
     case KEST_OP_JUMP_TRUE_GE_FK:
-    case KEST_OP_JUMP_TRUE_EQ_FK:
-    case KEST_OP_JUMP_TRUE_NE_FK:
     case KEST_OP_JUMP_FALSE_NE_C:
     case KEST_OP_JUMP_FALSE_LT_E:
     case KEST_OP_JUMP_FALSE_LE_E:
@@ -3014,12 +2998,6 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_JUMP_FALSE_GE_I:
     case KEST_OP_JUMP_FALSE_EQ_I:
     case KEST_OP_JUMP_FALSE_NE_I:
-    case KEST_OP_JUMP_TRUE_LT_I:
-    case KEST_OP_JUMP_TRUE_LE_I:
-    case KEST_OP_JUMP_TRUE_GT_I:
-    case KEST_OP_JUMP_TRUE_GE_I:
-    case KEST_OP_JUMP_TRUE_EQ_I:
-    case KEST_OP_JUMP_TRUE_NE_I:
     case KEST_OP_JUMP_FALSE_LT_F:
     case KEST_OP_JUMP_FALSE_LE_F:
     case KEST_OP_JUMP_FALSE_GT_F:
@@ -3030,8 +3008,6 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_JUMP_TRUE_LE_F:
     case KEST_OP_JUMP_TRUE_GT_F:
     case KEST_OP_JUMP_TRUE_GE_F:
-    case KEST_OP_JUMP_TRUE_EQ_F:
-    case KEST_OP_JUMP_TRUE_NE_F:
         t = 2;
         break;
     case KEST_OP_INDEX:
@@ -3262,8 +3238,6 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_JUMP_TRUE_LE_FK:
     case KEST_OP_JUMP_TRUE_GT_FK:
     case KEST_OP_JUMP_TRUE_GE_FK:
-    case KEST_OP_JUMP_TRUE_EQ_FK:
-    case KEST_OP_JUMP_TRUE_NE_FK:
     case KEST_OP_ADD_F_LL:
     case KEST_OP_SUB_F_LL:
     case KEST_OP_MOVE:

@@ -2849,12 +2849,6 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_JUMP_FALSE_GE_I:
     case KEST_OP_JUMP_FALSE_EQ_I:
     case KEST_OP_JUMP_FALSE_NE_I:
-    case KEST_OP_JUMP_TRUE_LT_I:
-    case KEST_OP_JUMP_TRUE_LE_I:
-    case KEST_OP_JUMP_TRUE_GT_I:
-    case KEST_OP_JUMP_TRUE_GE_I:
-    case KEST_OP_JUMP_TRUE_EQ_I:
-    case KEST_OP_JUMP_TRUE_NE_I:
     case KEST_OP_JUMP_FALSE_LT_F:
     case KEST_OP_JUMP_FALSE_LE_F:
     case KEST_OP_JUMP_FALSE_GT_F:
@@ -2865,8 +2859,6 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_JUMP_TRUE_LE_F:
     case KEST_OP_JUMP_TRUE_GT_F:
     case KEST_OP_JUMP_TRUE_GE_F:
-    case KEST_OP_JUMP_TRUE_EQ_F:
-    case KEST_OP_JUMP_TRUE_NE_F:
         return simply(w, "nn", "");
     case KEST_OP_JUMP_FALSE_LT_K:
     case KEST_OP_JUMP_FALSE_LE_K:
@@ -2884,8 +2876,6 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_JUMP_TRUE_LE_FK:
     case KEST_OP_JUMP_TRUE_GT_FK:
     case KEST_OP_JUMP_TRUE_GE_FK:
-    case KEST_OP_JUMP_TRUE_EQ_FK:
-    case KEST_OP_JUMP_TRUE_NE_FK:
         return needs_slot(w, u[0], NEEDS_NUMBER);
     case KEST_OP_JUMP_FALSE_LT_LL:
     case KEST_OP_JUMP_FALSE_LE_LL:

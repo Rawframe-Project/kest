@@ -1,0 +1,84 @@
+// Guards against `a || b` jumping on the wrong answer: it asks whether the
+// first of the two is true, which for most comparisons is asking whether the
+// opposite one is false. Each is asked that of numbers on both sides of the
+// other, of equal ones and of one that is no number at all, which is neither
+// less than another nor not less.
+
+module test.regress.ortrue
+
+fn whole(a: i32, b: i32) -> i32 {
+    let said = 0
+    if a < b || a > 90 {
+        said += 1
+    }
+    if a <= b || a > 90 {
+        said += 2
+    }
+    if a > b || b > 90 {
+        said += 4
+    }
+    if a >= b || b > 90 {
+        said += 8
+    }
+    if a == b || a > 90 {
+        said += 16
+    }
+    if a != b || a > 90 {
+        said += 32
+    }
+    return said
+}
+
+fn real(a: f64, b: f64) -> i32 {
+    let said = 0
+    if a < b || a > 90.0 {
+        said += 1
+    }
+    if a <= b || a > 90.0 {
+        said += 2
+    }
+    if a > b || b > 90.0 {
+        said += 4
+    }
+    if a >= b || b > 90.0 {
+        said += 8
+    }
+    if a == b || a > 90.0 {
+        said += 16
+    }
+    if a != b || a > 90.0 {
+        said += 32
+    }
+    return said
+}
+
+fn againstSeven(a: f64) -> i32 {
+    let said = 0
+    if a == 7.0 || a > 90.0 {
+        said += 1
+    }
+    if a != 7.0 || a > 90.0 {
+        said += 2
+    }
+    return said
+}
+
+fn main() -> i32 {
+    if whole(1, 2) != 35 || whole(2, 2) != 26 || whole(3, 2) != 44 {
+        return 1
+    }
+    if real(1.0, 2.0) != 35 || real(2.0, 2.0) != 26 || real(3.0, 2.0) != 44 {
+        return 2
+    }
+    let nought: f64 = 0.0
+    let unmade: f64 = nought / nought
+    if real(unmade, 2.0) != 32 || real(2.0, unmade) != 32 {
+        return 3
+    }
+    if againstSeven(7.0) != 1 ||
+            againstSeven(8.0) != 2 ||
+            againstSeven(unmade) != 2 {
+        return 4
+    }
+    return 0
+}
