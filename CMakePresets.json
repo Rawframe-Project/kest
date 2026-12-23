@@ -176,7 +176,7 @@
       "configurePreset": "linux-clang",
       "filter": {
         "include": {
-          "name": "^(conformance|fast|guide|regressions|header|backend|doors|fuzzing|wasm)$"
+          "name": "^(conformance|fast|guide|regressions-[1-4]|header|backend|doors|fuzzing|wasm)$"
         }
       }
     },
@@ -186,7 +186,7 @@
       "configurePreset": "linux-arm64",
       "filter": {
         "include": {
-          "name": "^(conformance|fast|regressions|backend)$"
+          "name": "^(conformance|fast|regressions-[1-4]|backend)$"
         }
       }
     },

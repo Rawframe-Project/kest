@@ -39,7 +39,13 @@ set(kest_workloads "$(find bench -name '*.kest' | sort)")
 
 kest_check(fast fast ${KEST_SH} tools/fast.sh)
 kest_check(guide fast ${Python3_EXECUTABLE} tools/check_guide.py)
-kest_check(regressions fast ${KEST_SH} tools/check-regress.sh)
+# In parts that run side by side: one after another they are the longest test
+# there is on a small runner. Stopped well before the job is, so that the log
+# says which program it was in.
+foreach(part RANGE 1 4)
+  kest_check(regressions-${part} fast ${KEST_SH} tools/check-regress.sh ${part} 4)
+  set_tests_properties(regressions-${part} PROPERTIES TIMEOUT 720)
+endforeach()
 
 kest_check(tables gate ${KEST_SH} tools/check-tables.sh)
 kest_check(header gate ${KEST_SH} tools/check-header.sh)

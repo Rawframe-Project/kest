@@ -5,8 +5,12 @@
 # check that passes and says nothing, or says more after what it did, or
 # refuses with nothing to say, fails here.
 #
+# Descriptor 3 is this one's own output, past what is held here: what a check
+# writes to it is there to read when the check is stopped before its end.
+#
 #   tools/ask.sh NAME COMMAND [ARGUMENT...]
 set -u
+exec 3>&1
 
 what=${1:?say which check this is}
 shift
