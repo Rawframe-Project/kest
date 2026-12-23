@@ -4162,10 +4162,21 @@ static bool stopped_here(Vm *vmp, KestRuntime *rt, Frame *frame,
 }
 
 // Two bytes of a stream of instructions, little end first, stepping past them.
+// Where that is the machine's own order they are read as one: clang for arm64
+// makes two reads and two more instructions of the bytes put together, at every
+// operand there is. The checking build is not optimised, and GCC for arm64
+// would call the C library for each of them there, so it reads the bytes.
 static uint16_t read_u16(const uint8_t **ip) {
     const uint8_t *at = *ip;
     *ip = at + 2;
+#if KEST_CHECKED ||                                                            \
+    (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
     return (uint16_t)(at[0] | ((uint16_t)at[1] << 8));
+#else
+    uint16_t read;
+    memcpy(&read, at, 2);
+    return read;
+#endif
 }
 
 // Why a call through a function value is refused once the one test in
