@@ -85,6 +85,41 @@ fn realAsRun(x: f64) -> f64 no.alloc {
     return x
 }
 
+// Past either end of a width is that end, what is not a number is nought, and
+// what is strictly inside loses what is after the point.
+fn endsHold() -> bool {
+    let lost = realAsRun(0.0) / 0.0
+    let far = realAsRun(1.0) / 0.0
+    if i8(lost) != 0 ||
+            i16(lost) != 0 ||
+            i32(lost) != 0 ||
+            u8(lost) != 0 ||
+            u16(lost) != 0 ||
+            u32(lost) != 0 {
+        return false
+    }
+    if i8(far) != 127 ||
+            i16(far) != 32767 ||
+            i32(far) != 2147483647 ||
+            u8(far) != 255 ||
+            u16(far) != 65535 ||
+            u32(far) != 4294967295 {
+        return false
+    }
+    if i8(-far) != -128 ||
+            i16(-far) != -32768 ||
+            i32(-far) != -2147483648 ||
+            u8(-far) != 0 ||
+            u16(-far) != 0 ||
+            u32(-far) != 0 {
+        return false
+    }
+    return i16(realAsRun(-32767.9)) == -32767 &&
+        u8(realAsRun(-0.9)) == 0 &&
+        u32(realAsRun(4294967294.9)) == 4294967294 &&
+        i32(realAsRun(2147483646.9)) == 2147483646
+}
+
 fn asRunWide(n: u64) -> u64 no.alloc {
     return n
 }
@@ -527,6 +562,9 @@ fn main() -> i32 {
     }
     if i16(realAsRun(3.9)) != TRUNCATED || i8(realAsRun(1000.0)) != STOPPED {
         return 71
+    }
+    if !endsHold() {
+        return 108
     }
     if realAsRun(7.5) % 2.0 != LEFT_OVER || LEFT_OVER != 1.5 {
         return 72
