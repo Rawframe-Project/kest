@@ -487,6 +487,18 @@ static const char *PROGRAM =
     "    return xs[at]\n"
     "}\n"
     "\n"
+    "fn times(xs: [i32], a: f64, b: f64) -> f64 {\n"
+    "    return a * b\n"
+    "}\n"
+    "\n"
+    "fn larger(xs: [i32], a: i32, b: i32) -> i32 {\n"
+    "    let most = a\n"
+    "    if b > a {\n"
+    "        most = b\n"
+    "    }\n"
+    "    return most + 1\n"
+    "}\n"
+    "\n"
     "fn oneMore(xs: [i32], grid: [[i32]], n: i32, at: i32) {\n"
     "    xs[at] = n + 1\n"
     "}\n";
@@ -1984,9 +1996,9 @@ int main(int argc, char **argv) {
             chunk->code[at + 5] = 1;
         }
     }
-    // And by a cell of a grid read, and a write of what was worked out, whose
-    // array and indexes are read out of the slots that hold them: each named
-    // wrong in turn. What a row holds is asked of the grid, so a row said to
+    // And by a cell of a grid read, a write of what was worked out, a product
+    // and a move, which read what they take out of the slots that hold it: each
+    // named wrong in turn. What a row holds is asked of the grid, so a row said to
     // hold what the grid does is refused as well.
     {
         static const struct {
@@ -2007,6 +2019,10 @@ int main(int argc, char **argv) {
              "a number into a number"},
             {"refused.oneMore", "store.elem.ll", 3, 0,
              "a number at an array"},
+            {"refused.times", "mul.f.ll", 0, 0, "an array by a number"},
+            {"refused.times", "mul.f.ll", 1, 0, "a number by an array"},
+            {"refused.larger", "move", 1, 0,
+             "an array to where a number is read"},
         };
         for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
             KestChunk *chunk = NULL;
