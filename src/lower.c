@@ -323,6 +323,14 @@ static bool index_ll_before(const Lower *lower, uint16_t size, uint16_t *holds,
     return true;
 }
 
+// `index.to.ll`, or what stands for it where the element is moved without
+// asking what it is.
+static uint8_t reads_into(const Lower *lower, uint16_t layout) {
+    return kest_moves_whole(&lower->module->layouts[layout])
+               ? KEST_OP_INDEX_TO_LL_W
+               : KEST_OP_INDEX_TO_LL;
+}
+
 static void emit_store(Lower *lower, uint16_t slot, uint16_t size,
                        KestSpan origin) {
     uint16_t layout = 0;
@@ -332,7 +340,7 @@ static void emit_store(Lower *lower, uint16_t slot, uint16_t size,
         index_ll_before(lower, size, &read_from, &read_at, &layout)) {
         KestSpan read = written_last(lower);
         take_back(lower);
-        emit(lower, KEST_OP_INDEX_TO_LL, read);
+        emit(lower, reads_into(lower, layout), read);
         emit_u16(lower, layout, read);
         emit_u16(lower, slot, read);
         emit_u16(lower, read_from, read);
@@ -351,7 +359,7 @@ static void emit_store(Lower *lower, uint16_t slot, uint16_t size,
         uint16_t at = 0;
         if (two_locals_before(lower, &holds, &at)) {
             take_back(lower);
-            emit(lower, KEST_OP_INDEX_TO_LL, read);
+            emit(lower, reads_into(lower, layout), read);
             emit_u16(lower, layout, read);
             emit_u16(lower, slot, read);
             emit_u16(lower, holds, read);
@@ -1868,6 +1876,16 @@ static bool writes_here(const Lower *lower, const KestIrOp *op) {
     return (size_t)(op - lower->body->ops) == lower->writes_at;
 }
 
+// Whether a write of this place writes all of an element of an array, and the
+// element is moved without asking what it is.
+static bool writes_whole(const Lower *lower, const KestIrPlace *place) {
+    const KestType *run = lower->body->values[place->base].type;
+    const KestLaid *layout = &lower->module->layouts[place->layout];
+    return place->offset == 0 && run != NULL && run->tag == KEST_T_ARRAY &&
+           run->element != NULL && run->element->byte_size == layout->size &&
+           kest_moves_whole(layout);
+}
+
 static void write_place(Lower *lower, const KestIrOp *op) {
     const KestIrPlace *place = &lower->body->places[op->place];
     switch (place->kind) {
@@ -1909,8 +1927,12 @@ static void write_place(Lower *lower, const KestIrOp *op) {
                 if (!left) {
                     take_back(lower);
                 }
-                emit(lower, KEST_OP_ELEM_FROM_LL, op->span);
-                emit_u16(lower, place->offset, op->span);
+                if (writes_whole(lower, place)) {
+                    emit(lower, KEST_OP_ELEM_FROM_LL_W, op->span);
+                } else {
+                    emit(lower, KEST_OP_ELEM_FROM_LL, op->span);
+                    emit_u16(lower, place->offset, op->span);
+                }
                 emit_u16(lower, place->layout, op->span);
                 emit_u16(lower, from, op->span);
                 emit_u16(lower, holds, op->span);
@@ -1930,8 +1952,12 @@ static void write_place(Lower *lower, const KestIrOp *op) {
             return;
         }
         if (writes_here(lower, op)) {
-            emit(lower, KEST_OP_STORE_ELEM_LL, op->span);
-            emit_u16(lower, place->offset, op->span);
+            if (writes_whole(lower, place)) {
+                emit(lower, KEST_OP_STORE_ELEM_LL_W, op->span);
+            } else {
+                emit(lower, KEST_OP_STORE_ELEM_LL, op->span);
+                emit_u16(lower, place->offset, op->span);
+            }
             emit_u16(lower, place->layout, op->span);
             emit_u16(lower, lower->writes_run, op->span);
             emit_u16(lower, lower->writes_index, op->span);

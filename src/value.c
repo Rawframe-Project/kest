@@ -933,6 +933,11 @@ bool kest_word_or_i32(const KestLaid *layout) {
            kest_words_whole(layout) == 1;
 }
 
+bool kest_moves_whole(const KestLaid *layout) {
+    return kest_word_or_i32(layout) || kest_words_whole(layout) == 2 ||
+           (layout->words > 0 && !((const KestMoving *)layout->walk)->looks);
+}
+
 uint32_t kest_words_whole(const KestLaid *layout) {
     if (layout->lone == 0) {
         return 0;
@@ -2162,6 +2167,9 @@ static const Instruction INSTRUCTIONS[] = {
     {"sub.f.ll", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_SLOT}},
     {"mul.f.ll", U16_U16, {IS_SLOT, IS_SLOT}},
     {"move", U16_U16, {IS_SLOT, IS_SLOT}},
+    {"index.to.ll.w", U16_X4, {IS_LAYOUT, IS_SLOT, IS_SLOT, IS_SLOT}},
+    {"elem.from.ll.w", U16_X4, {IS_LAYOUT, IS_SLOT, IS_SLOT, IS_SLOT}},
+    {"store.elem.ll.w", U16_U16_U16, {IS_LAYOUT, IS_SLOT, IS_SLOT}},
     {"index.to.ll", U16_X4, {IS_LAYOUT, IS_SLOT, IS_SLOT, IS_SLOT}},
     {"elem.from.ll", U16_X5, {IS_NUMBER, IS_LAYOUT, IS_SLOT, IS_SLOT, IS_SLOT}},
     {"mod.i.c", U16, {IS_CONSTANT}},
@@ -2679,12 +2687,15 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_LOAD_ELEM:
     case KEST_OP_STORE_ELEM:
     case KEST_OP_STORE_ELEM_LL:
+    case KEST_OP_STORE_ELEM_LL_W:
     case KEST_OP_LOAD_ELEM_RUN:
     case KEST_OP_STORE_ELEM_RUN:
     case KEST_OP_INDEX_TO:
     case KEST_OP_ELEM_FROM:
     case KEST_OP_INDEX_TO_LL:
+    case KEST_OP_INDEX_TO_LL_W:
     case KEST_OP_ELEM_FROM_LL:
+    case KEST_OP_ELEM_FROM_LL_W:
     case KEST_OP_MOD_I_C:
     case KEST_OP_MOD_I_K:
     case KEST_OP_DIV_I_C:
@@ -3100,6 +3111,9 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_STORE_ELEM_LL:
         t = LAID(1);
         break;
+    case KEST_OP_STORE_ELEM_LL_W:
+        t = LAID(0);
+        break;
     case KEST_OP_LOAD_ELEM_RUN:
         t = 3;
         g = 3 + LAID(1);
@@ -3242,7 +3256,9 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_SUB_F_LL:
     case KEST_OP_MOVE:
     case KEST_OP_INDEX_TO_LL:
+    case KEST_OP_INDEX_TO_LL_W:
     case KEST_OP_ELEM_FROM_LL:
+    case KEST_OP_ELEM_FROM_LL_W:
     case KEST_OP_JUMP_FALSE_LT_E:
     case KEST_OP_JUMP_FALSE_LE_E:
     case KEST_OP_JUMP_FALSE_GT_E:

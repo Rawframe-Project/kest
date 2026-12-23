@@ -195,7 +195,8 @@ static const char *names_only_what_is_there(const KestModule *module,
         // asks this only in the build that checks itself.
         uint32_t into = UINT32_MAX;
         uint32_t width = 0;
-        if (op == KEST_OP_INDEX_TO || op == KEST_OP_INDEX_TO_LL) {
+        if (op == KEST_OP_INDEX_TO || op == KEST_OP_INDEX_TO_LL ||
+            op == KEST_OP_INDEX_TO_LL_W || op == KEST_OP_ELEM_FROM_LL_W) {
             into = kest_chunk_u16(chunk, at + 3);
             width = module->layouts[kest_chunk_u16(chunk, at + 1)].slots;
         } else if (op == KEST_OP_ELEM_FROM || op == KEST_OP_ELEM_FROM_LL) {
@@ -1980,6 +1981,18 @@ static const char *misread(Kinds *w) {
 
 // What one instruction does to what every slot holds, read off the machine's
 // handler for it the way `kest_op_stack` reads what it does to the depth.
+// An element written whole by an instruction that goes by how far apart the
+// elements stand: a value moved without asking what it is, and as wide as an
+// element rather than a field of one.
+static const char *whole_of(Kinds *w, Kind array, uint32_t which) {
+    const KestLaid *layout = &w->module->layouts[which];
+    uint32_t of = LAID_OF(array);
+    return kest_moves_whole(layout) &&
+                   (of == 0 || w->module->layouts[of - 1].size == layout->size)
+               ? NULL
+               : misread(w);
+}
+
 // Answers the refusal's code, with what was wrong in `said`, or NULL.
 static const char *kinds_step(Kinds *w) {
     const KestChunk *chunk = w->chunk;
@@ -2292,6 +2305,11 @@ static const char *kinds_step(Kinds *w) {
             set_laid_at(w, u[0], u[1], made);
         }
         return NULL;
+    case KEST_OP_INDEX_TO_LL_W:
+        if (!kest_moves_whole(&module->layouts[u[0]])) {
+            return misread(w);
+        }
+        // fallthrough
     case KEST_OP_INDEX_TO_LL:
         if ((wrong = needs_slot_of(w, u[2], NEEDS_ARRAY, u[0] + 1)) != NULL ||
             (wrong = needs_slot(w, u[3], NEEDS_NUMBER)) != NULL) {
@@ -2314,6 +2332,13 @@ static const char *kinds_step(Kinds *w) {
             return wrong;
         }
         return written_from(w, SLOT(w, u[3]), u[0], u[1], u[2]);
+    case KEST_OP_ELEM_FROM_LL_W:
+        if ((wrong = needs_slot(w, u[2], NEEDS_ARRAY)) != NULL ||
+            (wrong = needs_slot(w, u[3], NEEDS_NUMBER)) != NULL ||
+            (wrong = whole_of(w, SLOT(w, u[2]), u[0])) != NULL) {
+            return wrong;
+        }
+        return written_from(w, SLOT(w, u[2]), 0, u[0], u[1]);
     case KEST_OP_POP_LAST: {
         if ((wrong = needs_top_of(w, 1, NEEDS_ARRAY, u[0] + 1)) != NULL) {
             return wrong;
@@ -2435,6 +2460,19 @@ static const char *kinds_step(Kinds *w) {
             (wrong = element_field(w, SLOT(w, u[2]), u[0], u[1], true)) !=
                 NULL ||
             (wrong = kept_in(w, SLOT(w, u[2]), slots, slots)) != NULL) {
+            return wrong;
+        }
+        w->depth -= slots;
+        return NULL;
+    }
+    case KEST_OP_STORE_ELEM_LL_W: {
+        uint32_t slots = module->layouts[u[0]].slots;
+        if ((wrong = needs_slot(w, u[1], NEEDS_ARRAY)) != NULL ||
+            (wrong = needs_slot(w, u[2], NEEDS_NUMBER)) != NULL ||
+            (wrong = whole_of(w, SLOT(w, u[1]), u[0])) != NULL ||
+            (wrong = fits_top(w, u[0], slots)) != NULL ||
+            (wrong = element_field(w, SLOT(w, u[1]), 0, u[0], true)) != NULL ||
+            (wrong = kept_in(w, SLOT(w, u[1]), slots, slots)) != NULL) {
             return wrong;
         }
         w->depth -= slots;

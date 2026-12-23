@@ -407,9 +407,15 @@ typedef enum {
     // the run and the index read where they are: `load2` and `index.to`, and
     // `load2` and `elem.from`, which is every `let one = world[at]` and every
     // `world[at] = one` a frame walks a world with.
-    KEST_OP_INDEX_TO_LL,  // u16 layout, u16 slot, u16 run, u16 index
-    KEST_OP_ELEM_FROM_LL, // u16 offset, u16 layout, u16 slot, u16 run, u16
-                          // index
+    // The same three of an element that is whole words and nothing else, a
+    // struct of wide numbers among them, or an `i32`, moved all of it: how far
+    // apart the elements stand says which and how many.
+    KEST_OP_INDEX_TO_LL_W,   // u16 layout, u16 slot, u16 run, u16 index
+    KEST_OP_ELEM_FROM_LL_W,  // u16 layout, u16 slot, u16 run, u16 index
+    KEST_OP_STORE_ELEM_LL_W, // u16 layout, u16 run, u16 index
+    KEST_OP_INDEX_TO_LL,     // u16 layout, u16 slot, u16 run, u16 index
+    KEST_OP_ELEM_FROM_LL,    // u16 offset, u16 layout, u16 slot, u16 run, u16
+                             // index
     // Whole-number arithmetic with a constant for its right side: on what is
     // on the stack (`.c`, `const` and the arithmetic) or on a local (`.k`,
     // `load.k` and the arithmetic), which is every `% 7`, `* 3` and `+ 1` a
@@ -829,6 +835,9 @@ uint32_t kest_words_whole(const KestLaid *layout);
 // Whether an element laid this way is one whole word or an `i32`, and nothing
 // beside it. How far apart they stand in an array says which.
 bool kest_word_or_i32(const KestLaid *layout);
+// Whether an element laid this way is moved without asking what it is: an
+// `i32`, or whole words with none among them that a read has to look at.
+bool kest_moves_whole(const KestLaid *layout);
 
 _Static_assert(offsetof(KestLaid, seen) == 0 &&
                    offsetof(KestLaid, pieces) == offsetof(KestLayout, pieces) &&
