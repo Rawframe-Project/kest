@@ -3376,7 +3376,9 @@ else:
             + 2 * slots * (ran.get("jump.false.lt.ll", 0)
                            + ran.get("jump.false.le.ll", 0))
             + slots * works_local
+            + slots * ran.get("move", 0)
             + 2 * slots * (ran.get("add.f.ll", 0) + ran.get("sub.f.ll", 0)
+                           + ran.get("mul.f.ll", 0)
                            + ran.get("index.to.ll", 0)
                            + ran.get("elem.from.ll", 0)
                            + ran.get("store.elem.ll", 0)))
@@ -3387,6 +3389,7 @@ else:
                     + ran.get("sub.i.narrow.to", 0) + ran.get("add.f.to", 0)
                     + ran.get("sub.f.to", 0) + ran.get("store.k", 0)
                     + moves_self + ran.get("add.f.ll", 0)
+                    + ran.get("move", 0)
                     + ran.get("sub.f.ll", 0))
     if moved.get("stored") != want:
         print("it stored %s byte(s) and ran the instructions for %s"

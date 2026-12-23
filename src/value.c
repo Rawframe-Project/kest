@@ -2136,6 +2136,8 @@ static const Instruction INSTRUCTIONS[] = {
     {"jump.true.ne.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
     {"add.f.ll", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_SLOT}},
     {"sub.f.ll", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_SLOT}},
+    {"mul.f.ll", U16_U16, {IS_SLOT, IS_SLOT}},
+    {"move", U16_U16, {IS_SLOT, IS_SLOT}},
     {"index.to.ll", U16_X4, {IS_LAYOUT, IS_SLOT, IS_SLOT, IS_SLOT}},
     {"elem.from.ll", U16_X5, {IS_NUMBER, IS_LAYOUT, IS_SLOT, IS_SLOT, IS_SLOT}},
     {"mod.i.c", U16, {IS_CONSTANT}},
@@ -2671,6 +2673,8 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_SUB_F_TO:
     case KEST_OP_ADD_F_LL:
     case KEST_OP_SUB_F_LL:
+    case KEST_OP_MUL_F_LL:
+    case KEST_OP_MOVE:
     case KEST_OP_LOAD_SLOTS:
     case KEST_OP_STORE_SLOTS:
     case KEST_OP_IN_RUN:
@@ -2892,6 +2896,7 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_ADD_I_NARROW_K:
     case KEST_OP_SUB_I_NARROW_K:
     case KEST_OP_MUL_I_NARROW_K:
+    case KEST_OP_MUL_F_LL:
         g = 1;
         break;
     case KEST_OP_LOAD2:
@@ -3221,6 +3226,7 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_JUMP_TRUE_NE_FK:
     case KEST_OP_ADD_F_LL:
     case KEST_OP_SUB_F_LL:
+    case KEST_OP_MOVE:
     case KEST_OP_INDEX_TO_LL:
     case KEST_OP_ELEM_FROM_LL:
     case KEST_OP_JUMP_FALSE_LT_E:

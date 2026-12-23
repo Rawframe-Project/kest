@@ -397,6 +397,11 @@ typedef enum {
     // `one.x += one.dx` a frame moves something by.
     KEST_OP_ADD_F_LL, // u16 slot, u16 slot, u16 slot
     KEST_OP_SUB_F_LL,
+    // The product of two locals left on the stack, which is what a dot, a
+    // length and a turn are sums of: `load2` and `mul.f`.
+    KEST_OP_MUL_F_LL, // u16 slot, u16 slot
+    // One local written into another: `load` and `store`.
+    KEST_OP_MOVE, // u16 slot written, u16 slot read
     // An element read into the frame and an element written out of it, with
     // the run and the index read where they are: `load2` and `index.to`, and
     // `load2` and `elem.from`, which is every `let one = world[at]` and every
