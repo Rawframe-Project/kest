@@ -12,7 +12,9 @@ The number moves when a release answers a deterministic program differently, and
 
 ## The profile
 
-**What a target must be.** Two's complement integers of 8, 16, 32 and 64 bits; IEEE 754 binary32 and binary64 in the default rounding mode (round to nearest, ties to even); 8-bit bytes. A host that changes the rounding mode, or turns on flush-to-zero, has left the profile.
+**What a target must be.** Two's complement integers of 8, 16, 32 and 64 bits; IEEE 754 binary32 and binary64 in the default rounding mode (round to nearest, ties to even); 8-bit bytes.
+
+**The mode of the host's thread.** A processor can be told to round another way, to turn numbers below the smallest normal one into nought, or to trap; audio and ray casting libraries do it for speed. On x86 and arm64 it does not reach a program: a build and a call work in the profile's mode and give the host's back as they return. A host function runs in the host's own mode, and what it makes of the mode is the host's from then on. One declared `deterministic` runs in the profile's, because what it works out is part of the answer; a trap the host switched on is off there. On another processor the host keeps the thread in the mode a process starts in.
 
 **Where state comes from.** Every allocation starts as zeros, and no value a program can read comes from an address, a clock or the order files were read in. A reference is the one value that holds something from outside the program (which handout of the process it was), and a program cannot read that: a reference has no text and no number, and it hashes by its place.
 
@@ -59,4 +61,4 @@ A door the program declares `deterministic` is a promise the host keeps: the sam
 
 A budget is not part of the profile. The profile is what a program answers; where a budget stops it is counted in the steps of one release, and the next may take fewer. So peers that run a budget in step, or a host that writes down where one stopped, compare `kest_version()` as well, and a call that was stopped is an answer nobody has: put the world back and give the call more. The same goes for a ceiling on the heap: it is counted in bytes, a byte count follows the size of a pointer, and a program near it can stop on one platform and not on another. Neither gives a program a different answer.
 
-The release engine (`kest build --release`) keeps the profile too, as long as the C compiler does not contract floating point on its own: GCC and MSVC respect what the generated file asks for, and clang told `-ffp-contract=fast` does not. Under `-ffast-math` and `/fp:fast` it refuses to compile, and a program linked with `-ffast-math` may still answer other bits. See [Release builds](release-builds.md).
+The release engine (`kest build --release`) keeps the profile too, as long as the C compiler does not contract floating point on its own: GCC and MSVC respect what the generated file asks for, and clang told `-ffp-contract=fast` does not. Under `-ffast-math` and `/fp:fast` it refuses to compile. See [Release builds](release-builds.md).

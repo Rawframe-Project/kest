@@ -1,6 +1,7 @@
 # The modules of src, in dependency order: a module includes only the modules
 # above it. tools/check-tables.sh holds src to this list.
 kest
+mode
 mem
 ground
 diag

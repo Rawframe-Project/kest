@@ -1530,6 +1530,296 @@ for flags in $fast_flags; do
     done
 done
 
+# And the same answers whatever mode the host's thread is in: how it rounds,
+# whether it flushes, whether it traps. A host of its own puts the thread in
+# each before it builds the program and calls it, with the C and without, and
+# asks for the answers of the mode a process starts in and for its own mode
+# back. A door sees the host's mode, one declared `deterministic` the profile's,
+# and one that changes it changes it for the host and not for the program.
+modes_said="no host was built that changes the mode of its thread"
+cat >"$work"/modes.kest <<'PROGRAM'
+module modes
+
+import std.hash
+
+extern fn Host.seen() -> i64
+extern fn Host.steady() -> i64 deterministic
+extern fn Host.turns() -> i64
+extern fn Host.nests() -> i64
+
+const THIRD: f64 = 1.0 / 3.0
+const WRITTEN: f64 = 0.3
+
+fn worked(small: f64, tenth: f64, single: f32) -> u64 no.alloc no.host {
+    let mark = hash.join(bits(small * 0.5), bits(tenth + 0.2))
+    mark = hash.join(mark, bits(1.0 / tenth))
+    mark = hash.join(mark, bits(THIRD) ^ bits(WRITTEN))
+    return hash.join(mark, u64(bits(single * single)))
+}
+
+fn asks(small: f64, tenth: f64, single: f32) -> u64 {
+    let first = worked(small, tenth, single)
+    if "{tenth} {WRITTEN} {0.0 - tenth * 3.0}" != "0.1 0.3 -0.30000000000000004" {
+        return 5
+    }
+    if Host.seen() != 1 {
+        return 1
+    }
+    if Host.steady() != 1 {
+        return 2
+    }
+    if Host.nests() != 1 || worked(small, tenth, single) != first {
+        return 3
+    }
+    if Host.turns() != 1 || worked(small, tenth, single) != first {
+        return 4
+    }
+    return first
+}
+
+fn stops(over: i32) -> i32 {
+    return 100 / over
+}
+
+fn endless(zero: f64) -> f64 no.alloc no.host {
+    return 1.0 / zero
+}
+PROGRAM
+cat >"$work"/modes.c <<'HOST'
+#include <fenv.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "kest.h"
+
+bool kest_natives_here(KestRuntime *rt);
+
+#if defined(__x86_64__) || defined(__i386__)
+static unsigned mode(void) {
+    unsigned value;
+    __asm__ volatile("stmxcsr %0" : "=m"(value) : : "memory");
+    return value & 0xFFC0u;
+}
+static void turn(unsigned value) {
+    __asm__ volatile("ldmxcsr %0" : : "m"(value) : "memory");
+}
+#define USUAL 0x1F80u
+#define ROUNDS(value) (int)((value) >> 3 & 0xC00u)
+static const unsigned MODES[] = {0x1F80u, 0x9FC0u, 0x9F80u, 0x3F80u,
+                                 0x5F80u, 0x7F80u, 0x1D80u, 0x0000u};
+#elif defined(__aarch64__)
+static unsigned mode(void) {
+    unsigned long value;
+    __asm__ volatile("mrs %0, fpcr" : "=r"(value) : : "memory");
+    return (unsigned)value;
+}
+static void turn(unsigned value) {
+    __asm__ volatile("msr fpcr, %0" : : "r"((unsigned long)value) : "memory");
+}
+#define USUAL 0u
+#define ROUNDS(value) (int)((value) & 3u << 22)
+static const unsigned MODES[] = {0u, 1u << 24, 1u << 22, 2u << 22,
+                                 3u << 22, 1u << 25, 1u << 24 | 3u << 22};
+#else
+static unsigned mode(void) { return 0; }
+static void turn(unsigned value) { (void)value; }
+#define USUAL 0u
+#define ROUNDS(value) FE_TONEAREST
+static const unsigned MODES[] = {0u};
+#endif
+
+// Turned the way a host does it as well, which sets the older unit of an x86.
+static void put(unsigned value) {
+    turn(value);
+    fesetround(ROUNDS(value));
+}
+static bool in_mode(unsigned value) {
+    return mode() == value && fegetround() == ROUNDS(value);
+}
+
+typedef struct {
+    unsigned host;
+    unsigned turned;
+    KestRuntime *other;
+    int32_t worked;
+    uint64_t answer;
+} World;
+
+static void hand(KestValue *frame) {
+    volatile double small = 1e-310;
+    volatile double tenth = 0.1;
+    volatile float single = 1e-20f;
+    frame[0].real = small;
+    frame[1].real = tenth;
+    frame[2].real = single;
+}
+
+static void seen(KestValue *frame, KestRuntime *runtime, void *context) {
+    (void)runtime;
+    frame[0].integer = in_mode(((World *)context)->host);
+}
+
+static void steady(KestValue *frame, KestRuntime *runtime, void *context) {
+    (void)runtime;
+    (void)context;
+    frame[0].integer = in_mode(USUAL);
+}
+
+// Another machine on this thread, called from a function the first one called.
+static void nests(KestValue *frame, KestRuntime *runtime, void *context) {
+    World *world = context;
+    (void)runtime;
+    if (world->other == NULL) {
+        frame[0].integer = 1;
+        return;
+    }
+    KestValue inner[8];
+    memset(inner, 0, sizeof inner);
+    hand(inner);
+    bool went = kest_call(world->other, world->worked, inner, 8);
+    frame[0].integer = went && in_mode(world->host) &&
+                       (uint64_t)inner[0].integer == world->answer;
+}
+
+static void turns(KestValue *frame, KestRuntime *runtime, void *context) {
+    World *world = context;
+    (void)runtime;
+    put(world->turned);
+    world->host = world->turned;
+    frame[0].integer = 1;
+}
+
+static KestRuntime *started(const char *path, World *world, bool compiled,
+                            KestBuild **build) {
+    *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"),
+                                                 .errors = stderr));
+    KestHost *host = kest_host_new();
+    if (*build == NULL || host == NULL ||
+        !kest_host_bind(host, "Host.seen", seen, world) ||
+        !kest_host_bind(host, "Host.steady", steady, world) ||
+        !kest_host_bind(host, "Host.nests", nests, world) ||
+        !kest_host_bind(host, "Host.turns", turns, world) ||
+        !kest_host_open(host, "Host.seen") ||
+        !kest_host_open(host, "Host.steady") ||
+        !kest_host_open(host, "Host.nests") ||
+        !kest_host_open(host, "Host.turns")) {
+        return NULL;
+    }
+    KestRuntime *rt = kest_start(*build, host, NULL);
+    kest_host_free(host);
+    if (rt == NULL) {
+        kest_build_report(*build, stderr, KEST_FORM_TEXT);
+        return NULL;
+    }
+    return compiled && !kest_natives_here(rt) ? NULL : rt;
+}
+
+static int wrong(KestRuntime *rt, const char *what, unsigned in,
+                 bool compiled) {
+    put(USUAL);
+    if (rt != NULL) {
+        kest_report(rt, stdout, KEST_FORM_TEXT);
+    }
+    printf("%s, %s, in the mode %x\n", what,
+           compiled ? "compiled" : "in the machine", in);
+    return 1;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) {
+        return 2;
+    }
+    uint64_t wanted = 0;
+    unsigned many = sizeof MODES / sizeof MODES[0];
+    for (unsigned at = 0; at < many; at++) {
+        for (int compiled = 0; compiled < 2; compiled++) {
+            unsigned in = MODES[at];
+            World world = {in, MODES[(at + 1) % many], NULL, -1, wanted};
+            KestBuild *build = NULL;
+            KestBuild *beside = NULL;
+            put(in);
+            KestRuntime *rt = started(argv[1], &world, compiled, &build);
+            KestRuntime *other = started(argv[1], &world, compiled, &beside);
+            if (!in_mode(in)) {
+                return wrong(NULL, "a build left the mode another", in, compiled);
+            }
+            int32_t asks = -1, stops = -1, endless = -1;
+            if (rt == NULL || other == NULL ||
+                !kest_entry(rt, "modes.asks", &asks) ||
+                !kest_entry(rt, "modes.stops", &stops) ||
+                !kest_entry(rt, "modes.endless", &endless) ||
+                !kest_entry(rt, "modes.worked", &world.worked)) {
+                return wrong(rt, "no program", in, compiled);
+            }
+            KestValue frame[8];
+            memset(frame, 0, sizeof frame);
+            if (kest_call(rt, stops, frame, 8) || !in_mode(in)) {
+                return wrong(rt, "a call that failed left the mode another", in,
+                             compiled);
+            }
+            memset(frame, 0, sizeof frame);
+            if (!kest_call(rt, endless, frame, 8) || !in_mode(in)) {
+                return wrong(rt, "a division by nought", in, compiled);
+            }
+            memset(frame, 0, sizeof frame);
+            hand(frame);
+            if (!kest_call(rt, world.worked, frame, 8) || !in_mode(in)) {
+                return wrong(rt, "a call left the mode another", in, compiled);
+            }
+            if (wanted == 0) {
+                wanted = world.answer = (uint64_t)frame[0].integer;
+            }
+            if ((uint64_t)frame[0].integer != wanted) {
+                return wrong(rt, "another answer", in, compiled);
+            }
+            world.other = other;
+            memset(frame, 0, sizeof frame);
+            hand(frame);
+            bool went = kest_call(rt, asks, frame, 8);
+            if (!went || (uint64_t)frame[0].integer != wanted) {
+                put(USUAL);
+                printf("asked and told %llu\n",
+                       (unsigned long long)frame[0].integer);
+                return wrong(rt, "another answer around the doors", in, compiled);
+            }
+            if (!in_mode(world.turned)) {
+                return wrong(rt, "what a door made of the mode was lost", in,
+                             compiled);
+            }
+            kest_runtime_free(other);
+            kest_runtime_free(rt);
+            kest_build_free(beside);
+            kest_build_free(build);
+        }
+    }
+    put(USUAL);
+    printf("%u modes\n", many);
+    return 0;
+}
+HOST
+if ! $build_dir/kest emit --c "$work"/modes.kest >"$work"/modeswrote.c 2>"$work"/why ||
+        ! $cc -O2 -Iinclude -DKEST_NO_MAIN -c -o "$work"/modeswrote.o \
+            "$work"/modeswrote.c 2>>"$work"/why ||
+        ! $cc -std=gnu11 -O1 -Iinclude -o "$work"/modes "$work"/modes.c \
+            "$work"/modeswrote.o $build_dir/libkest.a -lm 2>>"$work"/why; then
+    {
+        echo "    the host that changes its thread's mode will not build:"
+        sed 's/^/        /' "$work"/why | head -5
+    } >>"$said"
+    wrong=$((wrong + 1))
+elif ! KEST_LIB=lib/ "$work"/modes "$work"/modes.kest >"$work"/why 2>&1; then
+    {
+        echo "    a program answers by the mode its host's thread is in:"
+        sed 's/^/        /' "$work"/why | tail -12
+    } >>"$said"
+    wrong=$((wrong + 1))
+else
+    in_modes=$(tail -1 "$work"/why)
+    modes_said="the same answers both ways in $in_modes a thread can be in, \
+and the host's own mode back"
+fi
+
 # And one program run both ways inside one process, by a host of its own. It
 # is the only thing here that holds the seam in the direction a game meets it:
 # a host that calls back into the program while a body the host's compiler
@@ -3773,7 +4063,7 @@ host compiler takes, $both program(s) written here and $alike of this tree's \
 own run both ways for the same answer and the same words, $walked of those \
 again walking the heap before every allocation with $not_walked left out for \
 growing worlds, $sanitised again under the sanitisers, $fused_said, \
-$inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
+$modes_said, $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
 $storeref_said, $ranged_said, \
 $runsof_said, $broken_said, $overflow_said, $twice_said, $edges_said, $fuzzed_said, \
 $deepest_said, $leafless_said, $reserved_said, \

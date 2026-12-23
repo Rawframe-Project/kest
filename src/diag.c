@@ -1,5 +1,7 @@
 #include "diag.h"
 
+#include "mode.h"
+
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -1318,6 +1320,14 @@ static char char_at(const char *at, size_t ahead, const char *stop) {
     return stop == NULL || (size_t)(stop - at) > ahead ? at[ahead] : '\0';
 }
 
+// `strtod` rounds by the mode it finds, which is a host's (see mode.h).
+static double library_read(const char *text, char **end) {
+    uint32_t host = kest_mode_library_enter();
+    double read = strtod(text, end);
+    kest_mode_library_leave(host);
+    return read;
+}
+
 // The digits with the point taken out and the exponent moved to make up for
 // it, so what `strtod` is handed has no decimal point in it to be read in the
 // host's locale: `12.5e3` is read as `125e2`, and `0x1.8p0` as `0x18p-4`.
@@ -1352,7 +1362,7 @@ static double real_read(const char *text, const char *stop, char **end) {
         // never one of those, so they are read only from a whole string.
         if (stop == NULL &&
             (*at == 'i' || *at == 'I' || *at == 'n' || *at == 'N')) {
-            return strtod(text, end);
+            return library_read(text, end);
         }
         if (end != NULL) {
             *end = (char *)text;
@@ -1434,7 +1444,7 @@ static double real_read(const char *text, const char *stop, char **end) {
     used += count;
     snprintf(kept + used, sizeof(kept) - used, "%c%lld", hex ? 'p' : 'e',
              exponent + moved);
-    return strtod(kept, NULL);
+    return library_read(kept, NULL);
 }
 
 double kest_real_read(const char *text, char **end) {
@@ -1450,6 +1460,7 @@ size_t kest_real_write(char *into, size_t room, char conversion, int digits,
     if (room == 0) {
         return 0;
     }
+    uint32_t host = kest_mode_library_enter();
     if (conversion == 'a') {
         snprintf(into, room, "%a", value);
     } else if (digits < 0) {
@@ -1457,6 +1468,7 @@ size_t kest_real_write(char *into, size_t room, char conversion, int digits,
     } else {
         snprintf(into, room, "%.*g", digits, value);
     }
+    kest_mode_library_leave(host);
     // Whatever stands between the digits that is none of what a number is
     // otherwise written with is the locale's decimal point, a comma or a
     // character of two bytes, and is written as the language writes one.
