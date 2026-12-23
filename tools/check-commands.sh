@@ -4716,6 +4716,9 @@ K0201|fn main() -> i32 {\n    let a = 1\n    let b = a > 0 ? 1 : 2\n    return b
 K0314|fn main() -> i32 {\n    let a = "x" + "y"\n    return len(a)\n}|a hole joins them
 K0345|fn main() -> i32 {\n    let a = if true { 1 } else { 2 }\n    return a\n}|this `if` gives nothing, and both its arms end in a value
 K0356|fn note(n: i32) {\n}\n\nfn main() -> i32 {\n    let a = note(1)\n    return 0\n}|this gives nothing back, and a `let` names a value
+K0356|fn note(n: i32) {\n}\n\nfn same<T>(x: T) -> T {\n    return x\n}\n\nfn main() -> i32 {\n    same(note(1))\n    return 0\n}|this gives nothing back, and what is passed is a value
+K0356|fn note() {\n}\n\nfn named<T>(run: fn() -> T) {\n    let _: T = run()\n}\n\nfn main() -> i32 {\n    named(note)\n    return 0\n}|a `let` names a value, and what gives nothing back is no value
+K0356|fn note() {\n}\n\nfn row<T>(run: fn() -> T) -> [T] {\n    return array()\n}\n\nfn main() -> i32 {\n    row(note)\n    return 0\n}|an array holds values, and what gives nothing back is no value
 K0356|fn note(n: i32) {\n}\n\nfn main() -> i32 {\n    let a = [note(1)]\n    return len(a)\n}|this gives nothing back, and an array holds values
 K0357|fn f() -> void {\n}\n\nfn main() -> i32 {\n    f()\n    return 0\n}|`void` is not a type this language writes
 K0345|enum D {\n    A\n    B\n}\n\nfn main() -> i32 {\n    let d = D.A\n    let a = match d {\n        A { 1 }\n        B { 2 }\n    }\n    return a\n}|this `match` gives nothing, and every arm ends in a value

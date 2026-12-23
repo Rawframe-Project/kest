@@ -1025,3 +1025,22 @@ fn fitted(raw: [u8]) -> i32 {
     }
     return 0
 }
+
+// Written once like `pick`, and of its two copies one gives a number and one
+// gives nothing, because what a type stands for may be what gives nothing back.
+fn ran<T>(run: fn() -> T) -> T {
+    return run()
+}
+
+fn four() -> i32 {
+    return 4
+}
+
+fn quiet() {
+    return
+}
+
+fn bothRan() -> i32 {
+    ran(quiet)
+    return ran(four)
+}

@@ -2228,6 +2228,51 @@ static uint64_t spread_of(const KestType *type) {
 static bool settle_later(KestProgram *program, KestType *type);
 static void settle_made(KestProgram *program);
 
+// `type` where a value of it is held, taken or carried. A type name may stand
+// for what a function that gives nothing back gives, and there is no value of
+// that, so what would hold one is refused at `where` and holds what is wrong.
+static KestType *as_value(KestProgram *program, KestType *type,
+                          const KestSource *where, KestSpan span,
+                          const char *what) {
+    if (type == NULL || type->tag != KEST_T_VOID) {
+        return type;
+    }
+    const KestSource *was = program->diags->source;
+    kest_diags_in(program->diags, where);
+    kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0356", span,
+                   "%s, and what gives nothing back is no value", what);
+    kest_diags_in(program->diags, was);
+    return kest_error_type(program);
+}
+
+// `type` as what another type is made of. Every walk of a type goes down that
+// with the machine's own stack, and a type nobody writes, `let b = [a]` over
+// and over, is as deep as that was said often.
+static KestType *as_part(KestProgram *program, KestType *type,
+                         const KestSource *where, KestSpan span) {
+    if (kest_type_depth(type) < KEST_MOST_TYPES) {
+        return type;
+    }
+    const KestSource *was = program->diags->source;
+    kest_diags_in(program->diags, where);
+    kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0215", span,
+                   "types nest more than %u deep", KEST_MOST_TYPES);
+    kest_diags_suggest(program->diags,
+                       "give a piece of it a name: a `struct` holds it "
+                       "and is one type");
+    kest_diags_in(program->diags, was);
+    return kest_error_type(program);
+}
+
+// What a function takes, which is a value and part of its type.
+static KestType *as_taken(KestProgram *program, KestType *type,
+                          const KestSource *where, KestSpan span) {
+    return as_part(
+        program,
+        as_value(program, type, where, span, "a function takes values"), where,
+        span);
+}
+
 // Made where it was written, which is where one that is too big is refused.
 static KestType *compose_at(KestProgram *program, KestTypeTag tag,
                             KestType *element, uint32_t count,
@@ -2240,18 +2285,13 @@ static KestType *compose_at(KestProgram *program, KestTypeTag tag,
     if (!composed_room(program)) {
         return NULL;
     }
-    // Every walk of a type goes down what it is made of with the machine's own
-    // stack, and a type nobody writes, `let b = [a]` over and over, is as deep
-    // as that was said often.
-    if (kest_type_depth(element) >= KEST_MOST_TYPES) {
-        const KestSource *was = program->diags->source;
-        kest_diags_in(program->diags, where);
-        kest_diags_add(program->diags, KEST_SEVERITY_ERROR, "K0215", span,
-                       "types nest more than %u deep", KEST_MOST_TYPES);
-        kest_diags_suggest(program->diags,
-                           "give a piece of it a name: a `struct` holds it "
-                           "and is one type");
-        kest_diags_in(program->diags, was);
+    element = as_value(program, element, where, span,
+                       tag == KEST_T_ARRAY      ? "an array holds values"
+                       : tag == KEST_T_FIXED    ? "a `[T; N]` holds values"
+                       : tag == KEST_T_OPTIONAL ? "a `T?` holds a value"
+                       : tag == KEST_T_STORE    ? "a store holds values"
+                                                : "a `ref` is to a value");
+    if (as_part(program, element, where, span) != element) {
         return kest_error_type(program);
     }
     uint32_t slot = composed_slot(program, tag, element, count);
@@ -2978,8 +3018,11 @@ static bool filled(KestProgram *program, KestType *made) {
                 return false;
             }
             for (uint32_t p = 0; p < held; p++) {
-                cases[c].payload[p] =
-                    kest_resolve_type_ref(program, written_case->payload[p]);
+                cases[c].payload[p] = as_value(
+                    program,
+                    kest_resolve_type_ref(program, written_case->payload[p]),
+                    program->source, written_case->payload[p]->span,
+                    "a case carries values");
             }
         }
         made->cases = cases;
@@ -3000,8 +3043,10 @@ static bool filled(KestProgram *program, KestType *made) {
             members[f].name = shape->members[f].name;
             members[f].span = shape->members[f].span;
             members[f].own = shape->members[f].own;
-            members[f].type =
-                kest_resolve_type_ref(program, decl->record.fields[at]->type);
+            const KestTypeRef *written = decl->record.fields[at]->type;
+            members[f].type = as_value(
+                program, kest_resolve_type_ref(program, written),
+                program->source, written->span, "a field holds a value");
         }
         made->members = members;
         made->member_count = shape->member_count;
@@ -3098,11 +3143,15 @@ KestType *kest_resolve_type_ref(KestProgram *program, const KestTypeRef *ref) {
             return kest_error_type(program);
         }
         for (uint32_t i = 0; i < count; i++) {
-            params[i] = kest_resolve_type_ref(program, ref->args[i]);
+            params[i] =
+                as_taken(program, kest_resolve_type_ref(program, ref->args[i]),
+                         program->source, ref->args[i]->span);
         }
-        KestType *result = ref->element == NULL
-                               ? kest_lookup_type(program, "void", 4)
-                               : kest_resolve_type_ref(program, ref->element);
+        KestType *result =
+            ref->element == NULL
+                ? kest_lookup_type(program, "void", 4)
+                : as_part(program, kest_resolve_type_ref(program, ref->element),
+                          program->source, ref->element->span);
         // A block is code written where a function is called, handed to that
         // function, and nothing that can be kept: not a field, not a local,
         // not an answer, not held inside anything, and nothing a host takes.
@@ -5297,13 +5346,18 @@ KestType *kest_substitute(KestProgram *program, KestType *type,
             return NULL;
         }
         for (uint32_t i = 0; i < used; i++) {
-            params[i] = kest_substitute(program, type->params[i], names,
-                                        bindings, count, where, span);
+            params[i] =
+                as_taken(program,
+                         kest_substitute(program, type->params[i], names,
+                                         bindings, count, where, span),
+                         where, span);
         }
         KestType *made =
             fn_of(program, params, used,
-                  kest_substitute(program, type->result, names, bindings, count,
-                                  where, span),
+                  as_part(program,
+                          kest_substitute(program, type->result, names,
+                                          bindings, count, where, span),
+                          where, span),
                   type->no_alloc, type->no_host, type->deterministic);
         if (made != NULL) {
             made->block = type->block;
