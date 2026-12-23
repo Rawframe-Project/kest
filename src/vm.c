@@ -4884,8 +4884,17 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 }
 #endif
                 top -= count;
-                for (uint16_t i = 0; i < count; i++) {
-                    mine[slot + i] = top[i];
+                // A run of two is most of them: a struct of two fields, or two
+                // arguments of a body written into this one. A loop asks how
+                // many there are, and what a compiler makes of it is ready for
+                // many, before it moves the first.
+                if (count == 2) {
+                    mine[slot] = top[0];
+                    mine[slot + 1] = top[1];
+                } else {
+                    for (uint16_t i = 0; i < count; i++) {
+                        mine[slot + i] = top[i];
+                    }
                 }
                 MOVED(moved_stored, (uint64_t)count * sizeof(KestValue));
                 NEXT;
@@ -5202,10 +5211,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 top += layout->slots;
                 NEXT;
             }
-        // `load2` and `index` as one. The run and the index are read out of
-        // the slots they are in rather than pushed to be popped.
-        // The words of the element are its slots, so they are copied and the
-        // layout is not looked at: the verifier did.
+        // `index.ll` where the words of the element are its slots, so they are
+        // copied and the layout is not looked at: the verifier did.
         case KEST_OP_INDEX_LL_W:
             THREADED(KEST_OP_INDEX_LL_W) {
                 uint16_t holds = READ_U16();
@@ -5240,6 +5247,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 top += 2;
                 NEXT;
             }
+        // `load2` and `index` as one. The run and the index are read out of
+        // the slots they are in rather than pushed to be popped.
         case KEST_OP_INDEX_LL:
             THREADED(KEST_OP_INDEX_LL) {
                 uint16_t holds = READ_U16();
