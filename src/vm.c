@@ -4449,6 +4449,20 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         }                                                                      \
     } while (0)
 #define READ_BYTE() (*ip++)
+// A jump on a comparison. Where it is let, a compiler makes a choice between
+// two addresses of it: the address of the next instruction then waits for what
+// was compared, and everything after waits for the address. A branch is
+// guessed, and the processor goes on. What the empty statement is written in no
+// compiler may work out ahead of its branch, so the branch stays one.
+#if defined(__GNUC__)
+#define LEAP(distance)                                                         \
+    do {                                                                       \
+        __asm__ volatile("");                                                  \
+        ip += (distance);                                                      \
+    } while (0)
+#else
+#define LEAP(distance) (ip += (distance))
+#endif
 // How one instruction hands over to the next. Where the host's compiler can
 // take the address of a label, each jumps from its own end through a table;
 // everywhere else, and in the build that checks itself, which counts every
@@ -6155,7 +6169,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 // walk has: a test above the loop and a test at the bottom.
                 if (first) {
                     if (found < 0) {
-                        ip += away;
+                        LEAP(away);
                     }
                 } else if (found >= 0) {
                     SPEND();
@@ -7262,7 +7276,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_JUMP_FALSE) {
                 uint16_t distance = READ_U16();
                 if ((--top)->integer == 0) {
-                    ip += distance;
+                    LEAP(distance);
                 }
                 NEXT;
             }
@@ -7270,7 +7284,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_JUMP_TRUE) {
                 uint16_t distance = READ_U16();
                 if ((--top)->integer != 0) {
-                    ip += distance;
+                    LEAP(distance);
                 }
                 NEXT;
             }
@@ -7282,7 +7296,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         KestValue right = *--top;                                              \
         KestValue left = *--top;                                               \
         if (!(expression)) {                                                   \
-            ip += distance;                                                    \
+            LEAP(distance);                                                    \
         }                                                                      \
     } while (0)
 
@@ -7292,7 +7306,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         KestValue right = *--top;                                              \
         KestValue left = *--top;                                               \
         if (expression) {                                                      \
-            ip += distance;                                                    \
+            LEAP(distance);                                                    \
         }                                                                      \
     } while (0)
 
@@ -7309,7 +7323,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         int64_t left = mine[slot].integer;                                     \
         int64_t right = constants[which].integer;                              \
         if (!(test)) {                                                         \
-            ip += distance;                                                    \
+            LEAP(distance);                                                    \
         }                                                                      \
     } while (0)
 
@@ -7323,7 +7337,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         int64_t left = (--top)->integer;                                       \
         int64_t right = constants[which].integer;                              \
         if (!(test)) {                                                         \
-            ip += distance;                                                    \
+            LEAP(distance);                                                    \
         }                                                                      \
     } while (0)
 
@@ -7353,7 +7367,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         int64_t left = element[0].integer;                                     \
         int64_t right = constants[which].integer;                              \
         if (!(test)) {                                                         \
-            ip += distance;                                                    \
+            LEAP(distance);                                                    \
         }                                                                      \
     } while (0)
 
@@ -7418,7 +7432,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         double left = mine[slot].real;                                         \
         double right = constants[which].real;                                  \
         if ((test) == (taken)) {                                               \
-            ip += distance;                                                    \
+            LEAP(distance);                                                    \
         }                                                                      \
     } while (0)
         case KEST_OP_JUMP_FALSE_LT_FK:
@@ -7498,7 +7512,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         int64_t left = mine[first].integer;                                    \
         int64_t right = mine[second].integer;                                  \
         if (!(test)) {                                                         \
-            ip += distance;                                                    \
+            LEAP(distance);                                                    \
         }                                                                      \
     } while (0)
         case KEST_OP_JUMP_FALSE_LT_LL:
