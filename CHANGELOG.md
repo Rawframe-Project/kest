@@ -2,6 +2,23 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.17.0](https://github.com/Rawframe-Project/kest/compare/v0.16.0...v0.17.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **heap:** `fit` answers from the room a program asked for, with `array(n, v)` or `room(xs, n)`, and not from what a `push` left over. A program that fills an array by `push`, clears it and then uses `fit` asks for its room: `push(xs, 1)` and then `clear(xs)` becomes `push(xs, 1)`, `room(xs, 8)` and then `clear(xs)`. `K0347` points at a local array that needs it, and says nothing of one handed to a function, nor of a field or a parameter. The profile is `kest-det 10`: look at replays and saves, and write it in `kest.project`.
+* **checker:** a type that would hold a value of what gives nothing back is refused with `K0356`, also where no such value is ever made: `maybe(quiet)` with a `fn quiet()` and a `fn maybe<T>(run: fn() -> T) -> T?`, or a struct with a field of type `T` built over such a function. Let the function give a value, or write a generic that does not hold it.
+* **parser:** a body or a constant that goes more than 256 deep is refused with `K0215`. An operator, a field and an `else if` count one and everything else that holds another two, so that is a sum of some 250 terms, a chain or a nest of 127 calls, or some 250 `else if` in a row. A function that takes a block counts in the body it is written into. Values held in one another by value are at most 128, and so is a type worked out, as `let b = [a]` over and over makes one. Give a piece of it a name with a `let` or a function of its own, and hold a value through a `[T]` or a `ref<T>`.
+
+### Fixed
+
+* **checker:** read a copy's cases past one named twice ([#496](https://github.com/Rawframe-Project/kest/issues/496)) ([1009f31](https://github.com/Rawframe-Project/kest/commit/1009f3146274f87fcc4ea08ab78c91f97776fbe5))
+* **checker:** refuse only what would hold a value of nothing ([#494](https://github.com/Rawframe-Project/kest/issues/494)) ([b36d0a5](https://github.com/Rawframe-Project/kest/commit/b36d0a517391b61ad58c6b8b9927610580c027a0))
+* **cli:** write an answer out of what the program did not use of --room ([#495](https://github.com/Rawframe-Project/kest/issues/495)) ([74ca9e5](https://github.com/Rawframe-Project/kest/commit/74ca9e5bea7f869874a6bed7251f62078c185e1d))
+* **heap:** let fit answer from the room a program asked for ([#504](https://github.com/Rawframe-Project/kest/issues/504)) ([ce1504a](https://github.com/Rawframe-Project/kest/commit/ce1504aac2ba5c475d16e3998a8a974e703008f8))
+* **parser:** bound how deep a body goes, however it is written ([#493](https://github.com/Rawframe-Project/kest/issues/493)) ([cafba8f](https://github.com/Rawframe-Project/kest/commit/cafba8f402cdc712e55aa74be648e37a9ebeee9d))
+
 ## [0.16.0](https://github.com/Rawframe-Project/kest/compare/v0.15.0...v0.16.0) (2026-12-23)
 
 This release compiles generic types in any order and generic trees, gives 3D games turns, places far from the origin and draws that need no generator, refuses compiled C that does not belong to the program beside it, and stops the source of a program from taking all the memory of a machine or writing outside the compiler's own.
