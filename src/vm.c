@@ -26,6 +26,17 @@
 #define KEST_THREADED 0
 #endif
 
+// What `run_body` carries from handler to handler and keeps out of a register,
+// where a call leaves too few of them alone: six on x86-64 everywhere but
+// Windows. arm64 has ten, and there the load and the store at every jump back
+// cost a loop up to a quarter of its time. A machine not named here has it in a
+// register.
+#if KEST_THREADED && defined(__x86_64__) && !defined(_WIN32)
+#define IN_MEMORY volatile
+#else
+#define IN_MEMORY
+#endif
+
 // What a host gets when it says nothing.
 // The two a host gets by saying nothing, which `kest.h` names so that a host
 // can say the same thing on purpose.
@@ -4256,7 +4267,11 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
     // the three above and given back at the one place this returns having
     // worked. A run that ends in a refusal does not give it back, because a
     // machine that refused is one a host gives fuel to before it calls again.
-    uint64_t slice = take_fuel(rt);
+    //
+    // In memory where registers are few. Only a jump back and a call look at
+    // it, and with one more thing carried from handler to handler than there
+    // are registers it is `ip` that goes to the stack, at every instruction.
+    IN_MEMORY uint64_t slice = take_fuel(rt);
     // Asked before anything runs. A body with no jump in it and no call has no
     // step to spend, so a machine somebody had asked to stop ran it to the end
     // and answered as though nobody had -- which is the one case a host that
@@ -4313,15 +4328,21 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 // take the address of a label, each jumps from its own end through a table;
 // everywhere else, and in the build that checks itself, which counts every
 // instruction at the top of the loop, it is the end of the switch.
+//
+// Where the instruction starts is for what a handler says when it refuses, so
+// each works it out from `ip` rather than being handed it: carried, it held a
+// register at every instruction for the sake of the ones that fail. A handler
+// that shares the one written after it leaves that to the last of them.
 #if KEST_THREADED
-#define THREADED(op) thread_##op:
+#define THREADED(op) thread_##op : instruction = ip - 1;
+#define THREADED_INTO(op) thread_##op:
 #define NEXT                                                                   \
     do {                                                                       \
-        instruction = ip;                                                      \
         goto *threaded[*ip++];                                                 \
     } while (0)
 #else
 #define THREADED(op)
+#define THREADED_INTO(op)
 #define NEXT break
 #endif
 // Through a function rather than a comma expression, because a comma inside a
@@ -5808,7 +5829,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 NEXT;
             }
         case KEST_OP_SEEK_FROM:
-            THREADED(KEST_OP_SEEK_FROM)
+            THREADED_INTO(KEST_OP_SEEK_FROM)
         case KEST_OP_SEEK_NEXT:
             THREADED(KEST_OP_SEEK_NEXT) {
                 bool first = *instruction == KEST_OP_SEEK_FROM;
@@ -5861,7 +5882,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 NEXT;
             }
         case KEST_OP_TEXT_FLAGS:
-            THREADED(KEST_OP_TEXT_FLAGS)
+            THREADED_INTO(KEST_OP_TEXT_FLAGS)
         case KEST_OP_TEXT_VALUE:
             THREADED(KEST_OP_TEXT_VALUE) {
                 // Written the way it is built. Every other value's text is the
@@ -5894,13 +5915,13 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 NEXT;
             }
         case KEST_OP_TEXT_I:
-            THREADED(KEST_OP_TEXT_I)
+            THREADED_INTO(KEST_OP_TEXT_I)
         case KEST_OP_TEXT_U:
-            THREADED(KEST_OP_TEXT_U)
+            THREADED_INTO(KEST_OP_TEXT_U)
         case KEST_OP_TEXT_F:
-            THREADED(KEST_OP_TEXT_F)
+            THREADED_INTO(KEST_OP_TEXT_F)
         case KEST_OP_TEXT_F32:
-            THREADED(KEST_OP_TEXT_F32)
+            THREADED_INTO(KEST_OP_TEXT_F32)
         case KEST_OP_TEXT_B:
             THREADED(KEST_OP_TEXT_B) {
                 char buffer[64];
@@ -6042,7 +6063,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         // One round of a mixer over the bits, which is what a table wants of
         // a number that is often small and often consecutive.
         case KEST_OP_HASH_I:
-            THREADED(KEST_OP_HASH_I)
+            THREADED_INTO(KEST_OP_HASH_I)
         case KEST_OP_HASH_F:
             THREADED(KEST_OP_HASH_F) {
                 uint64_t bits = (uint64_t)top[-1].integer;
@@ -6082,7 +6103,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 NEXT;
             }
         case KEST_OP_EQ_VALUE:
-            THREADED(KEST_OP_EQ_VALUE)
+            THREADED_INTO(KEST_OP_EQ_VALUE)
         case KEST_OP_NE_VALUE:
             THREADED(KEST_OP_NE_VALUE) {
                 const KestType *type = module->layout_types[READ_U16()];
@@ -6300,7 +6321,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         (top++)->integer = made;                                               \
     } while (0)
         case KEST_OP_DIV_I:
-            THREADED(KEST_OP_DIV_I)
+            THREADED_INTO(KEST_OP_DIV_I)
         case KEST_OP_MOD_I:
             THREADED(KEST_OP_MOD_I) {
                 KestValue right = *--top;
@@ -6427,7 +6448,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #undef DIVIDED
 #undef CUT
         case KEST_OP_DIV_U:
-            THREADED(KEST_OP_DIV_U)
+            THREADED_INTO(KEST_OP_DIV_U)
         case KEST_OP_MOD_U:
             THREADED(KEST_OP_MOD_U) {
                 KestValue right = *--top;
@@ -6645,7 +6666,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         // in cycles for fewer instructions, where the compiler put the rest
         // of the loop.
         case KEST_OP_ADD_K_SELF:
-            THREADED(KEST_OP_ADD_K_SELF)
+            THREADED_INTO(KEST_OP_ADD_K_SELF)
         case KEST_OP_SUB_K_SELF:
             THREADED(KEST_OP_SUB_K_SELF) {
                 uint8_t which_way = *instruction;
@@ -7729,6 +7750,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #undef SPEND
 #undef READ_BYTE
 #undef THREADED
+#undef THREADED_INTO
 #undef NEXT
 #undef READ_U16
 #undef BINARY_I
