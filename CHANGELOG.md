@@ -4,24 +4,112 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.17.2](https://github.com/Rawframe-Project/kest/compare/v0.17.1...v0.17.2) (2026-12-23)
 
+This release is about speed again: the same programs, the same answers. Over seventeen benches on x86-64 the machine takes 13% fewer cycles than 0.17.1 built with clang and 10% fewer built with gcc, and compiled Kest 15% and 13% fewer. On arm64 the machine takes 5% less time and compiled Kest 19% less. A few benches are slightly slower; they are named below.
+
+What to do when taking it:
+
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+- **A host that binds `Math.sqrt`, `Math.floor` or `Math.ceil`** may stop. `std.math` asks a host for none of them any more ([#518](https://github.com/Rawframe-Project/kest/pull/518)); binding them does nothing.
+- **Budgets** go further, since a program takes fewer steps. What a budget pays for is what it was.
+
+A host that keeps to its declarations sees no answer change. The ABI version (5), the JSON schema (4), the deterministic profile (`kest-det 10`) and the edition (2026) are what they were.
+
+### Beside Lua and Luau
+
+0.17.1 stands beside this release, from the same sitting. **The tables of two releases cannot be compared:** they come from different days and different loads. This one also counts in another way than the last, by the middle of all rounds and not by the least, with the engines in random order in each round.
+
+Less is better. Bold is where this release is behind: the machine against Luau's interpreter, compiled Kest against Luau's native code. Luau is 0.747 at `-O2`, Lua 5.4.9. A dash is a bench that engine does not run.
+
+**x86-64:** AMD Ryzen 9 9950X, Linux under WSL 2, Kest built by clang 20.1.2 and by gcc 14.2.0. Millions of cycles of the whole process outside the kernel, nine rounds. It is cycles and not time because the PC was in use, with a load between 2 and 9: time swung by half, cycles by a few hundredths.
+
+The machine:
+
+| bench | Lua | Luau | clang, 0.17.1 | clang, 0.17.2 | gcc, 0.17.1 | gcc, 0.17.2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `binarytrees` | 4425 | 2673 | 3150 | **3042** | 2899 | **2877** |
+| `fannkuch` | 1255 | 1026 | 913 | 858 | 920 | 844 |
+| `life` | 7998 | 6375 | 4169 | 3349 | 4260 | 3613 |
+| `mandel` | 10346 | 4519 | 813 | 580 | 733 | 420 |
+| `matrixmult` | - | 2136 | 1407 | 994 | 1525 | 1110 |
+| `nbody` | 4225 | 2614 | 2246 | 1736 | 2109 | 1801 |
+| `pcmmix` | - | 823 | 726 | 734 | 788 | 740 |
+| `qsort` | - | 7097 | 6363 | 5993 | 5556 | 5413 |
+| `spectralnorm` | 1691 | 938 | 1142 | **1132** | 1224 | **1250** |
+| `trig` | - | 2046 | 1689 | 1672 | 1737 | 1666 |
+| `kernel` | 331 | 264 | 162 | 123 | 150 | 131 |
+| `control` | 360 | 339 | 191 | 182 | 208 | 181 |
+| `graph` | 62.0 | 45.2 | 26.1 | 25.9 | 25.0 | 25.0 |
+| `words` | 118 | 96.6 | 43.0 | 41.5 | 38.3 | 39.0 |
+| `rules` | 4186 | 2918 | 989 | 937 | 956 | 970 |
+| `bodies` | 1240 | 1043 | 552 | 319 | 327 | 308 |
+
+Compiled:
+
+| bench | Luau native | clang, 0.17.1 | clang, 0.17.2 | gcc, 0.17.1 | gcc, 0.17.2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `binarytrees` | 2315 | 2057 | 1939 | 1894 | 1965 |
+| `fannkuch` | 451 | 209 | 191 | 207 | 180 |
+| `life` | 2344 | 1440 | 1196 | 1508 | 1381 |
+| `mandel` | 3629 | 322 | 209 | 343 | 252 |
+| `matrixmult` | 810 | 315 | 307 | 317 | 301 |
+| `nbody` | 925 | 490 | 196 | 569 | 195 |
+| `pcmmix` | 112 | 37.0 | 36.6 | 46.4 | 45.5 |
+| `qsort` | 5096 | 2122 | 2061 | 1996 | 2034 |
+| `spectralnorm` | 175 | 222 | 101 | 172 | 133 |
+| `trig` | 954 | 447 | 435 | 456 | 433 |
+| `kernel` | 118 | 14.8 | 15.7 | 20.8 | 18.6 |
+| `control` | 126 | 34.5 | 31.6 | 31.0 | 30.9 |
+| `graph` | 31.4 | 9.46 | 9.63 | 12.2 | 12.2 |
+| `words` | 94.5 | 32.0 | 31.3 | 30.0 | 29.4 |
+| `rules` | 1842 | 205 | 178 | 191 | 174 |
+| `bodies` | 450 | 51.1 | 52.2 | 57.2 | 45.4 |
+
+**arm64:** Apple M5 Pro, macOS, Kest built by Apple clang 21.0.0. Milliseconds, eleven rounds, at a load between 2 and 8. The first ten benches are Luau's own, timed inside the program; the last six are the time of the whole process.
+
+| bench | Lua | Luau | machine, 0.17.1 | machine, 0.17.2 | Luau native | compiled, 0.17.1 | compiled, 0.17.2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `binarytrees` | 15.5 | 12.4 | 14.2 | **14.4** | 9.35 | 7.23 | 7.25 |
+| `fannkuch` | 5.28 | 6.30 | 8.07 | **7.66** | 2.46 | 1.14 | 1.10 |
+| `life` | 30.6 | 31.7 | 30.8 | 27.9 | 11.8 | 7.45 | 6.94 |
+| `mandel` | 44.9 | 23.1 | 5.21 | 4.40 | 15.9 | 1.14 | 0.30 |
+| `matrixmult` | - | 7.57 | 6.64 | 5.46 | 3.79 | 1.27 | 1.27 |
+| `nbody` | 15.7 | 12.0 | 12.4 | 11.1 | 4.08 | 1.99 | 0.87 |
+| `pcmmix` | - | 2.88 | 3.36 | **3.36** | 0.25 | 0.17 | 0.17 |
+| `qsort` | - | 47.5 | 44.9 | 43.5 | 23.9 | 10.0 | 9.47 |
+| `spectralnorm` | 7.13 | 3.62 | 5.28 | **5.22** | 0.60 | 0.76 | 0.28 |
+| `trig` | - | 7.27 | 8.08 | **8.05** | 2.87 | 1.59 | 1.56 |
+| `kernel` | 31.5 | 64.5 | 43.5 | 43.1 | 14.7 | 2.67 | 2.75 |
+| `control` | 37.5 | 39.7 | 42.0 | **39.8** | 15.8 | 4.68 | 4.52 |
+| `graph` | 7.13 | 8.99 | 6.58 | 6.37 | 6.53 | 2.61 | 2.60 |
+| `words` | 14.8 | 13.8 | 6.52 | 6.66 | 13.2 | 4.92 | 4.96 |
+| `rules` | 194 | 194 | 174 | 174 | 65.0 | 21.1 | 20.0 |
+| `bodies` | 72.3 | 96.3 | 77.1 | 72.2 | 31.4 | 6.64 | 6.44 |
+
+`bodies` is new: four thousand bodies of `f32` and `i32` over a map of tiles. Each language does the same work and gives the same checksum, each in its own way: Kest reads a body out and writes it back whole, Lua and Luau write the fields that changed. `agents`, the seventeenth bench, has no counterpart in the other languages.
+
+- **Compiled Kest is ahead of Luau's native code** on all sixteen benches, on both processors and with every compiler tried. 0.17.1 was behind on `spectralnorm`, on arm64 and on x86-64 built with clang.
+- **The machine is ahead of Luau's interpreter** on fourteen of sixteen on x86-64, with either compiler, and on ten on arm64, where `control` is level.
+- **Where the machine is behind Luau's interpreter:** `binarytrees` and `spectralnorm` on both processors, and on arm64 `fannkuch`, `pcmmix` and `trig`. These five are what the next release looks at.
+- **Against Lua 5.4** the machine is behind on `fannkuch`, `kernel` and `control` on arm64, and on none on x86-64.
+- **What is slower than in 0.17.1:** on arm64, over 101 runs of each, the machine takes 4% more cycles for `kernel` and 3% more for `words`. Compiled `kernel` takes 3% more time on arm64 and 7% more cycles on x86-64 built with clang. Everything else is within 4% of what it was, or faster.
 
 ### Fixed
 
-* **vm:** blame nobody for a function a host made a value of ([#522](https://github.com/Rawframe-Project/kest/issues/522)) ([e36e566](https://github.com/Rawframe-Project/kest/commit/e36e566e8eb2216fdbfb8d906169cc49e3d5c390))
-
+- **The root, the floor and the ceiling are Kest's own** ([#518](https://github.com/Rawframe-Project/kest/pull/518)). A host that bound something else than the declaration said gets the right answers now. Functions that promise `no.host` may call them now, and what is built on them: `round`, `asin`, `acos` and `hypot`, and the lengths, directions and turns of `std.vec`, `std.turn` and `std.place`.
+- **A function value that a host makes** of a function the program never uses as one runs, where it could be refused with `K0633` and called the compiler's fault ([#521](https://github.com/Rawframe-Project/kest/pull/521), [#522](https://github.com/Rawframe-Project/kest/pull/522)). It has the room the machine was given, as every call.
 
 ### Changed
 
-* **backend:** keep an f32 as a float of C ([#528](https://github.com/Rawframe-Project/kest/issues/528)) ([c2f41e5](https://github.com/Rawframe-Project/kest/commit/c2f41e529b96712552a58bdff48cee274f752c76))
-* **backend:** write a small call down only when it stops ([#526](https://github.com/Rawframe-Project/kest/issues/526)) ([f5bda04](https://github.com/Rawframe-Project/kest/commit/f5bda04281111fcc44fb81d37f8e6ba40d50157c))
-* **compiler:** ask a comparison's opposite where it has one ([#524](https://github.com/Rawframe-Project/kest/issues/524)) ([1a39834](https://github.com/Rawframe-Project/kest/commit/1a39834a9b87af1c68b05cba4bd1d83a8efc61db))
-* **std:** write the root, the floor and the ceiling in Kest ([#518](https://github.com/Rawframe-Project/kest/issues/518)) ([433060f](https://github.com/Rawframe-Project/kest/commit/433060f21c19edba28482949a656237dd2ecf626))
-* **vm:** cross to the host by one row a door ([#521](https://github.com/Rawframe-Project/kest/issues/521)) ([4baaff5](https://github.com/Rawframe-Project/kest/commit/4baaff55ca49172f7f63e77b29e716f9a13147b7))
-* **vm:** move a struct of narrow numbers a run a turn ([#527](https://github.com/Rawframe-Project/kest/issues/527)) ([d3c2098](https://github.com/Rawframe-Project/kest/commit/d3c2098148cc2ade0761a9bc22846bb85d09d013))
-* **vm:** move a whole element without asking what it is ([#525](https://github.com/Rawframe-Project/kest/issues/525)) ([6f30d6b](https://github.com/Rawframe-Project/kest/commit/6f30d6bd28af61eda5b9942a5e96a1e242170e54))
-* **vm:** move the words of an element one at a time ([#532](https://github.com/Rawframe-Project/kest/issues/532)) ([e0855c8](https://github.com/Rawframe-Project/kest/commit/e0855c89a1c478bda4f69709228cb2be33e9eb1e))
-* **vm:** read a cell without asking what it is ([#520](https://github.com/Rawframe-Project/kest/issues/520)) ([27b5350](https://github.com/Rawframe-Project/kest/commit/27b53507bc5a07ca984a9f948e32fb0e1708dbf7))
-* **vm:** read the operands of an f32 operation one at a time ([#529](https://github.com/Rawframe-Project/kest/issues/529)) ([3861eab](https://github.com/Rawframe-Project/kest/commit/3861eab82971d56dcd1b0123d3cbe14845b6f1ce))
+- **A struct of `f32` and `i32` fields** ([#527](https://github.com/Rawframe-Project/kest/pull/527)), which is what most of a game is kept in, is read and written by short loops and not by a walk of its fields. `bodies`, a new bench of four thousand of them over a map of tiles, takes 13% fewer instructions with clang and 8% with gcc in the machine.
+- **An element that is moved whole** ([#525](https://github.com/Rawframe-Project/kest/pull/525)), an `i32` or a struct of whole words, is moved without asking what it is. `kernel` takes 16% and 12% fewer, `nbody` 9% and 6%.
+- **A cell of a grid** ([#520](https://github.com/Rawframe-Project/kest/pull/520)) is read by one instruction that knows how wide it is: `matrixmult` takes 30% and 28% fewer, `life` 23% and 17%.
+- **A call of a host's function** ([#521](https://github.com/Rawframe-Project/kest/pull/521)) takes 83 instructions with clang and 91 with gcc, where it took 162 and 161.
+- **A small call in compiled code** ([#526](https://github.com/Rawframe-Project/kest/pull/526)) is written down only when it stops: `spectralnorm` takes 46% and 35% fewer, `agents` 9% and 6%.
+- **Compiled code keeps an `f32` as a `float`** ([#528](https://github.com/Rawframe-Project/kest/pull/528)), asks `i32` of a real once, and writes the size of an element as a number: with gcc `bodies` takes 18% fewer, `fannkuch` 12%, `matrixmult` 11%.
+- **`f32` arithmetic in a machine built with clang on x86-64** ([#529](https://github.com/Rawframe-Project/kest/pull/529)) no longer waits for its operands to reach memory. `bodies` takes 38% fewer cycles, and 28% with clang-cl on Windows.
+- **The words of an element** ([#532](https://github.com/Rawframe-Project/kest/pull/532)) are moved one at a time in a machine built with clang, which had joined two of them and waited for both. On x86-64 `kernel` takes 20% fewer cycles than in 0.17.1, where it took 12% fewer before.
+- **The root, the floor and the ceiling** ([#518](https://github.com/Rawframe-Project/kest/pull/518)) cross to no host: `mandel` takes 47% fewer instructions in the machine and 70% fewer in compiled code, `nbody` 23% and 67%, with clang.
+- **Ten instructions of the machine are gone** ([#524](https://github.com/Rawframe-Project/kest/pull/524)) with nothing in their place.
 
 ## [0.17.1](https://github.com/Rawframe-Project/kest/compare/v0.17.0...v0.17.1) (2026-12-23)
 
