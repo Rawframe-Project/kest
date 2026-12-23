@@ -483,6 +483,10 @@ static const char *PROGRAM =
     "    return grid[y][x]\n"
     "}\n"
     "\n"
+    "fn bytes(grid: [[i32]], rows: [[u8]], row: [u8], at: i32) -> i32 {\n"
+    "    return grid[at][at] + i32(rows[at][at]) + i32(row[at])\n"
+    "}\n"
+    "\n"
     "fn oneOf(xs: [i32], at: i32) -> i32 {\n"
     "    return xs[at]\n"
     "}\n"
@@ -2057,9 +2061,41 @@ int main(int argc, char **argv) {
             chunk->code[place + 1] = high;
         }
     }
-    // And by an element read as whole words that is not: a number of
-    // thirty-two bits as a word, which reads the one beside it as well, and as
-    // two, which is what a piece of text is read as.
+    // And by a cell of a grid of bytes read as a cell of a grid of numbers,
+    // with the grid, its rows and its cells all named as they are: four bytes
+    // read where there is one.
+    {
+        KestChunk *chunk = NULL;
+        KestChunk *same = NULL;
+        uint32_t at = 0;
+        uint32_t row = 0;
+        uint32_t cell = 0;
+        if (!first_with(&build->module, "index.lll", 0, false,
+                        "refused.bytes", &chunk, &at) ||
+            !first_with(&build->module, "index.ll.w", 0, false,
+                        "refused.bytes", &same, &row) ||
+            !first_with(&build->module, "index.l", 0, false, "refused.bytes",
+                        &same, &cell)) {
+            printf("refuse: no grid of numbers beside one of bytes\n");
+            missed++;
+        } else {
+            uint8_t was[11];
+            memcpy(was, chunk->code + at, sizeof was);
+            memcpy(chunk->code + at + 1, chunk->code + row + 1, 2);
+            memcpy(chunk->code + at + 7, chunk->code + row + 5, 2);
+            memcpy(chunk->code + at + 9, chunk->code + cell + 3, 2);
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: a cell of bytes read as a number was held\n");
+                missed++;
+            }
+            memcpy(chunk->code + at, was, sizeof was);
+        }
+    }
+    // And by an element read as whole words or as an `i32` that is neither: a
+    // byte as one of the two, which reads the ones beside it as well, and as
+    // two words, which is what a piece of text is read as.
     {
         KestChunk *chunk = NULL;
         uint32_t at = 0;
@@ -2085,7 +2121,7 @@ int main(int argc, char **argv) {
         }
         for (uint32_t n = 1; n < 3; n++) {
             if (chunk == NULL) {
-                printf("refuse: no element read that is not whole words\n");
+                printf("refuse: no element read that is none of those\n");
                 missed++;
                 break;
             }

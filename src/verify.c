@@ -1970,6 +1970,14 @@ static const char *called_as_promised(Kinds *w, uint32_t of) {
     return "K0405";
 }
 
+// An element read by an instruction that knows what it is, and is not that.
+static const char *misread(Kinds *w) {
+    snprintf(w->said, w->room,
+             "`%s` at %u reads an element that is not one it can", w->name,
+             w->at);
+    return "K0411";
+}
+
 // What one instruction does to what every slot holds, read off the machine's
 // handler for it the way `kest_op_stack` reads what it does to the depth.
 // Answers the refusal's code, with what was wrong in `said`, or NULL.
@@ -2230,12 +2238,10 @@ static const char *kinds_step(Kinds *w) {
     }
     case KEST_OP_INDEX_LL_W:
     case KEST_OP_INDEX_LL_T:
-        if (kest_words_whole(&module->layouts[u[2]]) !=
-            (op == KEST_OP_INDEX_LL_W ? 1u : 2u)) {
-            snprintf(w->said, w->room,
-                     "`%s` at %u reads an element as whole words that is not",
-                     w->name, w->at);
-            return "K0411";
+        if (op == KEST_OP_INDEX_LL_W
+                ? !kest_word_or_i32(&module->layouts[u[2]])
+                : kest_words_whole(&module->layouts[u[2]]) != 2) {
+            return misread(w);
         }
         // fallthrough
     case KEST_OP_INDEX_LL:
@@ -2258,6 +2264,9 @@ static const char *kinds_step(Kinds *w) {
     // The two above, one after the other: the row the first leaves is what the
     // second reads, so it is held to being an array of what is read out of it.
     case KEST_OP_INDEX_LLL: {
+        if (!kest_word_or_i32(&module->layouts[u[4]])) {
+            return misread(w);
+        }
         if ((wrong = needs_slot_of(w, u[0], NEEDS_ARRAY, u[3] + 1)) != NULL ||
             (wrong = needs_slot(w, u[1], NEEDS_NUMBER)) != NULL ||
             (wrong = needs_slot(w, u[2], NEEDS_NUMBER)) != NULL) {
