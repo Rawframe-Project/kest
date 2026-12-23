@@ -159,6 +159,7 @@ static bool one_operand_before(const Lower *lower, uint8_t op,
 static uint16_t load_before(const Lower *lower, uint16_t *slot) {
     uint32_t width = lower->last_op == KEST_OP_LOAD    ? 3
                      : lower->last_op == KEST_OP_LOADN ? 5
+                     : lower->last_op == KEST_OP_LOAD2 ? 5
                                                        : 0;
     if (width == 0 || lower->last_at < lower->pointed_at ||
         lower->last_at + width != lower->chunk->code_count) {
@@ -166,7 +167,15 @@ static uint16_t load_before(const Lower *lower, uint16_t *slot) {
     }
     const uint8_t *at = lower->chunk->code + lower->last_at;
     *slot = (uint16_t)(at[1] | ((uint16_t)at[2] << 8));
-    return (uint16_t)(width == 3 ? 1 : (at[3] | ((uint16_t)at[4] << 8)));
+    if (width == 3) {
+        return 1;
+    }
+    uint16_t second = (uint16_t)(at[3] | ((uint16_t)at[4] << 8));
+    if (lower->last_op == KEST_OP_LOADN) {
+        return second;
+    }
+    // Two that do not sit next to each other are no run.
+    return (uint32_t)*slot + 1 == second ? 2 : 0;
 }
 
 // Two loads of slots that sit next to each other are one load of both. A struct
@@ -193,6 +202,14 @@ static void emit_load(Lower *lower, uint16_t slot, uint16_t size,
         emit(lower, KEST_OP_LOAD2, origin);
         emit_u16(lower, first, origin);
         emit_u16(lower, slot, origin);
+        return;
+    }
+    // A run of two, a piece of text among them, is the same instruction: it
+    // names both and counts nothing.
+    if (size == 2) {
+        emit(lower, KEST_OP_LOAD2, origin);
+        emit_u16(lower, slot, origin);
+        emit_u16(lower, (uint16_t)(slot + 1), origin);
         return;
     }
     emit(lower, size == 1 ? KEST_OP_LOAD : KEST_OP_LOADN, origin);
