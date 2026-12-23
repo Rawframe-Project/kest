@@ -928,6 +928,11 @@ static uint32_t words_of(uint8_t kind) {
     }
 }
 
+bool kest_word_or_i32(const KestLaid *layout) {
+    return layout->lone == KEST_LONE(KEST_L_I32) ||
+           kest_words_whole(layout) == 1;
+}
+
 uint32_t kest_words_whole(const KestLaid *layout) {
     if (layout->lone == 0) {
         return 0;

@@ -67,9 +67,10 @@ typedef enum {
     // An element read out of a run a local holds, by an index a local holds:
     // `load2` and then `index` was two dispatches for every `xs[i]` in a loop.
     KEST_OP_INDEX_LL, // u16 run's slot, u16 index's slot, u16 layout
-    // The same of an element whose bytes are its slots: one word, which a wide
-    // number and a handle are, and two, which a piece of text is. What the
-    // element is was known when the body was written, so nothing asks again.
+    // The same of an element that is one word, which a wide number and a handle
+    // are, or an `i32`, and of one that is two words, which a piece of text is.
+    // What the element is was known when the body was written, so nothing asks
+    // again: between a word and an `i32`, how far apart they stand says it.
     KEST_OP_INDEX_LL_W, // u16 run's slot, u16 index's slot, u16 layout
     KEST_OP_INDEX_LL_T, // u16 run's slot, u16 index's slot, u16 layout
     // And by an index a local holds out of a run on the stack, which is
@@ -77,7 +78,7 @@ typedef enum {
     KEST_OP_INDEX_L, // u16 index's slot, u16 layout
     // And both halves of `cells[y][x]` in one, where the grid and the two
     // indexes are locals: the row's handle is read out of the grid and used
-    // where it is.
+    // where it is. A cell is one word or an `i32`.
     KEST_OP_INDEX_LLL, // u16 run's slot, u16 row's index's slot, u16 index's
                        // slot, u16 row's layout, u16 layout
     KEST_OP_POP_LAST,  // u16 layout, leaves an optional
@@ -833,6 +834,9 @@ typedef struct {
 // bytes a host writes there are no value of its type: what `index.ll.w` and
 // `index.ll.t` read. Nought for every other.
 uint32_t kest_words_whole(const KestLaid *layout);
+// Whether an element laid this way is one whole word or an `i32`, and nothing
+// beside it. How far apart they stand in an array says which.
+bool kest_word_or_i32(const KestLaid *layout);
 
 _Static_assert(offsetof(KestLaid, seen) == 0 &&
                    offsetof(KestLaid, pieces) == offsetof(KestLayout, pieces) &&

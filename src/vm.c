@@ -36,6 +36,14 @@
 #else
 #define IN_MEMORY
 #endif
+// And the frame, with gcc alone: it is read where a body is entered and left
+// and where something refuses. With it in a register gcc keeps a copy of `ip`
+// on the stack and writes it at every instruction. clang does not.
+#if !defined(__clang__)
+#define IN_MEMORY_FOR_GCC IN_MEMORY
+#else
+#define IN_MEMORY_FOR_GCC
+#endif
 
 // What a host gets when it says nothing.
 // The two a host gets by saying nothing, which `kest.h` names so that a host
@@ -2579,6 +2587,20 @@ static void unmade_in(const KestType *type, const KestValue *slots, uint32_t at,
     }
 }
 
+// An element that is one word or an `i32`, onto the stack. An array of either
+// has them side by side, so how far apart they stand says which.
+#define READ_WORD_OR_I32(array, index)                                         \
+    do {                                                                       \
+        MOVED(moved_unpacked, (array)->stride);                                \
+        if ((array)->stride == 8) {                                            \
+            memcpy(top, (array)->bytes + (size_t)(index) * 8, 8);              \
+        } else {                                                               \
+            int32_t read_i32;                                                  \
+            memcpy(&read_i32, (array)->bytes + (size_t)(index) * 4, 4);        \
+            top[0].integer = read_i32;                                         \
+        }                                                                      \
+    } while (0)
+
 #define LOOKED_AT(layout) (((const KestMoving *)(layout)->walk)->looks)
 
 // Whether a read starts inside memory a host lent. `LOAD_AT` reads through an
@@ -4206,7 +4228,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         return false;
     }
 
-    Frame *frame = NULL;
+    Frame *IN_MEMORY_FOR_GCC frame = NULL;
     KestValue *top = NULL;
     if (carrying_on) {
         frame = &rt->frames[rt->frame_count - 1];
@@ -5226,8 +5248,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 const Array *array = mine[holds].object;
                 HOLD(array, KEST_IS_ARRAY, "an array");
                 IN_ARRAY(index, array);
-                MOVED(moved_unpacked, 8);
-                memcpy(top, array->bytes + (size_t)index * 8, 8);
+                READ_WORD_OR_I32(array, index);
                 top++;
                 NEXT;
             }
@@ -5306,35 +5327,22 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t holds = READ_U16();
                 uint16_t row_at = READ_U16();
                 uint16_t at = READ_U16();
-                uint16_t of_rows = READ_U16();
-                uint16_t of_which = READ_U16();
-                OF_THE_MODULE(of_rows, module->layout_count, "a layout");
-                OF_THE_MODULE(of_which, module->layout_count, "a layout");
-#if KEST_CHECKED
-                if (!own_slots(vmp, frame, instruction, holds, holds + 1u) ||
-                    !own_slots(vmp, frame, instruction, row_at, row_at + 1u) ||
-                    !own_slots(vmp, frame, instruction, at, at + 1u)) {
-                    return false;
-                }
-#endif
-                (void)of_rows;
+                ip += 4;
+                OWN_SLOT(holds);
+                OWN_SLOT(row_at);
+                OWN_SLOT(at);
                 MOVED(moved_loaded, 3 * sizeof(KestValue));
-                const KestLaid *layout = &module->layouts[of_which];
                 int64_t index = mine[row_at].integer;
-                const Array *rows = mine[holds].object;
-                HOLD(rows, KEST_IS_ARRAY, "an array");
-                IN_ARRAY(index, rows);
-                const Array *array;
-                MOVED(moved_unpacked, sizeof array);
-                memcpy(&array, rows->bytes + (size_t)index * rows->stride,
-                       sizeof array);
+                const Array *array = mine[holds].object;
+                HOLD(array, KEST_IS_ARRAY, "an array");
+                IN_ARRAY(index, array);
+                MOVED(moved_unpacked, 8);
+                memcpy(&array, array->bytes + (size_t)index * 8, sizeof array);
                 index = mine[at].integer;
                 HOLD(array, KEST_IS_ARRAY, "an array");
                 IN_ARRAY(index, array);
-                READ_INTO(top, layout,
-                          array->bytes + (size_t)index * array->stride,
-                          array->borrowed);
-                top += layout->slots;
+                READ_WORD_OR_I32(array, index);
+                top++;
                 NEXT;
             }
         // The two above, each with the move at the other end taken into it.

@@ -1728,7 +1728,8 @@ static bool row_read_before(Lower *lower, uint16_t at, uint16_t layout,
     uint16_t holds = 0;
     uint16_t row_at = 0;
     uint16_t rows = 0;
-    if (written_last(lower).offset != origin.offset) {
+    if (written_last(lower).offset != origin.offset ||
+        !kest_word_or_i32(&lower->module->layouts[layout])) {
         return false;
     }
     if (index_ll_before(lower, 1, &holds, &row_at, &rows)) {
@@ -1819,12 +1820,12 @@ static void read_place(Lower *lower, const KestIrOp *op) {
                     lower->chunk->fused_slots = 2;
                 }
                 take_back(lower);
-                uint32_t words =
-                    kest_words_whole(&lower->module->layouts[place->layout]);
+                const KestLaid *element =
+                    &lower->module->layouts[place->layout];
                 emit(lower,
-                     words == 1   ? KEST_OP_INDEX_LL_W
-                     : words == 2 ? KEST_OP_INDEX_LL_T
-                                  : KEST_OP_INDEX_LL,
+                     kest_word_or_i32(element)        ? KEST_OP_INDEX_LL_W
+                     : kest_words_whole(element) == 2 ? KEST_OP_INDEX_LL_T
+                                                      : KEST_OP_INDEX_LL,
                      op->span);
                 emit_u16(lower, holds, op->span);
                 emit_u16(lower, at, op->span);
