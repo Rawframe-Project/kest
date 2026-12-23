@@ -3998,12 +3998,10 @@ static bool handed_well(KestRuntime *runtime, const Saying *saying,
     return true;
 }
 
-// How much of a budget the loop takes at a time. The counter cannot live in the
-// machine and be read every instruction: nothing tells the compiler that moving
-// slots is not writing it, so it becomes a load and a store per instruction and
-// costs a third of everything -- which is the same reason `ip`, this body's
-// slots and its constants are held in locals. So the loop holds a
-// slice in a register and comes here when it runs out. A thousand instructions
+// How much of a budget the loop takes at a time. What is left of a budget is
+// the machine's, and a host reads it and adds to it through a pointer nothing
+// tells the compiler about. So the loop holds a slice of its own, which only it
+// touches, and comes here when it runs out. A thousand instructions
 // is under two microseconds, which is what a host asking a program to stop
 // waits for, and the cold half then costs a thousandth of nothing.
 #define FUEL_SLICE 1024u
@@ -4433,6 +4431,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_FIT_TEXT] = &&thread_KEST_OP_FIT_TEXT,
         [KEST_OP_INDEX] = &&thread_KEST_OP_INDEX,
         [KEST_OP_INDEX_LL] = &&thread_KEST_OP_INDEX_LL,
+        [KEST_OP_INDEX_LL_W] = &&thread_KEST_OP_INDEX_LL_W,
+        [KEST_OP_INDEX_LL_T] = &&thread_KEST_OP_INDEX_LL_T,
         [KEST_OP_INDEX_L] = &&thread_KEST_OP_INDEX_L,
         [KEST_OP_INDEX_LLL] = &&thread_KEST_OP_INDEX_LLL,
         [KEST_OP_INDEX_TO] = &&thread_KEST_OP_INDEX_TO,
@@ -5204,6 +5204,42 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             }
         // `load2` and `index` as one. The run and the index are read out of
         // the slots they are in rather than pushed to be popped.
+        // The words of the element are its slots, so they are copied and the
+        // layout is not looked at: the verifier did.
+        case KEST_OP_INDEX_LL_W:
+            THREADED(KEST_OP_INDEX_LL_W) {
+                uint16_t holds = READ_U16();
+                uint16_t at = READ_U16();
+                ip += 2;
+                OWN_SLOT(holds);
+                OWN_SLOT(at);
+                MOVED(moved_loaded, 2 * sizeof(KestValue));
+                int64_t index = mine[at].integer;
+                const Array *array = mine[holds].object;
+                HOLD(array, KEST_IS_ARRAY, "an array");
+                IN_ARRAY(index, array);
+                MOVED(moved_unpacked, 8);
+                memcpy(top, array->bytes + (size_t)index * 8, 8);
+                top++;
+                NEXT;
+            }
+        case KEST_OP_INDEX_LL_T:
+            THREADED(KEST_OP_INDEX_LL_T) {
+                uint16_t holds = READ_U16();
+                uint16_t at = READ_U16();
+                ip += 2;
+                OWN_SLOT(holds);
+                OWN_SLOT(at);
+                MOVED(moved_loaded, 2 * sizeof(KestValue));
+                int64_t index = mine[at].integer;
+                const Array *array = mine[holds].object;
+                HOLD(array, KEST_IS_ARRAY, "an array");
+                IN_ARRAY(index, array);
+                MOVED(moved_unpacked, 16);
+                memcpy(top, array->bytes + (size_t)index * 16, 16);
+                top += 2;
+                NEXT;
+            }
         case KEST_OP_INDEX_LL:
             THREADED(KEST_OP_INDEX_LL) {
                 uint16_t holds = READ_U16();
@@ -7596,7 +7632,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 // before the host runs.
                 frame->ip = ip;
                 rt->asked_at = instruction;
-                // And the budget, which is held in a register while this body
+                // And the budget, whose slice is this body's own while it
                 // runs and is nobody else's until it is put back. A host may
                 // call in again from in there: what that call could see was the
                 // budget minus this body's whole slice, so an outer call given
