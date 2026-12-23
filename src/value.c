@@ -1,5 +1,12 @@
 #include "value.h"
 
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
+#endif
+
+#include <assert.h>
 #include <errno.h>
 #include <float.h>
 #include <limits.h>
@@ -2076,6 +2083,7 @@ static const Instruction INSTRUCTIONS[] = {
     {"neg.f32", NONE, {}},
     {"sin.f", NONE, {}},
     {"cos.f", NONE, {}},
+    {"exact.f", U16, {IS_NUMBER}},
     {"lt.i", NONE, {}},
     {"le.i", NONE, {}},
     {"gt.i", NONE, {}},
@@ -2770,6 +2778,7 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_NEG_F32:
     case KEST_OP_SIN_F:
     case KEST_OP_COS_F:
+    case KEST_OP_EXACT_F:
     case KEST_OP_LT_I:
     case KEST_OP_LE_I:
     case KEST_OP_GT_I:
@@ -3136,6 +3145,7 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_NEG_F32:
     case KEST_OP_SIN_F:
     case KEST_OP_COS_F:
+    case KEST_OP_EXACT_F:
     case KEST_OP_NOT:
     case KEST_OP_MOD_I_C:
     case KEST_OP_DIV_I_C:
@@ -4333,6 +4343,131 @@ bool kest_module_disassemble(const KestModule *module,
 KEST_SINE_PARTS(KEST_AS_CODE)
 KEST_SINE_CODE(KEST_AS_CODE)
 KEST_COSINE_CODE(KEST_AS_CODE)
+
+// WebAssembly has the three as instructions of its own, rounded right by its
+// specification, where the compiler has a name for them that asks for no
+// library.
+#if defined(__wasm__) && defined(__has_builtin)
+#if __has_builtin(__builtin_elementwise_sqrt)
+#define KEST_WASM_ANSWERS 1
+#endif
+#endif
+#ifndef KEST_WASM_ANSWERS
+#define KEST_WASM_ANSWERS 0
+#endif
+
+// The square root, correctly rounded, which is one instruction of the
+// processor's on each that is named here, and nowhere a flag of the host's
+// compiler or C's library, which some systems keep apart from libc. Elsewhere
+// it is worked out by hand, the way `std.fdlibm` does it, and the build that
+// checks itself holds the two to each other at every root it takes.
+#if defined(__SSE2__) || defined(_M_X64) || defined(__aarch64__) ||            \
+    defined(_M_ARM64) || KEST_WASM_ANSWERS
+#define KEST_ROOTS 1
+static double root_taken(double value) {
+#if defined(__SSE2__) || defined(_M_X64)
+    __m128d wide = _mm_set_sd(value);
+    return _mm_cvtsd_f64(_mm_sqrt_sd(wide, wide));
+#elif KEST_WASM_ANSWERS
+    return __builtin_elementwise_sqrt(value);
+#else
+    return vget_lane_f64(vsqrt_f64(vdup_n_f64(value)), 0);
+#endif
+}
+#else
+#define KEST_ROOTS 0
+#endif
+
+#if KEST_CHECKED || !KEST_ROOTS
+static double root_by_hand(double value) {
+    uint64_t raw;
+    memcpy(&raw, &value, sizeof raw);
+    if (value == 0.0 || value != value || raw == UINT64_C(0x7FF0000000000000)) {
+        return value + value;
+    }
+    if (value < 0.0) {
+        double apart = value - value;
+        return apart / apart;
+    }
+    int32_t exponent = (int32_t)(raw >> 52) - 1023;
+    // Too small to have the first bit left out: made large by an even power of
+    // two, and the root small again by half of it.
+    if (exponent == -1023) {
+        value *= 0x1p+54;
+        memcpy(&raw, &value, sizeof raw);
+        exponent = (int32_t)(raw >> 52) - 1023 - 54;
+    }
+    uint64_t left =
+        (raw & UINT64_C(0xFFFFFFFFFFFFF)) | UINT64_C(0x10000000000000);
+    if ((exponent & 1) != 0) {
+        left <<= 1;
+        exponent -= 1;
+    }
+    uint64_t rest = 0;
+    uint64_t root = 0;
+    for (uint32_t turn = 0; turn < 54; turn++) {
+        rest = rest << 2 | (turn < 27 ? left >> (52 - 2 * turn) & 3u : 0u);
+        uint64_t tried = root << 2 | 1u;
+        root <<= 1;
+        if (rest >= tried) {
+            rest -= tried;
+            root |= 1u;
+        }
+    }
+    raw = ((uint64_t)(exponent / 2 + 1022) << 52) + ((root + 1) >> 1);
+    memcpy(&value, &raw, sizeof value);
+    return value;
+}
+#endif
+
+static double root_of(double value) {
+#if KEST_ROOTS
+    double root = root_taken(value);
+#if KEST_CHECKED
+    double other = root_by_hand(value);
+    assert(root != root ? other != other
+                        : memcmp(&root, &other, sizeof root) == 0);
+#endif
+    return root;
+#else
+    return root_by_hand(value);
+#endif
+}
+
+// The greatest whole number not above a number, out of its bits: what is after
+// the point is the low bits of the fraction, as many as the exponent leaves.
+// Nought keeps its sign, and what is not a number stays one.
+static double whole_below(double value) {
+#if KEST_WASM_ANSWERS
+    return __builtin_elementwise_floor(value);
+#else
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    int32_t exponent = (int32_t)((bits >> 52) & 0x7FFu) - 1023;
+    if (exponent >= 52) {
+        return exponent == 1024 ? value + value : value;
+    }
+    if (exponent < 0) {
+        return value < 0.0 ? -1.0 : value == 0.0 ? value : 0.0;
+    }
+    uint64_t after = UINT64_C(0xFFFFFFFFFFFFF) >> exponent;
+    if ((bits & after) == 0) {
+        return value;
+    }
+    if (value < 0.0) {
+        bits += after;
+    }
+    bits &= ~after;
+    memcpy(&value, &bits, sizeof value);
+    return value;
+#endif
+}
+
+double kest_exactly(uint16_t which, double value) {
+    return which == KEST_EXACT_ROOT    ? root_of(value)
+           : which == KEST_EXACT_FLOOR ? whole_below(value)
+                                       : -whole_below(-value);
+}
 
 double kest_fdlibm_sin(double value) {
     return sine_of(value);

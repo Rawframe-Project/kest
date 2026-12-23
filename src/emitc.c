@@ -499,6 +499,13 @@ static bool reaches_no_heap(const KestEmitC *c, const KestIrBody *body) {
     return true;
 }
 
+// What C calls one of the numbers a processor answers exactly.
+static const char *exact_word(uint16_t which) {
+    return which == KEST_EXACT_ROOT    ? "sqrt"
+           : which == KEST_EXACT_FLOOR ? "floor"
+                                       : "ceil";
+}
+
 // Whether a body makes a call at all, which is whether it wants the ledger
 // read at the top of it. Asked before anything is written, because the
 // reading goes in the preamble and what is in the body is not known until
@@ -506,7 +513,7 @@ static bool reaches_no_heap(const KestEmitC *c, const KestIrBody *body) {
 static bool calls_anything(const KestEmitC *c, const KestIrBody *body) {
     for (uint32_t i = 0; i < body->op_count; i++) {
         if (body->ops[i].kind == KEST_IR_CALL &&
-            kest_lower_answers(c->module, body->ops[i].imm[0]) == 0) {
+            kest_lower_answers(c->module, body->ops[i].imm[0]).op == 0) {
             return true;
         }
     }
@@ -1612,7 +1619,7 @@ static bool in_memory(const Walk *walk, const KestIrOp *op) {
                (op->type != NULL && op->type->tag == KEST_T_TEXT);
     // A call the file answers where it is written calls nothing.
     case KEST_IR_CALL:
-        return kest_lower_answers(walk->c->module, op->imm[0]) == 0;
+        return kest_lower_answers(walk->c->module, op->imm[0]).op == 0;
     default:
         return true;
     }
@@ -2899,20 +2906,23 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
                          "read");
             break;
         }
-        // The sine and the cosine, which the machine answers in one
-        // instruction and gives no frame, answered here by the same lines.
-        uint8_t answers = kest_lower_answers(c->module, which);
-        if (answers != 0) {
+        // What the machine answers in one instruction and gives no frame: the
+        // sine and the cosine by the same lines, and the rest by C's own.
+        KestAnswered answers = kest_lower_answers(c->module, which);
+        if (answers.op != 0) {
             if (reads != 1 || leaves != 1) {
-                cannot(walk, "a sine of something other than one number");
+                cannot(walk, "an answer to something other than one number");
                 break;
             }
-            bool sine = answers == KEST_OP_SIN_F;
-            c->wants_sine = c->wants_sine || sine;
-            c->wants_cosine = c->wants_cosine || !sine;
+            c->wants_sine = c->wants_sine || answers.op == KEST_OP_SIN_F;
+            c->wants_cosine = c->wants_cosine || answers.op == KEST_OP_COS_F;
             at_stack(walk, first, base);
-            say(c, out, "    %s.real = %s(%s.real);\n", first,
-                sine ? "sine_of" : "cosine_of", first);
+            say(c, out, "    %s.real = %s%s(%s.real);\n", first,
+                answers.narrows ? "(double)(float)" : "",
+                answers.op == KEST_OP_SIN_F   ? "sine_of"
+                : answers.op == KEST_OP_COS_F ? "cosine_of"
+                                              : exact_word(answers.which),
+                first);
             break;
         }
         if (walk->into->call_count == walk->into->call_room) {

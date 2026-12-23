@@ -283,6 +283,9 @@ typedef enum {
     // written.
     KEST_OP_SIN_F,
     KEST_OP_COS_F,
+    // The square root of the number on top, or the whole number below it or
+    // above it, each the one number IEEE 754 says it is.
+    KEST_OP_EXACT_F, // u16 a `KestExact`
 
     KEST_OP_LT_I,
     KEST_OP_LE_I,
@@ -1107,6 +1110,16 @@ static inline uint32_t kest_op_wide(uint8_t op) {
     return op <= KEST_OP_STOP ? (uint32_t)(kest_instructions[op].shape & 15u)
                               : 1u;
 }
+
+// What the processor answers exactly: a square root, and the whole number below
+// a number and above it.
+typedef enum {
+    KEST_EXACT_ROOT,
+    KEST_EXACT_FLOOR,
+    KEST_EXACT_CEIL,
+} KestExact;
+
+double kest_exactly(uint16_t which, double value);
 
 // What an instruction is called. The list of them is `value.c`'s and this is
 // the one way anything else asks it, which is what keeps a machine that says

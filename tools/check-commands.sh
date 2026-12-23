@@ -8071,12 +8071,13 @@ fi
 # What completion offers is what the file writes. It offered every name under
 # its module's whole name, so `m.twice` for the file's own function,
 # `std.math.min` for an imported one (warned about as an import nothing
-# writes) and `std.math.Math.sqrt`, a door only `std.math` may call, once for
-# every function of the name.
+# writes) and `std.io.Io.write`, a door only `std.io` may call, once for every
+# function of the name.
 mkdir -p "$scratch"/offering
 cat > "$scratch"/offering/offer.kest <<'KEST'
 module offer
 
+import std.io
 import std.math
 
 fn twice(n: i32) -> i32 {
@@ -8088,6 +8089,7 @@ fn twice(n: f32) -> f32 {
 }
 
 fn main() -> i32 {
+    io.print("")
     return twice(3) + math.max(1, 2) - 8
 }
 KEST
@@ -8104,7 +8106,7 @@ messages = [
                                  "version": 1, "text": text}}},
     {"jsonrpc": "2.0", "id": 2, "method": "textDocument/completion",
      "params": {"textDocument": {"uri": uri},
-                "position": {"line": 13, "character": 4}}},
+                "position": {"line": 14, "character": 4}}},
 ]
 body = b""
 for one in messages:
@@ -8127,12 +8129,12 @@ wrong = []
 if labels is None:
     wrong.append("it was not answered")
 else:
-    for label in ("twice", "main", "math.max", "math.sqrt", "while"):
+    for label in ("twice", "main", "math.max", "io.print", "while"):
         if labels.count(label) != 1:
             wrong.append("`%s` is offered %d times" % (label,
                                                        labels.count(label)))
     for label in labels:
-        if label.startswith(("offer.", "std.", "math.Math.", "fdlibm.")):
+        if label.startswith(("offer.", "std.", "io.Io.", "Io.", "fdlibm.")):
             wrong.append("`%s` is not what the file writes" % label)
             break
 print("; ".join(wrong) if wrong else "yes")
@@ -8818,6 +8820,9 @@ def at(line, written, back):
 
 # What is asked about, where it is written, and the file and line it is
 # declared on.
+with open("lib/std/math.kest") as library:
+    least = next(i for i, line in enumerate(library)
+                 if line.startswith("fn min(a: i32,"))
 asked = [
     ("thing.n()", at(17, "thing.n(", 2), "/pack/thing.kest", 4),
     ("thing.c", at(17, "thing.c", 1), "/pack/thing.kest", 2),
@@ -8825,7 +8830,7 @@ asked = [
     ("thing.n as a fn(i32) -> i32", at(15, "thing.n", 1), "/pack/thing.kest",
      8),
     ("two as a fn(i32) -> i32", at(16, "two", 1), "/main.kest", 9),
-    ("math.min(1, 2)", at(17, "math.min(", 2), "/std/math.kest", 24),
+    ("math.min(1, 2)", at(17, "math.min(", 2), "/std/math.kest", least),
 ]
 messages = [
     {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}},

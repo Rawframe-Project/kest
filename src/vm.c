@@ -4188,11 +4188,11 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                          : module->functions[entry];
     // Where this run of the machine starts. Nothing is running unless a host
     // function called back in, and then it starts above what that one left.
-    KestValue *floor = rt->running_top != NULL ? rt->running_top : rt->stack;
+    KestValue *bottom = rt->running_top != NULL ? rt->running_top : rt->stack;
     uint32_t under = rt->running_frames;
     if (!carrying_on &&
         (under >= rt->ledger.most ||
-         floor + chunk->slot_count + chunk->stack_needed > rt->ledger.limit)) {
+         bottom + chunk->slot_count + chunk->stack_needed > rt->ledger.limit)) {
         KestSpan nowhere = {0, 0};
         kest_diags_in(rt->diags, NULL);
         kest_diags_add(rt->diags, KEST_SEVERITY_ERROR, "K0602", nowhere,
@@ -4217,9 +4217,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         FRESH(frame);
         frame->chunk = chunk;
         frame->ip = chunk->code;
-        frame->base = floor;
+        frame->base = bottom;
         frame->said_at = 0;
-        top = floor +
+        top = bottom +
               (chunk->slot_count > arg_slots ? chunk->slot_count : arg_slots);
         // A run that enters a body the host's compiler compiled is that body
         // and nothing else: there are no instructions to walk. It is entered
@@ -4228,9 +4228,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         // over them.
         if (chunk->native != NULL && !rt->untrusted) {
             KestValue *was_top = rt->running_top;
-            rt->running_top = floor + chunk->slot_count + chunk->stack_needed;
+            rt->running_top = bottom + chunk->slot_count + chunk->stack_needed;
             uint16_t gave = 0;
-            bool went = chunk->native(rt, floor, &gave);
+            bool went = chunk->native(rt, bottom, &gave);
             rt->running_top = was_top;
             rt->frame_count--;
             if (went && returned != NULL) {
@@ -4554,6 +4554,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_NEG_F32] = &&thread_KEST_OP_NEG_F32,
         [KEST_OP_SIN_F] = &&thread_KEST_OP_SIN_F,
         [KEST_OP_COS_F] = &&thread_KEST_OP_COS_F,
+        [KEST_OP_EXACT_F] = &&thread_KEST_OP_EXACT_F,
         [KEST_OP_LT_I] = &&thread_KEST_OP_LT_I,
         [KEST_OP_LE_I] = &&thread_KEST_OP_LE_I,
         [KEST_OP_GT_I] = &&thread_KEST_OP_GT_I,
@@ -6888,6 +6889,12 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_COS_F)
             top[-1].real = kest_fdlibm_cos(top[-1].real);
             NEXT;
+        case KEST_OP_EXACT_F:
+            THREADED(KEST_OP_EXACT_F) {
+                uint16_t which = READ_U16();
+                top[-1].real = kest_exactly(which, top[-1].real);
+                NEXT;
+            }
 
         case KEST_OP_LT_I:
             THREADED(KEST_OP_LT_I)

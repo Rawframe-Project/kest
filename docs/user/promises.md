@@ -35,7 +35,7 @@ fn cooled(left: [i32]) no.alloc no.host deterministic {
 
 The promises are written in any order, each once. They are proved where they are written: a helper called from a promising function is judged by its body, transitively, and does not have to repeat the promise. A host can ask whether a function made each promise before calling it (`kest_entry_promises`).
 
-`no.host` and `deterministic` differ: a door the host declares `deterministic`, such as `Math.sqrt`, may be called from a `deterministic` body but never from a `no.host` one.
+`no.host` and `deterministic` differ: a door declared `deterministic`, such as a noise function the host provides, may be called from a `deterministic` body but never from a `no.host` one.
 
 ## What reaches the heap
 

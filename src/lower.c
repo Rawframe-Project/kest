@@ -1030,6 +1030,7 @@ static const struct {
     {KEST_OP_NEG_F32, {NO_OPERAND}},
     {KEST_OP_SIN_F, {NO_OPERAND}},
     {KEST_OP_COS_F, {NO_OPERAND}},
+    {KEST_OP_EXACT_F, {A_NUMBER}},
     {KEST_OP_LT_I, {NO_OPERAND}},
     {KEST_OP_LE_I, {NO_OPERAND}},
     {KEST_OP_GT_I, {NO_OPERAND}},
@@ -1164,21 +1165,39 @@ static const Operand *carried_operands(const Lower *lower, uint8_t op) {
 // or so rather than thirty.
 #define MOST_CARRIED 256
 
-uint8_t kest_lower_answers(const KestModule *module, uint32_t index) {
+KestAnswered kest_lower_answers(const KestModule *module, uint32_t index) {
+    static const struct {
+        const char *name;
+        KestAnswered answered;
+    } ANSWERED[] = {
+        {"std.math.sqrt#f64", {KEST_OP_EXACT_F, KEST_EXACT_ROOT, false}},
+        {"std.math.sqrt#f32", {KEST_OP_EXACT_F, KEST_EXACT_ROOT, true}},
+        {"std.math.floor#f64", {KEST_OP_EXACT_F, KEST_EXACT_FLOOR, false}},
+        {"std.math.floor#f32", {KEST_OP_EXACT_F, KEST_EXACT_FLOOR, true}},
+        {"std.math.ceil#f64", {KEST_OP_EXACT_F, KEST_EXACT_CEIL, false}},
+        {"std.math.ceil#f32", {KEST_OP_EXACT_F, KEST_EXACT_CEIL, true}},
+        {"std.fdlibm.sqrt#f64", {KEST_OP_EXACT_F, KEST_EXACT_ROOT, false}},
+        {"std.fdlibm.floor#f64", {KEST_OP_EXACT_F, KEST_EXACT_FLOOR, false}},
+        {"std.math.sin#f64", {KEST_OP_SIN_F, 0, false}},
+        {"std.math.cos#f64", {KEST_OP_COS_F, 0, false}},
+        {"std.fdlibm.sin#f64", {KEST_OP_SIN_F, 0, false}},
+        {"std.fdlibm.cos#f64", {KEST_OP_COS_F, 0, false}},
+    };
+    const KestAnswered called = {0, 0, false};
     if (!fusing() || module == NULL || module->carrying_off ||
         index >= module->count) {
-        return 0;
+        return called;
     }
     const char *name = module->functions[index]->name;
-    if (strcmp(name, "std.fdlibm.sin#f64") == 0 ||
-        strcmp(name, "std.math.sin#f64") == 0) {
-        return KEST_OP_SIN_F;
+    if (strncmp(name, "std.", 4) != 0) {
+        return called;
     }
-    if (strcmp(name, "std.fdlibm.cos#f64") == 0 ||
-        strcmp(name, "std.math.cos#f64") == 0) {
-        return KEST_OP_COS_F;
+    for (size_t i = 0; i < sizeof ANSWERED / sizeof ANSWERED[0]; i++) {
+        if (strcmp(name, ANSWERED[i].name) == 0) {
+            return ANSWERED[i].answered;
+        }
     }
-    return 0;
+    return called;
 }
 
 // Whether the function at `index` may be carried to a call of it from the
@@ -2487,9 +2506,16 @@ static void lower_op(Lower *lower, uint32_t index, const KestIrOp *op) {
         reaches_back(lower, op->target, 2, span);
         return;
 
-    case KEST_IR_CALL:
-        if (kest_lower_answers(lower->module, op->imm[0]) != 0) {
-            emit(lower, kest_lower_answers(lower->module, op->imm[0]), span);
+    case KEST_IR_CALL: {
+        KestAnswered answers = kest_lower_answers(lower->module, op->imm[0]);
+        if (answers.op != 0) {
+            emit(lower, answers.op, span);
+            if (answers.op == KEST_OP_EXACT_F) {
+                emit_u16(lower, answers.which, span);
+            }
+            if (answers.narrows) {
+                emit(lower, KEST_OP_TO_F32, span);
+            }
             return;
         }
         if (may_carry(lower, op->imm[0])) {
@@ -2504,6 +2530,7 @@ static void lower_op(Lower *lower, uint32_t index, const KestIrOp *op) {
         emit_u16(lower, op->imm[0], span);
         emit_u16(lower, op->imm[1], span);
         return;
+    }
     // With the type it is called as, which is what the machine holds the
     // function it finds to.
     case KEST_IR_CALL_VALUE: {

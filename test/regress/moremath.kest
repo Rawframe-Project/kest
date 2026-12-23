@@ -270,8 +270,42 @@ fn sweep() -> u64 {
     return sum
 }
 
+// What the processor answers exactly, at the edges: the sign of nought, a
+// number with no root, and one too large to have a part after the point.
+fn exact() -> i32 {
+    let less: f64 = -0.5
+    let nought: f64 = -0.0
+    let large: f64 = -4503599627370497.0
+    if bits(math.sqrt(nought)) != bits(nought) ||
+            bits(math.ceil(less)) != bits(nought) {
+        return 40
+    }
+    if math.floor(less) != -1.0 ||
+            math.floor(large) != large ||
+            math.ceil(large) != large {
+        return 41
+    }
+    if bits(math.sqrt(less)) != bits(math.sqrt(less) + 1.0) {
+        return 42
+    }
+    // Three of the smallest numbers there are, which have no first bit to
+    // leave out.
+    if bits(math.sqrt(float(u64(3)))) != 0x1E6BB67AE8584CAA {
+        return 44
+    }
+    let narrow: f32 = 2.0
+    if f64(math.sqrt(narrow)) == math.sqrt(f64(narrow)) ||
+            math.floor(narrow + 0.5) != 2.0 {
+        return 43
+    }
+    return 0
+}
+
 fn main() -> i32 {
     let said = values()
+    if said == 0 {
+        said = exact()
+    }
     if said == 0 {
         said = edges()
     }
