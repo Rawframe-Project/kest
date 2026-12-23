@@ -305,10 +305,11 @@ bool kest_native_crowded(KestRuntime *runtime, uint32_t which, uint32_t where,
                          bool deep);
 
 // A crossing into the host. Everything the boundary asks is behind this door
-// -- what the declaration says against what was moved, how far in a host is
-// being called from against what it was measured for, whether what it bound
-// is still there, whether it did what it was asked, whether it kept a promise
-// made on its behalf, and what it wrote back -- so the machine's instruction
+// -- whether it did what it was asked, whether it kept a promise made on its
+// behalf and what it wrote back; and in the build that checks itself what the
+// declaration says against what was moved, how far in a host is being called
+// from against what it was measured for, and whether what it bound is still
+// there -- so the machine's instruction
 // and a body the host's compiler compiled cross the same way. The arguments
 // are at `base` and the answer goes over them, which is the convention a call
 // in this language uses everywhere.

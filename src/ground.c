@@ -1114,6 +1114,10 @@ size_t kest_ground_used(const KestGround *ground) {
     return ground == NULL ? 0 : ground->used;
 }
 
+const size_t *kest_ground_used_at(const KestGround *ground) {
+    return &ground->used;
+}
+
 size_t kest_ground_taken(const KestGround *ground) {
     return ground == NULL ? 0 : ground->taken;
 }
