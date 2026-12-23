@@ -1563,6 +1563,9 @@ LEFT_OUT = {
                                "value, which is read off the code that names "
                                "it and is a thing about the module rather "
                                "than a thing in it",
+    ("KestChunk", "of_known"): "whether this is a function written again for "
+                               "the functions it is handed, which its name, "
+                               "folded already, ends by saying",
     ("KestChunk", "called"): "which type a call through a value may enter "
                              "this as and what it promises, given once every "
                              "body is emitted from the types and promises the "

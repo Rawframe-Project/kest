@@ -661,6 +661,10 @@ typedef struct {
     // what a walk that meets one has to look at -- and a program that names
     // none of them can only be handed one by a host.
     bool as_value;
+    // Written from the body of another function with the functions it was
+    // handed known, for the calls that hand it those. No program and no host
+    // names it: the one it was written from is what the name stands for.
+    bool of_known;
     // Which type a call through a value may enter this as, shifted up past
     // three bits of what it promises, a `KEST_KEEPS_` each: what the machine
     // holds a number a host or a run wrote to before it enters anything, in

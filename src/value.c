@@ -353,7 +353,8 @@ uint32_t kest_module_copied(const KestModule *module, uint32_t *bodies,
         bool first = true;
         for (uint32_t j = 0; j < module->count; j++) {
             const KestChunk *other = module->functions[j];
-            if (one->source != other->source ||
+            if (one->of_known || other->of_known ||
+                one->source != other->source ||
                 one->declared.offset != other->declared.offset ||
                 !kest_word_same(one->wrote, other->wrote,
                                 strlen(other->wrote))) {
@@ -383,7 +384,8 @@ uint32_t kest_module_copies(const KestModule *module, const char *name,
     uint32_t count = 0;
     for (uint32_t i = 0; i < module->count; i++) {
         const char *candidate = module->functions[i]->name;
-        if (strncmp(candidate, name, length) != 0 || candidate[length] != '#') {
+        if (module->functions[i]->of_known ||
+            strncmp(candidate, name, length) != 0 || candidate[length] != '#') {
             continue;
         }
         if (count < room) {
