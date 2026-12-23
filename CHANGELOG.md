@@ -2,6 +2,30 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.18.0](https://github.com/Rawframe-Project/kest/compare/v0.17.2...v0.18.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **vm:** in a process that rounds another way or flushes small numbers a program answers the profile's bits where it answered others, and a host function declared deterministic is called in the profile's mode, without the host's traps.
+* **backend:** Kest and the C it writes no longer compile under -ffast-math, -ffinite-math-only or /fp:fast, with GCC under a single flag of that group, or with the x87; build them without those flags, and 32-bit x86 with -msse2 -mfpmath=sse.
+
+### Added
+
+* **backend:** refuse to compile under fast arithmetic ([#533](https://github.com/Rawframe-Project/kest/issues/533)) ([9c956a5](https://github.com/Rawframe-Project/kest/commit/9c956a5a725f7586933e02d315d6145a05028acf)), refs [#517](https://github.com/Rawframe-Project/kest/issues/517)
+* **vm:** work numbers out in one mode whatever the host's is ([#540](https://github.com/Rawframe-Project/kest/issues/540)) ([cdd01b1](https://github.com/Rawframe-Project/kest/commit/cdd01b170ee3e3c6dd587dfa5d2c45d837be6f54)), refs [#534](https://github.com/Rawframe-Project/kest/issues/534)
+
+
+### Fixed
+
+* **vm:** drop what a deterministic host function makes of the mode ([#543](https://github.com/Rawframe-Project/kest/issues/543)) ([1aa8c6a](https://github.com/Rawframe-Project/kest/commit/1aa8c6a0966d7ad223b9b121b47561ddbcf4b61f))
+
+
+### Changed
+
+* **vm:** read an operand as the one number it is ([#537](https://github.com/Rawframe-Project/kest/issues/537)) ([f77217a](https://github.com/Rawframe-Project/kest/commit/f77217a6ae48cb44515e2f68f5155d3fb49cda65))
+* **vm:** take a jump on a comparison by a branch ([#536](https://github.com/Rawframe-Project/kest/issues/536)) ([fa3622d](https://github.com/Rawframe-Project/kest/commit/fa3622d8862dd9340d526f2ef8edeb3cc32a713c))
+
 ## [0.17.2](https://github.com/Rawframe-Project/kest/compare/v0.17.1...v0.17.2) (2026-12-23)
 
 This release is about speed again: the same programs, the same answers. Over seventeen benches on x86-64 the machine takes 13% fewer cycles than 0.17.1 built with clang and 10% fewer built with gcc, and compiled Kest 15% and 13% fewer. On arm64 the machine takes 5% less time and compiled Kest 19% less. A few benches are slightly slower; they are named below.
