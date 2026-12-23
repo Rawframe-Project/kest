@@ -1992,8 +1992,6 @@ static const char *misread(Kinds *w) {
     return "K0411";
 }
 
-// What one instruction does to what every slot holds, read off the machine's
-// handler for it the way `kest_op_stack` reads what it does to the depth.
 // An element written whole by an instruction that goes by how far apart the
 // elements stand: a value moved without asking what it is, and as wide as an
 // element rather than a field of one.
@@ -2006,6 +2004,8 @@ static const char *whole_of(Kinds *w, Kind array, uint32_t which) {
                : misread(w);
 }
 
+// What one instruction does to what every slot holds, read off the machine's
+// handler for it the way `kest_op_stack` reads what it does to the depth.
 // Answers the refusal's code, with what was wrong in `said`, or NULL.
 static const char *kinds_step(Kinds *w) {
     const KestChunk *chunk = w->chunk;
@@ -2289,8 +2289,10 @@ static const char *kinds_step(Kinds *w) {
     }
     // The two above, one after the other: the row the first leaves is what the
     // second reads, so it is held to being an array of what is read out of it.
-    case KEST_OP_INDEX_LLL: {
-        if (!kest_word_or_i32(&module->layouts[u[4]])) {
+    case KEST_OP_INDEX_LLL:
+    case KEST_OP_INDEX_LLL_S: {
+        if (op == KEST_OP_INDEX_LLL &&
+            !kest_word_or_i32(&module->layouts[u[4]])) {
             return misread(w);
         }
         if ((wrong = needs_slot_of(w, u[0], NEEDS_ARRAY, u[3] + 1)) != NULL ||

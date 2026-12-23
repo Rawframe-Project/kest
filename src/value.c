@@ -1177,6 +1177,27 @@ int32_t kest_module_laid_out(const KestModule *module, const KestType *type) {
     return -1;
 }
 
+// `KestLaid.runs` of these pieces, or nought.
+static uint32_t runs_of(const KestPiece *pieces, uint16_t count) {
+    uint32_t runs = 0;
+    uint32_t turn = 0;
+    for (uint16_t p = 0; p < count; p++) {
+        uint8_t kind = pieces[p].kind;
+        if (kind != KEST_L_F32 && kind != KEST_L_I32) {
+            return 0;
+        }
+        // The even turns are the `f32`, and a value may start with none.
+        if ((turn % 2 == 0) != (kind == KEST_L_F32)) {
+            turn++;
+        }
+        if (turn == 8 || (runs >> (turn * 4) & 15u) == 15) {
+            return 0;
+        }
+        runs += UINT32_C(1) << (turn * 4);
+    }
+    return runs;
+}
+
 int32_t kest_module_layout(KestModule *module, const KestType *type) {
     int32_t found = kest_module_laid_out(module, type);
     if (found >= 0) {
@@ -1235,18 +1256,24 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
     }
     const KestMoving *moving = layout->walk;
     const KestMoveStep *first = moving->steps;
+    layout->size = type == NULL || type->byte_size == 0 ? 8 : type->byte_size;
+    layout->align =
+        type == NULL || type->byte_align == 0 ? 8 : type->byte_align;
     layout->words = !layout->tagged && moving->count == 1 &&
                             first->kind == (KEST_MOVE_RUN | KEST_L_WORD) &&
-                            first->slot == 0 && first->byte == 0
+                            first->slot == 0 && first->byte == 0 &&
+                            layout->size == first->many * 8u
                         ? first->many
                         : 0;
     layout->lone =
         !layout->tagged && layout->count == 1 && pieces[0].offset == 0
             ? KEST_LONE(pieces[0].kind)
             : 0;
-    layout->size = type == NULL || type->byte_size == 0 ? 8 : type->byte_size;
-    layout->align =
-        type == NULL || type->byte_align == 0 ? 8 : type->byte_align;
+    layout->runs = !layout->tagged && layout->count > 1 &&
+                           layout->size == layout->count * 4u
+                       ? runs_of(pieces, layout->count)
+                       : 0;
+    layout->side_by_side = layout->runs != 0 || layout->words > 0;
     module->layout_types[module->layout_count] = type;
     uint32_t index = module->layout_count++;
     if (!module->layout_index_off) {
@@ -1995,6 +2022,7 @@ static const Instruction INSTRUCTIONS[] = {
     {"index.ll.t", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_LAYOUT}},
     {"index.l", U16_U16, {IS_SLOT, IS_LAYOUT}},
     {"index.lll", U16_X5, {IS_SLOT, IS_SLOT, IS_SLOT, IS_LAYOUT, IS_LAYOUT}},
+    {"index.lll.s", U16_X5, {IS_SLOT, IS_SLOT, IS_SLOT, IS_LAYOUT, IS_LAYOUT}},
     {"pop.last", U16, {IS_LAYOUT}},
     {"take", U16, {IS_LAYOUT}},
     {"clear", NONE, {}},
@@ -2675,6 +2703,7 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_INDEX_LL_T:
     case KEST_OP_INDEX_L:
     case KEST_OP_INDEX_LLL:
+    case KEST_OP_INDEX_LLL_S:
     case KEST_OP_POP_LAST:
     case KEST_OP_TAKE:
     case KEST_OP_CLEAR:
@@ -3040,6 +3069,7 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
         g = LAID(1);
         break;
     case KEST_OP_INDEX_LLL:
+    case KEST_OP_INDEX_LLL_S:
         g = LAID(4);
         break;
     case KEST_OP_POP_LAST:

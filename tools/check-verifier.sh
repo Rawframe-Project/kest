@@ -494,8 +494,8 @@ static const char *PROGRAM =
     "    return grid[y][x]\n"
     "}\n"
     "\n"
-    "fn bytes(grid: [[i32]], rows: [[u8]], row: [u8], at: i32) -> i32 {\n"
-    "    return grid[at][at] + i32(rows[at][at]) + i32(row[at])\n"
+    "fn bytes(rows: [[u8]], row: [u8], at: i32) -> i32 {\n"
+    "    return i32(rows[at][at]) + i32(row[at])\n"
     "}\n"
     "\n"
     "fn oneOf(xs: [i32], at: i32) -> i32 {\n"
@@ -2144,31 +2144,25 @@ int main(int argc, char **argv) {
     // read where there is one.
     {
         KestChunk *chunk = NULL;
-        KestChunk *same = NULL;
         uint32_t at = 0;
-        uint32_t row = 0;
-        uint32_t cell = 0;
-        if (!first_with(&build->module, "index.lll", 0, false,
-                        "refused.bytes", &chunk, &at) ||
-            !first_with(&build->module, "index.ll.w", 0, false,
-                        "refused.bytes", &same, &row) ||
-            !first_with(&build->module, "index.l", 0, false, "refused.bytes",
-                        &same, &cell)) {
-            printf("refuse: no grid of numbers beside one of bytes\n");
+        uint8_t whole = 0;
+        while (whole < 255 && strcmp(kest_op_name(whole), "index.lll") != 0) {
+            whole++;
+        }
+        if (!first_with(&build->module, "index.lll.s", 0, false,
+                        "refused.bytes", &chunk, &at)) {
+            printf("refuse: no cell of a grid of bytes\n");
             missed++;
         } else {
-            uint8_t was[11];
-            memcpy(was, chunk->code + at, sizeof was);
-            memcpy(chunk->code + at + 1, chunk->code + row + 1, 2);
-            memcpy(chunk->code + at + 7, chunk->code + row + 5, 2);
-            memcpy(chunk->code + at + 9, chunk->code + cell + 3, 2);
+            uint8_t was = chunk->code[at];
+            chunk->code[at] = whole;
             if (refused_with(build, "K0411")) {
                 refused++;
             } else {
                 printf("refuse: a cell of bytes read as a number was held\n");
                 missed++;
             }
-            memcpy(chunk->code + at, was, sizeof was);
+            chunk->code[at] = was;
         }
     }
     // And by an element read as whole words or as an `i32` that is neither: a

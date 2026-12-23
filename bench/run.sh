@@ -4,13 +4,14 @@
 # here to catch a change that made something slower and to say where this
 # language sits rather than to hold anything.
 #
-# Four shapes of work, each answering with a checksum so that a run of one
+# Shapes of work, each answering with a checksum so that a run of one
 # language and a run of another can be shown to have done the same thing:
 #
 #   kernel   numbers in and numbers out, which is a frame with no handles in it
 #   control  branches rather than arithmetic, which is a rule of behaviour
 #   graph    checked identity, which the others write by hand
 #   words    text made, joined, split and searched
+#   bodies   small numbers in a struct, over a map of tiles, some gone each turn
 #
 # `bench/graph` is the one worth reading twice: the comparators do with an
 # index and a generation what this language does with `store` and `ref`, so
@@ -103,7 +104,7 @@ the rows, and this is how much larger."
 echo
 
 printf '%-10s %-20s %9s  %s\n' "workload" "ran by" "best of $best" "answered"
-for one in kernel control graph words rules; do
+for one in kernel control graph words rules bodies; do
     if [ ! -f "bench/$one.kest" ]; then
         continue
     fi

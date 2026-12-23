@@ -1553,6 +1553,11 @@ LEFT_OUT = {
                              "and so off the type the mark already folds, "
                              "and is a thing about moving a value rather "
                              "than part of one",
+    ("KestLaid", "runs"): "how many `f32` and `i32` lie side by side in turn, "
+                          "read off the pieces the mark already folds, and a "
+                          "thing about moving a value as `words` is",
+    ("KestLaid", "side_by_side"): "whether either of `runs` and `words` is "
+                                  "there",
     ("KestChunk", "native"): "which engine runs this body, which is a thing "
                              "about how a program was built rather than part "
                              "of what it means: the same program with a body "

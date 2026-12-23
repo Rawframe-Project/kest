@@ -13,8 +13,8 @@ Nothing under `bench/` is part of the gate: a duration is not a pass or a fail. 
 | Script | Measures | Writes |
 | --- | --- | --- |
 | `bench/rivals.sh` | nothing: it fetches Luau, Lua 5.4, LuaJIT, wasm3, daslang and the WebAssembly toolchain at the releases it pins, checks each against its checksum, builds them under `out/rivals` and writes `out/rivals/env.sh` with the variables below | `out/rivals` |
-| `bench/compare.sh` | the five workloads (`control`, `graph`, `kernel`, `rules`, `words`) in every mode of Kest and of each comparator found, by processor time and instructions; wasm3 runs the C++ workload compiled to WebAssembly ahead of time | `results.tsv`, drawn as `chart-interpreters.svg` and `chart-engines.svg` |
-| `bench/run.sh` | four workloads in Kest and the two languages beside it, best of five; the quick comparison while working | standard output |
+| `bench/compare.sh` | the six workloads (`bodies`, `control`, `graph`, `kernel`, `rules`, `words`) in every mode of Kest and of each comparator found, by processor time and instructions; wasm3 runs the C++ workload compiled to WebAssembly ahead of time | `results.tsv`, drawn as `chart-interpreters.svg` and `chart-engines.svg` |
+| `bench/run.sh` | the same workloads in Kest and the languages beside it, best of five; the quick comparison while working | standard output |
 | `bench/hosts.sh` | each engine's own C API over the same frame of twenty thousand bodies: a crossing each way, bodies in a 60 fps frame, reload of the Tetris clone, footprint, frame tails under garbage, budget cost, threads | `hosts.tsv`, drawn as `chart-crossing.svg`, `chart-frame.svg`, `chart-footprint.svg`, `chart-tails.svg`, `chart-sandbox.svg`, `chart-threads.svg` |
 | `bench/compile.sh` | source to the first line of `main` for the long program `bench/compile/write.py` writes in every language, and one generic used 3,200 ways | `compile.tsv`, drawn as `chart-compile.svg` |
 | `bench/luau.sh` | Luau's own benchmarks and five of the Benchmarks Game's from Luau's `tests/shootout`, beside the same work written in Kest (`bench/luau/`): Luau's interpreter and native code, Lua 5.4 and LuaJIT where a test runs on them, Kest's machine and its release engine, every engine once a round | `luau.tsv`, drawn as `chart-luau.svg` |
@@ -51,7 +51,8 @@ It is run on demand and never by CI: it downloads about 400 MB, most of it the L
 - `bench/frame`, in every build, is the boundary host: one crossing a frame, one a body, and the same arithmetic in C, all answering one checksum, run once by the machine and once by the generated C.
 - `cmake --build --preset dev --target time` prints the frame step, the crossing, a reference read and the inward crossing (`tools/frame.kest`, `tools/crossing.kest`, `tools/reference.kest`, `tools/inward.c`), each with the spread beside it.
 - `bench/cpu.py` is what `compare.sh` and `compile.sh` measure with on a machine with no `perf` command, such as a WSL distribution: it opens the two counters `perf stat` reads, the task clock and the instructions retired in user space, on the child itself. Where the kernel will not open them it falls back to the processor time the kernel accounts to the child, which WSL's kernel keeps in ticks, so a short run reads as nothing.
-- `KEST_DEEP=1` under `kest-debug` counts every instruction; an instruction count is the same on any machine and is the number to compare across commits.
+- `KEST_DEEP=1` under `kest-debug` counts every instruction; that count is the same on any machine and says what a change to the compiler took out of a program. It does not say what is left costs: one instruction that names three places takes the processor about ten of its own, and one that works on the top of the stack about seven, so a third fewer instructions is not a third less time.
+- `python3 bench/cpu.py --instructions COMMAND` counts the processor's own instructions, which is what a change to the machine is compared by. Take it from both gcc and clang: either hands out the registers of the machine's loop anew after any change to it, and moves a program by a few hundredths that runs nothing new.
 
 ## Taking them
 

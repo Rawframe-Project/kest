@@ -3373,7 +3373,8 @@ else:
             + 2 * slots * (ran.get("index.ll", 0) + ran.get("index.ll.w", 0)
                            + ran.get("index.ll.t", 0) + weighs_element)
             + slots * ran.get("index.l", 0)
-            + 3 * slots * ran.get("index.lll", 0)
+            + 3 * slots * (ran.get("index.lll", 0)
+                           + ran.get("index.lll.s", 0))
             + 2 * slots * (ran.get("jump.false.lt.ll", 0)
                            + ran.get("jump.false.le.ll", 0))
             + slots * works_local
