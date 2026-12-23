@@ -590,7 +590,8 @@ typedef struct KestRuntime KestRuntime;
 // nothing, whatever the thread that called was told, and the thread has its
 // own way back while one of these runs. One the program declares
 // `deterministic` is called in the program's way instead: what it works out is
-// part of what the program answers. It sees no trap the host has switched on.
+// part of what the program answers. It sees no trap the host has switched on,
+// and what it makes of the mode is dropped.
 typedef void (*KestNative)(KestValue *frame, KestRuntime *runtime,
                            void *context);
 
