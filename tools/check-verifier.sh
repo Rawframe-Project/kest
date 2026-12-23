@@ -349,6 +349,17 @@ static const char *PROGRAM =
     "    }\n"
     "}\n"
     "\n"
+    "struct Clocks {\n"
+    "    one: i64\n"
+    "    two: i64\n"
+    "}\n"
+    "\n"
+    "extern fn Host.clocks() -> Clocks\n"
+    "\n"
+    "fn late() -> Clocks {\n"
+    "    return Host.clocks()\n"
+    "}\n"
+    "\n"
     "struct Holder {\n"
     "    f: fn(i32) -> i32 deterministic\n"
     "}\n"
@@ -848,6 +859,29 @@ int main(int argc, char **argv) {
             chunk->code_count = code_count;
             chunk->slot_count = slot_count;
             chunk->stack_needed = stack_needed;
+        }
+    }
+    // And a body given one slot less than the answer of the door it calls takes.
+    // A host writes the answer over the arguments and past them, so what keeps
+    // it inside the stack is this count and nothing asked where the door is.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        if (!first_with(&build->module, "call.host", 0, false, "refused.late",
+                        &chunk, &at) ||
+            chunk->stack_needed != 2) {
+            printf("refuse: no door that answers two slots\n");
+            missed++;
+        } else {
+            chunk->stack_needed = 1;
+            if (refused_with(build, "K0410")) {
+                refused++;
+            } else {
+                printf("refuse: a door answering past the room of a body was "
+                       "held\n");
+                missed++;
+            }
+            chunk->stack_needed = 2;
         }
     }
     // A promise the checker held and the code does not keep: `careful`

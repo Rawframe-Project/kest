@@ -1218,6 +1218,12 @@ struct KestRuntime {
     // than about an index.
     bool said_no_frame;
     bool host_measured;
+#if KEST_CHECKED
+    // Whether this machine has entered, through a value, a function the program
+    // never names as one: a host made the value, and what the program was
+    // measured at does not count what that function reaches.
+    bool past_the_measure;
+#endif
     uint32_t host_slots;
     uint32_t host_frames;
     // And which function that measurement was of: the one holding the deepest
@@ -7624,6 +7630,10 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (callee == NULL) {
                     return false;
                 }
+#if KEST_CHECKED
+                rt->past_the_measure =
+                    rt->past_the_measure || !callee->as_value;
+#endif
 
                 if (rt->frame_count == rt->ledger.most) {
                     fail(vmp, frame, instruction, "K0602",
@@ -10568,7 +10578,7 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
     // was told it would not. The floor of this run is where a host function
     // above it left the machine, which is the same place a call back in would
     // start from.
-    if (rt->host_measured) {
+    if (rt->host_measured && !rt->past_the_measure) {
         // Where this run began, which is the bottom of its first frame. The
         // machine could read that off `running_top`, because a host calling
         // in leaves it there and the first frame stands on it; a body the
@@ -10711,6 +10721,9 @@ bool kest_call_value(KestRuntime *rt, KestValue what, KestValue *base,
             return false;
         }
     }
+#if KEST_CHECKED
+    rt->past_the_measure = rt->past_the_measure || !callee->as_value;
+#endif
     // Room, the ledger frame, and how deep this has got: the same door a call
     // by name goes through, because a call through a value is a call.
     uint32_t was = 0;
