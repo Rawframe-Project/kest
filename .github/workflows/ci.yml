@@ -196,6 +196,17 @@ jobs:
   # where every processor fuses a multiply and an add; every Unix cell the fast
   # tests; and every cell the conformance trace every platform has to print
   # byte for byte.
+  asks:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - run: |
+          printf '#include <stdint.h>\n#include <string.h>\nuint16_t whole(const uint8_t *at) { uint16_t r; memcpy(&r, at, 2); return r; }\nuint16_t bytes(const uint8_t *at) { return (uint16_t)(at[0] | ((uint16_t)at[1] << 8)); }\n' > r.c
+          gcc-14 -O0 -g -fsanitize=address,undefined -S -o - r.c | grep -E '^whole:|^bytes:|bl.*mem|bl.*asan_report'
+          echo optimised
+          gcc-14 -O2 -S -o - r.c | grep -vE '^\s*\.'
+
   build:
     needs: changes
     if: needs.changes.outputs.code == 'true'
