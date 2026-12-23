@@ -5210,19 +5210,25 @@ if ! "$kest" run --room 64M "$scratch"/room/hungry.kest >/dev/null 2>&1; then
     complain "check: a program run under a ceiling it fits in was refused"
 fi
 
-# And an answer longer than what is left for the command's own words, which is a
-# refusal and not a call that said nothing.
+# And an answer longer than the command keeps for its own words: written out of
+# what the program did not use, and refused where that is too little as well.
 cat > "$scratch"/room/long.kest <<'KEST'
 fn long() -> text {
     return text(array(100000, u8(65)))
 }
 KEST
-if unsaid=$("$kest" call --room 16M "$scratch"/room/long.kest long 2>&1 \
+answered=$("$kest" call --room 1M "$scratch"/room/long.kest long 2>&1 \
+    </dev/null | wc -c)
+if [ "$answered" -ne 100001 ]; then
+    complain "call: of an answer of 100001 bytes under a megabyte, $answered \
+were written"
+fi
+if unsaid=$("$kest" call --room 320K "$scratch"/room/long.kest long 2>&1 \
     </dev/null); then
     complain "call: an answer there was no room to write ended with nothing"
 fi
 case "$unsaid" in
-*"K0658"*"bytes it was given"*) ;;
+*"K0658"*"are left of what this command was given"*) ;;
 *)
     complain "call: an answer there was no room to write said \
 \`$(printf '%s' "$unsaid" | head -c 200)\`"
