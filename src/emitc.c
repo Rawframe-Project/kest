@@ -2177,7 +2177,9 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         // width of thirty-two bits or less both ends are whole numbers a real
         // says exactly, so holding the number to them and then cutting it is
         // that answer without a branch: a sample mixed past the ends of
-        // sixteen bits is one no processor guesses. For the wider ones only
+        // sixteen bits is one no processor guesses. The upper end first, since
+        // gcc writes a branch for each when it is given the lower one first,
+        // and what is not a number last. For the wider ones only
         // what is strictly inside is written here, which is the library's
         // middle case and C's own conversion.
         at_stack(walk, first, base);
@@ -2193,12 +2195,11 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         }
         if (ends && high <= UINT32_MAX) {
             say(c, out,
-                "    {\n        double held = %s.real;\n"
-                "        held = held == held ? held : 0.0;\n"
+                "    {\n        double told = %s.real;\n"
+                "        double held = told < %s ? told : %s;\n"
                 "        held = held > %s ? held : %s;\n"
-                "        held = held < %s ? held : %s;\n"
-                "        %s.integer = (%s)held;\n    }\n",
-                second, under, under, over, over, first,
+                "        %s.integer = told == told ? (%s)held : 0;\n    }\n",
+                second, over, over, under, under, first,
                 high <= INT32_MAX ? "int32_t" : "int64_t");
             break;
         }
