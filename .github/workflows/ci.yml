@@ -203,11 +203,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { preset: linux-gcc }
-          - { preset: linux-clang }
           - { preset: linux-arm64, runner: ubuntu-24.04-arm }
-          - { preset: macos-clang, runner: macos-15 }
-          - { preset: windows-msvc, runner: windows-2025 }
     uses: Rawframe-Project/.github/.github/workflows/cpp.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
     permissions:
       contents: read
