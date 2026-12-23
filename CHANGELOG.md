@@ -2,6 +2,22 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.17.1](https://github.com/Rawframe-Project/kest/compare/v0.17.0...v0.17.1) (2026-12-23)
+
+
+### Changed
+
+* **backend:** hold a real to a narrow width without a branch ([#502](https://github.com/Rawframe-Project/kest/issues/502)) ([6bf7834](https://github.com/Rawframe-Project/kest/commit/6bf78344f8fc0dd1ce37fa6b953ba446874f8f8d))
+* **backend:** hold a real to its upper end first ([#509](https://github.com/Rawframe-Project/kest/issues/509)) ([6ed8b86](https://github.com/Rawframe-Project/kest/commit/6ed8b86051e29160dde89b537a6fba3429274288))
+* **compiler:** load two slots with the instruction that names both ([#499](https://github.com/Rawframe-Project/kest/issues/499)) ([38b8214](https://github.com/Rawframe-Project/kest/commit/38b8214082defac8eaa4ffb360c4c010c74612ca))
+* **compiler:** multiply two locals and move one in one instruction ([#512](https://github.com/Rawframe-Project/kest/issues/512)) ([cc4d4cb](https://github.com/Rawframe-Project/kest/commit/cc4d4cb2bae4156c6254ab5a786c12b97059226e))
+* **compiler:** read whole-word elements by their own instruction ([#513](https://github.com/Rawframe-Project/kest/issues/513)) ([6e45bf1](https://github.com/Rawframe-Project/kest/commit/6e45bf10b13bc71faf42376294508b4693dfdcc4))
+* **compiler:** write a function again for the functions it is handed ([#498](https://github.com/Rawframe-Project/kest/issues/498)) ([9c7576d](https://github.com/Rawframe-Project/kest/commit/9c7576da2926aab4af99c6e1d34a2bbaa60517c9))
+* **heap:** start a pushed array at four places, not eight ([#501](https://github.com/Rawframe-Project/kest/issues/501)) ([230c145](https://github.com/Rawframe-Project/kest/commit/230c1453a401d4e87551281f4bb39bda5ceb5ee5))
+* **vm:** carry two values less from handler to handler ([#507](https://github.com/Rawframe-Project/kest/issues/507)) ([2295baa](https://github.com/Rawframe-Project/kest/commit/2295baa5b7abeede3333d02a1368915f159fab01))
+* **vm:** move a run of two slots without a loop ([#514](https://github.com/Rawframe-Project/kest/issues/514)) ([5844a70](https://github.com/Rawframe-Project/kest/commit/5844a70b37f2d6291bf38f972d0a6c60d57c0472))
+* **vm:** reach every handler through the table alone ([#505](https://github.com/Rawframe-Project/kest/issues/505)) ([9f07b8a](https://github.com/Rawframe-Project/kest/commit/9f07b8a9226641dd03e9ade6bfd0d2da2f70b92a))
+
 ## [0.17.0](https://github.com/Rawframe-Project/kest/compare/v0.16.0...v0.17.0) (2026-12-23)
 
 This release bounds how deep a program may nest, so that no source ends the compiler for want of stack, lets a generic give back what a function gives that gives nothing, and takes away the one way a `deterministic` program could answer from where the machine put its memory.
