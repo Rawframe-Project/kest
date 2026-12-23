@@ -101,10 +101,10 @@ typedef struct {
     uint16_t guard_scale;
     uint16_t guard_plus;
     // ELEM, in bounds or guarded: nothing in the walk calls, allocates or
-    // moves what a handle points at, so where the array's elements are and
-    // how far apart they sit are read once where the walk begins. An element
-    // proved in bounds says its count in `guard_counter` for this, and the
-    // operation the walk goes back to in `guard_from`.
+    // moves what a handle points at, so where the array's elements are is read
+    // once where the walk begins. An element proved in bounds says its count in
+    // `guard_counter` for this, and the operation the walk goes back to in
+    // `guard_from`.
     bool still;
     uint32_t guard_from;
     KestSpan span;

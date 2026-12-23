@@ -1,5 +1,5 @@
 #!/bin/sh
-# What four workloads cost, in this language and in the two beside it. It is
+# What each workload costs, in this language and in the ones beside it. It is
 # not part of the gate: a duration is not a pass or a fail, and this is
 # here to catch a change that made something slower and to say where this
 # language sits rather than to hold anything.

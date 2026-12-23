@@ -587,11 +587,6 @@ static void walk_out(unsigned char *to_bytes, const KestMoving *walk,
     }
 }
 
-// Every value is moved by the walk its layout was written out as: every run of
-// scalars where it sits, and for a tag, the tag and then the steps of the case
-// it names. What a case does not carry is nought in the slots and nought in
-// the bytes, so one value is one run of each whatever was there before.
-//
 // A loop of a few turns, which clang would write out four at a time with what
 // it takes to find out that there are not four.
 #if defined(__clang__)
@@ -654,6 +649,11 @@ static void runs_out(unsigned char *to, uint32_t runs, const KestValue *from) {
 
 #undef A_FEW_TURNS
 
+// Every value is moved by the walk its layout was written out as: every run of
+// scalars where it sits, and for a tag, the tag and then the steps of the case
+// it names. What a case does not carry is nought in the slots and nought in
+// the bytes, so one value is one run of each whatever was there before.
+//
 // One piece with no tag in it is most of what a program moves -- a number, a
 // handle, a piece of text -- and is moved here rather than through a call and
 // a walk of one.
