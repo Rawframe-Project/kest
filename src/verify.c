@@ -2052,6 +2052,12 @@ static const char *kinds_step(Kinds *w) {
                                        chunk->slot_count + w->depth - 1));
         w->depth--;
         return NULL;
+    case KEST_OP_MOVE:
+        if ((wrong = needs_slot(w, u[1], NEEDS_ANYTHING)) != NULL) {
+            return wrong;
+        }
+        SLOT(w, u[0]) = alone(resolved(v, w->now, 0, u[1]));
+        return NULL;
     case KEST_OP_STOREN:
         for (uint32_t i = 0; i < u[1]; i++) {
             if ((wrong = needs_top(w, u[1] - i, NEEDS_ANYTHING)) != NULL) {
@@ -2786,6 +2792,13 @@ static const char *kinds_step(Kinds *w) {
             return wrong;
         }
         SLOT(w, u[0]) = HOLDS_NUMBER;
+        return NULL;
+    case KEST_OP_MUL_F_LL:
+        if ((wrong = needs_slot(w, u[0], NEEDS_NUMBER)) != NULL ||
+            (wrong = needs_slot(w, u[1], NEEDS_NUMBER)) != NULL) {
+            return wrong;
+        }
+        push(w, alone(HOLDS_NUMBER));
         return NULL;
     case KEST_OP_ADD_K_SELF:
     case KEST_OP_SUB_K_SELF:

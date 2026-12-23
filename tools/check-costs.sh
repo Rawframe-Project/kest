@@ -821,8 +821,10 @@ def what_a_turn_is(body):
     top = int(where_from.group(1))
     count_slot = counts.group(1)
     turn = sorted(at for at in printed if top <= at <= step[0])
-    copies = (len(turn) > 2 and printed[turn[0]] == ('load', count_slot) and
-              printed[turn[1]][0] == 'store')
+    # The copy is the first thing a turn does: `move`, into the name and out of
+    # the count.
+    first, moved = printed[turn[0]]
+    copies = first == 'move' and moved.split()[1:] == [count_slot]
     return len(turn), copies
 
 

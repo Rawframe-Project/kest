@@ -4537,6 +4537,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_ADD_F_TO] = &&thread_KEST_OP_ADD_F_TO,
         [KEST_OP_ADD_F_LL] = &&thread_KEST_OP_ADD_F_LL,
         [KEST_OP_SUB_F_LL] = &&thread_KEST_OP_SUB_F_LL,
+        [KEST_OP_MUL_F_LL] = &&thread_KEST_OP_MUL_F_LL,
+        [KEST_OP_MOVE] = &&thread_KEST_OP_MOVE,
         [KEST_OP_SUB_F_TO] = &&thread_KEST_OP_SUB_F_TO,
         [KEST_OP_ADD_F] = &&thread_KEST_OP_ADD_F,
         [KEST_OP_SUB_F] = &&thread_KEST_OP_SUB_F,
@@ -6744,6 +6746,27 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             TWO_LOCALS(-);
             NEXT;
 #undef TWO_LOCALS
+        case KEST_OP_MUL_F_LL:
+            THREADED(KEST_OP_MUL_F_LL) {
+                uint16_t first = READ_U16();
+                uint16_t second = READ_U16();
+                OWN_SLOT(first);
+                OWN_SLOT(second);
+                MOVED(moved_loaded, 2 * sizeof(KestValue));
+                (top++)->real = mine[first].real * mine[second].real;
+                NEXT;
+            }
+        case KEST_OP_MOVE:
+            THREADED(KEST_OP_MOVE) {
+                uint16_t slot = READ_U16();
+                uint16_t from = READ_U16();
+                OWN_SLOT(slot);
+                OWN_SLOT(from);
+                MOVED(moved_loaded, sizeof(KestValue));
+                MOVED(moved_stored, sizeof(KestValue));
+                mine[slot] = mine[from];
+                NEXT;
+            }
         case KEST_OP_SUB_F_TO:
             THREADED(KEST_OP_SUB_F_TO) {
                 uint16_t slot = READ_U16();

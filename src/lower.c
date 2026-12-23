@@ -449,6 +449,19 @@ static void emit_store(Lower *lower, uint16_t slot, uint16_t size,
         emit_u16(lower, constant, origin);
         return;
     }
+    uint16_t from = 0;
+    if (size == 1 && fusing() &&
+        one_operand_before(lower, KEST_OP_LOAD, &from)) {
+        // Nor is what is moved.
+        if (lower->chunk->fused_slots < 1) {
+            lower->chunk->fused_slots = 1;
+        }
+        take_back(lower);
+        emit(lower, KEST_OP_MOVE, origin);
+        emit_u16(lower, slot, origin);
+        emit_u16(lower, from, origin);
+        return;
+    }
     emit(lower, size == 1 ? KEST_OP_STORE : KEST_OP_STOREN, origin);
     emit_u16(lower, slot, origin);
     if (size != 1) {
@@ -971,6 +984,8 @@ static const struct {
     {KEST_OP_ADD_F_TO, {A_SLOT}},
     {KEST_OP_ADD_F_LL, {A_SLOT, A_SLOT, A_SLOT}},
     {KEST_OP_SUB_F_LL, {A_SLOT, A_SLOT, A_SLOT}},
+    {KEST_OP_MUL_F_LL, {A_SLOT, A_SLOT}},
+    {KEST_OP_MOVE, {A_SLOT, A_SLOT}},
     {KEST_OP_SUB_F_TO, {A_SLOT}},
     {KEST_OP_ROTATE, {A_NUMBER}},
     {KEST_OP_POPN, {A_NUMBER}},
@@ -1259,9 +1274,11 @@ static bool writes_a_parameter(const Lower *lower, const KestChunk *callee) {
                       op == KEST_OP_ADD_I_NARROW_TO ||
                       op == KEST_OP_SUB_I_NARROW_TO || op == KEST_OP_ADD_F_TO ||
                       op == KEST_OP_SUB_F_TO || op == KEST_OP_ADD_F_LL ||
-                      op == KEST_OP_SUB_F_LL;
+                      op == KEST_OP_SUB_F_LL || op == KEST_OP_MOVE;
+        // Of a move's two slots the first is the one written.
+        int most = op == KEST_OP_MOVE ? 1 : 3;
         uint32_t read = at + 1;
-        for (int o = 0; writes && o < 3 && operands[o] != NO_OPERAND; o++) {
+        for (int o = 0; writes && o < most && operands[o] != NO_OPERAND; o++) {
             if (operands[o] == A_SLOT &&
                 operand_at(callee->code, read) < callee->param_slots) {
                 return true;
@@ -2156,6 +2173,20 @@ static void lower_op(Lower *lower, uint32_t index, const KestIrOp *op) {
         uint8_t does = arithmetic(op->kind, op->type);
         if (does == 0) {
             fault(lower, span, "this is arithmetic with no instruction");
+            return;
+        }
+        uint16_t first = 0;
+        uint16_t second = 0;
+        if (fusing() && does == KEST_OP_MUL_F &&
+            two_locals_before(lower, &first, &second)) {
+            // One of the two is never on the stack now.
+            if (lower->chunk->fused_slots < 1) {
+                lower->chunk->fused_slots = 1;
+            }
+            take_back(lower);
+            emit(lower, KEST_OP_MUL_F_LL, span);
+            emit_u16(lower, first, span);
+            emit_u16(lower, second, span);
             return;
         }
         // A division by a constant, of a local or of what is on the stack.
