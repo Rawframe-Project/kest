@@ -9,7 +9,19 @@
 # both builds have to refuse it with that code first, and the release build
 # in the same words and at the same place without the fusions and without the
 # rewrites. The comment at the top of each file names the defect it guards.
+#
+#   tools/check-regress.sh [PART PARTS]
+#
+# Given two numbers it runs every PARTS-th program from the PART-th on, so that
+# ctest runs the parts side by side and all of them are every program. Each is
+# named with the time as it begins, on descriptor 3 where whoever asks has
+# opened it, so that a run that is stopped says where it was.
 set -u
+part=${1:-1}
+parts=${2:-1}
+if ! { : >&3; } 2>/dev/null; then
+    exec 3>&2
+fi
 
 # What the build made: the preset's build directory, out/dev unless
 # KEST_BUILD names another.
@@ -27,6 +39,14 @@ complain() {
     failed=1
 }
 
+# Whether the program that is next is one of this part's, counted by the list.
+at=0
+ours() {
+    at=$((at + 1))
+    [ $(((at - part) % parts)) -eq 0 ] || return 1
+    printf '%s %s\n' "$(date +%H:%M:%S)" "$1" >&3
+}
+
 for need in kest kest-debug; do
     if [ ! -x "$build_dir/$need" ]; then
         printf 'regress: %s is not built in %s\n' "$need" "$build_dir"
@@ -36,6 +56,7 @@ done
 
 ran=0
 for file in test/regress/*.kest; do
+    ours "$file" || continue
     name=$(basename "$file" .kest)
     if [ -n "$($build_dir/kest check "$file" 2>&1 >/dev/null </dev/null)" ]; then
         complain "$file" "has something to say about itself under check"
@@ -83,7 +104,9 @@ for file in test/regress/*.kest; do
 done
 
 refused=0
+at=0
 for file in test/refused/*.kest; do
+    ours "$file" || continue
     code=$(sed -n '1s|^// Refused with \(K[0-9]\{4\}\)\..*|\1|p' "$file")
     if [ -z "$code" ]; then
         complain "$file" "does not say on its first line which code refuses it"
