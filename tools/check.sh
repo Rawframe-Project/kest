@@ -3381,8 +3381,11 @@ else:
             + 2 * slots * (ran.get("add.f.ll", 0) + ran.get("sub.f.ll", 0)
                            + ran.get("mul.f.ll", 0)
                            + ran.get("index.to.ll", 0)
+                           + ran.get("index.to.ll.w", 0)
                            + ran.get("elem.from.ll", 0)
-                           + ran.get("store.elem.ll", 0)))
+                           + ran.get("elem.from.ll.w", 0)
+                           + ran.get("store.elem.ll", 0)
+                           + ran.get("store.elem.ll.w", 0)))
     if moved.get("loaded") != want:
         print("it loaded %s byte(s) and ran the instructions for %s"
               % (moved.get("loaded"), want))

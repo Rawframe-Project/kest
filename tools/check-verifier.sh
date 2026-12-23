@@ -516,6 +516,21 @@ static const char *PROGRAM =
     "\n"
     "fn oneMore(xs: [i32], grid: [[i32]], n: i32, at: i32) {\n"
     "    xs[at] = n + 1\n"
+    "}\n"
+    "\n"
+    "struct Both {\n"
+    "    one: i64\n"
+    "    two: i64\n"
+    "}\n"
+    "\n"
+    "fn bothInto(xs: [Both], both: Both, ns: [i64], n: i64, at: i32) {\n"
+    "    xs[at] = both\n"
+    "    ns[at] = n\n"
+    "}\n"
+    "\n"
+    "fn halved(xs: [f32], at: i32) -> f32 {\n"
+    "    let one = xs[at]\n"
+    "    return one / 2.0\n"
     "}\n";
 
 // The layout of the type of this name, or UINT16_MAX.
@@ -2029,28 +2044,30 @@ int main(int argc, char **argv) {
         static const struct {
             const char *body;
             const char *op;
+            uint32_t operand;
             const char *what;
         } writes[] = {
-            {"refused.rowInto", "elem.from.ll", "a number into an array of "
-                                                "arrays"},
-            {"refused.rowBefore", "elem.from", "a number into an array of "
-                                               "arrays"},
-            {"refused.stepInto", "elem.from.ll", "a function promising "
-                                                 "nothing into an array of "
-                                                 "ones that promise"},
+            {"refused.rowInto", "elem.from.ll.w", 1,
+             "a number into an array of arrays"},
+            {"refused.rowBefore", "elem.from", 2,
+             "a number into an array of arrays"},
+            {"refused.stepInto", "elem.from.ll.w", 1,
+             "a function promising nothing into an array of ones that "
+             "promise"},
         };
         for (size_t i = 0; i < sizeof(writes) / sizeof(writes[0]); i++) {
             KestChunk *chunk = NULL;
             uint32_t at = 0;
-            if (!first_with(&build->module, writes[i].op, 2, false,
-                            writes[i].body, &chunk, &at) ||
-                chunk->code[at + 5] != 1 || chunk->code[at + 6] != 0) {
+            if (!first_with(&build->module, writes[i].op, writes[i].operand,
+                            false, writes[i].body, &chunk, &at) ||
+                chunk->code[at + 1 + 2 * writes[i].operand] != 1 ||
+                chunk->code[at + 2 + 2 * writes[i].operand] != 0) {
                 printf("refuse: no `%s` out of slot 1 in `%s`\n",
                        writes[i].op, writes[i].body);
                 missed++;
                 continue;
             }
-            chunk->code[at + 5] = 2;
+            chunk->code[at + 1 + 2 * writes[i].operand] = 2;
             if (refused_with(build, "K0411")) {
                 refused++;
             } else {
@@ -2058,7 +2075,7 @@ int main(int argc, char **argv) {
                        writes[i].what);
                 missed++;
             }
-            chunk->code[at + 5] = 1;
+            chunk->code[at + 1 + 2 * writes[i].operand] = 1;
         }
     }
     // And by a cell of a grid read, a write of what was worked out, a product
@@ -2078,11 +2095,11 @@ int main(int argc, char **argv) {
             {"refused.cellOf", "index.lll", 2, 0, "a cell at an array"},
             {"refused.cellOf", "index.lll", 3, SAME, "a row that is a cell"},
             {"refused.cellOf", "index.lll", 4, SAME, "a cell that is a row"},
-            {"refused.oneMore", "store.elem.ll", 2, 1,
+            {"refused.oneMore", "store.elem.ll.w", 1, 1,
              "a number into an array of arrays"},
-            {"refused.oneMore", "store.elem.ll", 2, 2,
+            {"refused.oneMore", "store.elem.ll.w", 1, 2,
              "a number into a number"},
-            {"refused.oneMore", "store.elem.ll", 3, 0,
+            {"refused.oneMore", "store.elem.ll.w", 2, 0,
              "a number at an array"},
             {"refused.times", "mul.f.ll", 0, 0, "an array by a number"},
             {"refused.times", "mul.f.ll", 1, 0, "a number by an array"},
@@ -2195,6 +2212,55 @@ int main(int argc, char **argv) {
                 missed++;
             }
             chunk->code[at] = reads[0];
+        }
+    }
+    // And by a write of a whole element that names a field of it: how far
+    // apart the elements stand says how much is written, so one word named
+    // would be two read out of the frame. And by a read of one that is not
+    // whole words nor an `i32`.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        uint32_t narrow = 0;
+        if (!first_with(&build->module, "elem.from.ll.w", 0, false,
+                        "refused.bothInto", &chunk, &at) ||
+            (narrow = next_same(chunk, at)) == UINT32_MAX) {
+            printf("refuse: no two whole elements written\n");
+            missed++;
+        } else {
+            uint8_t low = chunk->code[at + 1];
+            uint8_t high = chunk->code[at + 2];
+            chunk->code[at + 1] = chunk->code[narrow + 1];
+            chunk->code[at + 2] = chunk->code[narrow + 2];
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: a field written as a whole element was "
+                       "held\n");
+                missed++;
+            }
+            chunk->code[at + 1] = low;
+            chunk->code[at + 2] = high;
+        }
+        uint8_t whole = 0;
+        while (whole < 255 &&
+               strcmp(kest_op_name(whole), "index.to.ll.w") != 0) {
+            whole++;
+        }
+        if (!first_with(&build->module, "index.to.ll", 0, false,
+                        "refused.halved", &chunk, &at)) {
+            printf("refuse: no `f32` read into a local\n");
+            missed++;
+        } else {
+            uint8_t was = chunk->code[at];
+            chunk->code[at] = whole;
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: an `f32` read as a whole element was held\n");
+                missed++;
+            }
+            chunk->code[at] = was;
         }
     }
     // And by a push that says it pushes something else, and by a handle to

@@ -4481,6 +4481,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_INDEX_LLL] = &&thread_KEST_OP_INDEX_LLL,
         [KEST_OP_INDEX_TO] = &&thread_KEST_OP_INDEX_TO,
         [KEST_OP_INDEX_TO_LL] = &&thread_KEST_OP_INDEX_TO_LL,
+        [KEST_OP_INDEX_TO_LL_W] = &&thread_KEST_OP_INDEX_TO_LL_W,
+        [KEST_OP_ELEM_FROM_LL_W] = &&thread_KEST_OP_ELEM_FROM_LL_W,
+        [KEST_OP_STORE_ELEM_LL_W] = &&thread_KEST_OP_STORE_ELEM_LL_W,
         [KEST_OP_ELEM_FROM_LL] = &&thread_KEST_OP_ELEM_FROM_LL,
         [KEST_OP_ELEM_FROM] = &&thread_KEST_OP_ELEM_FROM,
         [KEST_OP_POP_LAST] = &&thread_KEST_OP_POP_LAST,
@@ -5379,6 +5382,111 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 READ_INTO(mine + slot, layout,
                           array->bytes + (size_t)index * array->stride,
                           array->borrowed);
+                NEXT;
+            }
+        case KEST_OP_INDEX_TO_LL_W:
+            THREADED(KEST_OP_INDEX_TO_LL_W) {
+                uint16_t of_which = READ_U16();
+                uint16_t slot = READ_U16();
+                OF_THE_MODULE(of_which, module->layout_count, "a layout");
+                (void)of_which;
+#if KEST_CHECKED
+                if (!own_slots(vmp, frame, instruction, slot,
+                               slot + module->layouts[of_which].slots)) {
+                    return false;
+                }
+#endif
+                uint16_t holds = READ_U16();
+                uint16_t at = READ_U16();
+                OWN_SLOT(holds);
+                OWN_SLOT(at);
+                MOVED(moved_loaded, 2 * sizeof(KestValue));
+                int64_t index = mine[at].integer;
+                const Array *array = mine[holds].object;
+                HOLD(array, KEST_IS_ARRAY, "an array");
+                IN_ARRAY(index, array);
+                MOVED(moved_unpacked, array->stride);
+                const unsigned char *from =
+                    array->bytes + (size_t)index * array->stride;
+                KestValue *into = mine + slot;
+                if (array->stride == 4) {
+                    int32_t read;
+                    memcpy(&read, from, 4);
+                    into->integer = read;
+                    NEXT;
+                }
+                const unsigned char *end = from + array->stride;
+                do {
+                    memcpy(into++, from, 8);
+                    from += 8;
+                } while (from != end);
+                NEXT;
+            }
+        case KEST_OP_ELEM_FROM_LL_W:
+            THREADED(KEST_OP_ELEM_FROM_LL_W) {
+                uint16_t of_which = READ_U16();
+                uint16_t slot = READ_U16();
+                OF_THE_MODULE(of_which, module->layout_count, "a layout");
+                (void)of_which;
+#if KEST_CHECKED
+                if (!own_slots(vmp, frame, instruction, slot,
+                               slot + module->layouts[of_which].slots)) {
+                    return false;
+                }
+#endif
+                uint16_t holds = READ_U16();
+                uint16_t at = READ_U16();
+                OWN_SLOT(holds);
+                OWN_SLOT(at);
+                MOVED(moved_loaded, 2 * sizeof(KestValue));
+                int64_t index = mine[at].integer;
+                const Array *array = mine[holds].object;
+                HOLD(array, KEST_IS_ARRAY, "an array");
+                IN_ARRAY(index, array);
+                const KestValue *from = mine + slot;
+                MOVED(moved_packed, array->stride);
+                unsigned char *into =
+                    array->bytes + (size_t)index * array->stride;
+                if (array->stride == 4) {
+                    int32_t written = (int32_t)from->integer;
+                    memcpy(into, &written, 4);
+                    NEXT;
+                }
+                const unsigned char *end = into + array->stride;
+                do {
+                    memcpy(into, from++, 8);
+                    into += 8;
+                } while (into != end);
+                NEXT;
+            }
+        case KEST_OP_STORE_ELEM_LL_W:
+            THREADED(KEST_OP_STORE_ELEM_LL_W) {
+                uint16_t of_which = READ_U16();
+                OF_THE_MODULE(of_which, module->layout_count, "a layout");
+                uint16_t holds = READ_U16();
+                uint16_t at = READ_U16();
+                OWN_SLOT(holds);
+                OWN_SLOT(at);
+                MOVED(moved_loaded, 2 * sizeof(KestValue));
+                int64_t index = mine[at].integer;
+                const Array *array = mine[holds].object;
+                HOLD(array, KEST_IS_ARRAY, "an array");
+                IN_ARRAY(index, array);
+                top -= module->layouts[of_which].slots;
+                const KestValue *from = top;
+                MOVED(moved_packed, array->stride);
+                unsigned char *into =
+                    array->bytes + (size_t)index * array->stride;
+                if (array->stride == 4) {
+                    int32_t written = (int32_t)from->integer;
+                    memcpy(into, &written, 4);
+                    NEXT;
+                }
+                const unsigned char *end = into + array->stride;
+                do {
+                    memcpy(into, from++, 8);
+                    into += 8;
+                } while (into != end);
                 NEXT;
             }
         case KEST_OP_INDEX_TO_LL:
