@@ -110,14 +110,19 @@ void kest_mode_leave(uint32_t host) {
 #define LIBRARY_OURS 0x033Fu
 #define LIBRARY_TRAPS 0x003Fu
 
+static uint32_t the_library(void) {
+    uint16_t value;
+    __asm__ volatile("fnstcw %0" : "=m"(value) : : "memory");
+    return value;
+}
+
 static void set_library(uint32_t word) {
     uint16_t value = (uint16_t)word;
     __asm__ volatile("fldcw %0" : : "m"(value) : "memory");
 }
 
 uint32_t kest_mode_library_enter(void) {
-    uint16_t host;
-    __asm__ volatile("fnstcw %0" : "=m"(host) : : "memory");
+    uint32_t host = the_library();
     if ((host & LIBRARY_BITS) != LIBRARY_OURS) {
         set_library((host & ~LIBRARY_BITS) | LIBRARY_OURS);
     }
@@ -125,7 +130,8 @@ uint32_t kest_mode_library_enter(void) {
 }
 
 void kest_mode_library_leave(uint32_t host) {
-    if ((host & LIBRARY_BITS) == LIBRARY_OURS) {
+    // Asked again, because a function of the host's may have changed it.
+    if (the_library() == host) {
         return;
     }
     // This unit keeps what happened and traps on it as soon as it may, so the

@@ -1664,6 +1664,8 @@ static void steady(KestValue *frame, KestRuntime *runtime, void *context) {
     (void)runtime;
     (void)context;
     frame[0].integer = in_mode(USUAL);
+    // And leaves it another, which is dropped.
+    fesetround(FE_UPWARD);
 }
 
 // Another machine on this thread, called from a function the first one called.
