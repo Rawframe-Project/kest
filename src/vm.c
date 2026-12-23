@@ -1,6 +1,7 @@
 #include "vm.h"
 #include "ground.h"
 #include "lexer.h"
+#include "mode.h"
 #include "verify.h"
 
 // The sanitised build is told where every block a host has ends, which is the
@@ -923,6 +924,9 @@ typedef struct {
     // answers a number sixty-four bits wide, which is one whatever was written.
     const KestLaid *answers;
     bool promises;
+    // Whether it was declared `deterministic`: what it works out is part of
+    // what the program answers, so it is called in the mode the program is.
+    bool steady;
 } Door;
 
 // One thing a walk has met and not yet read, and what kind of thing it is,
@@ -1189,6 +1193,9 @@ struct KestRuntime {
     // the program's is running.
     KestValue *running_top;
     uint32_t running_frames;
+    // The mode the host's thread was in when it called, which is what its own
+    // functions are called in and what it is given back (see mode.h).
+    uint32_t host_mode;
     // And whether this machine has said the one thing a run with no memory
     // can say, which is not in the list because making a list entry is what
     // there was no room for.
@@ -8330,6 +8337,7 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
             host == NULL ? NULL
                          : kest_host_find(host, declared->name, &door->context);
         door->promises = declared->promises;
+        door->steady = declared->deterministic;
         if (declared->gives_value) {
             const KestLaid *answers = &module->layouts[declared->gives];
             const KestType *type = answers->type;
@@ -8694,10 +8702,8 @@ bool kest_stopped_in(const KestRuntime *runtime, int32_t *entry) {
     return entry_running(runtime, runtime->frame_count - 1, entry);
 }
 
-bool kest_resume(KestRuntime *runtime, KestValue *frame, uint32_t room) {
-    if (runtime == NULL || runtime->stopped_at == NULL) {
-        return false;
-    }
+static KEST_IN_ONE_MODE bool resumed(KestRuntime *runtime, KestValue *frame,
+                                     uint32_t room) {
     // What comes back is as wide as it was when the call was made, and a
     // frame narrower than that is refused before the rest runs, as
     // `kest_call` refuses one. Copying what fitted handed a host the address
@@ -8729,6 +8735,18 @@ bool kest_resume(KestRuntime *runtime, KestValue *frame, uint32_t room) {
         memcpy(frame, floor, sizeof(KestValue) * many);
     }
     return true;
+}
+
+bool kest_resume(KestRuntime *runtime, KestValue *frame, uint32_t room) {
+    if (runtime == NULL || runtime->stopped_at == NULL) {
+        return false;
+    }
+    uint32_t was = runtime->host_mode;
+    runtime->host_mode = kest_mode_enter();
+    bool went = resumed(runtime, frame, room);
+    kest_mode_leave(runtime->host_mode);
+    runtime->host_mode = was;
+    return went;
 }
 
 uint8_t *kest_code_of(KestRuntime *runtime, int32_t entry, uint32_t *count) {
@@ -10276,11 +10294,8 @@ uint32_t kest_frame_slots(KestRuntime *runtime, int32_t entry) {
                                                     : chunk->result_slots;
 }
 
-bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
-               uint32_t slots) {
-    if (runtime == NULL) {
-        return false;
-    }
+static KEST_IN_ONE_MODE bool called_in(KestRuntime *runtime, int32_t entry,
+                                       KestValue *frame, uint32_t slots) {
 #if KEST_CHECKED
     // A call in that arrives while one is already running, which is what a
     // host does when a bound function calls back into the program. It is the
@@ -10442,6 +10457,22 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
         memcpy(frame, floor, sizeof(KestValue) * returned);
     }
     return true;
+}
+
+bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
+               uint32_t slots) {
+    if (runtime == NULL) {
+        return false;
+    }
+    // Held here and not on the machine alone: this may be a call back in from
+    // a function of the host's, whose mode is not the one the call under it
+    // came in.
+    uint32_t was = runtime->host_mode;
+    runtime->host_mode = kest_mode_enter();
+    bool went = called_in(runtime, entry, frame, slots);
+    kest_mode_leave(runtime->host_mode);
+    runtime->host_mode = was;
+    return went;
 }
 
 bool kest_native_from(KestRuntime *runtime, uint32_t shapes,
@@ -10861,7 +10892,20 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
     }
 #endif
     rt->native_failed = NULL;
-    door->native(base, rt, door->context);
+    // The host's own function works in the mode the host had, and what it
+    // makes of the mode is the host's from then on. Read again afterwards
+    // whether or not it had another: a library that is woken by the first call
+    // to it changes the mode there and then.
+    if (door->steady) {
+        uint32_t library = kest_mode_library_enter();
+        door->native(base, rt, door->context);
+        kest_mode_library_leave(library);
+        kest_mode_enter();
+    } else {
+        kest_mode_leave(rt->host_mode);
+        door->native(base, rt, door->context);
+        rt->host_mode = kest_mode_enter();
+    }
     // Whether the host could do what it was asked, before everything below
     // reads what the door wrote: a door that failed wrote nothing worth
     // reading. And with it whether it took from the heap where it promises not

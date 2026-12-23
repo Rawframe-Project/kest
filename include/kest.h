@@ -585,6 +585,12 @@ typedef struct KestRuntime KestRuntime;
 // three and a returned one replaces the first three.
 // `context` is whatever was given when the function was bound, which is how a
 // host reaches its own state from inside one.
+//
+// A program works its numbers out rounding to the nearest and flushing
+// nothing, whatever the thread that called was told, and the thread has its
+// own way back while one of these runs. One the program declares
+// `deterministic` is called in the program's way instead: what it works out is
+// part of what the program answers. It sees no trap the host has switched on.
 typedef void (*KestNative)(KestValue *frame, KestRuntime *runtime,
                            void *context);
 
