@@ -2,6 +2,27 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.17.2](https://github.com/Rawframe-Project/kest/compare/v0.17.1...v0.17.2) (2026-12-23)
+
+
+### Fixed
+
+* **vm:** blame nobody for a function a host made a value of ([#522](https://github.com/Rawframe-Project/kest/issues/522)) ([e36e566](https://github.com/Rawframe-Project/kest/commit/e36e566e8eb2216fdbfb8d906169cc49e3d5c390))
+
+
+### Changed
+
+* **backend:** keep an f32 as a float of C ([#528](https://github.com/Rawframe-Project/kest/issues/528)) ([c2f41e5](https://github.com/Rawframe-Project/kest/commit/c2f41e529b96712552a58bdff48cee274f752c76))
+* **backend:** write a small call down only when it stops ([#526](https://github.com/Rawframe-Project/kest/issues/526)) ([f5bda04](https://github.com/Rawframe-Project/kest/commit/f5bda04281111fcc44fb81d37f8e6ba40d50157c))
+* **compiler:** ask a comparison's opposite where it has one ([#524](https://github.com/Rawframe-Project/kest/issues/524)) ([1a39834](https://github.com/Rawframe-Project/kest/commit/1a39834a9b87af1c68b05cba4bd1d83a8efc61db))
+* **std:** write the root, the floor and the ceiling in Kest ([#518](https://github.com/Rawframe-Project/kest/issues/518)) ([433060f](https://github.com/Rawframe-Project/kest/commit/433060f21c19edba28482949a656237dd2ecf626))
+* **vm:** cross to the host by one row a door ([#521](https://github.com/Rawframe-Project/kest/issues/521)) ([4baaff5](https://github.com/Rawframe-Project/kest/commit/4baaff55ca49172f7f63e77b29e716f9a13147b7))
+* **vm:** move a struct of narrow numbers a run a turn ([#527](https://github.com/Rawframe-Project/kest/issues/527)) ([d3c2098](https://github.com/Rawframe-Project/kest/commit/d3c2098148cc2ade0761a9bc22846bb85d09d013))
+* **vm:** move a whole element without asking what it is ([#525](https://github.com/Rawframe-Project/kest/issues/525)) ([6f30d6b](https://github.com/Rawframe-Project/kest/commit/6f30d6bd28af61eda5b9942a5e96a1e242170e54))
+* **vm:** move the words of an element one at a time ([#532](https://github.com/Rawframe-Project/kest/issues/532)) ([e0855c8](https://github.com/Rawframe-Project/kest/commit/e0855c89a1c478bda4f69709228cb2be33e9eb1e))
+* **vm:** read a cell without asking what it is ([#520](https://github.com/Rawframe-Project/kest/issues/520)) ([27b5350](https://github.com/Rawframe-Project/kest/commit/27b53507bc5a07ca984a9f948e32fb0e1708dbf7))
+* **vm:** read the operands of an f32 operation one at a time ([#529](https://github.com/Rawframe-Project/kest/issues/529)) ([3861eab](https://github.com/Rawframe-Project/kest/commit/3861eab82971d56dcd1b0123d3cbe14845b6f1ce))
+
 ## [0.17.1](https://github.com/Rawframe-Project/kest/compare/v0.17.0...v0.17.1) (2026-12-23)
 
 This release is about speed: the same programs, the same answers, fewer instructions. Over sixteen benches the machine runs 17% fewer instructions than 0.17.0 built with clang and 15% fewer built with gcc, and C written by `kest emit --c` 6% and 5% fewer.
