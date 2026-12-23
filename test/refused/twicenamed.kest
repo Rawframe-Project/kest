@@ -1,0 +1,13 @@
+// Refused with K0303. Guards against a copy of a generic enum that names a case twice, where what the cases after it carry was read from the wrong one and `kest check` crashed.
+
+module test.refused.twicenamed
+
+enum Got<T> {
+    Empty
+    Empty
+    Some(T)
+}
+
+fn give() -> Got<i32> {
+    return Got.Some(3)
+}

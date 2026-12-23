@@ -2946,16 +2946,22 @@ static bool filled(KestProgram *program, KestType *made) {
         // What each case carries, with the names it was written with standing
         // for what this copy was asked for. A case's name and how many things
         // it carries are the shape's; what they are is this copy's. The walk
-        // that refuses two cases of one name ran when the shape was resolved,
-        // so it is not run again here.
+        // that refuses two cases of one name ran when the shape was resolved
+        // and left the second out, so the declaration's cases are read past
+        // what the shape does not have.
         uint32_t how_many = decl->choice.case_count;
         KestVariantType *cases = KEST_ARENA_ARRAY(
             program->arena, KestVariantType, how_many == 0 ? 1 : how_many);
         if (cases == NULL) {
             return false;
         }
-        for (uint32_t c = 0; c < how_many && c < shape->case_count; c++) {
-            const KestVariant *written_case = decl->choice.cases[c];
+        uint32_t at = 0;
+        for (uint32_t c = 0; c < shape->case_count; c++, at++) {
+            while (decl->choice.cases[at]->name.offset !=
+                   shape->cases[c].span.offset) {
+                at++;
+            }
+            const KestVariant *written_case = decl->choice.cases[at];
             uint32_t held = shape->cases[c].payload_count;
             cases[c].name = shape->cases[c].name;
             cases[c].span = shape->cases[c].span;
@@ -2985,16 +2991,20 @@ static bool filled(KestProgram *program, KestType *made) {
         if (members == NULL) {
             return false;
         }
-        for (uint32_t f = 0; f < fields; f++) {
-            members[f].name =
-                span_string(program, decl->record.fields[f]->name);
-            members[f].span = decl->record.fields[f]->name;
-            members[f].own = decl->record.fields[f]->own.length != 0;
+        uint32_t at = 0;
+        for (uint32_t f = 0; f < shape->member_count; f++, at++) {
+            while (decl->record.fields[at]->name.offset !=
+                   shape->members[f].span.offset) {
+                at++;
+            }
+            members[f].name = shape->members[f].name;
+            members[f].span = shape->members[f].span;
+            members[f].own = shape->members[f].own;
             members[f].type =
-                kest_resolve_type_ref(program, decl->record.fields[f]->type);
+                kest_resolve_type_ref(program, decl->record.fields[at]->type);
         }
         made->members = members;
-        made->member_count = fields;
+        made->member_count = shape->member_count;
     }
 
     kest_bind_types(program, was_names, was_types, was_count);
