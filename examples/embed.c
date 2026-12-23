@@ -9650,22 +9650,22 @@ int main(int argc, char **argv) {
         // And every machine smaller than that, a slot and then a frame at a
         // time. What a crossing stands on was measured and is not asked again
         // where the host is called, so what keeps a call back in inside the
-        // stack is the question asked where it enters: each of these either
-        // steps the world and comes back or is refused for want of room, and
-        // the build under the sanitisers says if one did neither.
+        // stack is the question asked where it enters. Each of these does one
+        // of three things: it steps the world and is called back into, it
+        // steps the world with the call back in refused, which this host
+        // answers for itself, or it is refused before that. The build under
+        // the sanitisers says if one did anything else.
         uint32_t stepped = 0;
+        uint32_t not_let_in = 0;
         uint32_t short_of = 0;
         for (uint32_t less = 1;
-             less < was_given.stack_slots + was_given.call_depth; less++) {
+             less < was_given.stack_slots + was_given.call_depth - 1; less++) {
             KestLimits tight = {sizeof(KestLimits), was_given.stack_slots,
                                 was_given.call_depth, 0, 0};
             if (less < was_given.stack_slots) {
                 tight.stack_slots -= less;
             } else {
-                tight.call_depth -= less - was_given.stack_slots;
-            }
-            if (tight.call_depth == 0) {
-                break;
+                tight.call_depth -= less - was_given.stack_slots + 1;
             }
             KestRuntime *small = kest_start(
                 build, unasked, KEST_START_OPTIONS(.limits = &tight));
@@ -9685,17 +9685,22 @@ int main(int argc, char **argv) {
                 tried[0] = its_world;
                 went = kest_call(small, a_step, tried, 6);
             }
-            if (went) {
+            char told[4096];
+            size_t much =
+                what_was_said(small, NULL, KEST_FORM_TEXT, told, sizeof(told));
+            if (went && much == 0) {
                 stepped++;
-            } else if (said_that(small, "K0602", "")) {
-                short_of++;
-            } else {
-                kest_report(small, stderr, KEST_FORM_TEXT);
+            } else if (much == 0 || strstr(told, "K0602") == NULL) {
                 fprintf(stderr,
                         "a machine of %u slots and %u frames was refused for "
-                        "something else than room\n",
-                        tight.stack_slots, tight.call_depth);
+                        "something else than room: %s\n",
+                        tight.stack_slots, tight.call_depth,
+                        much == 0 ? "nothing" : told);
                 return 1;
+            } else if (went) {
+                not_let_in++;
+            } else {
+                short_of++;
             }
             if (!kest_runtime_free(small)) {
                 fprintf(stderr, "a machine too small was not freed\n");
@@ -9703,14 +9708,16 @@ int main(int argc, char **argv) {
             }
         }
         kest_host_free(unasked);
-        if (stepped == 0 || short_of == 0) {
-            fprintf(stderr, "%u machines had room and %u had not\n", stepped,
-                    short_of);
+        if (stepped == 0 || not_let_in == 0 || short_of == 0) {
+            fprintf(stderr,
+                    "%u machines had room, %u had none for the call back in "
+                    "and %u had none\n",
+                    stepped, not_let_in, short_of);
             return 1;
         }
-        printf("and of every machine smaller than that, %u had room and %u "
-               "were refused for want of it, at the call that did not fit\n",
-               stepped, short_of);
+        printf("and of every machine smaller than that, %u had room, %u had "
+               "none for the call back in and %u were refused before it\n",
+               stepped, not_let_in, short_of);
     }
 
     // And what a bound is worth being wrong about. A bound is enough for the

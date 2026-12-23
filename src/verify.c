@@ -83,6 +83,19 @@ static const char *names_only_what_is_there(const KestModule *module,
          at += kest_op_wide(chunk->code[at])) {
         starts[at / 8] = (uint8_t)(starts[at / 8] | (1u << (at % 8)));
     }
+    // A call through a value costs the worst of the functions marked as one,
+    // so one that is made a value of and not marked costs more than was said.
+    for (uint32_t c = 0; c < chunk->constant_count; c++) {
+        uint64_t which = (uint64_t)chunk->constants[c].integer;
+        if (chunk->constant_classes[c] == KEST_CONST_FN &&
+            (which >= module->count || !module->functions[which]->as_value)) {
+            snprintf(said, room,
+                     "constant %u makes a value of function %llu, which is "
+                     "not marked as one",
+                     c, (unsigned long long)which);
+            return "K0408";
+        }
+    }
     for (uint32_t at = 0; at < chunk->code_count;) {
         uint8_t op = chunk->code[at];
         uint32_t wide = kest_op_wide(op);

@@ -884,6 +884,30 @@ int main(int argc, char **argv) {
             chunk->stack_needed = 2;
         }
     }
+    // And a function the program makes a value of, no longer marked as one:
+    // what a call through a value costs is counted over those that are.
+    {
+        KestChunk *chunk = NULL;
+        for (uint32_t f = 0; chunk == NULL && f < build->module.count; f++) {
+            if (build->module.functions[f]->as_value) {
+                chunk = build->module.functions[f];
+            }
+        }
+        if (chunk == NULL) {
+            printf("refuse: no function made a value of\n");
+            missed++;
+        } else {
+            chunk->as_value = false;
+            if (refused_with(build, "K0408")) {
+                refused++;
+            } else {
+                printf("refuse: a value of a function not marked as one was "
+                       "held\n");
+                missed++;
+            }
+            chunk->as_value = true;
+        }
+    }
     // A promise the checker held and the code does not keep: `careful`
     // promises `no.alloc` and calls `calm`, and its call is turned to
     // `heaped`, which takes and gives as much and makes an array. Every
@@ -1213,6 +1237,8 @@ int main(int argc, char **argv) {
             missed++;
         } else {
             chunk->constants[which].integer = made;
+            bool marked = build->module.functions[made]->as_value;
+            build->module.functions[made]->as_value = true;
             if (refused_saying(build, "K0411", "as a type it is not")) {
                 refused++;
             } else {
@@ -1221,6 +1247,7 @@ int main(int argc, char **argv) {
                 missed++;
             }
             chunk->constants[which].integer = calm;
+            build->module.functions[made]->as_value = marked;
         }
     }
     // And one handed over, which is only its type: `handed` calls `f` with

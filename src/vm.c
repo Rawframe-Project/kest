@@ -1219,9 +1219,9 @@ struct KestRuntime {
     bool said_no_frame;
     bool host_measured;
 #if KEST_CHECKED
-    // Whether this machine has entered, through a value, a function the program
-    // never names as one: a host made the value, and what the program was
-    // measured at does not count what that function reaches.
+    // Whether what runs now has entered, through a value, a function the
+    // program never names as one: a host made the value, and what the program
+    // was measured at does not count what that function reaches.
     bool past_the_measure;
 #endif
     uint32_t host_slots;
@@ -10070,6 +10070,8 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
     // nothing nobody reads.
     if (runtime->running_top != NULL) {
         runtime->reentered++;
+    } else {
+        runtime->past_the_measure = false;
     }
 #endif
     KestSpan nowhere = {0, 0};
