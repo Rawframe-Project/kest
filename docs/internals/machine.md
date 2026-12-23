@@ -18,7 +18,7 @@ A program cannot read a stamp: a reference has no text and no integer form, and 
 
 ## Fuel and cancelling
 
-The budget counts steps: a backward jump or a call, plus one unit for every 64 bytes or elements an instruction touches when it does work proportional to its input (joining text, making text from bytes, cutting, measuring, ordering, filling, making room, and a push or add that copies). Without the weight, one instruction could spend a second without spending a unit.
+The budget counts steps: a backward jump or a call, plus one unit for every 64 bytes or elements an instruction touches when it does work proportional to its input (joining text, making text from bytes, cutting, measuring, ordering, filling, making room, and an add that grows its store). Without the weight, one instruction could spend a second without spending a unit. A push that grows its array is not charged for the copy: whether there is one is where the block stands, which is not the same on every platform, and what it copies was paid for where it was put in.
 
 The machine does not decrement a counter per instruction. It takes fuel in slices and checks only at backward jumps and calls, the two ways a program goes on doing something, so a straight run of code is bounded by its own length. A check at every instruction measured at a sixth of the machine's time; at jumps and calls it is too small to measure. `kest_cancel` sets a flag the same check reads, so cancelling costs nothing either. A host spends fuel for work its doors did with `kest_fuel_spend`, at the same rate.
 

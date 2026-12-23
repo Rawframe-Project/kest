@@ -1,6 +1,6 @@
 # Determinism
 
-A replay, a rollback or a lockstep game between two machines needs the same program to compute the same world everywhere. Kest writes that promise down as a versioned profile, `kest-det 9`, and a function promises to keep it with `deterministic`.
+A replay, a rollback or a lockstep game between two machines needs the same program to compute the same world everywhere. Kest writes that promise down as a versioned profile, `kest-det 10`, and a function promises to keep it with `deterministic`.
 
 The number moves when a release answers a deterministic program differently, and a replay or a save written under the old one may then not come out the same. A `kest.project` names the profile it was written under, and `kest doctor` says when that is not the one this `kest` keeps. Change the line once the replays and saves were looked at.
 
@@ -27,6 +27,8 @@ The number moves when a release answers a deterministic program differently, and
 **Mathematics.** `sin`, `cos`, `pow`, `atan2`, `exp`, the logarithms and `hypot` in `std.math` are written in Kest out of additions, multiplications and divisions (fdlibm's algorithms, in `std.fdlibm`), so they are the same steps on every machine. They are within an ulp of the C library's for ordinary arguments, and `sin` and `cos` within an ulp of the true value however large the angle is. `sqrt`, `floor` and `ceil` are host doors that IEEE 754 requires to be exact, and `std.math` declares them `deterministic`.
 
 **Rounding.** `round` in `std.math` is the nearest whole number with a half going up (`round(2.5)` is 3, `round(-2.5)` is -2), for every `f64` and `f32`, a whole number answering itself. It is worked out from `floor` and what is left above it rather than as `floor(value + 0.5)`, whose addition is rounded before `floor` sees it.
+
+**Room.** `fit` answers from the room the program asked for: how many the array was made with, or the most `room(xs, n)` asked for since. What a growth leaves over is the machine's, and no program sees it.
 
 **Order.** An array walks by index, a store by place, text by byte, a range from first to last, and a table in the order its puts and removes left, which the same operations always reproduce.
 
@@ -55,6 +57,6 @@ The compiler refuses a `deterministic` function that can reach anything outside 
 
 The three doors `std.math` declares `deterministic` are promises the host keeps: `Math.sqrt` must be correctly rounded, and `Math.floor` and `Math.ceil` exact, including for negatives and for values that are already whole. A host that binds a fast approximate square root has left the profile. `examples/determinism.kest` folds every rule above, including those doors, into one number and prints each part, so a platform that disagrees says where.
 
-A budget is not part of the profile. The profile is what a program answers; where a budget stops it is counted in the steps of one release, and the next may take fewer. So peers that run a budget in step, or a host that writes down where one stopped, compare `kest_version()` as well, and a call that was stopped is an answer nobody has: put the world back and give the call more.
+A budget is not part of the profile. The profile is what a program answers; where a budget stops it is counted in the steps of one release, and the next may take fewer. So peers that run a budget in step, or a host that writes down where one stopped, compare `kest_version()` as well, and a call that was stopped is an answer nobody has: put the world back and give the call more. The same goes for a ceiling on the heap: it is counted in bytes, a byte count follows the size of a pointer, and a program near it can stop on one platform and not on another. Neither gives a program a different answer.
 
 The release engine (`kest build --release`) keeps the profile too, as long as the C compiler does not contract floating point on its own: GCC and MSVC respect what the generated file asks for, and clang told `-ffp-contract=fast` does not. See [Release builds](release-builds.md).

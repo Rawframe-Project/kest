@@ -99,7 +99,12 @@
 typedef struct {
     uint32_t what;
     uint32_t length;
-    uint32_t capacity;
+    // How many a program made room for: what it was made with, or the most
+    // `room` was asked for since. `fit` answers from this, so it is a number
+    // the program wrote and not one a growth, a width of a place or the size
+    // of a pointer left. How many the block has room for is its own header's,
+    // `places_of`, and is never fewer.
+    uint32_t asked;
     uint16_t stride;
     // Lent by the host, which means the block is not ours to move and the
     // array is not ours to grow.
@@ -125,7 +130,7 @@ _Static_assert(sizeof(Array) == sizeof(KestRun),
                "a run of elements is one shape, and the header says another");
 _Static_assert(offsetof(Array, what) == offsetof(KestRun, what) &&
                    offsetof(Array, length) == offsetof(KestRun, length) &&
-                   offsetof(Array, capacity) == offsetof(KestRun, capacity) &&
+                   offsetof(Array, asked) == offsetof(KestRun, asked) &&
                    offsetof(Array, stride) == offsetof(KestRun, stride) &&
                    offsetof(Array, borrowed) == offsetof(KestRun, borrowed) &&
                    offsetof(Array, bytes) == offsetof(KestRun, bytes) &&
@@ -2142,7 +2147,7 @@ KestValue kest_borrow(KestRuntime *runtime, void *data, uint32_t length,
 
     array->what = KEST_IS_ARRAY;
     array->length = length;
-    array->capacity = length;
+    array->asked = length;
     array->borrowed = true;
     array->stride = stride;
     array->of = layout->type;
@@ -3177,13 +3182,12 @@ static KestValue *resolve_ref(Store *store, int64_t handle) {
 }
 
 // Room for the elements of an array, with what they are in front of them and
-// one byte more. Every count of what a place holds takes the byte off again,
-// and it stays because that count is what a grown array holds, which `fit`
-// answers. An array `kest_array_new` makes with nothing in it does not come
-// here: it points at the runtime's `no_room`, which any number of arrays share
-// safely, because an array is its header and not its elements. Nothing reads
-// an element below a length of nought, nothing writes or frees that block, no
-// walk follows it, and growing never grows in place into it.
+// one byte more. Every count of what a place holds takes the byte off again.
+// An array `kest_array_new` makes with nothing in it does not come here: it
+// points at the runtime's `no_room`, which any number of arrays share safely,
+// because an array is its header and not its elements. Nothing reads an element
+// below a length of nought, nothing writes or frees that block, no walk follows
+// it, and growing never grows in place into it.
 static unsigned char *elements_for(Vm *rt, KestValue *reach,
                                    const KestLaid *layout, uint32_t places) {
     size_t span = kest_room(layout->size, places, sizeof(Elems) + 1);
@@ -3224,7 +3228,8 @@ static unsigned char *elements_grown(Vm *rt, KestValue *reach, Array *array,
     size_t want = kest_room(layout->size, capacity, sizeof(Elems) + 1);
     if (array->bytes != NULL && array->bytes != no_room_in(rt)) {
         Elems *head = ((Elems *)(void *)array->bytes) - 1;
-        size_t had = sizeof(Elems) + (size_t)array->capacity * layout->size + 1;
+        size_t had =
+            sizeof(Elems) + (size_t)places_of(array->bytes) * layout->size + 1;
         if (kest_ground_grow(rt->ground, head, had, want) != NULL) {
             if (whole) {
                 holds = all_it_holds(rt, array->bytes, layout, capacity);
@@ -4899,7 +4904,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 }
                 array->what = KEST_IS_ARRAY;
                 array->length = count;
-                array->capacity = count;
+                array->asked = count;
                 array->stride = layout->size;
                 array->of = layout->type;
                 array->bytes = bytes;
@@ -4995,7 +5000,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 // length does not move, so a program that asks for less than it
                 // already holds is asking for nothing. One block, once, where a
                 // loop of pushes pays for a run of them.
-                if (wanted > (int64_t)array->capacity) {
+                if (wanted > (int64_t)places_of(array->bytes)) {
                     uint32_t capacity = (uint32_t)wanted;
                     unsigned char *grown = elements_grown(
                         rt, reach, array, layout, capacity, false);
@@ -5004,7 +5009,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                         return false;
                     }
                     array->bytes = grown;
-                    array->capacity = capacity;
+                }
+                if (wanted > (int64_t)array->asked) {
+                    array->asked = (uint32_t)wanted;
                 }
                 NEXT;
             }
@@ -5048,7 +5055,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                          "this array is the host's, so it cannot grow");
                     return false;
                 }
-                if (array->length >= array->capacity ||
+                if (array->length >= array->asked ||
                     array->length == MAX_COUNTED) {
                     (top++)->integer = 0;
                     break;
@@ -5087,15 +5094,14 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     return false;
                 }
                 uint32_t wanted = array->length + piece.length;
-                if (wanted > array->capacity) {
-                    uint32_t capacity =
-                        array->capacity == 0 ? 8 : array->capacity;
+                uint32_t places = places_of(array->bytes);
+                if (wanted > places) {
+                    uint32_t capacity = places == 0 ? 8 : places;
                     while (capacity < wanted) {
                         capacity *= 2;
                     }
                     // What is still live while this may walk: the array and the
                     // piece, both of which are above where the stack now ends.
-                    unsigned char *was = array->bytes;
                     unsigned char *grown = elements_grown(
                         rt, top + 3, array, layout, capacity, false);
                     if (grown == NULL) {
@@ -5105,11 +5111,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     }
                     capacity = all_it_holds(rt, grown, layout, capacity);
                     (((Elems *)(void *)grown) - 1)->places = capacity;
-                    if (grown != was) {
-                        SPEND_WORK((uint64_t)array->length);
-                    }
                     array->bytes = grown;
-                    array->capacity = capacity;
                 }
                 SPEND_WORK(piece.length);
                 MOVED(moved_packed, piece.length);
@@ -5138,7 +5140,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     return false;
                 }
                 if ((uint64_t)array->length + piece.length >
-                        (uint64_t)array->capacity ||
+                        (uint64_t)array->asked ||
                     (uint64_t)array->length + piece.length >
                         (uint64_t)MAX_COUNTED) {
                     (top++)->integer = 0;
@@ -9764,7 +9766,8 @@ uint32_t kest_array_length(const KestRuntime *runtime, KestValue array,
         return 0;
     }
     if (room != NULL) {
-        *room = held->capacity;
+        // What the block has, which for a lent one is what was lent.
+        *room = held->borrowed ? held->length : places_of(held->bytes);
     }
     return held->length;
 }
@@ -9872,7 +9875,7 @@ bool kest_lend_ends(KestRuntime *runtime, KestValue lent) {
         }
         one->what = KEST_WAS_LENT;
         one->length = 0;
-        one->capacity = 0;
+        one->asked = 0;
         one->bytes = (unsigned char *)(void *)runtime->spare_lends;
         runtime->spare_lends = one;
         runtime->lent[at] = runtime->lent[--runtime->lent_count];
@@ -10702,7 +10705,7 @@ bool kest_array_new(KestRuntime *rt, uint16_t layout, int64_t count,
     }
     array->what = KEST_IS_ARRAY;
     array->length = (uint32_t)count;
-    array->capacity = (uint32_t)count;
+    array->asked = (uint32_t)count;
     array->stride = what->size;
     array->of = what->type;
     array->bytes = bytes;
@@ -10760,31 +10763,26 @@ bool kest_array_push(KestRuntime *rt, KestValue handle, uint16_t layout,
                               "count",
                               MAX_COUNTED);
     }
-    if (array->length == array->capacity) {
-        uint32_t capacity = array->capacity == 0 ? 8 : array->capacity * 2;
+    uint32_t places = places_of(array->bytes);
+    if (array->length == places) {
+        uint32_t capacity = places == 0 ? 8 : places * 2;
         // Bigger where it stands, when the place it is in has the room --
         // which is what a loop filling one array is. Then there is no copy
         // and no place left behind.
-        unsigned char *was = array->bytes;
         unsigned char *grown =
             elements_grown(rt, NULL, array, what, capacity, true);
-        if (grown != NULL) {
-            capacity = places_of(grown);
-        }
         if (grown == NULL) {
             no_room_growing_at(rt, where_from(rt), where_asked(rt, where), rt,
                                "an array", array->length, what->size, capacity);
             return false;
         }
-        if (grown != was) {
-            // What the copy cost, charged where a budget counts work. Only
-            // the push that could not grow where it stood pays it.
-            kest_fuel_spend(rt, array->length);
-        }
+        // A budget is not charged for the copy. Whether there is one is where
+        // the block stands and how wide a pointer is, and a budget stops at
+        // the same place on every platform; the elements copied were paid for
+        // where they were put in.
         // The handle is the header, and the header is what moved nothing, so
         // every reference to this array sees the growth.
         array->bytes = grown;
-        array->capacity = capacity;
     }
     MOVED(moved_packed, what->size);
     pack(array->bytes + (size_t)array->length * what->size, what, value);
@@ -10834,7 +10832,7 @@ bool kest_array_room(KestRuntime *rt, KestValue handle, uint16_t layout,
                               "count",
                               MAX_COUNTED);
     }
-    if (wanted > (int64_t)array->capacity) {
+    if (wanted > (int64_t)places_of(array->bytes)) {
         const KestLaid *what = &rt->module->layouts[layout];
         uint32_t capacity = (uint32_t)wanted;
         unsigned char *grown =
@@ -10845,7 +10843,9 @@ bool kest_array_room(KestRuntime *rt, KestValue handle, uint16_t layout,
             return false;
         }
         array->bytes = grown;
-        array->capacity = capacity;
+    }
+    if (wanted > (int64_t)array->asked) {
+        array->asked = (uint32_t)wanted;
     }
     return true;
 }
@@ -10915,7 +10915,7 @@ bool kest_array_written(KestRuntime *rt, uint16_t layout, uint16_t count,
     }
     array->what = KEST_IS_ARRAY;
     array->length = count;
-    array->capacity = count;
+    array->asked = count;
     array->stride = what->size;
     array->of = what->type;
     array->bytes = bytes;
@@ -10945,7 +10945,7 @@ bool kest_array_fit(KestRuntime *rt, KestValue handle, uint16_t layout,
         return false;
     }
     const KestLaid *what = &rt->module->layouts[layout];
-    if (array->length >= array->capacity || array->length == MAX_COUNTED) {
+    if (array->length >= array->asked || array->length == MAX_COUNTED) {
         *put = 0;
         return true;
     }
@@ -10981,12 +10981,12 @@ bool kest_array_push_text(KestRuntime *rt, KestValue handle, uint16_t layout,
                               MAX_COUNTED);
     }
     uint32_t wanted = array->length + (uint32_t)length;
-    if (wanted > array->capacity) {
-        uint32_t capacity = array->capacity == 0 ? 8 : array->capacity;
+    uint32_t places = places_of(array->bytes);
+    if (wanted > places) {
+        uint32_t capacity = places == 0 ? 8 : places;
         while (capacity < wanted) {
             capacity *= 2;
         }
-        unsigned char *was = array->bytes;
         unsigned char *grown =
             elements_grown(rt, NULL, array, what, capacity, true);
         if (grown == NULL) {
@@ -10994,12 +10994,7 @@ bool kest_array_push_text(KestRuntime *rt, KestValue handle, uint16_t layout,
                                "an array", array->length, what->size, capacity);
             return false;
         }
-        capacity = places_of(grown);
-        if (grown != was) {
-            kest_fuel_spend(rt, array->length);
-        }
         array->bytes = grown;
-        array->capacity = capacity;
     }
     MOVED(moved_packed, (uint64_t)length);
     if (length > 0) {
@@ -11023,8 +11018,7 @@ bool kest_array_fit_text(KestRuntime *rt, KestValue handle, const char *bytes,
     if (it_is_lent(rt, array, where, true)) {
         return false;
     }
-    if ((uint64_t)array->length + (uint64_t)length >
-            (uint64_t)array->capacity ||
+    if ((uint64_t)array->length + (uint64_t)length > (uint64_t)array->asked ||
         (uint64_t)array->length + (uint64_t)length > (uint64_t)MAX_COUNTED) {
         *put = 0;
         return true;

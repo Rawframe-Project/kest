@@ -893,7 +893,27 @@ fn main() -> i32 {
     return len(joined) - 400000
 }
 KEST
+# Two arrays grown in turn, so that neither can grow where it stands: a copy
+# is where a block stands, and a budget stops at one place on every platform.
+cat >"$scratch"/grows.kest <<'KEST'
+module grows
+
+fn main() -> i32 {
+    let some: [i64] = array()
+    let more: [i64] = array()
+    for i in 0..10000 {
+        push(some, i64(i))
+        push(more, i64(i))
+    }
+    return len(some) - len(more)
+}
+KEST
 for which in $build_dir/kest $build_dir/kest-debug; do
+    if ! "$which" run --fuel 10000 "$scratch"/grows.kest \
+            >/dev/null 2>&1 </dev/null; then
+        complain "budget" "$which charged ten thousand turns for where the \
+arrays they fill stand"
+    fi
     if "$which" run --fuel 2000 "$scratch"/spin.kest \
             >"$scratch"/spun 2>&1 </dev/null; then
         complain "budget" "$which ran a loop that never ends to the end"
@@ -922,7 +942,8 @@ inside a hundred steps"
         complain "budget" "$which would not do that work inside forty thousand"
     fi
 done
-rm -f "$scratch"/spin.kest "$scratch"/turns.kest "$scratch"/weighs.kest
+rm -f "$scratch"/spin.kest "$scratch"/turns.kest "$scratch"/weighs.kest \
+    "$scratch"/grows.kest
 say "budget" "a loop that never ends stops, a thousand turns is a thousand \
 steps and not nine hundred and ninety-nine, and work an instruction does is \
 charged for"

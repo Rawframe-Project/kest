@@ -22,7 +22,7 @@ import std.wrapping
 // `cos`, `atan2`, `pow`, `exp` and the logarithms, which are written in Kest
 // rather than being the host's libm.
 
-const ANSWER: u64 = 1451946043600352606
+const ANSWER: u64 = 7916271059669387787
 
 struct Piece {
     name: text
@@ -246,6 +246,41 @@ fn keyed() -> u64 {
     return mark
 }
 
+// How many more an array takes with `fit` after so many pushes, in two widths,
+// with no room asked for and with some. What a growth leaves over follows the
+// width of an element and the size of a pointer, so `fit` answers from what was
+// asked for and a page in a browser takes as many as a server.
+fn taken(wide: [i64], bytes: [u8]) -> u64 no.alloc no.host deterministic {
+    let more = 0
+    while fit(wide, 7) {
+        more += 1
+    }
+    while fit(bytes, 7) {
+        more += 1000
+    }
+    return u64(more)
+}
+
+fn roomed() -> u64 {
+    let mark = hash.start
+    for pushes in 1..40 {
+        let wide: [i64] = array()
+        let bytes: [u8] = array()
+        for i in 0..pushes {
+            push(wide, i64(i))
+            push(bytes, u8(i))
+        }
+        mark = hash.join(mark, taken(wide, bytes))
+        room(wide, 30)
+        room(bytes, 30)
+        mark = hash.join(mark, taken(wide, bytes))
+        clear(wide)
+        clear(bytes)
+        mark = hash.join(mark, taken(wide, bytes))
+    }
+    return mark
+}
+
 // The four host doors that are inside the profile. IEEE 754 requires a square
 // root to be correctly rounded and floor and ceil to be exact, and requires
 // nothing at all of a sine -- which is why `std.math` declares these four
@@ -391,6 +426,7 @@ fn main() -> i32 {
     push(parts, Piece("hashing", hashing()))
     push(parts, Piece("seeded", seeded()))
     push(parts, Piece("keyed", keyed()))
+    push(parts, Piece("roomed", roomed()))
 
     let whole = hash.start
     for one in parts {

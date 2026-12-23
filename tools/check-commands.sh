@@ -5362,7 +5362,7 @@ K0360|check|const SIZE: i32 = 4\n\nfn g(v: SIZE) -> i32 {\n    return 0\n}\n\nfn
 K0361|check|fn f<T>(x: T) -> i32 {\n    let n = T\n    return n\n}\n\nfn main() -> i32 {\n    return f(1)\n}|is a type name, and this wants a value
 K0302|check|struct Plain {\n    n: i32\n}\n\nfn take(p: Plain<i32>) -> i32 {\n    return p.n\n}\n\nfn main() -> i32 {\n    return 0\n}|takes no types, and 1 is written here
 K0347|check|fn main() -> i32 {\n    let xs: [i32] = array()\n    fit(xs, 1)\n    return len(xs)\n}|has no room, so every `fit` into it writes nothing
-K0347|check|fn main() -> i32 {\n    let xs: [i32] = array()\n    fit(xs, 1)\n    return len(xs)\n}|make room for what is coming
+K0347|check|fn main() -> i32 {\n    let xs: [i32] = array()\n    push(xs, 1)\n    fit(xs, 1)\n    return len(xs)\n}|make room for what is coming
 K0370|check|fn found(n: i32) -> i32? {\n    if n > 0 {\n        return n\n    }\n    return none\n}\n\nfn main() -> i32 {\n    found(1)\n    return 0\n}|nothing looks at whether it is `none`
 K0370|check|enum Answer<T> failure {\n    ok Held(T)\n    Trouble(text)\n}\n\nfn parse(t: text) -> Answer<i32> {\n    return Answer.Held(len(t))\n}\n\nfn main() -> i32 {\n    parse("abc")\n    return 0\n}|`Answer<i32>`, which says whether it worked
 K0370|check|struct Box {\n    n: i32\n}\n\nfn saved(b: Box) -> bool fails {\n    return b.n > 0\n}\n\nfn main() -> i32 {\n    Box(1).saved()\n    return 0\n}|this gives back whether it worked, and nothing looks at it

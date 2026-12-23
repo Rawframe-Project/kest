@@ -1303,7 +1303,7 @@ bool kest_module_disassemble_json(const KestModule *module,
 #define KEST_RUN_FIELDS(F)                                                     \
     F(uint32_t, what)                                                          \
     F(uint32_t, length)                                                        \
-    F(uint32_t, capacity)                                                      \
+    F(uint32_t, asked)                                                         \
     F(uint16_t, stride)                                                        \
     F(bool, borrowed)                                                          \
     F(unsigned char *, bytes)                                                  \

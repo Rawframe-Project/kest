@@ -1,0 +1,51 @@
+// Guards against `fit` answering from the room a growth left, which the width
+// of an element and the size of a pointer decide: it answers from the room the
+// program asked for.
+
+module test.regress.fitroom
+
+fn filled(xs: [i64]) -> i32 no.alloc no.host deterministic {
+    let put = 0
+    for i in 0..100 {
+        if fit(xs, i64(i)) {
+            put += 1
+        }
+    }
+    return put
+}
+
+fn main() -> i32 {
+    // A push makes room for itself and for nothing else.
+    let pushed: [i64] = array()
+    push(pushed, 1)
+    if filled(pushed) != 0 || len(pushed) != 1 {
+        return 1
+    }
+
+    // Room asked for is there after a push took the array past it.
+    room(pushed, 3)
+    for i in 0..20 {
+        push(pushed, i64(i))
+    }
+    clear(pushed)
+    if filled(pushed) != 3 {
+        return 2
+    }
+
+    // Asking for less than there is asks for nothing.
+    room(pushed, 40)
+    room(pushed, 5)
+    if filled(pushed) != 37 {
+        return 3
+    }
+
+    // The same of text onto bytes, and of an array made with what is in it.
+    let line: [u8] = array(4, u8(0))
+    clear(line)
+    push(line, "abcde")
+    clear(line)
+    if fit(line, "abcde") || !fit(line, "abcd") || fit(line, 1) {
+        return 4
+    }
+    return 0
+}

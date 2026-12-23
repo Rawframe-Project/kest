@@ -55,9 +55,10 @@ typedef struct {
     // what is left.
     bool made_with_no_room;
     bool fitted;
-    // And whether anything could have given it room since: `room` and `push`
-    // by name, and being handed to any other function, which is where this
-    // stops being able to see. Any one of them and nothing is said.
+    // And whether anything could have given it room since: `room` by name,
+    // and being handed to any other function, which is where this stops being
+    // able to see. Either of them and nothing is said. A `push` makes room for
+    // what it puts in and leaves none for `fit`.
     bool given_room;
     // What was in scope before it, as `Checker.among` counts, which is what is
     // again once it is dropped.
@@ -1973,7 +1974,7 @@ static void check_ref_argument(Checker *checker, KestExpr *expr, uint32_t at,
 
 // A builtin is not somebody else. Reading a name inside one -- `len(xs)`,
 // `fit(xs, v)`, an index -- says nothing about whether it was given room, and
-// the two that do give room say so themselves. Cleared across the whole of
+// `room`, which does give it, says so itself. Cleared across the whole of
 // one rather than around each argument, because a call to somebody's own
 // function nested inside a builtin sets it again on its own way down.
 static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
@@ -2078,16 +2079,6 @@ static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
     }
 
     if (is_builtin(checker, expr, name, "push")) {
-        // And this one gives it room, so nothing is said about it.
-        if (expr->call.arg_count > 0 &&
-            expr->call.args[0]->kind == KEST_EXPR_NAME) {
-            Local *held = find_local(
-                checker, span_text(checker, expr->call.args[0]->span),
-                expr->call.args[0]->span.length);
-            if (held != NULL) {
-                held->given_room = true;
-            }
-        }
         if (check_arity(checker, expr, 2) < 2) {
             for (uint32_t i = 0; i < expr->call.arg_count; i++) {
                 check_expr(checker, expr->call.args[i], NULL);
