@@ -1,0 +1,46 @@
+// Refused with K0356. Guards against a value of what gives nothing back: a copy was made that held nothing where it holds a value, and the compiler found it could not write that body.
+
+module test.refused.givesnothing
+
+struct Box<T> {
+    held: T
+}
+
+enum Case<T> {
+    Make(fn() -> T)
+    Held(i32, T)
+}
+
+fn quiet() {
+    return
+}
+
+fn same<T>(x: T) -> T {
+    return x
+}
+
+fn row<T>(run: fn() -> T) -> [T] {
+    return array()
+}
+
+fn boxed<T>(run: fn() -> T) -> Box<T> {
+    return Box(run())
+}
+
+fn hand<T>(run: fn() -> T, take: fn(T)) {
+    take(run())
+}
+
+fn named<T>(run: fn() -> T) {
+    let kept: T = run()
+}
+
+fn main() -> i32 {
+    same(quiet())
+    row(quiet)
+    boxed(quiet)
+    let kept = Case.Make(quiet)
+    hand(quiet, quiet)
+    named(quiet)
+    return 0
+}

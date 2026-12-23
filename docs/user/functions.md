@@ -190,7 +190,7 @@ fn main() -> i32 {
 9 c a
 ```
 
-Structs and enums take types the same way: `Pair(1, "a")` is a `Pair<i32, text>`. A shape is written with its types wherever a type goes (`Pair<i32, text>`), and `Pair` on its own is not a type. Writing types at a call, as in `store<Node>()`, is an error that says to write `store()` and put the type on the binding.
+Structs and enums take types the same way: `Pair(1, "a")` is a `Pair<i32, text>`. A shape is written with its types wherever a type goes (`Pair<i32, text>`), and `Pair` on its own is not a type. Writing types at a call, as in `store<Node>()`, is an error that says to write `store()` and put the type on the binding. Where a type is what a passed function gives, that function may give nothing: with `fn once<T>(run: fn() -> T) -> T`, whose body is `return run()`, `once(save)` runs a `fn save()`. There is no value of nothing, so what would hold, take or carry one is refused (`K0356`): a `[T]`, a `T?`, a field of type `T`, or a `let` that names what `run()` gives.
 
 A struct has `==` from its fields but no order, because a struct with three fields has at least three orders. What sorts is told the order with a function value; see `sort.by` in [The standard library](standard-library.md).
 

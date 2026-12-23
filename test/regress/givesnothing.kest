@@ -1,54 +1,71 @@
-// Guards against a type that holds what a function gives, over a function that
-// gives nothing: it was counted as no room in the type and written as a word
-// each, past the room its layout was made with.
+// Guards against a function that gives nothing back being refused where what it
+// gives is never held: a type name of a generic may stand for it, and a copy
+// that runs, keeps or answers with such a function is one like any other.
 
 module test.regress.givesnothing
 
-struct Pair<T> {
-    first: T
-    second: T
+struct Button<T> {
+    press: fn([i32]) -> T
+    times: i32
 }
 
-struct Beside<T> {
-    given: T
-    n: i32
+enum Todo<T> {
+    Idle
+    Run(fn([i32]) -> T)
 }
 
-enum Case<T> {
-    empty
-    both(T, T, i32)
+fn count(marks: [i32]) {
+    push(marks, 1)
 }
 
-fn quiet() {
-    return
+fn plain(marks: [i32]) {
+    return count(marks)
 }
 
-fn maybe<T>(run: fn() -> T) -> T? {
-    return none
+fn once<T>(marks: [i32], run: fn([i32]) -> T) {
+    run(marks)
 }
 
-fn pairs<T>(run: fn() -> T) -> [Pair<T>?] {
-    return array()
+fn answer<T>(marks: [i32], run: fn([i32]) -> T) -> T {
+    defer push(marks, 2)
+    return run(marks)
 }
 
-fn beside<T>(run: fn() -> T) -> [Beside<T>?] {
-    return array()
+fn through<T>(marks: [i32], run: fn([i32]) -> T, body: block(i32)) -> T {
+    body(3)
+    return answer(marks, run)
 }
 
-fn runs<T>(run: fn() -> T) -> [[Pair<T>; 3]] {
-    return array()
+fn press<T>(button: Button<T>, marks: [i32]) {
+    for i in 0..button.times {
+        button.press(marks)
+    }
 }
 
-fn cases<T>(run: fn() -> T) -> [Case<T>] {
-    return [Case.empty, Case.empty]
+fn finish<T>(todo: Todo<T>, marks: [i32]) {
+    match todo {
+        Idle {
+            push(marks, 4)
+        }
+        Run(run) {
+            run(marks)
+        }
+    }
 }
 
 fn main() -> i32 {
-    let alone = [maybe(quiet), none]
-    let paired = pairs(quiet)
-    push(paired, none)
-    let marked = beside(quiet)
-    push(marked, none)
-    let many = len(runs(quiet)) + len(cases(quiet))
-    return len(alone) + len(paired) + len(marked) + many - 6
+    let marks: [i32] = array()
+    once(marks, count)
+    answer(marks, plain)
+    through(marks, count, |n| push(marks, n))
+    let buttons = [Button(count, 2), Button(plain, 1)]
+    for button in buttons {
+        press(button, marks)
+    }
+    finish(Todo.Run(count), marks)
+    let order = 0
+    for mark in marks {
+        order = order * 4 + mark
+    }
+    return if order == 374357 -> 0 else -> 1
 }

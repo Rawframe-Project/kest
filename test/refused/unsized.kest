@@ -10,6 +10,11 @@ fn row() -> Row {
     return Row([nope(), nope(), nope()])
 }
 
+fn last() -> i32 {
+    let one = pop([nope()])
+    return 0
+}
+
 fn main() -> i32 {
     return 0
 }

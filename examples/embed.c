@@ -6069,6 +6069,26 @@ int main(int argc, char **argv) {
                     copies);
             return 1;
         }
+        // What a copy gives is the copy's own answer: `ran` is written to
+        // give a `T`, and where that stands for nothing there is no layout.
+        uint32_t giving = 0;
+        uint32_t silent = 0;
+        for (uint32_t at = 0;; at++) {
+            int32_t one = -1;
+            if (!kest_entry_of(engine.runtime, "ran", at, &one)) {
+                break;
+            }
+            if (kest_frame_gives(engine.runtime, one) == NULL) {
+                silent++;
+            } else {
+                giving++;
+            }
+        }
+        if (giving != 1 || silent != 1) {
+            fprintf(stderr, "%u copies of `ran` give a value and %u nothing\n",
+                    giving, silent);
+            return 1;
+        }
         // And what walking off the end of them said, which is nothing. Asking
         // for the name itself is refused and names the copies -- that is the
         // door above and it speaks -- and the walk that takes them one at a

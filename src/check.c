@@ -3070,6 +3070,39 @@ static const char *instance_symbol(KestProgram *program, const char *base,
     return written;
 }
 
+// Whether something passed gives nothing back. A type name may stand for that
+// where a function gives it, and what is passed is a value.
+static bool passes_nothing(Checker *checker, const KestExpr *call,
+                           KestType *const *given, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        if (given[i] != NULL && given[i]->tag == KEST_T_VOID) {
+            report(checker, word_of(call->call.args[i]), "K0356",
+                   "this gives nothing back, and what is passed is a value");
+            return true;
+        }
+    }
+    return false;
+}
+
+// Says of what was said since `before` which call asked for it, where a type
+// name of that call stands for what gives nothing back: what would hold a value
+// of it is refused where it is written, which may be another file.
+static void where_nothing(Checker *checker, uint32_t before, const char **names,
+                          KestType *const *bindings, uint32_t generics,
+                          KestSpan where) {
+    KestProgram *program = checker->program;
+    for (uint32_t g = 0; g < generics; g++) {
+        if (bindings[g]->tag != KEST_T_VOID) {
+            continue;
+        }
+        for (uint32_t d = before; d < program->diags->count; d++) {
+            kest_diags_note_at(program->diags, d, program->source, where,
+                               "asked for here, where `%s` is `nothing`",
+                               names[g]);
+        }
+    }
+}
+
 // Gives a copy of a function its signature, the first time it is asked for.
 // What is wrong with one is said as it is made, so one that was made while
 // nothing was said is made again where it is asked for out loud.
@@ -3085,9 +3118,12 @@ static bool signed_as(Checker *checker, KestInstance *instance,
         return true;
     }
     uint32_t unheard = diags->unheard;
+    uint32_t before = diags->count;
     KestType *made = kest_substitute(program, (KestType *)callee,
                                      instance->names, instance->bindings,
                                      instance->count, program->source, where);
+    where_nothing(checker, before, instance->names, instance->bindings,
+                  instance->count, where);
     // A copy that could not be made is nothing to write a name into, and what
     // comes after this reads it as a signature: `symbol` is sixty-four bytes
     // into a type. Out of memory is a refusal like any other.
@@ -3285,6 +3321,9 @@ static KestType *copy_wanted(Checker *checker, KestExpr *expr, KestType *shape,
         return NULL;
     }
     uint32_t count = expr->call.arg_count;
+    if (passes_nothing(checker, expr, given, count)) {
+        return error_type(checker);
+    }
 
     uint32_t generics = shape->type_param_count;
     const char **names = KEST_ARENA_ARRAY(checker->program->arena, const char *,
@@ -3327,7 +3366,10 @@ static KestType *copy_wanted(Checker *checker, KestExpr *expr, KestType *shape,
     if (!agreed) {
         return NULL;
     }
-    return kest_struct_of(program, shape, bindings, generics);
+    uint32_t before = program->diags->count;
+    KestType *made = kest_struct_of(program, shape, bindings, generics);
+    where_nothing(checker, before, names, bindings, generics, expr->span);
+    return made;
 }
 
 static const KestVariantType *
@@ -3365,6 +3407,9 @@ static KestType *copy_of_case(Checker *checker, KestExpr *expr, KestType *shape,
         return NULL;
     }
     uint32_t count = expr == NULL ? 0 : expr->call.arg_count;
+    if (passes_nothing(checker, expr, given, count)) {
+        return NULL;
+    }
 
     uint32_t generics = shape->type_param_count;
     const char **names = KEST_ARENA_ARRAY(program->arena, const char *,
@@ -3399,7 +3444,11 @@ static KestType *copy_of_case(Checker *checker, KestExpr *expr, KestType *shape,
             return NULL;
         }
     }
-    return kest_struct_of(program, shape, bindings, generics);
+    uint32_t before = program->diags->count;
+    KestType *made = kest_struct_of(program, shape, bindings, generics);
+    where_nothing(checker, before, names, bindings, generics,
+                  expr == NULL ? case_name : expr->span);
+    return made;
 }
 
 // A call to a generic function makes the copy it needs. What each type name
@@ -3429,6 +3478,9 @@ static KestType *called_as_copy(Checker *checker, KestExpr *expr,
         return error_type(checker);
     }
     uint32_t count = expr->call.arg_count;
+    if (passes_nothing(checker, expr, given, count)) {
+        return error_type(checker);
+    }
 
     uint32_t generics = callee->type_param_count;
     const char **names = KEST_ARENA_ARRAY(checker->program->arena, const char *,
@@ -3476,9 +3528,14 @@ static KestType *called_as_copy(Checker *checker, KestExpr *expr,
         if (callee->params[i] == NULL || callee->params[i]->tag != KEST_T_FN) {
             continue;
         }
+        // What is wrong with the shape is said when the copy is signed.
+        KestCeilings already = program->said;
+        bool was_quiet = kest_diags_mute(program->diags, true);
         KestType *wanted =
             kest_substitute(program, callee->params[i], names, bindings,
                             generics, program->source, expr->span);
+        kest_diags_mute(program->diags, was_quiet);
+        program->said = already;
         given[i] = asked_quietly(checker, expr->call.args[i], wanted);
         KestType *was[16] = {0};
         for (uint32_t g = 0; g < generics && g < 16; g++) {
@@ -3555,7 +3612,9 @@ static KestType *called_as_copy(Checker *checker, KestExpr *expr,
         instance->site_source =
             inside ? checker->asking_source : program->source;
     }
-    if (!signed_as(checker, instance, callee, expr->span)) {
+    uint32_t before = program->diags->error_count;
+    if (!signed_as(checker, instance, callee, expr->span) ||
+        program->diags->error_count > before) {
         return error_type(checker);
     }
     expr->call.callee->type = instance->type;
@@ -6386,6 +6445,14 @@ static void check_let(Checker *checker, KestStmt *stmt) {
     KestType *declared = NULL;
     if (stmt->let.type != NULL) {
         declared = kest_resolve_type_ref(checker->program, stmt->let.type);
+        // A type name may stand for what gives nothing back, and a name is of
+        // a value.
+        if (declared != NULL && declared->tag == KEST_T_VOID) {
+            report(checker, stmt->let.type->span, "K0356",
+                   "a `let` names a value, and what gives nothing back is no "
+                   "value");
+            declared = error_type(checker);
+        }
     }
     uint32_t said = checker->program->diags->count;
     checker->may_try = stmt->let.value;
@@ -6719,6 +6786,11 @@ static void check_return(Checker *checker, KestStmt *stmt) {
     checker->may_try = stmt->result;
     KestType *value = check_expr(checker, stmt->result, want);
     if (want != NULL && want->tag == KEST_T_VOID) {
+        // `return run()` in a copy whose `run` gives nothing is the answer it
+        // is for every other type, and a function says the same.
+        if (value != NULL && (value->tag == KEST_T_VOID || is_error(value))) {
+            return;
+        }
         report(checker, stmt->result->span, "K0310",
                "this function returns nothing, so `return` takes no value");
     } else if (!kest_type_equal(value, want)) {

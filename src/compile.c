@@ -6871,7 +6871,9 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
         // is what says the copies are copies rather than two functions of a
         // name.
         chunk->declared = instance->decl->name;
-        chunk->returns_value = instance->decl->function.result != NULL;
+        // The copy's own answer: a type name it gives may stand for nothing.
+        chunk->returns_value = instance->type->result != NULL &&
+                               instance->type->result->tag != KEST_T_VOID;
         chunk->result_slots =
             instance->type->result == NULL ? 0 : instance->type->result->slots;
         chunk->no_alloc = instance->type->no_alloc;
