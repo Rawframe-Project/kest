@@ -55,4 +55,6 @@ The compiler refuses a `deterministic` function that can reach anything outside 
 
 The three doors `std.math` declares `deterministic` are promises the host keeps: `Math.sqrt` must be correctly rounded, and `Math.floor` and `Math.ceil` exact, including for negatives and for values that are already whole. A host that binds a fast approximate square root has left the profile. `examples/determinism.kest` folds every rule above, including those doors, into one number and prints each part, so a platform that disagrees says where.
 
+A budget is not part of the profile. The profile is what a program answers; where a budget stops it is counted in the steps of one release, and the next may take fewer. So peers that run a budget in step, or a host that writes down where one stopped, compare `kest_version()` as well, and a call that was stopped is an answer nobody has: put the world back and give the call more.
+
 The release engine (`kest build --release`) keeps the profile too, as long as the C compiler does not contract floating point on its own: GCC and MSVC respect what the generated file asks for, and clang told `-ffp-contract=fast` does not. See [Release builds](release-builds.md).

@@ -1585,9 +1585,11 @@ const char *kest_stack_text(const KestRuntime *runtime, uint32_t deep,
 // elements of it, because a budget that counted a megabyte copy as one step is
 // one a program can spend a second inside without spending a unit of.
 //
-// It is a count and not a duration, so two machines given the same budget stop
-// in the same place -- what a step costs is the machine's and how many there
-// are is the program's.
+// It is a count and not a duration, so two machines of one release given the
+// same budget stop in the same place -- what a step costs is the machine's and
+// how many there are is the program's. Another release may take fewer for the
+// same program: `kest_profile` is about what a program answers, and a budget is
+// no part of it.
 //
 // This is the door a host replenishes through. A machine that stopped for want
 // of fuel is not broken and is not finished: its stack, its heap and everything
