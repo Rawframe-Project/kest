@@ -2,29 +2,130 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
-## [0.18.0](https://github.com/Rawframe-Project/kest/compare/v0.17.2...v0.18.0) (2026-12-23)
+## [0.18.0](https://github.com/Rawframe-Project/kest/compare/v0.17.2...v0.18.0) (2026-12-24)
 
+This release makes the machine much faster on arm64, 31% less time over seventeen benches and 59% less on the best of them, and it closes two ways in which a program could answer other bits without a word: a compiler told that arithmetic may be fast, and a host's thread told to round or flush. Both change what some hosts see, so read the next part.
 
-### ⚠ BREAKING CHANGES
+What to do when taking it:
 
-* **vm:** in a process that rounds another way or flushes small numbers a program answers the profile's bits where it answered others, and a host function declared deterministic is called in the profile's mode, without the host's traps.
-* **backend:** Kest and the C it writes no longer compile under -ffast-math, -ffinite-math-only or /fp:fast, with GCC under a single flag of that group, or with the x87; build them without those flags, and 32-bit x86 with -msse2 -mfpmath=sse.
+- **Take `-ffast-math` and its kin off Kest.** The library and the C that `kest emit --c` writes refuse to compile under `-ffast-math`, `-ffinite-math-only` and `/fp:fast`, with GCC under the single flags of that group, and on the x87 of 32-bit x86, where `-msse2 -mfpmath=sse` is the way out ([#533](https://github.com/Rawframe-Project/kest/pull/533)). Every other file of a game may keep them. In CMake: `set_source_files_properties(game.c PROPERTIES COMPILE_OPTIONS -fno-fast-math)`.
+- **Look at your host functions declared `deterministic`.** They are called in the mode the profile is worked out in: rounding to the nearest, flushing nothing, with no trap the host switched on. What one makes of that mode is dropped when it returns ([#540](https://github.com/Rawframe-Project/kest/pull/540), [#543](https://github.com/Rawframe-Project/kest/pull/543)). Every other host function runs in the host's own mode, as before.
+- **Look at replays and saves of a host that changed its thread's mode,** by `fesetround`, by a library that flushes small numbers, or by linking with `-ffast-math`. A program there answers what it answers everywhere else now. On any other host no answer changes.
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
 
-### Added
+The ABI version (5), the JSON schema (4), the deterministic profile (`kest-det 10`) and the edition (2026) are what they were: the profile did not count a host with a changed mode before, so nothing it promised has moved.
 
-* **backend:** refuse to compile under fast arithmetic ([#533](https://github.com/Rawframe-Project/kest/issues/533)) ([9c956a5](https://github.com/Rawframe-Project/kest/commit/9c956a5a725f7586933e02d315d6145a05028acf)), refs [#517](https://github.com/Rawframe-Project/kest/issues/517)
-* **vm:** work numbers out in one mode whatever the host's is ([#540](https://github.com/Rawframe-Project/kest/issues/540)) ([cdd01b1](https://github.com/Rawframe-Project/kest/commit/cdd01b170ee3e3c6dd587dfa5d2c45d837be6f54)), refs [#534](https://github.com/Rawframe-Project/kest/issues/534)
+### Beside Lua and Luau
 
+0.17.2 stands beside this release, from the same sitting; tables of two releases cannot be compared. Less is better. Each figure is the middle of all rounds, with the engines in random order in each. Bold is where this release is behind: the machine against Lua and Luau's interpreter, compiled Kest against Luau's native code. Luau is 0.747 at `-O2`, Lua 5.4.9. A dash is a bench that engine does not run.
+
+**arm64:** Apple M5 Pro, macOS, Kest built by Apple clang 21.0.0. Milliseconds, fifteen rounds, at a load between 2 and 5. The first ten benches are Luau's own, timed inside the program; the last six are the time of the whole process.
+
+The machine:
+
+| bench | Lua | Luau | machine, 0.17.2 | machine, 0.18.0 |
+| --- | ---: | ---: | ---: | ---: |
+| `binarytrees` | 16.0 | 12.4 | 14.4 | **12.5** |
+| `fannkuch` | 5.27 | 6.30 | 7.67 | 4.42 |
+| `life` | 30.7 | 31.7 | 27.9 | 18.4 |
+| `mandel` | 45.4 | 22.9 | 4.38 | 2.20 |
+| `matrixmult` | - | 7.51 | 5.42 | 4.70 |
+| `nbody` | 15.9 | 11.9 | 11.0 | 9.79 |
+| `pcmmix` | - | 2.88 | 3.35 | **3.17** |
+| `qsort` | - | 47.1 | 43.4 | 25.8 |
+| `spectralnorm` | 7.11 | 3.55 | 5.22 | **5.05** |
+| `trig` | - | 7.33 | 8.06 | 7.27 |
+| `kernel` | 30.6 | 64.1 | 43.1 | 17.6 |
+| `control` | 37.2 | 39.4 | 39.4 | 23.6 |
+| `graph` | 7.11 | 8.81 | 6.23 | 3.98 |
+| `words` | 14.8 | 13.9 | 6.51 | 5.95 |
+| `rules` | 196 | 194 | 172 | 105 |
+| `bodies` | 73.1 | 96.1 | 71.6 | 36.1 |
+
+Compiled:
+
+| bench | Luau native | compiled, 0.17.2 | compiled, 0.18.0 |
+| --- | ---: | ---: | ---: |
+| `binarytrees` | 9.34 | 7.27 | 7.34 |
+| `fannkuch` | 2.45 | 1.08 | 1.09 |
+| `life` | 11.8 | 6.89 | 6.89 |
+| `mandel` | 15.8 | 0.30 | 0.30 |
+| `matrixmult` | 3.77 | 1.27 | 1.27 |
+| `nbody` | 4.08 | 0.87 | 0.87 |
+| `pcmmix` | 0.25 | 0.17 | 0.17 |
+| `qsort` | 23.8 | 9.55 | 9.57 |
+| `spectralnorm` | 0.60 | 0.28 | 0.28 |
+| `trig` | 2.87 | 1.57 | 1.56 |
+| `kernel` | 14.5 | 2.57 | 2.51 |
+| `control` | 15.5 | 4.29 | 4.32 |
+| `graph` | 6.33 | 2.51 | 2.49 |
+| `words` | 12.9 | 4.86 | 4.93 |
+| `rules` | 64.7 | 19.8 | 19.9 |
+| `bodies` | 30.9 | 6.35 | 6.39 |
+
+**x86-64:** AMD Ryzen 9 9950X, Linux under WSL 2, Kest built by clang 20.1.2 and by gcc 14.2.0. Millions of cycles of the whole process outside the kernel, eleven rounds. It is cycles and not time because the PC was in use, by builds and other programs, at a load between 4 and 9.
+
+The machine:
+
+| bench | Lua | Luau | clang, 0.17.2 | clang, 0.18.0 | gcc, 0.17.2 | gcc, 0.18.0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `binarytrees` | 3935 | 2508 | 2774 | **2906** | 2828 | **2699** |
+| `fannkuch` | 1240 | 1023 | 862 | 839 | 842 | 842 |
+| `life` | 7536 | 6344 | 3301 | 3365 | 3492 | 3447 |
+| `mandel` | 10295 | 4535 | 581 | 414 | 420 | 424 |
+| `matrixmult` | - | 1886 | 956 | 992 | 1046 | 1055 |
+| `nbody` | 4067 | 2581 | 1741 | 1796 | 1761 | 1777 |
+| `pcmmix` | - | 815 | 711 | 707 | 729 | 695 |
+| `qsort` | - | 6759 | 6070 | 4648 | 5210 | 5119 |
+| `spectralnorm` | 1693 | 945 | 1126 | **1116** | 1214 | **1247** |
+| `trig` | - | 2148 | 1687 | 1675 | 1647 | 1665 |
+| `kernel` | 330 | 260 | 127 | 130 | 126 | 128 |
+| `control` | 336 | 334 | 173 | 177 | 173 | 171 |
+| `graph` | 62.3 | 42.8 | 26.9 | 22.5 | 24.5 | 24.5 |
+| `words` | 115 | 91.5 | 40.5 | 39.6 | 37.6 | 37.1 |
+| `rules` | 3050 | 2421 | 888 | 876 | 841 | 891 |
+| `bodies` | 1047 | 742 | 315 | 312 | 297 | 301 |
+
+Compiled:
+
+| bench | Luau native | clang, 0.17.2 | clang, 0.18.0 | gcc, 0.17.2 | gcc, 0.18.0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `binarytrees` | 2236 | 1863 | 1914 | 1931 | 1879 |
+| `fannkuch` | 460 | 191 | 194 | 181 | 182 |
+| `life` | 2261 | 1209 | 1193 | 1341 | 1312 |
+| `mandel` | 3623 | 206 | 208 | 253 | 255 |
+| `matrixmult` | 799 | 304 | 307 | 298 | 299 |
+| `nbody` | 878 | 199 | 193 | 199 | 186 |
+| `pcmmix` | 109 | 36.2 | 35.0 | 44.5 | 44.1 |
+| `qsort` | 4848 | 1911 | 2047 | 1962 | 1946 |
+| `spectralnorm` | 177 | 98.9 | 95.5 | 135 | 133 |
+| `trig` | 971 | 432 | 438 | 430 | 442 |
+| `kernel` | 119 | 15.3 | 15.1 | 18.3 | 19.0 |
+| `control` | 124 | 30.9 | 31.1 | 29.8 | 30.4 |
+| `graph` | 31.0 | 9.24 | 8.92 | 12.1 | 11.8 |
+| `words` | 87.9 | 29.8 | 30.7 | 28.8 | 29.3 |
+| `rules` | 929 | 171 | 164 | 165 | 163 |
+| `bodies` | 360 | 47.2 | 47.7 | 43.9 | 44.3 |
+
+- **The machine is behind on three of sixteen on arm64,** `spectralnorm` by 42%, `pcmmix` by 10% and `binarytrees` by 1%, where it was behind on seven. It is ahead of Lua 5.4 on every bench there now.
+- **On x86-64 it is behind on two,** `binarytrees` and `spectralnorm`, with either compiler, as before.
+- **Compiled Kest is ahead of Luau's native code** on all sixteen, on both processors and with every compiler tried.
+- **What is slower than in 0.17.2:** the machine built by clang on x86-64, on `kernel` and `nbody`. The table says 3% for each; 41 runs of those two alone say 12% and 7%. They do the same work as before, and what changed is where their instructions lie in the processor's cache ([#538](https://github.com/Rawframe-Project/kest/issues/538)). With GCC and in compiled code nothing is slower by more than the figures swing.
+- `agents`, the seventeenth bench, has no counterpart in the other languages. The machine takes 37% less time for it on arm64.
+
+### Breaking
+
+- **Fast arithmetic is refused** ([#533](https://github.com/Rawframe-Project/kest/pull/533)). Under it a C compiler may reorder a sum, drop a minus nought and take it that every number is one, and two peers of one game drift apart. clang has no name for the single flags of the group and for `-ffp-model=fast`, so those still build, and are as wrong; the page on release builds names them.
+- **A program works its numbers out in one mode whatever the host's thread is in** ([#540](https://github.com/Rawframe-Project/kest/pull/540)), on x86-64 and arm64, in the machine and in compiled code. A call and a build take the profile's mode on where the thread has another, and give the host's back on every way out. Numbers are read from text and written as text in it too. On 32-bit x86 and other processors nothing is promised of a thread whose mode was changed. It costs 1 to 2 ns at each call of a host function on x86-64 and under 1 ns on an M5 Pro; one declared `deterministic` pays a few cycles more on x86.
 
 ### Fixed
 
-* **vm:** drop what a deterministic host function makes of the mode ([#543](https://github.com/Rawframe-Project/kest/issues/543)) ([1aa8c6a](https://github.com/Rawframe-Project/kest/commit/1aa8c6a0966d7ad223b9b121b47561ddbcf4b61f))
-
+- **A host finds its own rounding again** after a function declared `deterministic` that changed it ([#543](https://github.com/Rawframe-Project/kest/pull/543)).
 
 ### Changed
 
-* **vm:** read an operand as the one number it is ([#537](https://github.com/Rawframe-Project/kest/issues/537)) ([f77217a](https://github.com/Rawframe-Project/kest/commit/f77217a6ae48cb44515e2f68f5155d3fb49cda65))
-* **vm:** take a jump on a comparison by a branch ([#536](https://github.com/Rawframe-Project/kest/issues/536)) ([fa3622d](https://github.com/Rawframe-Project/kest/commit/fa3622d8862dd9340d526f2ef8edeb3cc32a713c))
+- **A jump on a comparison is a branch** ([#536](https://github.com/Rawframe-Project/kest/pull/536)). clang had made a choice between two addresses of it, and the next instruction then waited for what was compared, at every jump. On an M5 Pro `mandel`, `kernel` and `bodies` take 42 to 45% fewer cycles by this alone, `qsort` 36%, `rules` and `agents` 29%, and `kernel` no longer swings from run to run. On x86-64 built by clang `mandel` takes about 30% fewer, `graph` and `qsort` about 15 to 25%.
+- **An operand is read as one number** ([#537](https://github.com/Rawframe-Project/kest/pull/537)) on arm64, where clang had made two reads of it. `kernel` takes another 26% fewer cycles there, `control`, `fannkuch`, `life` and `rules` 16%.
 
 ## [0.17.2](https://github.com/Rawframe-Project/kest/compare/v0.17.1...v0.17.2) (2026-12-23)
 
