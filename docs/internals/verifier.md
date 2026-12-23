@@ -4,7 +4,7 @@
 
 ## What is proved
 
-Each pass runs over every chunk and refuses the module with a code and the instruction when anything fails (`K0408` for a number that names nothing, `K0409` for a jump that lands nowhere, and so on).
+Each pass runs over every chunk and refuses the module with a code and the instruction when anything fails (`K0408` for a number that names nothing, or a function made a value of and not marked as one, `K0409` for a jump that lands nowhere, and so on).
 
 1. **Every body can be walked.** Instructions are decoded from the start, and each one's width is known from the instruction table in `value.c`.
 2. **Every number names something.** Every slot, constant, function, door and layout an instruction carries is one the body or the module has, every run of slots fits and has at least one row, and every jump lands where an instruction starts: not past the end, not in the middle of one, not before the start.

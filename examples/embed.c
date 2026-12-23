@@ -2381,6 +2381,68 @@ static bool text_as_long_as_it_says(void) {
     return true;
 }
 
+static void one_more(KestValue *frame, KestRuntime *runtime, void *context) {
+    (void)runtime;
+    (void)context;
+    frame[0].integer += 1;
+}
+
+// A function value made here, by the number of a function that the program
+// never names as one. Where the program was measured to call this host counts
+// only what the program can reach, and this call goes deeper: it is this
+// host's doing and nobody's fault, so both builds answer it alike.
+static bool entered_what_no_value_names(void) {
+    static const char program[] = "module handed\n"
+                                  "\n"
+                                  "extern fn Gate.more(n: i32) -> i32\n"
+                                  "\n"
+                                  "fn asks(n: i32) -> i32 {\n"
+                                  "    return Gate.more(n) + 1\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn through(f: fn(i32) -> i32, n: i32) -> "
+                                  "i32 {\n"
+                                  "    let before = n * 2\n"
+                                  "    return before + f(n)\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn plain(n: i32) -> i32 {\n"
+                                  "    return n\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn named(n: i32) -> i32 {\n"
+                                  "    return through(plain, n)\n"
+                                  "}\n";
+    const KestFile files[] = {{"handed.kest", program, sizeof(program) - 1}};
+    KestHost *host = kest_host_new();
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    if (host == NULL || build == NULL ||
+        !kest_host_bind(host, "Gate.more", one_more, NULL)) {
+        fprintf(stderr, "the program handed a function was not built\n");
+        return false;
+    }
+    const KestLimits roomy = {sizeof(KestLimits), 256, 8, 0, 0};
+    KestRuntime *rt =
+        kest_start(build, host, KEST_START_OPTIONS(.limits = &roomy));
+    kest_host_free(host);
+    int32_t asks = -1;
+    int32_t through = -1;
+    kest_entry(rt, "asks", &asks);
+    kest_entry(rt, "through", &through);
+    KestValue frame[4] = {{0}};
+    frame[0].integer = asks;
+    frame[1].integer = 5;
+    if (asks < 0 || through < 0 || !kest_call(rt, through, frame, 4) ||
+        frame[0].integer != 17) {
+        kest_report(rt, stderr, KEST_FORM_TEXT);
+        fprintf(stderr, "a function no value names was not entered through one "
+                        "this host made\n");
+        return false;
+    }
+    return kest_runtime_free(rt) && kest_build_free(build);
+}
+
 // The ways a mark or a rewind is refused that are about the marks rather than
 // about the machine running: a mark it never handed out, or one already used,
 // a heap with something lent on it, and a mark past the `KEST_SCRATCH_DEEP` it
@@ -9471,7 +9533,6 @@ int main(int argc, char **argv) {
             return 1;
         }
         KestRuntime *given = kest_start(build, unasked, NULL);
-        kest_host_free(unasked);
         if (given == NULL) {
             kest_build_report(build, stderr, KEST_FORM_TEXT);
             fprintf(stderr, "a machine for a host that said nothing would not "
@@ -9585,6 +9646,78 @@ int main(int argc, char **argv) {
         printf("and a host that picked nothing got %u slots and %u frames -- "
                "%zu bytes -- and stepped a world through this host and back\n",
                was_given.stack_slots, was_given.call_depth, asked_for_cost);
+
+        // And every machine smaller than that, a slot and then a frame at a
+        // time. What a crossing stands on was measured and is not asked again
+        // where the host is called, so what keeps a call back in inside the
+        // stack is the question asked where it enters. Each of these does one
+        // of three things: it steps the world and is called back into, it
+        // steps the world with the call back in refused, which this host
+        // answers for itself, or it is refused before that. The build under
+        // the sanitisers says if one did anything else.
+        uint32_t stepped = 0;
+        uint32_t not_let_in = 0;
+        uint32_t short_of = 0;
+        for (uint32_t less = 1;
+             less < was_given.stack_slots + was_given.call_depth - 1; less++) {
+            KestLimits tight = {sizeof(KestLimits), was_given.stack_slots,
+                                was_given.call_depth, 0, 0};
+            if (less < was_given.stack_slots) {
+                tight.stack_slots -= less;
+            } else {
+                tight.call_depth -= less - was_given.stack_slots + 1;
+            }
+            KestRuntime *small = kest_start(
+                build, unasked, KEST_START_OPTIONS(.limits = &tight));
+            if (small == NULL) {
+                fprintf(stderr, "no machine of %u slots and %u frames\n",
+                        tight.stack_slots, tight.call_depth);
+                return 1;
+            }
+            KestValue tried[6] = {{0}};
+            bool went = kest_call(small, made_world, tried, 6);
+            KestValue its_world = tried[0];
+            if (went) {
+                tried[1].integer = 2;
+                went = kest_call(small, put_one, tried, 6);
+            }
+            if (went) {
+                tried[0] = its_world;
+                went = kest_call(small, a_step, tried, 6);
+            }
+            char told[4096];
+            size_t much =
+                what_was_said(small, NULL, KEST_FORM_TEXT, told, sizeof(told));
+            if (went && much == 0) {
+                stepped++;
+            } else if (much == 0 || strstr(told, "K0602") == NULL) {
+                fprintf(stderr,
+                        "a machine of %u slots and %u frames was refused for "
+                        "something else than room: %s\n",
+                        tight.stack_slots, tight.call_depth,
+                        much == 0 ? "nothing" : told);
+                return 1;
+            } else if (went) {
+                not_let_in++;
+            } else {
+                short_of++;
+            }
+            if (!kest_runtime_free(small)) {
+                fprintf(stderr, "a machine too small was not freed\n");
+                return 1;
+            }
+        }
+        kest_host_free(unasked);
+        if (stepped == 0 || not_let_in == 0 || short_of == 0) {
+            fprintf(stderr,
+                    "%u machines had room, %u had none for the call back in "
+                    "and %u had none\n",
+                    stepped, not_let_in, short_of);
+            return 1;
+        }
+        printf("and of every machine smaller than that, %u had room, %u had "
+               "none for the call back in and %u were refused before it\n",
+               stepped, not_let_in, short_of);
     }
 
     // And what a bound is worth being wrong about. A bound is enough for the
@@ -10459,7 +10592,7 @@ int main(int argc, char **argv) {
     if (!sized_structs()) {
         return 1;
     }
-    if (!rewound_only_to_its_marks()) {
+    if (!rewound_only_to_its_marks() || !entered_what_no_value_names()) {
         return 1;
     }
     if (!answered_only_with_its_own()) {
