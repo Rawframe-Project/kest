@@ -11,7 +11,7 @@ one anybody can compare.
 import sys
 from xml.sax.saxutils import escape
 
-ORDER = ["kernel", "control", "graph", "words", "rules"]
+ORDER = ["kernel", "bodies", "control", "graph", "words", "rules"]
 ENGINES = ["Kest", "Kest, compiled", "Luau", "Luau, native", "Lua 5.4",
            "LuaJIT, interpreted", "LuaJIT", "wasm3", "daslang",
            "daslang, AOT"]
@@ -39,6 +39,7 @@ COLOURS = {
 }
 ABOUT = {
     "kernel": "numbers in, numbers out",
+    "bodies": "small numbers over a map of tiles",
     "control": "branches: a rule of behaviour",
     "graph": "checked references",
     "words": "text made, joined, split, searched",

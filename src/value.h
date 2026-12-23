@@ -81,8 +81,11 @@ typedef enum {
     // where it is. A cell is one word or an `i32`.
     KEST_OP_INDEX_LLL, // u16 run's slot, u16 row's index's slot, u16 index's
                        // slot, u16 row's layout, u16 layout
-    KEST_OP_POP_LAST,  // u16 layout, leaves an optional
-    KEST_OP_TAKE,      // u16 layout, shifts what is after it down
+    // The same of a cell of any other one piece, a byte or an `f32` as a map
+    // of tiles or of heights has them: what it is is looked up.
+    KEST_OP_INDEX_LLL_S, // the five operands of `index.lll`
+    KEST_OP_POP_LAST,    // u16 layout, leaves an optional
+    KEST_OP_TAKE,        // u16 layout, shifts what is after it down
     KEST_OP_CLEAR,
     // The address of an element, so a path that reaches through an array can
     // be written to. The address lives for one statement, during which
@@ -810,6 +813,14 @@ typedef struct {
     // have made -- every piece is sixty-four bits of a number -- so a call
     // handing one over has nothing to look at.
     bool any_value;
+    // Either `runs` or `words`, for one question where a value is moved.
+    bool side_by_side;
+    // A value whose every piece is an `i32` or an `f32`, side by side, which is
+    // what most structs of a game are: how many `f32` it starts with, how many
+    // `i32` are next, and so on in turn, four bits each from the lowest up. It
+    // is moved by a loop for each of them rather than by a walk. Nought for
+    // any other value, and for one with more turns than fit.
+    uint32_t runs;
     // A value written out once as the runs of reads and writes moving one
     // takes, so moving one is a walk of that rather than of its type or of its
     // pieces.
@@ -825,6 +836,10 @@ typedef struct {
     // of every element read and written, so it is worked out once.
     uint8_t lone;
 } KestLaid;
+// Found by its number at every read and write of an element, so how wide it is
+// stays a power of two on every machine with addresses of eight bytes.
+_Static_assert(sizeof(void *) != 8 || sizeof(KestLaid) == 64,
+               "a layout is found by a shift");
 
 #define KEST_LONE(kind) ((uint8_t)((kind) + 1))
 

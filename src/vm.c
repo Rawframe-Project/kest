@@ -592,6 +592,68 @@ static void walk_out(unsigned char *to_bytes, const KestMoving *walk,
 // it names. What a case does not carry is nought in the slots and nought in
 // the bytes, so one value is one run of each whatever was there before.
 //
+// A loop of a few turns, which clang would write out four at a time with what
+// it takes to find out that there are not four.
+#if defined(__clang__)
+#define A_FEW_TURNS                                                            \
+    _Pragma("clang loop unroll(disable)")                                      \
+        _Pragma("clang loop vectorize(disable)")
+#else
+#define A_FEW_TURNS
+#endif
+
+// A struct whose every field is an `i32` or an `f32`, which is most of what a
+// game keeps: so many of the one, so many of the other, and so on in turn. Kept
+// apart from the two that call them, whose other ways stay as short as they
+// were.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void runs_in(KestValue *out, uint32_t runs, const unsigned char *from) {
+    do {
+        A_FEW_TURNS
+        for (uint32_t many = runs & 15u; many > 0; many--) {
+            float read;
+            memcpy(&read, from, 4);
+            out++->real = (double)read;
+            from += 4;
+        }
+        runs >>= 4;
+        A_FEW_TURNS
+        for (uint32_t many = runs & 15u; many > 0; many--) {
+            int32_t read;
+            memcpy(&read, from, 4);
+            out++->integer = read;
+            from += 4;
+        }
+        runs >>= 4;
+    } while (runs != 0);
+}
+
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void runs_out(unsigned char *to, uint32_t runs, const KestValue *from) {
+    do {
+        A_FEW_TURNS
+        for (uint32_t many = runs & 15u; many > 0; many--) {
+            float written = (float)from++->real;
+            memcpy(to, &written, 4);
+            to += 4;
+        }
+        runs >>= 4;
+        A_FEW_TURNS
+        for (uint32_t many = runs & 15u; many > 0; many--) {
+            int32_t written = (int32_t)from++->integer;
+            memcpy(to, &written, 4);
+            to += 4;
+        }
+        runs >>= 4;
+    } while (runs != 0);
+}
+
+#undef A_FEW_TURNS
+
 // One piece with no tag in it is most of what a program moves -- a number, a
 // handle, a piece of text -- and is moved here rather than through a call and
 // a walk of one.
@@ -607,7 +669,11 @@ static void unpack(KestValue *out, const KestLaid *layout,
     // copy of four words each way. A word at a time, as the walk copies a
     // run: one copy of them all timed the same, and is the wide read of
     // slots written one at a time that `READ_RUN` says was once slower.
-    if (layout->words > 0) {
+    if (layout->side_by_side) {
+        if (layout->runs != 0) {
+            runs_in(out, layout->runs, from);
+            return;
+        }
         for (uint16_t k = 0; k < layout->words; k++) {
             memcpy(&out[k], from + k * 8u, 8);
         }
@@ -623,7 +689,11 @@ static void pack(unsigned char *to, const KestLaid *layout,
         write_piece(to, (uint8_t)(layout->lone - 1), from);
         return;
     }
-    if (layout->words > 0) {
+    if (layout->side_by_side) {
+        if (layout->runs != 0) {
+            runs_out(to, layout->runs, from);
+            return;
+        }
         for (uint16_t k = 0; k < layout->words; k++) {
             memcpy(to + k * 8u, &from[k], 8);
         }
@@ -4479,6 +4549,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_INDEX_LL_T] = &&thread_KEST_OP_INDEX_LL_T,
         [KEST_OP_INDEX_L] = &&thread_KEST_OP_INDEX_L,
         [KEST_OP_INDEX_LLL] = &&thread_KEST_OP_INDEX_LLL,
+        [KEST_OP_INDEX_LLL_S] = &&thread_KEST_OP_INDEX_LLL_S,
         [KEST_OP_INDEX_TO] = &&thread_KEST_OP_INDEX_TO,
         [KEST_OP_INDEX_TO_LL] = &&thread_KEST_OP_INDEX_TO_LL,
         [KEST_OP_INDEX_TO_LL_W] = &&thread_KEST_OP_INDEX_TO_LL_W,
@@ -5337,6 +5408,42 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         // `index.ll` of a row and `index.l` of what is in it, as one. The
         // row is an array's handle, which is one word however it is held, so
         // it is read here rather than put on the stack to be taken off.
+        case KEST_OP_INDEX_LLL_S:
+            THREADED(KEST_OP_INDEX_LLL_S) {
+                uint16_t holds = READ_U16();
+                uint16_t row_at = READ_U16();
+                uint16_t at = READ_U16();
+                uint16_t of_rows = READ_U16();
+                uint16_t of_which = READ_U16();
+                OF_THE_MODULE(of_rows, module->layout_count, "a layout");
+                OF_THE_MODULE(of_which, module->layout_count, "a layout");
+#if KEST_CHECKED
+                if (!own_slots(vmp, frame, instruction, holds, holds + 1u) ||
+                    !own_slots(vmp, frame, instruction, row_at, row_at + 1u) ||
+                    !own_slots(vmp, frame, instruction, at, at + 1u)) {
+                    return false;
+                }
+#endif
+                (void)of_rows;
+                MOVED(moved_loaded, 3 * sizeof(KestValue));
+                const KestLaid *layout = &module->layouts[of_which];
+                int64_t index = mine[row_at].integer;
+                const Array *rows = mine[holds].object;
+                HOLD(rows, KEST_IS_ARRAY, "an array");
+                IN_ARRAY(index, rows);
+                const Array *array;
+                MOVED(moved_unpacked, sizeof array);
+                memcpy(&array, rows->bytes + (size_t)index * rows->stride,
+                       sizeof array);
+                index = mine[at].integer;
+                HOLD(array, KEST_IS_ARRAY, "an array");
+                IN_ARRAY(index, array);
+                READ_INTO(top, layout,
+                          array->bytes + (size_t)index * array->stride,
+                          array->borrowed);
+                top += layout->slots;
+                NEXT;
+            }
         case KEST_OP_INDEX_LLL:
             THREADED(KEST_OP_INDEX_LLL) {
                 uint16_t holds = READ_U16();
@@ -7941,6 +8048,13 @@ static bool execute(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
     uint32_t began = rt->running_frames;
     uint32_t hands = rt->hands;
     rt->stopped_at = NULL;
+#if KEST_CHECKED
+    // A run of its own, neither the rest of one that a debugger stopped nor
+    // one a host made from inside a call, is held to the measure again.
+    if (entry >= 0 && rt->running_top == NULL) {
+        rt->past_the_measure = false;
+    }
+#endif
     bool went = run_body(rt, entry, arg_slots, returned);
     // A machine a debugger stopped is not a machine that finished: what a
     // `scratch { }` opened is still open, because the body that opened it has
@@ -10128,8 +10242,6 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
     // nothing nobody reads.
     if (runtime->running_top != NULL) {
         runtime->reentered++;
-    } else {
-        runtime->past_the_measure = false;
     }
 #endif
     KestSpan nowhere = {0, 0};

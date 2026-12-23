@@ -1728,8 +1728,7 @@ static bool row_read_before(Lower *lower, uint16_t at, uint16_t layout,
     uint16_t holds = 0;
     uint16_t row_at = 0;
     uint16_t rows = 0;
-    if (written_last(lower).offset != origin.offset ||
-        !kest_word_or_i32(&lower->module->layouts[layout])) {
+    if (written_last(lower).offset != origin.offset) {
         return false;
     }
     if (index_ll_before(lower, 1, &holds, &row_at, &rows)) {
@@ -1758,7 +1757,11 @@ static bool row_read_before(Lower *lower, uint16_t at, uint16_t layout,
     if (lower->chunk->fused_slots < 2) {
         lower->chunk->fused_slots = 2;
     }
-    emit(lower, KEST_OP_INDEX_LLL, origin);
+    emit(lower,
+         kest_word_or_i32(&lower->module->layouts[layout])
+             ? KEST_OP_INDEX_LLL
+             : KEST_OP_INDEX_LLL_S,
+         origin);
     emit_u16(lower, holds, origin);
     emit_u16(lower, row_at, origin);
     emit_u16(lower, at, origin);

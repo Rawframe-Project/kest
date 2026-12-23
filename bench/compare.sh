@@ -1,5 +1,5 @@
 #!/bin/sh
-# The five workloads against the languages beside this one, in every mode
+# The six workloads against the languages beside this one, in every mode
 # each of them ships, written down where the front page reads them: a table in
 # `bench/results.tsv`, with the date, the commit and the machine it was taken
 # on, and the charts `bench/chart.py` draws from it. Not part of the gate,
@@ -106,7 +106,7 @@ once() {
 
 perf=$(command -v perf || true)
 
-for one in kernel control graph words rules; do
+for one in kernel control graph words rules bodies; do
     row "$one" "Kest" "$kest" run "bench/$one.kest"
     if "$kest" emit --c "bench/$one.kest" >"$built/$one.c" 2>/dev/null &&
             $cc -O2 -Iinclude -o "$built/$one" "$built/$one.c" $build_dir/libkest.a \

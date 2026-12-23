@@ -1,0 +1,114 @@
+module bench.bodies
+
+import std.io
+
+// What most of a game keeps: bodies of small numbers, a place and a speed in
+// `f32` and a health and a timer in `i32`, over a map of tiles that are a byte
+// each. Every body falls, moves, turns back at the walls, is hurt by the floor
+// and by one kind of tile and healed by another; then the dead go and as many
+// new ones come. Every number is a small one over a power of two, so an `f32`
+// and a double hold the same and the checksum is the same in every language.
+
+const MANY: i32 = 4000
+const ROUNDS: i32 = 250
+const TILES: i32 = 64
+
+struct Body {
+    x: f32
+    y: f32
+    z: f32
+    dx: f32
+    dy: f32
+    dz: f32
+    health: i32
+    rest: i32
+}
+
+fn spawned(seed: i32) -> Body {
+    return Body(
+        f32(seed % 1024),
+        f32(seed * 7 % 1024),
+        f32(seed % 64),
+        f32(seed % 33 - 16),
+        f32(seed % 29 - 14),
+        f32(seed % 8),
+        2 + seed % 8,
+        0
+    )
+}
+
+fn stepped(world: [Body], tiles: [[u8]]) {
+    for at in 0..len(world) {
+        let one = world[at]
+        one.dz -= 0.5
+        one.x += one.dx * 0.0625
+        one.y += one.dy * 0.0625
+        one.z += one.dz * 0.0625
+        if one.x < 0.0 || one.x >= 1024.0 {
+            one.x -= one.dx * 0.0625
+            one.dx = -one.dx
+        }
+        if one.y < 0.0 || one.y >= 1024.0 {
+            one.y -= one.dy * 0.0625
+            one.dy = -one.dy
+        }
+        if one.z < 0.0 {
+            one.z = 0.0
+            one.dz = -one.dz
+            one.health -= 1
+        }
+        let tile = tiles[i32(one.y * 0.0625)][i32(one.x * 0.0625)]
+        if one.rest > 0 {
+            one.rest -= 1
+        } else if tile == 1 {
+            one.health -= 3
+            one.rest = 16
+        } else if tile == 2 {
+            one.health += 2
+            one.rest = 8
+        }
+        world[at] = one
+    }
+}
+
+// The last body takes the place of a dead one, so what is left stays in a run.
+fn buried(world: [Body]) {
+    let at = 0
+    while at < len(world) {
+        if world[at].health <= 0 {
+            world[at] = world[len(world) - 1]
+            let _ = pop(world)
+        } else {
+            at += 1
+        }
+    }
+}
+
+fn main() -> i32 {
+    let tiles: [[u8]] = array()
+    for y in 0..TILES {
+        let row: [u8] = array()
+        for x in 0..TILES {
+            push(row, u8((x * 5 + y * 3) % 7))
+        }
+        push(tiles, row)
+    }
+    let world: [Body] = array()
+    let made = 0
+    for turn in 0..ROUNDS {
+        while len(world) < MANY {
+            push(world, spawned(made * 37 % 65536))
+            made += 1
+        }
+        stepped(world, tiles)
+        buried(world)
+    }
+    let places: f64 = 0.0
+    let healths = 0
+    for one in world {
+        places += f64(one.x) + f64(one.y) + f64(one.z)
+        healths += one.health
+    }
+    io.print("bodies {made} {len(world)} {healths} {i64(places * 512.0)}\n")
+    return 0
+}

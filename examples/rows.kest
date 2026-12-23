@@ -115,6 +115,26 @@ fn main() -> i32 {
         return 16
     }
 
+    // And a map of a game, which is an array a row: tiles of a byte, heights
+    // of an `f32` and what has been seen, each read at two indexes held in
+    // names and each as wide as it says and no wider.
+    let tiles: [[u8]] = [[1, 2, 3], [250, 251, 252]]
+    let heights: [[f32]] = [[0.5, 1.5, 2.5], [0.25, 0.0 - 4.0, 8.25]]
+    let seen: [[bool]] = [[true, false, true], [false, true, false]]
+    let walked = 0
+    let climbed: f32 = 0.0
+    let known = 0
+    for y in 0..len(tiles) {
+        for x in 0..len(tiles[y]) {
+            walked = walked * 3 + i32(tiles[y][x])
+            climbed = climbed * 2.0 + heights[y][x]
+            known = known * 2 + (if seen[y][x] -> 1 else -> 0)
+        }
+    }
+    if walked != 3741 || climbed != 61.25 || known != 42 {
+        return 17
+    }
+
     // A struct with nothing in it, built where it stands and read from a
     // constant, with numbers after it either way. Pushed as no slots at all,
     // both of these answered whatever the stack was holding.
