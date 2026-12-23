@@ -2222,6 +2222,16 @@ static const char *kinds_step(Kinds *w) {
         push_laid_at(w, u[1], made);
         return NULL;
     }
+    case KEST_OP_INDEX_LL_W:
+    case KEST_OP_INDEX_LL_T:
+        if (kest_words_whole(&module->layouts[u[2]]) !=
+            (op == KEST_OP_INDEX_LL_W ? 1u : 2u)) {
+            snprintf(w->said, w->room,
+                     "`%s` at %u reads an element as whole words that is not",
+                     w->name, w->at);
+            return "K0411";
+        }
+        // fallthrough
     case KEST_OP_INDEX_LL:
         if ((wrong = needs_slot_of(w, u[0], NEEDS_ARRAY, u[2] + 1)) != NULL ||
             (wrong = needs_slot(w, u[1], NEEDS_NUMBER)) != NULL) {

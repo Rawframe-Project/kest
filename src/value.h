@@ -67,6 +67,11 @@ typedef enum {
     // An element read out of a run a local holds, by an index a local holds:
     // `load2` and then `index` was two dispatches for every `xs[i]` in a loop.
     KEST_OP_INDEX_LL, // u16 run's slot, u16 index's slot, u16 layout
+    // The same of an element whose bytes are its slots: one word, which a wide
+    // number and a handle are, and two, which a piece of text is. What the
+    // element is was known when the body was written, so nothing asks again.
+    KEST_OP_INDEX_LL_W, // u16 run's slot, u16 index's slot, u16 layout
+    KEST_OP_INDEX_LL_T, // u16 run's slot, u16 index's slot, u16 layout
     // And by an index a local holds out of a run on the stack, which is
     // what the second half of `cells[y][x]` is: `load` and then `index`.
     KEST_OP_INDEX_L, // u16 index's slot, u16 layout
@@ -815,6 +820,11 @@ typedef struct {
 } KestLaid;
 
 #define KEST_LONE(kind) ((uint8_t)((kind) + 1))
+
+// How many words an element is, one or two, when its bytes are its slots and no
+// bytes a host writes there are no value of its type: what `index.ll.w` and
+// `index.ll.t` read. Nought for every other.
+uint32_t kest_words_whole(const KestLaid *layout);
 
 _Static_assert(offsetof(KestLaid, seen) == 0 &&
                    offsetof(KestLaid, pieces) == offsetof(KestLayout, pieces) &&

@@ -483,6 +483,10 @@ static const char *PROGRAM =
     "    return grid[y][x]\n"
     "}\n"
     "\n"
+    "fn oneOf(xs: [i32], at: i32) -> i32 {\n"
+    "    return xs[at]\n"
+    "}\n"
+    "\n"
     "fn oneMore(xs: [i32], grid: [[i32]], n: i32, at: i32) {\n"
     "    xs[at] = n + 1\n"
     "}\n";
@@ -2035,6 +2039,49 @@ int main(int argc, char **argv) {
             }
             chunk->code[place] = low;
             chunk->code[place + 1] = high;
+        }
+    }
+    // And by an element read as whole words that is not: a number of
+    // thirty-two bits as a word, which reads the one beside it as well, and as
+    // two, which is what a piece of text is read as.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t at = 0;
+        uint8_t reads[3] = {0, 0, 0};
+        static const char *const NAMES[3] = {"index.ll", "index.ll.w",
+                                             "index.ll.t"};
+        for (uint32_t n = 0; n < 3; n++) {
+            while (reads[n] < 255 &&
+                   strcmp(kest_op_name(reads[n]), NAMES[n]) != 0) {
+                reads[n]++;
+            }
+        }
+        for (uint32_t f = 0; chunk == NULL && f < build->module.count; f++) {
+            KestChunk *one = build->module.functions[f];
+            for (uint32_t i = 0; i < one->code_count;
+                 i += kest_op_wide(one->code[i])) {
+                if (one->code[i] == reads[0]) {
+                    chunk = one;
+                    at = i;
+                    break;
+                }
+            }
+        }
+        for (uint32_t n = 1; n < 3; n++) {
+            if (chunk == NULL) {
+                printf("refuse: no element read that is not whole words\n");
+                missed++;
+                break;
+            }
+            chunk->code[at] = reads[n];
+            if (refused_with(build, "K0411")) {
+                refused++;
+            } else {
+                printf("refuse: an element read by `%s` that is not one was "
+                       "held\n", NAMES[n]);
+                missed++;
+            }
+            chunk->code[at] = reads[0];
         }
     }
     // And by a push that says it pushes something else, and by a handle to

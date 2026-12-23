@@ -290,12 +290,24 @@ static uint8_t arithmetic_before(const Lower *lower, uint16_t *kind) {
 static bool two_locals_before(const Lower *lower, uint16_t *first,
                               uint16_t *second);
 
+// Whether this is an element read out of a run by an index, both in locals:
+// `index.ll`, or what stands for it where the element is whole words.
+static bool reads_element(uint8_t op) {
+    switch (op) {
+    case KEST_OP_INDEX_LL:
+    case KEST_OP_INDEX_LL_W:
+    case KEST_OP_INDEX_LL_T:
+        return true;
+    default:
+        return false;
+    }
+}
+
 // Whether the last thing written was `index.ll` of an element this many slots
 // wide, and what it read. The store after it takes it whole.
 static bool index_ll_before(const Lower *lower, uint16_t size, uint16_t *holds,
                             uint16_t *at, uint16_t *layout) {
-    if (lower->last_op != KEST_OP_INDEX_LL ||
-        lower->last_at < lower->pointed_at ||
+    if (!reads_element(lower->last_op) || lower->last_at < lower->pointed_at ||
         lower->last_at + 7 != lower->chunk->code_count) {
         return false;
     }
@@ -888,8 +900,7 @@ static uint8_t weighed_element(uint8_t jump) {
 // an `index.ll` nothing points between: the run, the index and the layout.
 static bool element_before(const Lower *lower, uint16_t *holds, uint16_t *at,
                            uint16_t *layout) {
-    if (lower->last_op != KEST_OP_INDEX_LL ||
-        lower->last_at < lower->pointed_at ||
+    if (!reads_element(lower->last_op) || lower->last_at < lower->pointed_at ||
         lower->last_at + 7 != lower->chunk->code_count) {
         return false;
     }
@@ -1772,7 +1783,13 @@ static void read_place(Lower *lower, const KestIrOp *op) {
                     lower->chunk->fused_slots = 2;
                 }
                 take_back(lower);
-                emit(lower, KEST_OP_INDEX_LL, op->span);
+                uint32_t words =
+                    kest_words_whole(&lower->module->layouts[place->layout]);
+                emit(lower,
+                     words == 1   ? KEST_OP_INDEX_LL_W
+                     : words == 2 ? KEST_OP_INDEX_LL_T
+                                  : KEST_OP_INDEX_LL,
+                     op->span);
                 emit_u16(lower, holds, op->span);
                 emit_u16(lower, at, op->span);
                 emit_u16(lower, place->layout, op->span);

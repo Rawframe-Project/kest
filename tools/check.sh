@@ -3370,7 +3370,8 @@ else:
     want = (slots * ran.get("load", 0) + 2 * slots * ran.get("load2", 0)
             + slots * ran.get("load.k", 0) + slots * weighs_local
             + slots * moves_self
-            + 2 * slots * (ran.get("index.ll", 0) + weighs_element)
+            + 2 * slots * (ran.get("index.ll", 0) + ran.get("index.ll.w", 0)
+                           + ran.get("index.ll.t", 0) + weighs_element)
             + slots * ran.get("index.l", 0)
             + 3 * slots * ran.get("index.lll", 0)
             + 2 * slots * (ran.get("jump.false.lt.ll", 0)

@@ -921,6 +921,25 @@ static uint32_t words_of(uint8_t kind) {
     }
 }
 
+uint32_t kest_words_whole(const KestLaid *layout) {
+    if (layout->lone == 0) {
+        return 0;
+    }
+    switch (layout->lone - 1) {
+    case KEST_L_I64:
+    case KEST_L_U64:
+    case KEST_L_F64:
+    case KEST_L_WORD:
+    case KEST_L_FN:
+    case KEST_L_REF:
+        return 1;
+    case KEST_L_TEXT:
+        return 2;
+    default:
+        return 0;
+    }
+}
+
 // The steps from `first` up to `end` with every step that carries on the run
 // before it -- the same kind, the next slot and the next bytes -- folded into
 // that run. Every kind that is words copied as they are is one kind here, so
@@ -1955,6 +1974,8 @@ static const Instruction INSTRUCTIONS[] = {
     {"room", U16, {IS_LAYOUT}},
     {"index", U16, {IS_LAYOUT}},
     {"index.ll", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_LAYOUT}},
+    {"index.ll.w", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_LAYOUT}},
+    {"index.ll.t", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_LAYOUT}},
     {"index.l", U16_U16, {IS_SLOT, IS_LAYOUT}},
     {"index.lll", U16_X5, {IS_SLOT, IS_SLOT, IS_SLOT, IS_LAYOUT, IS_LAYOUT}},
     {"pop.last", U16, {IS_LAYOUT}},
@@ -2633,6 +2654,8 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_FIELD:
     case KEST_OP_INDEX:
     case KEST_OP_INDEX_LL:
+    case KEST_OP_INDEX_LL_W:
+    case KEST_OP_INDEX_LL_T:
     case KEST_OP_INDEX_L:
     case KEST_OP_INDEX_LLL:
     case KEST_OP_POP_LAST:
@@ -3002,6 +3025,8 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
         g = LAID(1);
         break;
     case KEST_OP_INDEX_LL:
+    case KEST_OP_INDEX_LL_W:
+    case KEST_OP_INDEX_LL_T:
         g = LAID(2);
         break;
     case KEST_OP_INDEX_L:
