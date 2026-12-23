@@ -22,9 +22,18 @@
 // around the real one, and the machine ran a third slower for it.
 #if defined(__GNUC__) && !KEST_CHECKED && !defined(__wasm__)
 #define KEST_THREADED 1
-#define IN_MEMORY volatile
 #else
 #define KEST_THREADED 0
+#endif
+
+// What `run_body` carries from handler to handler and keeps out of a register,
+// where a call leaves too few of them alone: six on x86-64 everywhere but
+// Windows. arm64 has ten, and there the load and the store at every jump back
+// cost a loop up to a quarter of its time. A machine not named here has it in a
+// register.
+#if KEST_THREADED && defined(__x86_64__) && !defined(_WIN32)
+#define IN_MEMORY volatile
+#else
 #define IN_MEMORY
 #endif
 
@@ -4259,10 +4268,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
     // worked. A run that ends in a refusal does not give it back, because a
     // machine that refused is one a host gives fuel to before it calls again.
     //
-    // In memory where instructions hand over through the table. Only a jump
-    // back and a call look at it, and a compiler has six registers that keep
-    // their value over a call: one more thing carried from handler to handler
-    // and it was `ip` that went to the stack, at every instruction.
+    // In memory where registers are few. Only a jump back and a call look at
+    // it, and with one more thing carried from handler to handler than there
+    // are registers it is `ip` that goes to the stack, at every instruction.
     IN_MEMORY uint64_t slice = take_fuel(rt);
     // Asked before anything runs. A body with no jump in it and no call has no
     // step to spend, so a machine somebody had asked to stop ran it to the end
