@@ -117,6 +117,9 @@ char *kest_arena_strndup(KestArena *arena, const char *text, size_t len);
 // the cost freeing it defers, and a number is what makes it a thing a host can
 // see rather than a thing to argue about.
 size_t kest_arena_used(const KestArena *arena);
+// Where what it has handed out itself is kept, for whoever asks at every
+// crossing to the host.
+const size_t *kest_arena_handed_at(const KestArena *arena);
 
 // And how many it is still holding, which is the same number until something
 // is given back. What a stage leaves behind for the next one is the difference:

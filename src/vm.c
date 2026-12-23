@@ -842,6 +842,19 @@ typedef struct {
     uintptr_t end;
 } TextRun;
 
+// A door of the host as a crossing reads it: what the host bound, and what the
+// declaration says that a crossing has to ask, worked out when the machine
+// starts.
+typedef struct {
+    KestNative native;
+    void *context;
+    // How the answer is laid, where what the host wrote is read before the
+    // program has it. NULL where the door answers nothing, and where it
+    // answers a number sixty-four bits wide, which is one whatever was written.
+    const KestLaid *answers;
+    bool promises;
+} Door;
+
 // One thing a walk has met and not yet read, and what kind of thing it is,
 // which the lookup that marked it already said: reading it does not ask the
 // ground a second time.
@@ -868,8 +881,11 @@ struct KestRuntime {
     // Everything a call needs, kept between calls, so the host can call in
     // more than once and what the program allocated is still there.
     const KestModule *module;
-    KestNative *natives;
-    void **contexts;
+    Door *doors;
+    // Where the two numbers that come to `kest_heap_used` are kept, for the
+    // crossings that promise neither moves.
+    const size_t *handed_at;
+    const size_t *used_at;
     KestDiags *diags;
     KestValue *stack;
     // Separate from the arena the compiler used, so what a running program
@@ -7989,8 +8005,7 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
     // own on top so that a stop says the call, and the machine gives it none,
     // so it is not counted. It calls nothing, so it is only ever one.
     rt->frames = KEST_ARENA_ARRAY(own, Frame, (size_t)rt->ledger.most + 1u);
-    rt->natives = KEST_ARENA_ARRAY(own, KestNative, module->extern_count + 1);
-    rt->contexts = KEST_ARENA_ARRAY(own, void *, module->extern_count + 1);
+    rt->doors = KEST_ARENA_ARRAY(own, Door, module->extern_count + 1);
     rt->said_extern = KEST_ARENA_ARRAY(own, uint8_t, module->extern_count + 1);
     rt->said_copy = KEST_ARENA_ARRAY(own, uint8_t, module->count + 1);
     rt->said_layout = KEST_ARENA_ARRAY(own, uint8_t, module->layout_count + 1);
@@ -8015,10 +8030,9 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
     rt->fuel_bounded = rt->fuel_given != KEST_FUEL_UNLIMITED;
     rt->fuel_left = rt->fuel_bounded ? rt->fuel_given : UINT64_MAX;
     atomic_init(&rt->cancel_asked, 0);
-    if (rt->stack == NULL || rt->frames == NULL || rt->natives == NULL ||
-        rt->contexts == NULL || rt->said_extern == NULL ||
-        rt->said_copy == NULL || rt->said_layout == NULL || rt->heap == NULL ||
-        rt->ground == NULL) {
+    if (rt->stack == NULL || rt->frames == NULL || rt->doors == NULL ||
+        rt->said_extern == NULL || rt->said_copy == NULL ||
+        rt->said_layout == NULL || rt->heap == NULL || rt->ground == NULL) {
         // A host says how much stack and how deep the calls may go, and both
         // are taken before anything runs. Asking for more than the machine
         // this is on can give came back as nothing at all: a host with a
@@ -8080,11 +8094,20 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
     bool unbound = false;
     rt->untrusted = untrusted;
     for (uint32_t i = 0; i < module->extern_count; i++) {
-        rt->natives[i] = host == NULL
-                             ? NULL
-                             : kest_host_find(host, module->externs[i].name,
-                                              &rt->contexts[i]);
-        if (rt->natives[i] == NULL) {
+        const KestExtern *declared = &module->externs[i];
+        Door *door = &rt->doors[i];
+        door->native =
+            host == NULL ? NULL
+                         : kest_host_find(host, declared->name, &door->context);
+        door->promises = declared->promises;
+        if (declared->gives_value) {
+            const KestLaid *answers = &module->layouts[declared->gives];
+            const KestType *type = answers->type;
+            bool anything = type->width == 64 && (type->tag == KEST_T_INT ||
+                                                  type->tag == KEST_T_FLOAT);
+            door->answers = anything ? NULL : answers;
+        }
+        if (door->native == NULL) {
             kest_diags_in(diags, module->externs[i].source);
             kest_diags_add(
                 diags, KEST_SEVERITY_ERROR, "K0606", module->externs[i].span,
@@ -8113,6 +8136,8 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
         kest_arena_free(rt->heap);
         return NULL;
     }
+    rt->handed_at = kest_arena_handed_at(rt->heap);
+    rt->used_at = kest_ground_used_at(rt->ground);
     // Counted here rather than where machines are asked for, so that what
     // counts one up is beside what counts it down and a machine that was never
     // made was never counted.
@@ -10429,14 +10454,6 @@ bool kest_call_body(KestRuntime *rt, uint32_t which, KestValue *base,
     return went;
 }
 
-// A crossing into the host, which is one answer both engines go through: the
-// machine's instruction is this door with the budget and the operand stack
-// around it, and a body the host's compiler compiled calls it with the
-// arguments where the answer goes. Everything the boundary asks is here --
-// what the declaration says against what was moved, how far in a host is
-// being called from against what it was measured for, whether what it bound
-// is still there, whether it did what it was asked, whether it kept a promise
-// made on its behalf, and what it wrote back. Seven questions, asked once.
 bool kest_run_at(KestRuntime *rt, int64_t index, uint32_t count,
                  uint32_t where) {
     if (rt == NULL) {
@@ -10450,6 +10467,42 @@ bool kest_run_at(KestRuntime *rt, int64_t index, uint32_t count,
     return true;
 }
 
+// What a crossing that did not go well says, once the machine is back where it
+// was: the host said it could not, or it took from the heap in a door that
+// promises not to.
+#if defined(__GNUC__)
+__attribute__((cold, noinline))
+#endif
+static bool went_wrong(KestRuntime *rt, uint16_t index, uint32_t where,
+                       size_t held) {
+    const char *name = rt->module->externs[index].name;
+    if (rt->native_failed != NULL) {
+        const char *said = rt->native_failed;
+        rt->native_failed = NULL;
+        stopped_saying(rt, where, "K0662",
+                       "`%s` could not do what it was asked: %s", name, said);
+        kest_diags_suggest(rt->diags,
+                           "the host said so with `kest_native_failed`, and "
+                           "what it wrote into the frame was not read");
+        return false;
+    }
+    stopped_saying(rt, where, "K0631",
+                   "`%s` promises `no.alloc` and this host took %zu bytes "
+                   "in it",
+                   name, kest_heap_used(rt) - held);
+    return false;
+}
+
+// A crossing into the host, which is one answer both engines go through: the
+// machine's instruction is this door with the budget and the operand stack
+// around it, and a body the host's compiler compiled calls it with the
+// arguments where the answer goes. Everything the boundary asks is here:
+// whether the host did what it was asked, whether it kept a promise made on
+// its behalf, and what it wrote back. The build that checks itself asks three
+// more, which only the compiler or a stale binding could get wrong: what the
+// declaration says against what was moved, how far in a host is being called
+// from against what it was measured for, and whether what it bound is still
+// there.
 bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
                     uint16_t argument_slots, uint16_t result_slots,
                     uint32_t where) {
@@ -10457,7 +10510,6 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
         base == NULL || index >= rt->module->extern_count) {
         return false;
     }
-    const KestModule *module = rt->module;
     Frame *frame = &rt->frames[rt->frame_count - 1];
     KestValue *top = base + argument_slots;
     // Where the crossing is written, on the frame making it. A host may call
@@ -10478,6 +10530,7 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
         rt->crossings++;
     }
 #if KEST_CHECKED
+    const KestModule *module = rt->module;
     // The same three numbers at the crossing, held against the declaration
     // rather than against a body: what an extern takes and gives is a layout
     // for each argument and one for the answer, and how many slots those come
@@ -10509,7 +10562,6 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
             return false;
         }
     }
-#endif
     // What a host was told against what this turned out to be. A host sizes a
     // stack from `kest_needs_from` and then calls back in from here, so a
     // number that is too small is a host that runs out of room somewhere it
@@ -10542,6 +10594,7 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
             return false;
         }
     }
+#endif
     KestValue *was_top = rt->running_top;
     uint32_t was_frames = rt->running_frames;
     rt->running_top = top;
@@ -10550,8 +10603,8 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
     // declaration says a host function does not reach the heap, the compiler
     // lets a `no.alloc` body call it on the strength of that, and nothing but
     // this would notice a host that made text in it.
-    bool promised = module->externs[index].promises;
-    size_t held = promised ? kest_heap_used(rt) : 0;
+    const Door *door = &rt->doors[index];
+    size_t held = *rt->handed_at + *rt->used_at;
 #if KEST_CHECKED
     // And whether what the host bound is still there to be handed over. A
     // context is the host's own memory and the machine keeps the pointer and
@@ -10563,8 +10616,8 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
     // it, because the machine is not told how big a context is and does not
     // need to be: a frame that has gone and a block that has been freed are
     // both gone at their first byte.
-    if (rt->contexts[index] != NULL &&
-        __asan_region_is_poisoned(rt->contexts[index], 1) != NULL) {
+    if (door->context != NULL &&
+        __asan_region_is_poisoned(door->context, 1) != NULL) {
         rt->running_top = was_top;
         rt->running_frames = was_frames;
         stopped_saying(rt, where, "K0654",
@@ -10578,31 +10631,16 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
     }
 #endif
     rt->native_failed = NULL;
-    rt->natives[index](base, rt, rt->contexts[index]);
-    // Whether the host could do what it was asked. It is asked first, because
-    // everything below reads what the door wrote and a door that failed wrote
-    // nothing worth reading.
-    if (rt->native_failed != NULL) {
-        const char *said = rt->native_failed;
-        rt->native_failed = NULL;
+    door->native(base, rt, door->context);
+    // Whether the host could do what it was asked, before everything below
+    // reads what the door wrote: a door that failed wrote nothing worth
+    // reading. And with it whether it took from the heap where it promises not
+    // to.
+    if (rt->native_failed != NULL ||
+        (door->promises && *rt->handed_at + *rt->used_at != held)) {
         rt->running_top = was_top;
         rt->running_frames = was_frames;
-        stopped_saying(rt, where, "K0662",
-                       "`%s` could not do what it was asked: %s",
-                       module->externs[index].name, said);
-        kest_diags_suggest(rt->diags,
-                           "the host said so with `kest_native_failed`, and "
-                           "what it wrote into the frame was not read");
-        return false;
-    }
-    if (promised && kest_heap_used(rt) != held) {
-        rt->running_top = was_top;
-        rt->running_frames = was_frames;
-        stopped_saying(rt, where, "K0631",
-                       "`%s` promises `no.alloc` and this host took %zu bytes "
-                       "in it",
-                       module->externs[index].name, kest_heap_used(rt) - held);
-        return false;
+        return went_wrong(rt, index, where, held);
     }
     // A call back in unwound to exactly where it started, so there is nothing
     // to put back but where the machine was.
@@ -10616,18 +10654,8 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
     // beforehand: the tag is decided inside the call. This is the one moment
     // it can be said, which is what makes it the machine's to say, the same
     // as the promise above.
-    // A number sixty-four bits wide is one whatever the host wrote, so there
-    // is nothing in it to walk: the walk below was a sixth of what a crossing
-    // answering one cost.
-    const KestType *gives =
-        module->externs[index].gives_value
-            ? module->layouts[module->externs[index].gives].type
-            : NULL;
-    bool anything = gives != NULL && gives->width == 64 &&
-                    (gives->tag == KEST_T_INT || gives->tag == KEST_T_FLOAT);
-    if (module->externs[index].gives_value && !anything) {
-        const KestLaid *answers =
-            &module->layouts[module->externs[index].gives];
+    const KestLaid *answers = door->answers;
+    if (answers != NULL) {
         // Everything in what came back, read the way the door reads what a
         // host hands in: the same walk, over the one value a crossing answers
         // with, saying what a crossing did rather than what a function takes.
@@ -10645,7 +10673,7 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
         }
         Saying answering = {true, frame, NULL, where};
         uint32_t gave = 0;
-        if (!handed_well(rt, &answering, module->externs[index].name,
+        if (!handed_well(rt, &answering, rt->module->externs[index].name,
                          answers->type, base, &gave)) {
             return false;
         }
