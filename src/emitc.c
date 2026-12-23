@@ -2173,22 +2173,37 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             kest_is_unsigned(op->type) ? "(uint64_t)" : "", second);
         break;
     case KEST_IR_TO_WHOLE: {
-        // Where a number outside the width stops is the library's answer, for
-        // the reason the one above it is. A number strictly inside
-        // the width is the library's middle case, which is C's own
-        // conversion, so that one is written here and only the ends, what is
-        // not a number and a `u64` are asked of the library: a sample mixed
-        // into sixteen bits was a call a sample.
-        c->wants_library = true;
+        // Where a number outside the width stops is the library's answer. For a
+        // width of thirty-two bits or less both ends are whole numbers a real
+        // says exactly, so holding the number to them and then cutting it is
+        // that answer without a branch: a sample mixed past the ends of
+        // sixteen bits is one no processor guesses. For the wider ones only
+        // what is strictly inside is written here, which is the library's
+        // middle case and C's own conversion.
         at_stack(walk, first, base);
         at_stack(walk, second, base);
         double low = 0.0;
         double high = 0.0;
-        if (kest_real_bounds((uint16_t)op->imm[0], &low, &high)) {
-            char under[64];
-            char over[64];
+        char under[64];
+        char over[64];
+        bool ends = kest_real_bounds((uint16_t)op->imm[0], &low, &high);
+        if (ends) {
             kest_real_write(under, sizeof(under), 'a', -1, low);
             kest_real_write(over, sizeof(over), 'a', -1, high);
+        }
+        if (ends && high <= UINT32_MAX) {
+            say(c, out,
+                "    {\n        double held = %s.real;\n"
+                "        held = held == held ? held : 0.0;\n"
+                "        held = held > %s ? held : %s;\n"
+                "        held = held < %s ? held : %s;\n"
+                "        %s.integer = (%s)held;\n    }\n",
+                second, under, under, over, over, first,
+                high <= INT32_MAX ? "int32_t" : "int64_t");
+            break;
+        }
+        c->wants_library = true;
+        if (ends) {
             say(c, out,
                 "    %s.integer = %s.real > %s && %s.real < %s\n"
                 "                     ? (int64_t)%s.real\n"
