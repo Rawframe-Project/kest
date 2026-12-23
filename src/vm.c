@@ -10773,7 +10773,15 @@ bool kest_array_push(KestRuntime *rt, KestValue handle, uint16_t layout,
     }
     uint32_t places = places_of(array->bytes);
     if (array->length == places) {
-        uint32_t capacity = places == 0 ? 8 : places * 2;
+        // Four for a start where an element is wider than an `i32`: most
+        // arrays that hold bigger things hold a few, two children or a path of
+        // three, and each is a place the next walk of the heap goes over. One
+        // that goes past that is not one of those, so it gets sixteen next and
+        // grows no more often than one that started at eight.
+        uint32_t capacity = places >= 8      ? places * 2
+                            : places != 0    ? places * 4
+                            : what->size > 4 ? 4
+                                             : 8;
         // Bigger where it stands, when the place it is in has the room --
         // which is what a loop filling one array is. Then there is no copy
         // and no place left behind.
