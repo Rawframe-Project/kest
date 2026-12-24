@@ -94,6 +94,14 @@ typedef struct {
     bool ok;
 } KestVariantType;
 
+// Where each name of a list of fields or cases is, by its hash: one more than
+// its place in the list, and nought where nothing is. A short list has none
+// and is walked.
+typedef struct {
+    uint32_t *slots;
+    uint32_t mask;
+} KestNames;
+
 struct KestType {
     KestTypeTag tag;
     // Set for primitives and structs. Composed types are named on demand by
@@ -103,6 +111,8 @@ struct KestType {
     KestVariantType *cases;
     // STRUCT.
     KestMember *members;
+    // The names of the one or the other.
+    KestNames names;
     // Which file declared it. A primitive has none.
     const KestSource *declared_in;
     // ARRAY, REF, OPTIONAL and FIXED.
@@ -525,9 +535,14 @@ typedef struct {
     // a file is first asked about.
     const KestDecl ***file_constants;
     uint32_t *file_constant_counts;
+    KestNames *file_constant_names;
     const char **counted;
     uint32_t counted_count;
     uint32_t counted_capacity;
+    // Where each of those is, made when it is first asked for, once there are
+    // no more to come.
+    KestNames counted_names;
+    bool counted_named;
     // Every type this program made, counted where they are made. What is in
     // `types` is the ones with names; a program makes one for every signature,
     // every optional, every run of something, and those are most of them. A
@@ -808,8 +823,8 @@ const char *kest_type_written(const KestType *type);
 // putting in front of a reader. A wrong suggestion costs more than none.
 const char *kest_nearest_global(KestProgram *program, const char *name,
                                 size_t length);
-const char *kest_nearest_member(const KestType *type, const char *name,
-                                size_t length);
+const char *kest_nearest_member(KestProgram *program, const KestType *type,
+                                const char *name, size_t length);
 
 // Error types compare equal to everything, so one bad annotation reports once
 // rather than at every use of what it annotated.
@@ -828,6 +843,18 @@ bool kest_is_vector(const KestType *type);
 // Whether a function takes a block, and is therefore written into every place
 // it is called rather than called.
 bool kest_takes_a_block(const KestType *function);
+
+// The field or the case of a type by its name, or NULL where it has none. What
+// is looked at past the first is counted as work, since a program may have been
+// written so that every name falls in one place.
+const KestMember *kest_member_called(KestProgram *program, const KestType *type,
+                                     const char *name, size_t length);
+KestVariantType *kest_case_called(KestProgram *program, const KestType *type,
+                                  const char *name, size_t length);
+
+// Whether a constant was written as how many of something there are, by the
+// last part of its name.
+bool kest_counted_with(KestProgram *program, const KestSymbol *symbol);
 
 // And whether it is a whole number with no sign, which decides which way a
 // comparison, a shift and a widening go. Two bodies for that as well.
