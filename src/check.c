@@ -1259,6 +1259,7 @@ static KestType *check_name(Checker *checker, KestExpr *expr,
     size_t length = expr->span.length;
 
     Local *local = find_local(checker, name, length);
+    expr->name.of_body = local != NULL;
     if (local != NULL) {
         // Read, unless this is the whole of what is being written to. The same
         // walk checks a target and a value, and a name written to is not a
@@ -3624,18 +3625,24 @@ static KestType *check_generic(Checker *checker, KestExpr *expr,
     return type;
 }
 
+// Whether a name is one this body declared, asked before it is checked: what is
+// after a dot then is a part of its value, and no module, host or type of that
+// name is meant.
+static bool of_this_body(Checker *checker, const KestExpr *name) {
+    return find_local(checker, span_text(checker, name->span),
+                      name->span.length) != NULL;
+}
+
 // `Doing` or `world.Doing`: a name for a type, written the way a file writes
 // one -- bare for its own and with the module in front for anybody else's.
 // Either way it is one span, and `kest_lookup_type` reads either. A case of an
 // enum another module declared could be matched and could not be made until
 // this said so: the name in front of the case was read as a value, and a type
 // is not one.
-static bool names_a_type(const KestExpr *expr) {
-    if (expr->kind == KEST_EXPR_NAME) {
-        return true;
-    }
-    return expr->kind == KEST_EXPR_FIELD &&
-           expr->field.object->kind == KEST_EXPR_NAME;
+static bool names_a_type(Checker *checker, const KestExpr *expr) {
+    const KestExpr *first =
+        expr->kind == KEST_EXPR_FIELD ? expr->field.object : expr;
+    return first->kind == KEST_EXPR_NAME && !of_this_body(checker, first);
 }
 
 static KestSymbol **methods_taking(Checker *checker, const KestType *object,
@@ -4052,7 +4059,7 @@ static KestType *check_call(Checker *checker, KestExpr *expr,
     // another module declared is named with the module in front, which is two
     // dots and the same one name.
     if (expr->call.callee->kind == KEST_EXPR_FIELD &&
-        names_a_type(expr->call.callee->field.object)) {
+        names_a_type(checker, expr->call.callee->field.object)) {
         KestSpan owner = expr->call.callee->field.object->span;
         KestType *choice = kest_lookup_type(
             checker->program, span_text(checker, owner), owner.length);
@@ -4636,7 +4643,8 @@ static KestType *check_field(Checker *checker, KestExpr *expr,
     // `Clock.now` outside a call. An extern is a name the host answers when
     // it is called, and there is no value to hand around: which function the
     // host bound is settled when the program starts, not when it compiles.
-    if (expr->field.object->kind == KEST_EXPR_NAME) {
+    if (expr->field.object->kind == KEST_EXPR_NAME &&
+        !of_this_body(checker, expr->field.object)) {
         KestSymbol *host =
             kest_lookup_global(checker->program, span_text(checker, expr->span),
                                expr->span.length);
@@ -4701,7 +4709,7 @@ static KestType *check_field(Checker *checker, KestExpr *expr,
 
     // A case that carries nothing is written without brackets, so it looks
     // like a field of the enum and is the enum.
-    if (names_a_type(expr->field.object)) {
+    if (names_a_type(checker, expr->field.object)) {
         KestSpan owner = expr->field.object->span;
         KestType *choice = kest_lookup_type(
             checker->program, span_text(checker, owner), owner.length);

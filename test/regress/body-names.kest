@@ -1,0 +1,147 @@
+module body_names
+
+import std.io
+import std.math
+
+// A name of the body that a constant of the module has too was read as the
+// constant's wherever it stood in something to be worked out: `more(1)` below
+// answered 6. The body's name is the one that is meant, whatever declares it.
+
+const N: i32 = 5
+const M: i32 = N + 1
+const T: [i32; 3] = [1, 2, 3]
+const P: Pair = Pair(8, 9)
+
+struct Pair {
+    x: i32
+    y: i32
+}
+
+enum Way {
+    empty
+    full
+    one(i32)
+}
+
+struct Held {
+    empty: Way
+}
+
+struct Turn {
+    PI: f32
+}
+
+fn more(N: i32) -> i32 {
+    return N + 1
+}
+
+fn sum(T: [i32; 3]) -> i32 {
+    let all = 0
+    for i in 0..3 {
+        all = all * 100 + T[i]
+    }
+    return all + T[0] * 1000000
+}
+
+fn field(P: Pair) -> i32 {
+    return P.x * 10 + P.y
+}
+
+fn kept(a: i32) -> i32 {
+    let N = a
+    return N * 2
+}
+
+fn walked(xs: [i32]) -> i32 {
+    let all = 0
+    for N in xs {
+        all = all * 10 + N * 2
+    }
+    return all
+}
+
+fn matched(w: Way) -> i32 {
+    match w {
+        empty {
+            return 0
+        }
+        full {
+            return -1
+        }
+        one(N) {
+            return N + 1
+        }
+    }
+}
+
+fn maybe(a: i32) -> i32? {
+    return a
+}
+
+fn opened(a: i32) -> i32 {
+    if let N = maybe(a) {
+        return N + 1
+    }
+    return 0
+}
+
+fn indexed(xs: [i32], N: i32) -> i32 {
+    return xs[N] + xs[N - 1]
+}
+
+// The constant a constant is made of is the module's, in a turn that is written
+// out for its count too.
+fn made() -> i32 {
+    let all = 0
+    for N in 0..3 {
+        all = all * 10 + M + N
+    }
+    return all
+}
+
+// A field with the name a case of its type has.
+fn held(h: Held) -> i32 {
+    let w = h.empty
+    return if w == Way.full -> 1 else -> 0
+}
+
+// And one of a local with the name of a module that has a constant so called.
+fn turned(math: Turn) -> f32 {
+    return math.PI * 2.0
+}
+
+fn thrice(body: block(i32)) {
+    for i in 0..3 {
+        body(i)
+    }
+}
+
+// The block's `i` is the one where it is written, not the one where it is run.
+fn blocks() -> i32 {
+    let all = 0
+    for i in 5..7 {
+        thrice(|x| {
+            all = all * 10 + i * 1 + x * 0
+        })
+    }
+    return all
+}
+
+fn main() -> i32 {
+    let said = "{more(1)} {sum([10, 20, 30])} {field(Pair(1, 2))} {kept(1)} {walked([1, 2])}"
+    let then = "{matched(Way.one(1))} {opened(1)} {indexed([7, 8, 9], 1)} {made()}"
+    let last = "{held(Held(Way.full))} {turned(Turn(1.5))} {blocks()} {N + M + T[1] + P.y}"
+    io.print(said)
+    io.print(then)
+    io.print(last)
+    if said != "2 10102030 12 2 24" {
+        return 1
+    }
+    if then != "2 2 15 678" {
+        return 2
+    }
+    if last != "1 3.0 555666 22" {
+        return 3
+    }
+    return if math.PI > 3.0 -> 0 else -> 4
+}

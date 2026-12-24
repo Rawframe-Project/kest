@@ -17,6 +17,10 @@ a `for` binds, what a `match` and an `if let` take out, a name a block writes
 where it is called, an element, what a store holds, and the fields of a body that
 waits and goes on. Each says what it holds as it goes.
 
+And most of those names are a constant's of the module too, of one type or
+another, and other constants are made of them: the body's name is the one meant
+wherever it is in reach, and the constant's in what the module says of itself.
+
 With `--compiled` each is built as C as well, from the body with the passes and
 from the one without, by a compiler and the directory `libkest.a` is in.
 """
@@ -48,6 +52,9 @@ class Program:
         self.python = []
         self.made = 0
         self.walking = False
+        # What may be read and not written: the constants no body has a name
+        # for, and the counts in reach.
+        self.reads = []
         self.text = ""
         self.same = ""
         self.module()
@@ -65,9 +72,11 @@ class Program:
     def value(self, names):
         """In both. A name most of the time, which is what a pass looks for."""
         how = self.pick.random()
-        if how < 0.7:
+        if how < 0.6:
             name = self.one_of(names)
             return name, name
+        if how < 0.7:
+            return self.one_of(self.reads)
         if how < 0.85:
             return (self.number(),) * 2
         one, other = self.one_of(names), self.one_of(names)
@@ -229,9 +238,12 @@ class Program:
 
     def counted(self, names, pairs, depth, indent):
         name, many = self.new(), self.one_of([2, 3, 6])
+        self.reads.append((f"{self.type}({name})",
+                           f"float({name})" if self.real else name))
         self.opens(indent, f"for {name} in 0..{many} {{",
                    f"for {name} in range({many}):")
         self.block(names, pairs, depth - 1, indent + 1)
+        self.reads.pop()
         self.closes(indent)
 
     def walked(self, names, pairs, depth, indent):
@@ -288,6 +300,9 @@ class Program:
         made, held = self.one_of([
             ("Way.nothing", "()"), (f"Way.one({first})", f"({first},)"),
             (f"Way.two({first}, {second})", f"({first}, {second})")])
+        if self.pick.random() < 0.3:
+            # A field with the name a case of its type has.
+            made = f"Kept({made}).nothing"
         self.put(indent, f"let {way} = {made}", f"{way} = {held}")
         self.put(indent, f"match {way} {{", "")
         for many, arm in enumerate(["nothing", f"one({one})",
@@ -318,8 +333,37 @@ class Program:
     nested = [under, under, under, counted, walked, stored, turned, matched, opened,
               handed]
 
+    def constants(self):
+        """The names the bodies use, as constants, and some made of them."""
+        plain = ["a", "b", "c", "by"]
+        paired = ["p", "q"]
+        runs = ["xs", "run"]
+        for at in range(1, 30):
+            self.one_of([plain, plain, plain, paired, runs]).append(f"n{at}")
+        for name in plain:
+            self.constant(name, "@", self.number())
+        for name in paired:
+            self.constant(name, "Pair",
+                          f"Pair({self.number()}, {self.number()})")
+        for name in runs:
+            self.constant(name, "[@; 4]", "[{}, {}, {}, {}]".format(
+                *(self.number() for _ in range(4))))
+        for at in range(1, 4):
+            one, pair, run = (self.one_of(names) for names in
+                              (plain, paired, runs))
+            self.constant(f"made{at}", "@", f"{one} + {self.one_of(plain)}")
+            self.constant(f"pair{at}", "Pair", pair)
+            self.constant(f"line{at}", "[@; 4]", run)
+            self.reads += [(name, name) for name in (
+                f"made{at}", f"pair{at}.x", f"line{at}[{at}]")]
+        self.kest.append("")
+
+    def constant(self, name, of, value):
+        self.put(0, f"const {name}: {of} = {value}", f"{name} = {value}")
+
     def function(self, which):
         self.made = which
+        self.count = 0
         self.put(0, f"fn f{which}(a: @, b: @, p: Pair, xs: [@], on: bool) -> @ {{",
                  f"def f{which}(a, b, p, xs, on):")
         self.put(1, "", "p = p.copy()")
@@ -350,6 +394,7 @@ class Program:
         is handed what a call hands the body each time it goes on."""
         names = ["s.x", "s.y", "s.p.x", "s.p.y", "by"]
         self.made = 0
+        self.count = 0
         self.put(0, "fn step(s: Task, by: @, xs: [@]) -> Task resumes s.at {",
                  "def steps(s, by):")
         for where in ("First", "Second", "Third"):
@@ -384,6 +429,7 @@ class Program:
         self.closes(indent)
 
     def module(self):
+        self.constants()
         for which in range(FUNCTIONS):
             self.function(which)
         self.waiting()
@@ -456,6 +502,10 @@ enum Way {
     two(@, @)
 }
 
+struct Kept {
+    nothing: Way
+}
+
 enum TaskAt {
     Start
     First
@@ -520,7 +570,8 @@ def as_c(kest, asked, how, where):
         out.write(written[1])
     built = ran([cc, "-O1", "-I", os.path.join(ROOT, "include"),
                  "passes.c", "-o", "passes",
-                 os.path.join(os.path.abspath(library), "libkest.a"), "-lm"], {}, where)
+                 os.path.join(os.path.abspath(library), "libkest.a"), "-lm"],
+                {}, where)
     if built[0] != 0:
         return built[0], "", "is not built"
     # The program holds its C to the body it was written from.

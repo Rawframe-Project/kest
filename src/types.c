@@ -1033,22 +1033,22 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
         program->fold_never = true;
         return false;
     case KEST_EXPR_NAME: {
-        // A name the body declared is the body's before it is a constant's,
+        // A name the body declared is the body's whatever constant shares it,
         // and worth something only where the body holds its value.
-        if (program->held_name != NULL) {
+        if (expr->name.of_body) {
             const KestValue *value = NULL;
             uint32_t slots = 0;
-            if (program->held_name(program->held_context,
+            if (program->held_name != NULL &&
+                program->held_name(program->held_context,
                                    kest_span_text(program->source, expr->span),
-                                   expr->span.length, &value, &slots)) {
-                if (value != NULL && slots == 1) {
-                    *out = value[0];
-                    return true;
-                }
-                *why = "a name the body keeps is not worked out where it is "
-                       "written";
-                return false;
+                                   expr->span.length, &value, &slots) &&
+                value != NULL && slots == 1) {
+                *out = value[0];
+                return true;
             }
+            *why = "a name the body keeps is not worked out where it is "
+                   "written";
+            return false;
         }
         // A constant made of itself has no value to work out, which the depth
         // catches; this is only for a name that is not a constant at all.
@@ -1214,9 +1214,12 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
     // one -- the spans are into it, and read here they name bytes nobody
     // wrote.
     case KEST_EXPR_FIELD: {
-        KestSymbol *elsewhere = kest_lookup_global(
-            program, kest_span_text(program->source, expr->span),
-            expr->span.length);
+        KestSymbol *elsewhere =
+            kest_begins_in_body(expr)
+                ? NULL
+                : kest_lookup_global(
+                      program, kest_span_text(program->source, expr->span),
+                      expr->span.length);
         if (elsewhere == NULL || !elsewhere->is_const) {
             *why = "a constant is a name for a value, and this is a field of "
                    "something";
@@ -1540,6 +1543,13 @@ static bool builds_rather_than_calls(const KestExpr *expr) {
            (callee->type == NULL || callee->type->tag != KEST_T_FN);
 }
 
+// Whether `x.y` is a case under its enum rather than a field, of whatever name,
+// in a value: a case stands after the enum itself.
+static bool names_a_case(const KestExpr *expr) {
+    return expr->kind == KEST_EXPR_FIELD && expr->field.object->type != NULL &&
+           expr->field.object->type->tag == KEST_T_ENUM;
+}
+
 // How many bytes a piece of text worked out where it was written is. Measuring
 // it would stop at a nought, and a nought is a byte text may hold,
 // so this reads it from the source the value came from instead: a written
@@ -1600,12 +1610,7 @@ static uint32_t fold_slots(KestProgram *program, const KestExpr *expr,
 
     if (expr->kind == KEST_EXPR_NAME && type != NULL &&
         (type->tag == KEST_T_STRUCT || type->tag == KEST_T_FIXED)) {
-        const KestValue *value = NULL;
-        uint32_t slots = 0;
-        if (program->held_name != NULL &&
-            program->held_name(program->held_context,
-                               kest_span_text(program->source, expr->span),
-                               expr->span.length, &value, &slots)) {
+        if (expr->name.of_body) {
             return 0;
         }
         const KestExpr *written = constant_written(
@@ -1639,8 +1644,8 @@ static uint32_t fold_slots(KestProgram *program, const KestExpr *expr,
     // slot is nought, because a value with a hole in it is bytes nobody wrote
     // and two of them built the same way would not compare alike.
     if (type != NULL && type->tag == KEST_T_ENUM &&
-        (expr->kind == KEST_EXPR_FIELD || expr->kind == KEST_EXPR_CALL) &&
-        builds_rather_than_calls(expr)) {
+        (expr->kind == KEST_EXPR_CALL ? builds_rather_than_calls(expr)
+                                      : names_a_case(expr))) {
         const KestExpr *named =
             expr->kind == KEST_EXPR_CALL ? expr->call.callee : expr;
         if (named == NULL || named->kind != KEST_EXPR_FIELD ||
