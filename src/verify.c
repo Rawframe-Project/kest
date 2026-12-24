@@ -1810,12 +1810,14 @@ static void forget_addresses(Kinds *w) {
 }
 
 // Whether any of the top `n` slots may be a way to an array: a call handed
-// one can grow it.
+// one can grow it. One that a case carries is as much a way there as one by
+// itself, so a slot is asked for what it is read as.
 static bool hands_over_a_handle(Kinds *w, uint32_t n) {
     for (uint32_t k = 1; k <= n; k++) {
-        Holds is = HOLDS_OF(FROM_TOP(w, k));
+        Holds is = HOLDS_OF(resolved(w->v, w->now, w->chunk->slot_count,
+                                     w->chunk->slot_count + w->depth - k));
         if (is == HOLDS_ARRAY || is == HOLDS_STORE || is == HOLDS_ANY ||
-            is == HOLDS_ADDRESS) {
+            is == HOLDS_ADDRESS || is == HOLDS_PAYLOAD) {
             return true;
         }
     }

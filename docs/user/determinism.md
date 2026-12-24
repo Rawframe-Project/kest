@@ -1,6 +1,6 @@
 # Determinism
 
-A replay, a rollback or a lockstep game between two machines needs the same program to compute the same world everywhere. Kest writes that promise down as a versioned profile, `kest-det 12`, and a function promises to keep it with `deterministic`.
+A replay, a rollback or a lockstep game between two machines needs the same program to compute the same world everywhere. Kest writes that promise down as a versioned profile, `kest-det 13`, and a function promises to keep it with `deterministic`.
 
 The number moves when a release answers a deterministic program differently, and a replay or a save written under the old one may then not come out the same. A `kest.project` names the profile it was written under, and `kest doctor` says when that is not the one this `kest` keeps. Change the line once the replays and saves were looked at.
 

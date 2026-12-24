@@ -110,6 +110,8 @@ fn record(l: Ledger, amount: i32) {
 
 `[T; N]` is `N` values of `T` laid out in place, and it is a value: copying it copies every element. `N` is a number or a constant. An index written as a number is checked while compiling; one worked out while running is checked while running. `len` of a fixed run is the number in its type.
 
+One of a run is read after its index is worked out, wherever the run is and however many runs are inside one another: in `xs[2].grid[i][next(xs)]`, what `next` does to that element, or to how long `xs` is, is in what is read. An index out of bounds may be refused before or after the ones behind it are worked out.
+
 ```kest
 module quads
 

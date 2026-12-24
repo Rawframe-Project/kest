@@ -1,0 +1,185 @@
+// Guards against one of a run inside an array's element being read where the array was before it grew: what works the index out was handed the array in an enum and grew it, and the read answered 3 where 99 had been written. And against the same being refused where the array was handed over by itself, or by a block, or under `try`, and a walk whose body did any of them. And against a run inside a run being read before the index where the outer index was worked out, and after it where that was written down.
+module test.regress.movedrun
+
+struct Row {
+    n: i32
+    cells: [i32; 4]
+}
+
+struct One {
+    a: i32
+    run: [i32; 4]
+    grid: [[i32; 4]; 2]
+    rows: [Row; 2]
+}
+
+fn one(a: i32) -> One {
+    let run: [i32; 4] = [a, a + 1, a + 2, a + 3]
+    return One(a, run, [run, run], [Row(a, run), Row(a, run)])
+}
+
+enum Held {
+    nothing
+    some([One])
+}
+
+fn changed(xs: [One], more: i32) -> i32 {
+    for i in 0..more {
+        push(xs, one(-7))
+    }
+    xs[0].a = 50
+    xs[1].a = 60
+    xs[2].run[1] = 99
+    xs[2].grid[1][1] = 98
+    xs[2].rows[1].cells[1] = 97
+    return 1
+}
+
+fn changedIn(held: Held, more: i32) -> i32 {
+    match held {
+        some(xs) {
+            return changed(xs, more)
+        }
+        nothing {
+            return 0
+        }
+    }
+}
+
+fn found(held: Held, more: i32) -> i32? {
+    return changedIn(held, more)
+}
+
+fn once(body: block(i32) -> i32) -> i32 {
+    return body(1)
+}
+
+fn fresh() -> [One] {
+    let xs: [One] = array()
+    for i in 0..4 {
+        push(xs, one(i))
+    }
+    return xs
+}
+
+fn indexed(more: i32) -> bool {
+    let a = fresh()
+    let b = fresh()
+    let c = fresh()
+    return a[2].run[changedIn(Held.some(a), more)] == 99 &&
+        b[2].run[changed(b, more)] == 99 &&
+        c[2].run[once(|x| changed(c, more) * x)] == 99
+}
+
+// Whichever of the indexes are written down.
+fn within(more: i32, at: i32) -> bool {
+    let a = fresh()
+    let b = fresh()
+    let c = fresh()
+    let d = fresh()
+    return a[2].grid[1][changed(a, more)] == 98 &&
+        b[at + 1].grid[at][changed(b, more)] == 98 &&
+        c[2].rows[1].cells[changed(c, more)] == 97 &&
+        d[2].rows[at].cells[changed(d, more)] == 97
+}
+
+fn told(body: block(i32), gives: block(i32) -> i32) -> i32 {
+    body(1)
+    return gives(1)
+}
+
+// And in a local, which a block in the index may change.
+fn local(at: i32) -> bool {
+    let run: [i32; 4] = [1, 2, 3, 4]
+    let grid: [[i32; 4]; 2] = [run, run]
+    let rows: [Row; 2] = [Row(0, run), Row(1, run)]
+    let a = grid[at][told(|x| {
+        grid[1][1] = 98
+    }, |x| x)]
+    let b = rows[at].cells[told(|x| {
+        rows[1].cells[1] = 97
+    }, |x| x)]
+    return a == 98 && b == 97
+}
+
+fn tried(more: i32) -> i32? {
+    let xs = fresh()
+    let all = 0
+    for x in xs {
+        let n = try found(Held.some(xs), more)
+        all += x.a * 10 + n
+    }
+    let ys = fresh()
+    for y in ys {
+        let was = y.a
+        try found(Held.some(ys), more)
+        all += was + y.a
+    }
+    return all
+}
+
+// An element handed whole to what is tried is the element, and not where it is.
+fn whole(x: One) -> i32? {
+    return x.a + x.run[3]
+}
+
+fn handed() -> i32? {
+    let all = 0
+    for x in fresh() {
+        let n = try whole(x)
+        all += n
+    }
+    return all
+}
+
+// The one walked is a copy, so what the body does to the array is not seen in
+// it until the turn it is reached.
+fn walked(more: i32) -> bool {
+    let xs = fresh()
+    let all = 0
+    for x in xs {
+        let was = x.a
+        all += once(|k| changed(xs, more) * k)
+        all += x.a * 10 + was
+    }
+    return all == 4 + 0 + 660 + 22 + 33
+}
+
+fn rested() -> bool {
+    let all = 0
+    for x in fresh() {
+        let long = 0
+        scratch {
+            let said = "{x.a} of them"
+            long = len(said)
+        }
+        all += x.a * long
+    }
+    return all == 54
+}
+
+fn or(n: i32?) -> i32 {
+    if let held = n {
+        return held
+    }
+    return 0
+}
+
+fn main() -> i32 {
+    if !indexed(0) || !indexed(3000) {
+        return 1
+    }
+    if !walked(0) || !walked(3000) {
+        return 2
+    }
+    if !rested() {
+        return 3
+    }
+    if !within(0, 1) || !within(3000, 1) || !local(1) {
+        return 4
+    }
+    if or(tried(0)) != 784 || or(tried(3000)) != 784 || or(handed()) != 24 {
+        return 5
+    }
+    return 0
+}
