@@ -2464,6 +2464,11 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
     case KEST_IR_TO_F32:
         at_stack(walk, first, base);
         at_stack(walk, second, base);
+        if (op->type->tag == KEST_T_INT) {
+            say(c, out, "    %s.real = (double)(float)%s%s.integer;\n", first,
+                kest_is_unsigned(op->type) ? "(uint64_t)" : "", second);
+            break;
+        }
         say(c, out, "    %s.real = (double)(float)%s.real;\n", first, second);
         break;
     case KEST_IR_BITS:

@@ -114,7 +114,7 @@ static const char *PROGRAM =
     "    let outers: [Outer] = array()\n"
     "    let manys: [Many] = array()\n"
     "    io.print(\"{total} {inside(outers, 0, 2)} {many(manys, 0, 1, 2)}\")\n"
-    "    io.print(\"{careful(total)} {heaped(total)} {worked(total)}\")\n"
+    "    io.print(\"{careful(total)} {heaped(total) + filled(1)} {worked(total)}\")\n"
     "    io.print(\"{guarded(total)} {stores(total)} {spelled(total)}\")\n"
     "    io.print(\"{called(total)} {handed(calm, total)}\")\n"
     "    let tg = tagged(Tagged.Two(1, 2), Tagged.Word(\"ab\"))\n"
@@ -139,6 +139,12 @@ static const char *PROGRAM =
     "\n"
     "fn calm(n: i32) -> i32 {\n"
     "    return n + 1\n"
+    "}\n"
+    "\n"
+    "fn filled(n: i32) -> i32 {\n"
+    "    let row = array(2, n)\n"
+    "    let rows = [row]\n"
+    "    return row[0] + len(rows)\n"
     "}\n"
     "\n"
     "fn heaped(n: i32) -> i32 {\n"
@@ -1445,6 +1451,37 @@ int main(int argc, char **argv) {
             }
             chunk->code[pushed + 1] = low;
             chunk->code[pushed + 2] = high;
+        }
+    }
+    // A number held as a handle. `filled` makes an array of its own number and
+    // an array of that array, and the first is said to be made of arrays as the
+    // second is: the walk of the heap would follow the number as an address.
+    {
+        KestChunk *chunk = NULL;
+        uint32_t row = 0;
+        uint32_t rows = 0;
+        if (!first_with(&build->module, "make.array", 0, false,
+                        "refused.filled", &chunk, &row) ||
+            !first_with(&build->module, "array", 0, false, "refused.filled",
+                        &chunk, &rows)) {
+            printf("refuse: no two arrays made in `filled`\n");
+            missed++;
+        } else {
+            // `array` names its layout after how many it takes.
+            uint8_t low = chunk->code[row + 1];
+            uint8_t high = chunk->code[row + 2];
+            chunk->code[row + 1] = chunk->code[rows + 3];
+            chunk->code[row + 2] = chunk->code[rows + 4];
+            if (refused_saying(build, "K0411",
+                               "as an array and it holds a number")) {
+                refused++;
+            } else {
+                printf("refuse: an array of arrays holding a number was "
+                       "held\n");
+                missed++;
+            }
+            chunk->code[row + 1] = low;
+            chunk->code[row + 2] = high;
         }
     }
     // A case an enum has not got. `shaped` gives `Shape.Box(2, 3)`, whose

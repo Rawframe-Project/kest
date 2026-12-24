@@ -1,0 +1,40 @@
+// Guards against `~` of a number written down being worked out at sixty-four
+// bits: `~u16(5)` was held as the slot's -6 rather than 65530 wherever the
+// compiler works a value out itself -- in a `let`, a constant, a field, an
+// array and a value of an enum -- and was right only where the machine ran it.
+
+module test.regress.turnedwidth
+
+enum Case {
+    Nothing
+    Plain(u16)
+}
+
+struct Held {
+    at: u16
+}
+
+const BYTE: u8 = ~u8(5)
+
+fn turned(a: u16) -> u16 {
+    return ~a
+}
+
+fn main() -> i32 {
+    let right = turned(5)
+    let here = ~u16(5)
+    if here != right || i64(here) != 65530 || i64(BYTE) != 250 {
+        return 1
+    }
+    if i64(~u32(5)) != 4294967290 || i64(~i8(5)) != -6 {
+        return 2
+    }
+    if Held(~u16(5)).at != right || [~u16(5), 1][0] != right {
+        return 3
+    }
+    let made = Case.Plain(~u16(5))
+    if made != Case.Plain(right) || hash(made) != hash(Case.Plain(right)) {
+        return 4
+    }
+    return 0
+}

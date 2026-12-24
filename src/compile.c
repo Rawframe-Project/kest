@@ -2868,6 +2868,12 @@ static void compile_conversion(Compiler *compiler, const KestExpr *expr,
         return;
     }
 
+    // An `f64` holds every narrower whole number, so only one of sixty-four
+    // bits would be rounded on the way through it and once more after.
+    if (from->tag == KEST_T_INT && from->width == 64 && to->width == 32) {
+        ir_emit(compiler, KEST_IR_TO_F32, from, 1, to, 1, expr->span);
+        return;
+    }
     if (!from_real) {
         // Whether what it came from had a sign is the type's to say.
         ir_emit(compiler, KEST_IR_TO_FLOAT, from, 1, to, 1, expr->span);

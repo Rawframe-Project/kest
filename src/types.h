@@ -1114,6 +1114,24 @@ static inline KEST_NARROW_INLINE bool kest_arith_fits(uint16_t scalar,
 
 int64_t kest_real_to_int(uint16_t scalar, double value);
 
+// Where one piece of text stands to another: below nought, nought, or above,
+// the way the bytes stand, which is an order that is the same everywhere
+// rather than one that depends on where the program is run. How far it
+// had to read comes back in `read`, because what comparing costs is how far it
+// got and the machine charges for that -- two long pieces that differ in the
+// first byte are cheap and two that are the same are not. A generated file
+// passes nothing for `read`: it has no budget to charge.
+int64_t kest_text_order(const char *left, int64_t left_length,
+                        const char *right, int64_t right_length, int64_t *read);
+
+// The `f32` nearest to a whole number. A `double` holds every one of thirty-two
+// bits, and one of sixty-four would be rounded into it and again out of it,
+// which next to half way between two is another `f32`.
+static inline double kest_whole_to_f32(uint16_t scalar, int64_t value) {
+    return scalar == KEST_L_U64 ? (double)(float)(uint64_t)value
+                                : (double)(float)value;
+}
+
 // Where `kest_real_to_int` stops for a width: a number strictly between the
 // two is converted as C converts it, which is that function's middle case, and
 // the other backend writes that case where it is used. False for a `u64`,
