@@ -1495,9 +1495,32 @@ static bool expr_reads_only_fields(Compiler *compiler, const KestExpr *expr,
                reads_only_fields(compiler, &branch->else_body, name, length,
                                  fields_are_fine);
     }
-    default:
+    // What a block does is done where it is written, by names of its own.
+    case KEST_EXPR_BLOCK:
+        for (uint32_t i = 0; i < expr->lambda->param_count; i++) {
+            KestSpan named = expr->lambda->params[i];
+            if (named.length == length &&
+                memcmp(span_text(compiler, named), name, length) == 0) {
+                return false;
+            }
+        }
+        return expr_reads_only_fields(compiler, expr->lambda->value, name,
+                                      length, fields_are_fine) &&
+               reads_only_fields(compiler, &expr->lambda->body, name, length,
+                                 fields_are_fine);
+    case KEST_EXPR_TRY:
+        return expr_reads_only_fields(compiler, expr->unary.operand, name,
+                                      length, fields_are_fine);
+    case KEST_EXPR_NAME:
+    case KEST_EXPR_INT:
+    case KEST_EXPR_FLOAT:
+    case KEST_EXPR_STRING:
+    case KEST_EXPR_BYTE:
+    case KEST_EXPR_BOOL:
+    case KEST_EXPR_NONE:
         return true;
     }
+    return true;
 }
 
 static bool reads_only_fields(Compiler *compiler, const KestBlock *block,
@@ -1651,6 +1674,14 @@ static bool expr_writes_no_arrays(Compiler *compiler, const KestExpr *expr) {
     }
     switch (expr->kind) {
     case KEST_EXPR_CALL:
+        // A block, and a function that takes one, are written in here: what
+        // they do to an array they see is done by this body.
+        if (kest_takes_a_block(expr->call.callee->type) ||
+            (expr->call.callee->type != NULL &&
+             expr->call.callee->type->tag == KEST_T_FN &&
+             expr->call.callee->type->block)) {
+            return false;
+        }
         for (uint32_t i = 0; i < expr->call.arg_count; i++) {
             if (holds_a_handle(expr->call.args[i]->type, 0)) {
                 return false;
@@ -1706,9 +1737,21 @@ static bool expr_writes_no_arrays(Compiler *compiler, const KestExpr *expr) {
                expr_writes_no_arrays(compiler, branch->else_value) &&
                writes_no_arrays(compiler, &branch->else_body);
     }
-    default:
+    case KEST_EXPR_BLOCK:
+        return expr_writes_no_arrays(compiler, expr->lambda->value) &&
+               writes_no_arrays(compiler, &expr->lambda->body);
+    case KEST_EXPR_TRY:
+        return expr_writes_no_arrays(compiler, expr->unary.operand);
+    case KEST_EXPR_NAME:
+    case KEST_EXPR_INT:
+    case KEST_EXPR_FLOAT:
+    case KEST_EXPR_STRING:
+    case KEST_EXPR_BYTE:
+    case KEST_EXPR_BOOL:
+    case KEST_EXPR_NONE:
         return true;
     }
+    return true;
 }
 
 static bool writes_no_arrays(Compiler *compiler, const KestBlock *block) {
@@ -1756,11 +1799,14 @@ static bool writes_no_arrays(Compiler *compiler, const KestBlock *block) {
             }
             break;
         case KEST_STMT_BLOCK:
-        case KEST_STMT_SCRATCH:
             if (!writes_no_arrays(compiler, &stmt->block)) {
                 return false;
             }
             break;
+        // Memory is given back where it ends, and no address is held through
+        // that.
+        case KEST_STMT_SCRATCH:
+            return false;
         case KEST_STMT_DEFER:
             if (!expr_writes_no_arrays(compiler, stmt->value)) {
                 return false;
@@ -1773,6 +1819,23 @@ static bool writes_no_arrays(Compiler *compiler, const KestBlock *block) {
         }
     }
     return true;
+}
+
+// The array a place is in an element of, going out through fields and runs, or
+// NULL where the place is reached from a name that holds an address.
+static const KestType *array_reached(const KestExpr *expr) {
+    while (expr->kind == KEST_EXPR_FIELD || expr->kind == KEST_EXPR_INDEX) {
+        if (expr->kind == KEST_EXPR_FIELD) {
+            expr = expr->field.object;
+            continue;
+        }
+        const KestType *in = expr->index.object->type;
+        if (in == NULL || in->tag == KEST_T_ARRAY) {
+            return in;
+        }
+        expr = expr->index.object;
+    }
+    return NULL;
 }
 
 // Whether an address can be worked out for this, asked before anything is
@@ -4100,6 +4163,8 @@ static void compile_field(Compiler *compiler, const KestExpr *expr) {
     ir_carries(compiler, part, member->offset, kept, total);
 }
 
+static bool read_through_runs(Compiler *compiler, const KestExpr *expr);
+
 static void compile_index(Compiler *compiler, const KestExpr *expr) {
     if (compile_folded(compiler, expr)) {
         return;
@@ -4168,6 +4233,11 @@ static void compile_index(Compiler *compiler, const KestExpr *expr) {
             return;
         }
         uint16_t offset = 0;
+        // What works the index out may change what holds the run, or move it.
+        if (!expr_writes_no_arrays(compiler, expr->index.index) &&
+            read_through_runs(compiler, expr)) {
+            return;
+        }
         if (can_address(compiler, expr->index.object) &&
             compile_address(compiler, expr->index.object, &offset)) {
             // One step from the address of what holds the run, and the
@@ -5761,6 +5831,29 @@ static void through_one(Compiler *compiler, const Through *through, uint32_t m,
     ir_place_of(compiler, put, where);
 }
 
+// One of the outermost way's run inside an element, read onto the stack from
+// the array and the element's index, which are on top of it.
+static void way_in_element(Compiler *compiler, const Through *through,
+                           const KestType *type, KestSpan span) {
+    const RunWay *way = &through->ways[through->count - 1];
+    const KestType *in = array_reached(way->holder);
+    stack_pop(compiler, 1);
+    uint32_t where = elem_place(compiler, ir_top(compiler, 1),
+                                ir_top(compiler, 0), 0, in->element, span);
+    uint32_t at =
+        ir_emit(compiler, KEST_IR_ADDR, in->element, 2, NULL, 1, span);
+    ir_place_of(compiler, at, where);
+    stack_push(compiler, 1);
+    load_slots(compiler, through->index[through->count - 1], 1,
+               whole_type(compiler), span);
+    stack_pop(compiler, 1);
+    offset_addr(compiler, (uint16_t)way->one->byte_size, (uint16_t)way->count,
+                way->one, span);
+    stack_pop(compiler, 1);
+    stack_push(compiler, value_slots(type));
+    load_at(compiler, (uint16_t)(through->offset + way->bytes), type, span);
+}
+
 static void copies_out(Compiler *compiler, const Through *through,
                        KestSpan span) {
     for (uint32_t m = through->count - 1; m > 0; m--) {
@@ -5843,6 +5936,77 @@ static bool assign_through_runs(Compiler *compiler, const KestStmt *stmt) {
                  stmt->span);
     for (uint32_t m = 1; m < count; m++) {
         through_one(compiler, &through, m, false, stmt->span);
+    }
+    compiler->next_slot = slots_before;
+    return true;
+}
+
+// One of a run in a local or in an array's element, or of a run inside one of
+// another, at indexes that may change what holds them. The indexes are worked
+// out in the order they were written, and what they index is read after the
+// last of them, the way a write reaches it. False when it is in neither.
+static bool read_through_runs(Compiler *compiler, const KestExpr *expr) {
+    uint32_t count = run_ways(compiler, expr, NULL);
+    if (count == 0) {
+        return false;
+    }
+    RunWay *ways = KEST_ARENA_ARRAY(compiler->ir->arena, RunWay, count);
+    uint16_t *index = KEST_ARENA_ARRAY(compiler->ir->arena, uint16_t, count);
+    uint16_t *copy = KEST_ARENA_ARRAY(compiler->ir->arena, uint16_t, count);
+    if (ways == NULL || index == NULL || copy == NULL) {
+        compiler->out_of_memory = true;
+        return true;
+    }
+    run_ways(compiler, expr, ways);
+    Through through = {ways, count, index, copy, false, 0, 0};
+    const RunWay *outer = &ways[count - 1];
+    uint16_t size = 0;
+    through.element =
+        !resolve_place(compiler, outer->holder, &through.base, &size);
+
+    uint32_t slots_before = compiler->next_slot;
+    if (through.element) {
+        compiler->place_apart = true;
+        bool made = compile_address(compiler, outer->holder, &through.offset);
+        compiler->place_apart = false;
+        if (!made) {
+            fault(compiler, expr->span,
+                  "this reads one of a run that is not in a place");
+            return true;
+        }
+    }
+    for (uint32_t m = count; m-- > 0;) {
+        compile_run_index(compiler, &ways[m], expr->span);
+        index[m] = reserve_slot(compiler, 1);
+        hold_slots(compiler, expr->span);
+        stack_pop(compiler, 1);
+        store_slots(compiler, index[m], 1, whole_type(compiler), expr->span);
+    }
+    for (uint32_t m = 1; m < count; m++) {
+        copy[m] = reserve_slot(compiler, value_slots(ways[m - 1].holder->type));
+    }
+    hold_slots(compiler, expr->span);
+
+    const KestType *type = expr->index.object->type->element;
+    uint32_t left = count;
+    if (through.element) {
+        left--;
+        const KestType *held = left == 0 ? type : ways[left - 1].holder->type;
+        way_in_element(compiler, &through, held, expr->span);
+        if (left > 0) {
+            stack_pop(compiler, value_slots(held));
+            store_slots(compiler, copy[left], value_slots(held), held,
+                        expr->span);
+        }
+    }
+    while (left > 1) {
+        through_one(compiler, &through, --left, true, expr->span);
+    }
+    if (left == 1) {
+        uint16_t at = count == 1 ? through.base : copy[1];
+        way_in_slots(compiler, &ways[0], index[0],
+                     (uint16_t)(at + ways[0].slots), type, value_slots(type),
+                     true, 0, expr->span);
     }
     compiler->next_slot = slots_before;
     return true;

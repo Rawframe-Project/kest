@@ -1,0 +1,20 @@
+// Refused with K0401. A call under `try` that reaches the heap, in a body that promises `no.alloc`. The promise was allowed here and only the bytecode's proof refused it, as a fault of the compiler.
+module test.refused.trypromise
+
+fn found(xs: [i32]) -> i32? {
+    push(xs, 1)
+    return len(xs)
+}
+
+fn quiet(xs: [i32]) -> i32? no.alloc {
+    let n = try found(xs)
+    return n + 1
+}
+
+fn main() -> i32 {
+    let xs: [i32] = array()
+    if let n = quiet(xs) {
+        return n
+    }
+    return 0
+}

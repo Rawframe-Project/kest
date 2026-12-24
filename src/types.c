@@ -1669,7 +1669,21 @@ static size_t folded_text_length(KestProgram *program, const KestExpr *expr,
             program->source = reading;
             return length;
         }
-        default:
+        case KEST_EXPR_INT:
+        case KEST_EXPR_FLOAT:
+        case KEST_EXPR_BYTE:
+        case KEST_EXPR_BOOL:
+        case KEST_EXPR_UNARY:
+        case KEST_EXPR_BINARY:
+        case KEST_EXPR_CALL:
+        case KEST_EXPR_INDEX:
+        case KEST_EXPR_ARRAY:
+        case KEST_EXPR_NONE:
+        case KEST_EXPR_TEXT:
+        case KEST_EXPR_MATCH:
+        case KEST_EXPR_IF:
+        case KEST_EXPR_BLOCK:
+        case KEST_EXPR_TRY:
             break;
         }
     }
