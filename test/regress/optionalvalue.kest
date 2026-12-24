@@ -1,0 +1,87 @@
+// Guards against a value standing where an optional is wanted being worked out
+// as the optional's type rather than its own: `-a` as an `f32?` turned the bits
+// of the number round as a whole number's, `0.1` as one kept the bits of an
+// `f64`, and a `u8?` held a number no `u8` is.
+
+module test.regress.optionalvalue
+
+struct Held {
+    near: f32?
+    deep: f64?
+}
+
+enum Load {
+    Empty
+    Full(f32?)
+}
+
+fn turned(a: f32) -> f32? {
+    return -a
+}
+
+fn turnedWide(a: f64) -> f64? {
+    return -a
+}
+
+fn flipped(a: u8) -> u8? {
+    return ~a
+}
+
+fn chosen(a: f32) -> f32? {
+    return if a < 0.0 -> 0.1 else -> -a
+}
+
+fn is(held: f32?, right: f32) -> bool {
+    if let one = held {
+        return bits(f64(one)) == bits(f64(right))
+    }
+    return false
+}
+
+fn main() -> i32 {
+    let tenth: f32 = 0.1
+    let half: f32 = -0.5
+    let near: f32? = 0.1
+    let below: f32? = -0.5
+    if !is(near, tenth) || !is(below, half) {
+        return 1
+    }
+    if !is(0.1, tenth) || !is(-0.5, half) || !is(turned(0.5), half) {
+        return 2
+    }
+    if !is(chosen(-1.0), tenth) || !is(chosen(0.5), half) {
+        return 3
+    }
+    let held = Held(-0.5, -0.1)
+    if !is(held.near, half) {
+        return 4
+    }
+    if let deep = held.deep {
+        let right: f64 = -0.1
+        if deep != right {
+            return 5
+        }
+    }
+    if let deep = turnedWide(1.5) {
+        if deep != -1.5 {
+            return 6
+        }
+    }
+    let run: [f32?] = [-0.5, 0.1]
+    if !is(run[0], half) || !is(run[1], tenth) {
+        return 7
+    }
+    let full = match Load.Full(-0.5) {
+        Full(x) -> is(x, half)
+        Empty -> false
+    }
+    if !full {
+        return 8
+    }
+    if let byte = flipped(5) {
+        if byte != 250 {
+            return 9
+        }
+    }
+    return 0
+}

@@ -5,5 +5,5 @@ source src
 tests tests
 
 kest 0.0.1
-profile kest-det 10
+profile kest-det 11
 edition 2026
