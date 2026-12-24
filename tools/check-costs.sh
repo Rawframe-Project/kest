@@ -1895,15 +1895,16 @@ if (askings is None or askings == 0 or things is None or things == 0 or
 
 # And what a build is still holding, against what it is made of. Everything a
 # stage made that no stage after it reads is given back, so what is left is the
-# file it read, the types it made, and the module -- and the file and the types
-# are two numbers a run says. Two and seven tenths of them, measured; held at
-# four, because a build that holds twice what it is made of has started keeping
-# something again.
-type_bytes = what_it_said('check', LIBRARY, 'typeBytes')
+# file it read and the module, with the types in it -- and both are numbers a
+# run says. The module is counted because it does not follow the file: a file of
+# comments and one of arithmetic are as long and do not compile to as much. Two
+# and four tenths of them for this file, and between two and three for every
+# other the library has; held at three, because a build that holds much more has
+# started keeping something again.
 read_bytes = what_it_said('check', LIBRARY, 'source')
 made_of = None
-if read_bytes and types_made is not None and type_bytes:
-    made_of = read_bytes + types_made * type_bytes
+if read_bytes and held_parts:
+    made_of = read_bytes + sum(held_parts.values())
 
 holding = what_it_said('emit', LIBRARY, 'held')
 # And what compiling worked in beside the build and gave back as it went, which
@@ -1933,11 +1934,11 @@ if (given_back is None or given_back <= 0 or token_bytes is None or
     failed = 1
 
 if (made_of is None or holding is None or holding < made_of or
-        holding > made_of * 4):
+        holding > made_of * 3):
     print("costs: that library holds %s when it is done and is made of %s -- "
-          "the %s bytes it read and the %s type(s) it made -- and what a build "
-          "holds is what it is made of and the module it wrote"
-          % (holding, made_of, read_bytes, types_made))
+          "the %s bytes it read and the module it wrote -- and what a build "
+          "holds is what it is made of"
+          % (holding, made_of, read_bytes))
     failed = 1
 
 was_read = what_it_said('check', LIBRARY, 'read') or []
