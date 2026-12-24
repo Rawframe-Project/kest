@@ -1949,7 +1949,7 @@ static int32_t *read_events(const char *text, int32_t *count, bool json) {
 }
 
 // Whether what was typed is spelled the way a float is. `3` and `3.5` are the
-// same characters to `strtod` and are not the same thing to a reader.
+// same number and are not the same thing to a reader.
 static bool spelled_as_float(const char *text) {
     return strpbrk(text, ".eEnN") != NULL;
 }

@@ -2,6 +2,7 @@
 #include "ground.h"
 #include "lexer.h"
 #include "mode.h"
+#include "real.h"
 #include "verify.h"
 
 // The sanitised build is told where every block a host has ends, which is the

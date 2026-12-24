@@ -1,37 +1,35 @@
-/* A number read and written by the library is the same under every locale a
-   host can set. `strtod` and `printf` use the decimal point of the host's
-   locale, and under one that writes a comma a host got `1.5` read as `1` and
-   written as `1,5`, and the C backend wrote `0x1,8p+0` into the C it emits.
+/* The library reads and writes a number as a C library does that makes no
+   mistake, and asks none: every number below is held to `strtod` and `printf`,
+   bit for bit and byte for byte, in the C locale this program starts in.
  *
- * So: every number below is read and written first in the C locale, where
- * the reading is held to `strtod` itself, which is the C library's correctly
- * rounded answer; then under each locale named on the command line, where
- * every answer is held to the C locale's, bit for bit and byte for byte. A
- * locale that cannot be set, or whose decimal point is `.`, is refused
- * rather than counted, so a run that tested nothing does not pass.
- *
- *   numbers LOCALE...
+ * First a table of what is easy to get wrong, then every power of two there is
+ * with its neighbours, and then numbers out of a seeded generator: any bits,
+ * short decimals, digits as they fall, and whole numbers half way between two
+ * that a `double` can be, alone and with a digit far behind them. Those last
+ are
+ * held to what they are known to be, because Microsoft's `strtod` drops what is
+ * past 768 digits. The text the language writes is held to what it promises: it
+ * is read back as the number, and no text of fewer digits is.
  */
 
 #include <errno.h>
-#include <locale.h>
+#include <float.h>
+#include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "diag.h"
-#include "lexer.h"
-#include "value.h"
+#include "real.h"
 
+#define ROUNDS 40000
 #define LONGEST 2048
 
 static const char *const READ[] = {
     "1.5",
     "1e-3",
-    "0.1",
     "-0.0",
     "+2.5e+10",
-    "123456789.125",
     "0.30000000000000004",
     ".5",
     "5.",
@@ -41,180 +39,225 @@ static const char *const READ[] = {
     "0x1.8p3",
     "0x.8",
     "0X1P-1074",
+    "0x1P-1075",
+    "0x1.00000000000001p-1075",
     "0x",
+    "0x1.fffffffffffff8p1023",
+    "0x1.fffffffffffff7ffffffffp1023",
+    "0x123456789abcdef0123456789p-4",
     "inf",
-    "-nan",
-    "INFINITY",
-    "nan(0x1)",
+    "-Infinity",
+    "infinit",
     "1e400",
     "-1e-400",
+    "0e999999999999999999999",
+    "1e99999999999999999999999",
+    "1e-99999999999999999999999",
     "4.9406564584124654e-324",
+    "2.4703282292062327e-324",
+    "2.4703282292062328e-324",
     "2.2250738585072011e-308",
-    "  \t42.25rest",
     "1.7976931348623157e308",
+    "1.7976931348623158e308",
+    "1.7976931348623159e308",
+    "  \t42.25rest",
     "9007199254740993",
     "",
     "-",
     ".",
     "e5",
-    // A decimal point no locale but its own reads: a comma, and `ps_AF`'s,
-    // which the C locale reads as no number at all.
+    "in",
     ",5",
-    "-,5",
-    "\xd9\xab"
-    "5",
-    "-\xd9\xab"
-    "5",
+    ("\xd9\xab"
+     "5"),
 };
 
-static const double WRITE[] = {
-    1.5,     1e-3,    0.30000000000000004, -0.0,    1e300, 4.9e-324,
-    1.0 / 3, 2.5e-10, 123456789.125,       65536.0, 0.1,   -7.25,
-};
+static unsigned long wrong;
 
-typedef struct {
-    double value;
-    size_t ended;
-    int range;
-} Read;
+static uint64_t bits_of(double value) {
+    uint64_t bits = 0;
+    memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
 
-// Texts too long for the table: a number whose thousandth digit decides it,
-// and one whose deciding digit is past the ones a reading keeps.
-static size_t long_texts(char texts[][LONGEST], size_t room) {
-    size_t made = 0;
-    if (room < 3) {
-        return 0;
+static double real_of(uint64_t bits) {
+    double value = 0.0;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+static void say(const char *what, const char *text, double ours,
+                double theirs) {
+    if (wrong++ < 20) {
+        printf("%s `%.60s`: %a, and %a is right\n", what, text, ours, theirs);
     }
-    // 2^53 + 1 is halfway between two doubles and rounds to even, down; a
-    // one far past it says the number is over halfway, so it rounds up.
-    snprintf(texts[made++], LONGEST, "9007199254740993%0900d1", 0);
-    snprintf(texts[made++], LONGEST, "9007199254740993.%0900d", 0);
-    char *small = texts[made++];
-    snprintf(small, LONGEST, "0.%01200d25e1200", 0);
-    return made;
 }
 
-static Read read_one(const char *text) {
+static void read_text(const char *text) {
     char *end = NULL;
+    char *c_end = NULL;
     errno = 0;
-    Read one;
-    one.value = kest_real_read(text, &end);
-    one.range = errno == ERANGE;
-    one.ended = (size_t)(end - text);
-    return one;
+    double ours = kest_real_read(text, &end);
+    int too_large = errno == ERANGE;
+    double theirs = strtod(text, &c_end);
+    if (bits_of(ours) != bits_of(theirs) || end != c_end) {
+        say("read", text, ours, theirs);
+    }
+    // Only a number written too large is said to be, and not an infinity.
+    int digits = strpbrk(text, "nN") == NULL;
+    if (too_large != (digits && isinf(theirs))) {
+        say("wrongly said to be too large or not", text, ours, theirs);
+    }
+    double within = kest_real_read_within(text, strlen(text));
+    if (digits && bits_of(within) != bits_of(theirs)) {
+        say("read as a literal", text, within, theirs);
+    }
 }
 
-static int same(Read a, Read b) {
-    return memcmp(&a.value, &b.value, sizeof(double)) == 0 &&
-           a.ended == b.ended && a.range == b.range;
+// A text whose number is known.
+static void read_as(const char *text, double right) {
+    double ours = kest_real_read(text, NULL);
+    double within = kest_real_read_within(text, strlen(text));
+    if (bits_of(ours) != bits_of(right) || bits_of(within) != bits_of(right)) {
+        say("read", text, ours, right);
+    }
 }
 
-// Every text this run writes, in one buffer laid end to end, so two runs are
-// compared as two strings.
-static size_t written(char *into, size_t room) {
-    size_t at = 0;
-    for (size_t i = 0; i < sizeof(WRITE) / sizeof(WRITE[0]); i++) {
-        double value = WRITE[i];
-        char one[128];
-        kest_real_write(one, sizeof(one), 'g', -1, value);
-        at = kest_put(into, room, at, "%s|", one);
-        kest_real_write(one, sizeof(one), 'g', 17, value);
-        at = kest_put(into, room, at, "%s|", one);
-        kest_real_write(one, sizeof(one), 'a', -1, value);
-        at = kest_put(into, room, at, "%s|", one);
-        kest_write_real(one, sizeof(one), value, false);
-        at = kest_put(into, room, at, "%s|", one);
-        kest_write_real(one, sizeof(one), value, true);
-        at = kest_put(into, room, at, "%s\n", one);
+static void write_real(double value, bool narrow) {
+    char ours[64];
+    char theirs[64];
+    int most = narrow ? 9 : 17;
+    size_t length = 0;
+    for (int digits = -1; digits <= 17; digits += digits < 0 ? 2 : 1) {
+        length = kest_real_write(ours, sizeof(ours), 'g', digits, value);
+        snprintf(theirs, sizeof(theirs), "%.*g", digits, value);
+        if (strcmp(ours, theirs) != 0 || length != strlen(ours)) {
+            say(ours, theirs, value, value);
+        }
+    }
+    read_text(theirs);
+    length = kest_real_write(ours, sizeof(ours), 'a', -1, value);
+    if (bits_of(strtod(ours, NULL)) != bits_of(value) ||
+        length != strlen(ours)) {
+        say("written in hexadecimal", ours, strtod(ours, NULL), value);
+    }
+    int wrote = kest_write_real(ours, sizeof(ours), value, narrow);
+    double back = strtod(ours, NULL);
+    if ((narrow ? (float)back != (float)value : back != value) ||
+        (size_t)wrote != strlen(ours) || strpbrk(ours, ".e") == NULL) {
+        say("not read back", ours, back, value);
+    }
+    int digits = 0;
+    int noughts = 0;
+    for (const char *at = ours; *at != '\0' && *at != 'e'; at++) {
+        if (*at >= '0' && *at <= '9' && (digits > 0 || *at != '0')) {
+            digits++;
+            noughts = *at == '0' ? noughts + 1 : 0;
+        }
+    }
+    digits -= noughts;
+    // A number written up to its point may say digits that it does not need.
+    if (digits > 1 && digits <= most && strchr(ours, 'e') != NULL) {
+        snprintf(theirs, sizeof(theirs), "%.*g", digits - 1, value);
+        back = strtod(theirs, NULL);
+        if (narrow ? (float)back == (float)value : back == value) {
+            say("not the shortest", ours, back, value);
+        }
+    }
+}
+
+static uint64_t state = UINT64_C(0x9e3779b97f4a7c15);
+
+static uint64_t next(void) {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    return state * UINT64_C(0x2545f4914f6cdd1d);
+}
+
+static size_t digits_as_they_fall(char *into, size_t at) {
+    size_t count = 1 + (size_t)(next() % 40);
+    while (count-- > 0) {
+        into[at++] = (char)('0' + next() % 10);
     }
     return at;
 }
 
-static double literal(const char *text) {
-    KestSource source;
-    memset(&source, 0, sizeof(source));
-    source.path = "numbers";
-    source.text = text;
-    source.length = strlen(text);
-    KestSpan span = {0, (uint32_t)source.length};
-    return kest_literal_real(&source, span);
-}
+int main(void) {
+    static char text[LONGEST];
+    for (size_t i = 0; i < sizeof(READ) / sizeof(READ[0]); i++) {
+        read_text(READ[i]);
+    }
+    char *end = NULL;
+    double none = kest_real_read("-nan", &end);
+    if (bits_of(none) != UINT64_C(0x7ff8000000000000) || *end != '\0') {
+        say("read", "-nan", none, none);
+    }
+    // 2^53 + 1 is half way between two numbers and goes to the even one, which
+    // is down; a digit past the ones a reading keeps says that it is over.
+    snprintf(text, sizeof(text), "9007199254740993%0900d1e-901", 0);
+    read_as(text, 9007199254740994.0);
+    snprintf(text, sizeof(text), "9007199254740993.%0900d", 0);
+    read_as(text, 9007199254740992.0);
+    snprintf(text, sizeof(text), "0.%01200d25e1200", 0);
+    read_as(text, 0.25);
 
-int main(int argc, char **argv) {
-    if (argc < 2) {
-        printf("name a locale whose decimal point is not `.`\n");
+    for (uint64_t power = 0; power < 2047; power++) {
+        for (uint64_t beside = 0; beside < 3; beside++) {
+            uint64_t bits = (power << 52) + beside - 1;
+            if (power > 0 || beside > 0) {
+                write_real(real_of(bits), false);
+            }
+        }
+    }
+    for (int32_t power = -149; power < 128; power++) {
+        write_real(ldexp(1.0, power), true);
+        write_real((double)nextafterf((float)ldexp(1.0, power), 0.0f), true);
+    }
+    write_real((double)FLT_MAX, true);
+
+    for (long i = 0; i < ROUNDS; i++) {
+        double value = real_of(next());
+        if (isfinite(value)) {
+            write_real(value, false);
+            if (fabs(value) < (double)FLT_MAX) {
+                write_real((double)(float)value, true);
+            }
+        }
+        value = (double)(int64_t)(next() % 2000001 - 1000000) / 1000.0;
+        write_real(value, false);
+        write_real((double)(float)value, true);
+
+        size_t at = digits_as_they_fall(text, 0);
+        text[at++] = '.';
+        at = digits_as_they_fall(text, at);
+        snprintf(text + at, sizeof(text) - at, "e%d",
+                 (int)(next() % 700) - 380);
+        read_text(text);
+
+        // An odd whole number of fifty-four bits, half way between the even
+        // ones beside it, with as many twos under it as still leave its digits
+        // in sixty-four bits. Alone it goes to the one that is even once more,
+        // and with a digit behind it to the one above.
+        uint64_t half = (next() >> 11) | UINT64_C(1) << 53 | 1;
+        double above = (double)(half + 1);
+        double even = (half + 1) % 4 == 0 ? above : (double)(half - 1);
+        int twos = (int)(next() % 5);
+        for (int step = 0; step < twos; step++) {
+            half *= 5;
+        }
+        at = (size_t)snprintf(text, sizeof(text), "%llu.",
+                              (unsigned long long)half);
+        snprintf(text + at, sizeof(text) - at, "0e-%d", twos);
+        read_as(text, ldexp(even, -twos));
+        snprintf(text + at, sizeof(text) - at, "%0*d1e-%d",
+                 (int)(next() % 1000) + 1, 0, twos);
+        read_as(text, ldexp(above, -twos));
+    }
+    if (wrong != 0) {
+        printf("%lu numbers read or written wrong\n", wrong);
         return 1;
     }
-    static char texts[3][LONGEST];
-    size_t longs = long_texts(texts, 3);
-    size_t shorts = sizeof(READ) / sizeof(READ[0]);
-    size_t count = shorts + longs;
-    Read held[64];
-    double literals[64];
-    for (size_t i = 0; i < count; i++) {
-        const char *text = i < shorts ? READ[i] : texts[i - shorts];
-        held[i] = read_one(text);
-        char *end = NULL;
-        errno = 0;
-        Read c_says;
-        c_says.value = strtod(text, &end);
-        c_says.range = errno == ERANGE;
-        c_says.ended = (size_t)(end - text);
-        if (!same(held[i], c_says)) {
-            printf("`%.40s` is read as %a, ending at %zu, where strtod reads "
-                   "%a, ending at %zu\n",
-                   text, held[i].value, held[i].ended, c_says.value,
-                   c_says.ended);
-            return 1;
-        }
-        literals[i] = literal(text);
-    }
-    static char before[8192];
-    static char after[8192];
-    written(before, sizeof(before));
-
-    for (int named = 1; named < argc; named++) {
-        if (setlocale(LC_ALL, argv[named]) == NULL) {
-            printf("the locale `%s` could not be set\n", argv[named]);
-            return 1;
-        }
-        char point[16];
-        snprintf(point, sizeof(point), "%.1f", 0.5);
-        if (strchr(point, '.') != NULL) {
-            printf("the locale `%s` writes its decimal point as `.`, so it "
-                   "asks nothing\n",
-                   argv[named]);
-            return 1;
-        }
-        for (size_t i = 0; i < count; i++) {
-            const char *text = i < shorts ? READ[i] : texts[i - shorts];
-            Read now = read_one(text);
-            if (!same(now, held[i])) {
-                printf("under `%s`, `%.40s` is read as %a, ending at %zu, and "
-                       "in the C locale as %a, ending at %zu\n",
-                       argv[named], text, now.value, now.ended, held[i].value,
-                       held[i].ended);
-                return 1;
-            }
-            double again = literal(text);
-            if (memcmp(&again, &literals[i], sizeof(double)) != 0) {
-                printf("under `%s`, the literal `%.40s` is %a, and in the C "
-                       "locale %a\n",
-                       argv[named], text, again, literals[i]);
-                return 1;
-            }
-        }
-        written(after, sizeof(after));
-        if (strcmp(before, after) != 0) {
-            printf("under `%s` numbers are written\n%s\nand in the C locale\n"
-                   "%s\n",
-                   argv[named], after, before);
-            return 1;
-        }
-        setlocale(LC_ALL, "C");
-    }
-    printf("%zu numbers read and %zu written the same under %d locale(s) "
-           "with another decimal point as in the C locale\n",
-           count, sizeof(WRITE) / sizeof(WRITE[0]) * 5, argc - 1);
+    printf("numbers are read and written as they are\n");
     return 0;
 }

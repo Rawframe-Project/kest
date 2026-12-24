@@ -1,5 +1,6 @@
 #include "emitc.h"
 #include "lower.h"
+#include "real.h"
 
 #include <stdarg.h>
 #include <stdio.h>
