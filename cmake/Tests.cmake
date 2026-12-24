@@ -31,6 +31,16 @@ kest_check(paths gate ${KEST_SH} tools/check-paths.sh ${Python3_EXECUTABLE})
 kest_check(numbers fast $<TARGET_FILE:numbers>)
 # And what a program answers, reckoned outside this language.
 kest_check(reckoned fast ${Python3_EXECUTABLE} tools/reckoned.py $<TARGET_FILE:kest>)
+# And, by a compiler of Microsoft's kind, that neither the machine nor the
+# written C can be built where arithmetic may be fast.
+if(MSVC)
+  foreach(name fast_machine fast_written)
+    kest_test(${name} fast ${CMAKE_COMMAND} --build ${PROJECT_BINARY_DIR}
+              --config $<CONFIG> --target ${name})
+    set_tests_properties(${name} PROPERTIES RUN_SERIAL ON
+      PASS_REGULAR_EXPRESSION "build [Kwh][a-z A-Z]*without -ffast-math")
+  endforeach()
+endif()
 if(WIN32)
   return()
 endif()

@@ -209,6 +209,20 @@ target_include_directories(frame_native PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_compile_options(frame_native PRIVATE ${kest_optimize})
 kest_tool(frame bench bench/frame.c $<TARGET_OBJECTS:frame_native>)
 
+# The machine and what the C backend writes, told that arithmetic may be fast:
+# neither is built with the rest, and a test asks for each to see it refused.
+# Everywhere else `tools/check-c.sh` tries these flags and more.
+if(MSVC)
+  add_library(fast_machine OBJECT EXCLUDE_FROM_ALL src/vm.c)
+  add_library(fast_written OBJECT EXCLUDE_FROM_ALL
+              ${PROJECT_BINARY_DIR}/build/frame-native.c)
+  add_dependencies(fast_written frame_native)
+  foreach(name fast_machine fast_written)
+    target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_options(${name} PRIVATE ${kest_warn} /fp:fast)
+  endforeach()
+endif()
+
 # One number for each of four things a frame does, with the spread beside it:
 # the frame step, a crossing out, a reference read and a crossing in. Not a
 # test, because a duration is not a pass or a fail.
