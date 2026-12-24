@@ -8,3 +8,4 @@ kest-settlement-day.txt
 .jitted_scripts/
 # The comparators bench/run.sh builds beside their sources.
 bench/*-cpp
+__pycache__/
