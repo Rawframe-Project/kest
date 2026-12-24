@@ -83,6 +83,13 @@ check_c_compiler_flag(-falign-labels=16 kest_has_align_labels)
 check_c_compiler_flag(-fcf-protection=return kest_has_cf_return)
 
 set(kest_checked_flags -O0 -g -fsanitize=address,undefined)
+# A multiply and an add stay two roundings. The sources say so themselves
+# (src/mode.h); said here as well, it comes after a project's own flags, which
+# clang would heed before the sources.
+if(NOT MSVC)
+  list(APPEND kest_optimize -ffp-contract=off)
+  list(APPEND kest_checked_flags -ffp-contract=off)
+endif()
 
 # The build directory laid out the way the source tree is: the standard
 # library in lib/std and the header in include beside the binaries, so a kest

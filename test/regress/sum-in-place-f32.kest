@@ -1,0 +1,82 @@
+module regress.sum_in_place_f32
+
+import std.io
+
+// `sum = sum + e` changes the local where it is, and only the local it is
+// written for: each of these is a way of reading it too late, too early or
+// through a body that is carried into its caller.
+
+fn raised(x: f32, by: f32) -> f32 {
+    x += by * by
+    return x
+}
+
+fn lowered(x: f32, by: f32) -> f32 {
+    x -= by * by
+    return x
+}
+
+fn moved(x: f32, by: f32) -> f32 {
+    x += -by
+    x -= by / 2.0
+    return x
+}
+
+fn main() -> i32 {
+    let failed = 0
+    let a: f32 = 3.0
+    let b: f32 = 2.0
+
+    // Itself on the right as well.
+    let sum: f32 = 1.0
+    sum = sum + sum * a
+    sum = sum - sum * b
+    if sum != -4.0 {
+        failed = 1
+    }
+
+    // A carried body that changes its parameter leaves the caller's local.
+    let kept: f32 = 10.0
+    let made: f32 = raised(kept, a) + lowered(kept, b) + moved(kept, b)
+    if made != 32.0 || kept != 10.0 {
+        failed = 2
+    }
+    kept = kept + raised(kept, a) * b
+    if kept != 48.0 {
+        failed = 3
+    }
+
+    // A right side made on two ways.
+    let picked: f32 = 5.0
+    picked = picked + (if a > b -> picked * a else -> b)
+    picked = picked - (if a < b -> picked * a else -> b)
+    if picked != 18.0 {
+        failed = 4
+    }
+
+    // The product is rounded before it is added: nought if it is, and what
+    // the rounding lost if the two were done as one.
+    let tenth: f32 = 0.1
+    let rest: f32 = -(tenth * 10.0)
+    rest = rest + tenth * 10.0
+    let less: f32 = tenth * tenth
+    less = less - tenth * tenth
+    if rest != 0.0 || less != 0.0 {
+        failed = 5
+    }
+
+    // The element read on the right, and the sum written into another.
+    let xs: [f32] = [1.0, 2.0, 3.0]
+    let total: f32 = 0.0
+    let other: f32 = 0.0
+    for i in 0..len(xs) {
+        other = total + xs[i]
+        total = total + xs[i] * xs[i]
+        total -= xs[i]
+    }
+    if total != 8.0 || other != 5.0 {
+        failed = 6
+    }
+    io.print(if failed == 0 -> "every sum came out" else -> "sum {failed}")
+    return failed
+}

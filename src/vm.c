@@ -10,6 +10,7 @@
 #include <sanitizer/asan_interface.h>
 #endif
 
+#include <math.h>
 #include <stdatomic.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -4496,7 +4497,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #define THREADED_INTO(op) thread_##op:
 #define NEXT                                                                   \
     do {                                                                       \
-        goto *threaded[*ip++];                                                 \
+        goto *handlers[*ip++];                                                 \
     } while (0)
 #else
 #define THREADED(op)
@@ -4705,6 +4706,14 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_SUB_K_SELF] = &&thread_KEST_OP_SUB_K_SELF,
         [KEST_OP_SUB_I_NARROW_TO] = &&thread_KEST_OP_SUB_I_NARROW_TO,
         [KEST_OP_ADD_F_TO] = &&thread_KEST_OP_ADD_F_TO,
+        [KEST_OP_ADD_F_SELF] = &&thread_KEST_OP_ADD_F_SELF,
+        [KEST_OP_SUB_F_SELF] = &&thread_KEST_OP_SUB_F_SELF,
+        [KEST_OP_ADD_MUL_F_SELF] = &&thread_KEST_OP_ADD_MUL_F_SELF,
+        [KEST_OP_SUB_MUL_F_SELF] = &&thread_KEST_OP_SUB_MUL_F_SELF,
+        [KEST_OP_ADD_F32_SELF] = &&thread_KEST_OP_ADD_F32_SELF,
+        [KEST_OP_SUB_F32_SELF] = &&thread_KEST_OP_SUB_F32_SELF,
+        [KEST_OP_ADD_MUL_F32_SELF] = &&thread_KEST_OP_ADD_MUL_F32_SELF,
+        [KEST_OP_SUB_MUL_F32_SELF] = &&thread_KEST_OP_SUB_MUL_F32_SELF,
         [KEST_OP_ADD_F_LL] = &&thread_KEST_OP_ADD_F_LL,
         [KEST_OP_SUB_F_LL] = &&thread_KEST_OP_SUB_F_LL,
         [KEST_OP_MUL_F_LL] = &&thread_KEST_OP_MUL_F_LL,
@@ -4751,10 +4760,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_JUMP] = &&thread_KEST_OP_JUMP,
         [KEST_OP_JUMP_FALSE] = &&thread_KEST_OP_JUMP_FALSE,
         [KEST_OP_JUMP_TRUE] = &&thread_KEST_OP_JUMP_TRUE,
-        [KEST_OP_JUMP_FALSE_LT_E] = &&thread_KEST_OP_JUMP_FALSE_LT_E,
         [KEST_OP_JUMP_FALSE_LE_E] = &&thread_KEST_OP_JUMP_FALSE_LE_E,
         [KEST_OP_JUMP_FALSE_GT_E] = &&thread_KEST_OP_JUMP_FALSE_GT_E,
-        [KEST_OP_JUMP_FALSE_GE_E] = &&thread_KEST_OP_JUMP_FALSE_GE_E,
         [KEST_OP_JUMP_FALSE_EQ_E] = &&thread_KEST_OP_JUMP_FALSE_EQ_E,
         [KEST_OP_JUMP_FALSE_NE_E] = &&thread_KEST_OP_JUMP_FALSE_NE_E,
         [KEST_OP_JUMP_FALSE_LT_C] = &&thread_KEST_OP_JUMP_FALSE_LT_C,
@@ -4770,9 +4777,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_JUMP_FALSE_EQ_FK] = &&thread_KEST_OP_JUMP_FALSE_EQ_FK,
         [KEST_OP_JUMP_FALSE_NE_FK] = &&thread_KEST_OP_JUMP_FALSE_NE_FK,
         [KEST_OP_JUMP_TRUE_LT_FK] = &&thread_KEST_OP_JUMP_TRUE_LT_FK,
-        [KEST_OP_JUMP_TRUE_LE_FK] = &&thread_KEST_OP_JUMP_TRUE_LE_FK,
-        [KEST_OP_JUMP_TRUE_GT_FK] = &&thread_KEST_OP_JUMP_TRUE_GT_FK,
-        [KEST_OP_JUMP_TRUE_GE_FK] = &&thread_KEST_OP_JUMP_TRUE_GE_FK,
         [KEST_OP_JUMP_FALSE_LT_K] = &&thread_KEST_OP_JUMP_FALSE_LT_K,
         [KEST_OP_JUMP_FALSE_LE_K] = &&thread_KEST_OP_JUMP_FALSE_LE_K,
         [KEST_OP_JUMP_FALSE_GT_K] = &&thread_KEST_OP_JUMP_FALSE_GT_K,
@@ -4793,10 +4797,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_JUMP_FALSE_GE_F] = &&thread_KEST_OP_JUMP_FALSE_GE_F,
         [KEST_OP_JUMP_FALSE_EQ_F] = &&thread_KEST_OP_JUMP_FALSE_EQ_F,
         [KEST_OP_JUMP_FALSE_NE_F] = &&thread_KEST_OP_JUMP_FALSE_NE_F,
-        [KEST_OP_JUMP_TRUE_LT_F] = &&thread_KEST_OP_JUMP_TRUE_LT_F,
-        [KEST_OP_JUMP_TRUE_LE_F] = &&thread_KEST_OP_JUMP_TRUE_LE_F,
         [KEST_OP_JUMP_TRUE_GT_F] = &&thread_KEST_OP_JUMP_TRUE_GT_F,
-        [KEST_OP_JUMP_TRUE_GE_F] = &&thread_KEST_OP_JUMP_TRUE_GE_F,
         [KEST_OP_LOOP] = &&thread_KEST_OP_LOOP,
         [KEST_OP_NEXT_LESS_I] = &&thread_KEST_OP_NEXT_LESS_I,
         [KEST_OP_NEXT_LESS_U] = &&thread_KEST_OP_NEXT_LESS_U,
@@ -4810,6 +4811,15 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_STOP + 1 ... 255] = &&thread_nothing,
         [KEST_OP_RETURN] = &&thread_KEST_OP_RETURN,
     };
+    // Where the table is. Clang knows the address, and by what else is in this
+    // function it either keeps it in a register or works it out again at the
+    // end of every instruction, so that a change to one handler lengthened all
+    // of them. Told that the value may have changed, it keeps the one it has.
+    // GCC keeps it unasked, and asked, it has a register fewer for the rest.
+    const void *const *handlers = threaded;
+#if defined(__clang__)
+    __asm__("" : "+r"(handlers));
+#endif
 #endif
     const uint8_t *instruction = ip;
     while (true) {
@@ -7060,6 +7070,53 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 mine[slot].real = left.real + right.real;
                 NEXT;
             }
+// A float local added to where it is, by what is on the stack or by the product
+// of two that are.
+#define TO_ITSELF(DOES)                                                        \
+    do {                                                                       \
+        uint16_t slot = READ_U16();                                            \
+        OWN_SLOT(slot);                                                        \
+        MOVED(moved_loaded, sizeof(KestValue));                                \
+        MOVED(moved_stored, sizeof(KestValue));                                \
+        DOES;                                                                  \
+    } while (0)
+        case KEST_OP_ADD_F_SELF:
+            THREADED(KEST_OP_ADD_F_SELF)
+            TO_ITSELF(top--; mine[slot].real += top[0].real);
+            NEXT;
+        case KEST_OP_SUB_F_SELF:
+            THREADED(KEST_OP_SUB_F_SELF)
+            TO_ITSELF(top--; mine[slot].real -= top[0].real);
+            NEXT;
+        case KEST_OP_ADD_MUL_F_SELF:
+            THREADED(KEST_OP_ADD_MUL_F_SELF)
+            TO_ITSELF(top -= 2; mine[slot].real += top[0].real * top[1].real);
+            NEXT;
+        case KEST_OP_SUB_MUL_F_SELF:
+            THREADED(KEST_OP_SUB_MUL_F_SELF)
+            TO_ITSELF(top -= 2; mine[slot].real -= top[0].real * top[1].real);
+            NEXT;
+        case KEST_OP_ADD_F32_SELF:
+            THREADED(KEST_OP_ADD_F32_SELF)
+            TO_ITSELF(top--; float right = f32_in(top);
+                      mine[slot].real = (double)(f32_in(&mine[slot]) + right));
+            NEXT;
+        case KEST_OP_SUB_F32_SELF:
+            THREADED(KEST_OP_SUB_F32_SELF)
+            TO_ITSELF(top--; float right = f32_in(top);
+                      mine[slot].real = (double)(f32_in(&mine[slot]) - right));
+            NEXT;
+        case KEST_OP_ADD_MUL_F32_SELF:
+            THREADED(KEST_OP_ADD_MUL_F32_SELF)
+            TO_ITSELF(top -= 2; float right = f32_in(top) * f32_in(top + 1);
+                      mine[slot].real = (double)(f32_in(&mine[slot]) + right));
+            NEXT;
+        case KEST_OP_SUB_MUL_F32_SELF:
+            THREADED(KEST_OP_SUB_MUL_F32_SELF)
+            TO_ITSELF(top -= 2; float right = f32_in(top) * f32_in(top + 1);
+                      mine[slot].real = (double)(f32_in(&mine[slot]) - right));
+            NEXT;
+#undef TO_ITSELF
 // Two float locals made into a third, one case each way round.
 #define TWO_LOCALS(OP)                                                         \
     do {                                                                       \
@@ -7319,16 +7376,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         }                                                                      \
     } while (0)
 
-#define JUMP_IF(expression)                                                    \
-    do {                                                                       \
-        uint16_t distance = READ_U16();                                        \
-        KestValue right = *--top;                                              \
-        KestValue left = *--top;                                               \
-        if (expression) {                                                      \
-            LEAP(distance);                                                    \
-        }                                                                      \
-    } while (0)
-
 // A local against a constant, and the jump. What `load.k` would have put on
 // the stack is read where it is, so nothing is pushed and nothing is popped.
 #define JUMP_UNLESS_K(test)                                                    \
@@ -7390,10 +7437,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         }                                                                      \
     } while (0)
 
-        case KEST_OP_JUMP_FALSE_LT_E:
-            THREADED(KEST_OP_JUMP_FALSE_LT_E)
-            JUMP_UNLESS_E(left < right);
-            NEXT;
         case KEST_OP_JUMP_FALSE_LE_E:
             THREADED(KEST_OP_JUMP_FALSE_LE_E)
             JUMP_UNLESS_E(left <= right);
@@ -7401,10 +7444,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         case KEST_OP_JUMP_FALSE_GT_E:
             THREADED(KEST_OP_JUMP_FALSE_GT_E)
             JUMP_UNLESS_E(left > right);
-            NEXT;
-        case KEST_OP_JUMP_FALSE_GE_E:
-            THREADED(KEST_OP_JUMP_FALSE_GE_E)
-            JUMP_UNLESS_E(left >= right);
             NEXT;
         case KEST_OP_JUMP_FALSE_EQ_E:
             THREADED(KEST_OP_JUMP_FALSE_EQ_E)
@@ -7481,18 +7520,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         case KEST_OP_JUMP_TRUE_LT_FK:
             THREADED(KEST_OP_JUMP_TRUE_LT_FK)
             JUMP_ON_FK(true, left < right);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_LE_FK:
-            THREADED(KEST_OP_JUMP_TRUE_LE_FK)
-            JUMP_ON_FK(true, left <= right);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_GT_FK:
-            THREADED(KEST_OP_JUMP_TRUE_GT_FK)
-            JUMP_ON_FK(true, left > right);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_GE_FK:
-            THREADED(KEST_OP_JUMP_TRUE_GE_FK)
-            JUMP_ON_FK(true, left >= right);
             NEXT;
 #undef JUMP_ON_FK
         case KEST_OP_JUMP_FALSE_LT_K:
@@ -7591,24 +7618,12 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_JUMP_FALSE_NE_F)
             JUMP_UNLESS(left.real != right.real);
             NEXT;
-        case KEST_OP_JUMP_TRUE_LT_F:
-            THREADED(KEST_OP_JUMP_TRUE_LT_F)
-            JUMP_IF(left.real < right.real);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_LE_F:
-            THREADED(KEST_OP_JUMP_TRUE_LE_F)
-            JUMP_IF(left.real <= right.real);
-            NEXT;
+        // Not `<=` asked the other way: neither is true of what is no number.
         case KEST_OP_JUMP_TRUE_GT_F:
             THREADED(KEST_OP_JUMP_TRUE_GT_F)
-            JUMP_IF(left.real > right.real);
-            NEXT;
-        case KEST_OP_JUMP_TRUE_GE_F:
-            THREADED(KEST_OP_JUMP_TRUE_GE_F)
-            JUMP_IF(left.real >= right.real);
+            JUMP_UNLESS(!(left.real > right.real));
             NEXT;
 #undef JUMP_UNLESS
-#undef JUMP_IF
 
         case KEST_OP_LOOP:
             THREADED(KEST_OP_LOOP) {
@@ -8133,6 +8148,34 @@ static bool execute(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 // because one thing in it is: what the next place handed out in a store is
 // stamped with belongs to the build, so two machines made from it are two
 // worlds of one program rather than two programs counting from one.
+KEST_AS_WRITTEN_CODE(KEST_AS_CODE)
+
+static KEST_IN_ONE_MODE bool answered(bool (*asks)(void)) {
+    return asks();
+}
+
+// Whether `what`, which holds that question, was compiled to work numbers out
+// as it is written to, and why not in the report. Asked in the profile's mode:
+// a host's may round another way, and then all arithmetic comes out otherwise.
+static bool compiled_as_written(KestDiags *diags, const char *what,
+                                bool (*asks)(void)) {
+    uint32_t host = kest_mode_enter();
+    bool is = answered(asks);
+    kest_mode_leave(host);
+    if (is) {
+        return true;
+    }
+    KestSpan nowhere = {0, 0};
+    kest_diags_add(diags, KEST_SEVERITY_ERROR, "K0674", nowhere,
+                   "%s was compiled with a flag that changes its arithmetic, "
+                   "and would answer other bits than it is written to",
+                   what);
+    kest_diags_suggest(diags, "compile it without `-ffp-contract=fast`, "
+                              "`-ffp-model=fast`, `-fdenormal-fp-math` "
+                              "and every flag of the `-ffast-math` group");
+    return false;
+}
+
 KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
                               const KestHost *host, KestDiags *diags,
                               const KestLimits *limits, const KestWalk *walked,
@@ -8152,6 +8195,9 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
         // could not have it. The arena is the caller's and is given back
         // there.
         kest_diags_starve(diags);
+        return NULL;
+    }
+    if (!compiled_as_written(diags, "this library", as_written)) {
         return NULL;
     }
     rt->own = own;
@@ -10476,7 +10522,8 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
 }
 
 bool kest_native_from(KestRuntime *runtime, uint32_t shapes,
-                      const char *version, uint32_t profile, uint64_t mark) {
+                      const char *version, uint32_t profile, uint64_t mark,
+                      bool (*asks)(void)) {
     if (runtime == NULL || runtime->module == NULL) {
         return false;
     }
@@ -10502,7 +10549,7 @@ bool kest_native_from(KestRuntime *runtime, uint32_t shapes,
                        "this C was written from another text of this program, "
                        "or of the standard library, than this machine runs");
     } else {
-        return true;
+        return compiled_as_written(runtime->diags, "this C", asks);
     }
     kest_diags_suggest(runtime->diags,
                        "`kest emit --c` with this library's `kest` writes it "

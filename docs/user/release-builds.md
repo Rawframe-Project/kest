@@ -32,12 +32,12 @@ A body the C backend cannot write is named in the file with the reason and stays
 
 ## Keeping the two engines alike
 
-**Floating point.** The machine rounds a multiply and an add separately. The generated file asks the C compiler to do the same (no floating-point contraction), which GCC and MSVC respect. A compiler that fuses them anyway answers different bits from `deterministic` code; clang told `-ffp-contract=fast` ignores what the file asks for, so do not build release Kest with that flag.
+**Floating point.** The machine rounds a multiply and an add separately. The generated file and the library ask the C compiler to do the same (no floating-point contraction), on processors that have one instruction for both as well, so `-march=native` is safe. Clang told `-ffp-contract=fast` ignores what a file asks for: see the next part.
 
 **Fast arithmetic.** The generated file and the library refuse to compile under `-ffast-math`, `-ffinite-math-only` and `/fp:fast`, and with GCC under the single flags that `-ffast-math` stands for, such as `-freciprocal-math`. They refuse the x87 of 32-bit x86 too, which works a `float` out wider than it is: give GCC and clang `-msse2 -mfpmath=sse` there. Build those two without such flags; the other files of a game may have them.
 
 - **Linked with one,** a program made by GCC or clang on Linux starts with the processor turning every number below the smallest normal one into nought. That does not reach Kest, which works in [a mode of its own](determinism.md#the-profile).
-- **What cannot be seen is as wrong.** Clang has no name for the single flags or for `-ffp-model=fast`, so nothing refuses them; nor can a file see a `#pragma` or a flag that changes arithmetic in another way.
+- **What a file cannot see is asked when it runs.** Clang has no name for the single flags, `-ffp-model=fast`, `-ffp-contract=fast` or `-fdenormal-fp-math`. A library built with one of them does not start a machine, and a generated file does not bind, and both say so with `K0674`. They ask only for what those flags change on that processor, so a flag that changes nothing there passes. The library asks it of the file its machine is in, `src/vm.c`: one that is given to another source of Kest alone is not seen, so give Kest's sources one set of flags.
 
 **Promises.** The release engine keeps `no.alloc` and `no.host`. It spends no fuel budget, but it does hear `kest_cancel` at the back of every `while`, so a runaway loop in a release still stops when asked.
 

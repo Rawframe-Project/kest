@@ -58,13 +58,9 @@ fn into(b: Body, face: vec3) -> bool no.alloc {
     return vec.dot(b.velocity, face) < 0.0
 }
 
-// Whether two vectors point the same way, which is the property a direction
-// has that a length does not: it does not depend on how long the vector was.
 // A position kept in `f64` and bounced between two walls, which is what a
 // simulation that cannot carry `f32`'s drift writes. The walls are weighed both
-// ways round, and what a step came to against the speed, because each is an
-// instruction of its own, and the step and what it came to are sums of
-// two locals.
+// ways round, and what a step came to against the speed.
 fn bounced(at: f64, speed: f64, steps: i32) -> f64 no.alloc {
     let x = at
     let v = speed
@@ -87,6 +83,28 @@ fn bounced(at: f64, speed: f64, steps: i32) -> f64 no.alloc {
     return near * 100.0 + x
 }
 
+// A stone sinking through water, in both widths: what the water takes from its
+// speed is a share of it and then a little more, whatever the speed is.
+fn sinking(speed: f32, steps: i32) -> f32 no.alloc {
+    let v = speed
+    for i in 0..steps {
+        v -= v * 0.25
+        v -= 0.5
+    }
+    return v
+}
+
+fn sinkingFar(speed: f64, steps: i32) -> f64 no.alloc {
+    let v = speed
+    for i in 0..steps {
+        v -= v * 0.25
+        v -= 0.5
+    }
+    return v
+}
+
+// Whether two vectors point the same way, which is the property a direction
+// has that a length does not: it does not depend on how long the vector was.
 fn sameDirection(a: vec2, b: vec2) -> bool no.alloc {
     if let one = vec.direction(a) {
         if let two = vec.direction(b) {
@@ -315,6 +333,9 @@ fn main() -> i32 {
 
     if bounced(1.0, 3.0, 10) != 432.0 {
         return 20
+    }
+    if sinking(16.0, 2) != 8.125 || sinkingFar(16.0, 2) != 8.125 {
+        return 31
     }
 
     io.print("one second of falling, and the vectors kept their shape")

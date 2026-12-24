@@ -1,24 +1,10 @@
 #ifndef KEST_VALUE_H
 #define KEST_VALUE_H
 
-#include <float.h>
 #include <stdatomic.h>
 
 #include "kest.h"
 #include "types.h"
-
-// A compiler told that arithmetic may be fast answers other bits than the other
-// engine and other machines do, and takes it that nothing is not a number.
-#if defined(__FAST_MATH__) || defined(_M_FP_FAST) ||                           \
-    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__) ||                 \
-    defined(__ASSOCIATIVE_MATH__) || defined(__RECIPROCAL_MATH__) ||           \
-    defined(__NO_SIGNED_ZEROS__)
-#error "build Kest without -ffast-math, any flag of its group or /fp:fast"
-// Nor one that works a number out wider than it is, as the x87 of 32-bit x86
-// does: 16 is a half as itself and the rest as here.
-#elif FLT_EVAL_METHOD != 0 && FLT_EVAL_METHOD != 16
-#error "build Kest where a float is worked out as one: -msse2 -mfpmath=sse"
-#endif
 
 typedef enum {
     KEST_OP_CONST, // u16 index
@@ -220,9 +206,19 @@ typedef enum {
     KEST_OP_SUB_I_NARROW_TO, // u16 scalar kind, u16 slot
     KEST_OP_ADD_F_TO,        // u16 slot
     KEST_OP_SUB_F_TO,        // u16 slot
-    KEST_OP_ADD,             // u16 stride
-    KEST_OP_GET,             // u16 stride, leaves an optional
-    KEST_OP_SET,             // u16 stride
+    // A float local added to or taken from where it is, `sum += e`, and by a
+    // product, `sum += a * b`: the local is never on the stack.
+    KEST_OP_ADD_F_SELF,       // u16 slot
+    KEST_OP_SUB_F_SELF,       // u16 slot
+    KEST_OP_ADD_MUL_F_SELF,   // u16 slot
+    KEST_OP_SUB_MUL_F_SELF,   // u16 slot
+    KEST_OP_ADD_F32_SELF,     // u16 slot
+    KEST_OP_SUB_F32_SELF,     // u16 slot
+    KEST_OP_ADD_MUL_F32_SELF, // u16 slot
+    KEST_OP_SUB_MUL_F32_SELF, // u16 slot
+    KEST_OP_ADD,              // u16 stride
+    KEST_OP_GET,              // u16 stride, leaves an optional
+    KEST_OP_SET,              // u16 stride
     KEST_OP_REMOVE,
     KEST_OP_COUNT,
     // Walking a store. The first live slot at or after one, and the reference
@@ -360,10 +356,7 @@ typedef enum {
     KEST_OP_JUMP_FALSE_GE_F,
     KEST_OP_JUMP_FALSE_EQ_F,
     KEST_OP_JUMP_FALSE_NE_F,
-    KEST_OP_JUMP_TRUE_LT_F,
-    KEST_OP_JUMP_TRUE_LE_F,
     KEST_OP_JUMP_TRUE_GT_F,
-    KEST_OP_JUMP_TRUE_GE_F,
     // A local weighed against a constant and the jump that reads it, as one
     // instruction: `load.k` and then one of the six above was two dispatches
     // for `if one.hp > 20` and every flag test, which are what a rule is made
@@ -407,9 +400,6 @@ typedef enum {
     KEST_OP_JUMP_FALSE_EQ_FK,
     KEST_OP_JUMP_FALSE_NE_FK,
     KEST_OP_JUMP_TRUE_LT_FK,
-    KEST_OP_JUMP_TRUE_LE_FK,
-    KEST_OP_JUMP_TRUE_GT_FK,
-    KEST_OP_JUMP_TRUE_GE_FK,
     // A float sum or difference of two locals written into a local: `load2`
     // and the arithmetic that writes where it is going, which is every
     // `one.x += one.dx` a frame moves something by.
@@ -457,14 +447,12 @@ typedef enum {
     KEST_OP_FLOAT_BITS,
     KEST_OP_BITS_F32,
     // An element of a run read by a run and an index where they are, weighed
-    // against a constant, and the jump: `index.ll`, `const` and one of the six
-    // whole-number jumps, which is every `if one.cools[at] > 0` a rule asks of
-    // a timer.
-    KEST_OP_JUMP_FALSE_LT_E, // u16 run, u16 index, u16 layout, u16 constant,
+    // against a constant, and the jump: `index.ll`, `const` and one of four of
+    // the whole-number jumps, which is every `if one.cools[at] > 0` a rule asks
+    // of a timer.
+    KEST_OP_JUMP_FALSE_LE_E, // u16 run, u16 index, u16 layout, u16 constant,
                              // u16 forward offset
-    KEST_OP_JUMP_FALSE_LE_E,
     KEST_OP_JUMP_FALSE_GT_E,
-    KEST_OP_JUMP_FALSE_GE_E,
     KEST_OP_JUMP_FALSE_EQ_E,
     KEST_OP_JUMP_FALSE_NE_E,
     KEST_OP_LOOP, // u16 backward offset
@@ -1614,6 +1602,37 @@ typedef struct {
                : r.quarter == 2 ? negated(cosine_kernel(r.head, r.tail))       \
                                 : sine_kernel(r.head, r.tail, true);           \
     })
+// Whether arithmetic comes out as it is written. A compiler may be told to
+// change it in ways that no file it compiles can see or undo: clang heeds no
+// pragma under `-ffp-contract=fast`, and has no name for the single flags of
+// the fast group. So the machine asks as it starts, and compiled C as it is
+// bound: a product rounded before what is taken from it, a quotient of a number
+// by itself, a sum in the order it is written, nought added to minus nought,
+// whether what is past the largest number is endless, and less itself none, and
+// whether half of a number under the smallest normal one is still something.
+// That one is there for the compiler to work out itself, and the others are
+// read where it cannot.
+#define KEST_AS_WRITTEN_CODE(F)                                                \
+    F(static bool as_written(void) {                                           \
+        volatile double tenth = 0.1;                                           \
+        volatile double many = 49.0;                                           \
+        volatile double vast = 1e16;                                           \
+        volatile double nought = -0.0;                                         \
+        volatile double most = 1e300;                                          \
+        double product = tenth * 10.0;                                         \
+        double left = product - 1.0;                                           \
+        double one = many / 49.0;                                              \
+        double high = vast;                                                    \
+        double low = (high + one) - high;                                      \
+        double sum = nought + 0.0;                                             \
+        uint64_t sign = 1;                                                     \
+        memcpy(&sign, &sum, sizeof sign);                                      \
+        double small = 1e-310;                                                 \
+        double endless = most * most;                                          \
+        double none = endless - endless;                                       \
+        return left == 0.0 && one == 1.0 && low == 0.0 && sign == 0 &&         \
+               endless == HUGE_VAL && none != none && small * 0.5 > 0.0;       \
+    })
 #define KEST_AS_CODE(...) __VA_ARGS__
 #define KEST_AS_TEXT(...) #__VA_ARGS__ "\n"
 
@@ -1621,6 +1640,6 @@ typedef struct {
 // calls, a file was written for. It moves whenever any of them changes, and
 // whenever where a file finds one of them does: the ledger is read as the
 // first thing a machine holds.
-#define KEST_NATIVE_SHAPES 4u
+#define KEST_NATIVE_SHAPES 5u
 
 #endif
