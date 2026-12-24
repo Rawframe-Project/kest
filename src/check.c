@@ -687,11 +687,6 @@ static bool has_length(const KestType *type) {
            type->tag == KEST_T_STORE || type->tag == KEST_T_TEXT;
 }
 
-static bool is_numeric(const KestType *type) {
-    return type != NULL &&
-           (type->tag == KEST_T_INT || type->tag == KEST_T_FLOAT);
-}
-
 static bool is_error(const KestType *type) {
     return type == NULL || type->tag == KEST_T_ERROR;
 }
@@ -1135,7 +1130,7 @@ static bool has_order(const KestProgram *program, const KestType *type) {
     if (type->tag == KEST_T_PARAM) {
         return kest_wants((KestProgram *)program, type, KEST_WANTS_ORDERS);
     }
-    return is_numeric(type) || type->tag == KEST_T_TEXT;
+    return kest_is_numeric(type) || type->tag == KEST_T_TEXT;
 }
 
 // What a copy was asked for with, held to what the generic says it needs. The
@@ -5030,7 +5025,8 @@ static bool applies(const KestProgram *program, const KestType *type,
         return is_comparison(op) &&
                kest_wants((KestProgram *)program, type, KEST_WANTS_ORDERS);
     }
-    return is_numeric(type) || (is_comparison(op) && type->tag == KEST_T_TEXT);
+    return kest_is_numeric(type) ||
+           (is_comparison(op) && type->tag == KEST_T_TEXT);
 }
 
 static KestType *check_binary(Checker *checker, KestExpr *expr,
@@ -5949,7 +5945,7 @@ static KestType *check_expr_kind(Checker *checker, KestExpr *expr,
             check_expr(checker, expr->unary.operand, inside(expected));
         checker->negating = was_negating;
         // A vector is turned round a component at a time.
-        if (!is_error(operand) && !is_numeric(operand) &&
+        if (!is_error(operand) && !kest_is_numeric(operand) &&
             !kest_is_vector(operand)) {
             report(checker, expr->span, "K0314", "`-` does not apply to `%s`",
                    type_name(checker, operand));
@@ -6598,7 +6594,7 @@ static void check_assign(Checker *checker, KestStmt *stmt) {
                      "this assignment");
     }
     if (stmt->assign.op != KEST_TOK_EQ && !is_error(target) &&
-        !is_numeric(target) && !kest_is_vector(target)) {
+        !kest_is_numeric(target) && !kest_is_vector(target)) {
         report(checker, stmt->span, "K0314", "`%s` does not apply to `%s`",
                kest_token_bare(stmt->assign.op, spelling, sizeof(spelling)),
                type_name(checker, target));

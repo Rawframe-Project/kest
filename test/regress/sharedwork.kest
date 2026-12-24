@@ -1,0 +1,94 @@
+// Holds what is worked out once and read back to what it would be worked out
+// again: an index written many times in a straight run, with the slots it is
+// made of written in between, across the turns of a loop and the arms of an
+// `if`, and in the fields of a struct.
+
+module test.regress.sharedwork
+
+struct At {
+    x: i32
+    y: i32
+}
+
+fn mixed(cells: [i32], width: i32, x: i32, y: i32) -> i32 {
+    cells[y * width + x] = cells[y * width + x] + 1
+    cells[y * width + x + 1] = cells[y * width + x] * 2
+    return cells[y * width + x] + cells[y * width + x + 1]
+}
+
+fn moved(cells: [i32], width: i32, from: i32) -> i32 {
+    let y = from
+    let total = cells[y * width + 1] + cells[y * width + 2]
+    y += 1
+    total += cells[y * width + 1] * 10 + cells[y * width + 2] * 10
+    width = 2
+    return total + cells[y * width + 1] * 100 + cells[y * width + 2] * 100
+}
+
+fn turns(cells: [i32], width: i32) -> i32 {
+    let k = 0
+    let total = cells[k * width + 1] + cells[k * width + 1]
+    while k < 3 {
+        total += cells[k * width + 1] + cells[k * width + 2]
+        k += 1
+        total += cells[k * width + 1] + cells[k * width + 2]
+    }
+    return total
+}
+
+fn arms(cells: [i32], width: i32, y: i32, up: bool) -> i32 {
+    let first = cells[y * width + 1] + cells[y * width + 1]
+    if up {
+        y += 1
+    }
+    return first + cells[y * width + 1] + cells[y * width + 1]
+}
+
+fn inOneArm(cells: [i32], width: i32, y: i32, up: bool) -> i32 {
+    let first = 0
+    if up {
+        first = cells[y * width + 1] + cells[y * width + 1]
+    }
+    return first + cells[y * width + 1] + cells[y * width + 1]
+}
+
+fn stepped(cells: [i32], width: i32) -> i32 {
+    let at = At(0, 0)
+    let total = cells[at.y * width + at.x] + cells[at.y * width + at.x]
+    at.x += 1
+    total += cells[at.y * width + at.x] * 10 + cells[at.y * width + at.x] * 10
+    at = At(at.x + 1, at.y + 1)
+    return total +
+        cells[at.y * width + at.x] * 100 +
+        cells[at.y * width + at.x] * 100
+}
+
+fn main() -> i32 {
+    let cells: [i32] = array()
+    for i in 0..20 {
+        push(cells, i)
+    }
+    if mixed(cells, 4, 1, 2) != 30 || cells[9] != 10 || cells[10] != 20 {
+        return 1
+    }
+    cells[9] = 9
+    cells[10] = 10
+    if moved(cells, 4, 1) != 11 + 190 + 1100 {
+        return 2
+    }
+    // Twice the 1, and rows nought to two, then one to three: 3, 11, 19 and
+    // 11, 19, 27.
+    if turns(cells, 4) != 92 {
+        return 3
+    }
+    if arms(cells, 4, 1, true) != 28 || arms(cells, 4, 1, false) != 20 {
+        return 4
+    }
+    if inOneArm(cells, 4, 1, true) != 20 || inOneArm(cells, 4, 1, false) != 10 {
+        return 6
+    }
+    if stepped(cells, 4) != 0 + 20 + 1200 {
+        return 5
+    }
+    return 0
+}

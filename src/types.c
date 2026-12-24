@@ -920,6 +920,11 @@ bool kest_is_unsigned(const KestType *type) {
     return type != NULL && type->tag == KEST_T_INT && !type->is_signed;
 }
 
+bool kest_is_numeric(const KestType *type) {
+    return type != NULL &&
+           (type->tag == KEST_T_INT || type->tag == KEST_T_FLOAT);
+}
+
 bool kest_is_float(const KestType *type) {
     return type != NULL && type->tag == KEST_T_FLOAT;
 }
