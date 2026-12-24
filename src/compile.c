@@ -1032,12 +1032,7 @@ static void through_named(Compiler *compiler, const KestType *set,
 // checker settled which one, and its symbol is what it was compiled under, so
 // nothing is chosen twice.
 static bool compile_function_value(Compiler *compiler, const KestExpr *expr) {
-    // Standing where an optional is wanted, it is the function first and the
-    // tag after it, which the caller writes.
     const KestType *type = expr->type;
-    if (expr->wrapped && type != NULL && type->tag == KEST_T_OPTIONAL) {
-        type = type->element;
-    }
     if (type == NULL || type->tag != KEST_T_FN || type->symbol == NULL) {
         return false;
     }
@@ -4773,6 +4768,13 @@ static void compile_expr(Compiler *compiler, const KestExpr *expr) {
         stack_push(compiler, 1);
         ir_emit(compiler, settled ? KEST_IR_TRUE : KEST_IR_FALSE, expr->type, 0,
                 expr->type, 1, expr->span);
+    } else if (expr->wrapped) {
+        // Worked out as what the optional holds: which width a number is made
+        // in, and whether it is a float at all, is read off the type.
+        KestExpr held = *expr;
+        held.wrapped = false;
+        held.type = expr->type->element;
+        compile_expr_kind(compiler, &held);
     } else {
         compile_expr_kind(compiler, expr);
     }
