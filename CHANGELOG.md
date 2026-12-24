@@ -2,6 +2,25 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.20.0](https://github.com/Rawframe-Project/kest/compare/v0.19.0...v0.20.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **compiler:** a name a body declares is the one meant wherever it stands. `math.PI` where the body has a `math`, and `len(xs)` where the body holds a function `len`, are the body's and no longer the module's or the language's: rename the one in the body.
+* **compiler:** the profile is `kest-det 12`: write it in `kest.project`, look at replays and saves, and write the C again. A parameter assigned from another name under a condition or in a loop was read as that name everywhere in its body.
+
+### Fixed
+
+* **build:** build with clang-cl ([#548](https://github.com/Rawframe-Project/kest/issues/548)) ([a99dac2](https://github.com/Rawframe-Project/kest/commit/a99dac22737feb148ec09527e01db19235d31edb)), refs [#530](https://github.com/Rawframe-Project/kest/issues/530)
+* **compiler:** count the caller's write of a parameter ([#560](https://github.com/Rawframe-Project/kest/issues/560)) ([1696f14](https://github.com/Rawframe-Project/kest/commit/1696f143f02ede304e9883414e0ad435c0a2cc96)), refs [#559](https://github.com/Rawframe-Project/kest/issues/559)
+* **compiler:** read a body's name before a constant's ([#562](https://github.com/Rawframe-Project/kest/issues/562)) ([ce52727](https://github.com/Rawframe-Project/kest/commit/ce527274f5e9cde7551cf30cd78874b718d66bc4)), refs [#561](https://github.com/Rawframe-Project/kest/issues/561)
+
+
+### Changed
+
+* **compiler:** work a repeated index out once ([#556](https://github.com/Rawframe-Project/kest/issues/556)) ([ff338e3](https://github.com/Rawframe-Project/kest/commit/ff338e329c0b6635a2fb2bdfe44dba25a82234de)), refs [#554](https://github.com/Rawframe-Project/kest/issues/554)
+
 ## [0.19.0](https://github.com/Rawframe-Project/kest/compare/v0.18.0...v0.19.0) (2026-12-24)
 
 **This release mends wrong numbers that 0.18.0 gives without a word.** They come from a few ways of writing a number down, and no diagnostic told of them. So take it soon, and read the next part. It also makes sums of floats and small arrays faster: a program that lives on them takes up to 23% less time in the machine on arm64, and about as much fewer cycles on x86-64.
