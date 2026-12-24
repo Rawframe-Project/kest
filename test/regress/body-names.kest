@@ -183,11 +183,28 @@ fn beside(n: i32) -> bool {
     return hash(hash) == hash(n + 0)
 }
 
+fn numbered(n: i32) -> i32 {
+    let twice = 6
+    return twice(n) + twice
+}
+
+// One copy of a generic calls the file's and another the language's.
+fn len(xs: [i32]) -> i32 {
+    return 700 + xs[0]
+}
+
+fn many<T>(xs: [T]) -> i32 {
+    return xs.len()
+}
+
 fn main() -> i32 {
     let handed = "{hashed(next, 1)} {counted(last, T)} {under(Tools(next), 1)} {pushed(next, 1)}"
     let others = "{made_by(next, 1)} {called(next, next, 1)} {beside(3)} {twice(1, 2)} {once(1)}"
     io.print(handed)
     io.print(others)
+    if numbered(4) != 14 || many([1, 2]) != 701 || many([1.0, 2.0]) != 2 {
+        return 7
+    }
     if handed != "2 3 2 2" {
         return 5
     }

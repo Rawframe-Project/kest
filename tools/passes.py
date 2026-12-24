@@ -21,7 +21,9 @@ And most of those names are a constant's of the module too, of one type or
 another, and other constants are made of them: the body's name is the one meant
 wherever it is in reach, and the constant's in what the module says of itself.
 Functions are handed in under names that are taken too: the language's own, a
-type's, a module's, one the file has once and one it has twice.
+type's, a module's, one the file has once and one it has twice. A number under
+the name of a function stands beside a call of it, and copies of one generic call
+the file's own on one type and the language's on another.
 
 With `--compiled` each is built as C as well, from the body with the passes and
 from the one without, by a compiler and the directory `libkest.a` is in.
@@ -391,6 +393,10 @@ class Program:
                     "n: @) -> @ no.alloc no.host {", f"def g{which}(held, n):")
         self.put(1, f"return {self.held}(n)", "return held(n)")
         self.closes(0)
+        self.put(0, f"fn beside{which}(n: @) -> @ {{", f"def beside{which}(n):")
+        self.put(1, f"let twin = {self.pick.randint(0, 40)}", "")
+        self.put(1, "return twin(n)", "return n - n")
+        self.closes(0)
         self.put(0, f"fn f{which}(a: @, b: @, p: Pair, xs: [@], {self.held}: "
                     "fn(@) -> @, math: Tools, on: bool) -> @ {",
                  f"def f{which}(a, b, p, xs, held, math, on):")
@@ -473,6 +479,13 @@ class Program:
                     self.number(), self.handed_in())
                 self.put(1, f"{call}{on}))", f"{call}{on.capitalize()}))")
             self.put(1, f"say(g{which}(up, {self.number()}))")
+            self.put(1, f"say(beside{which}({self.number()}))")
+        copies = [("many(xs)", "44"), ("many([true, false])", "2"),
+                  ("many([Pair(xs[0], xs[1])])", "1"), ('many(["a", "b"])', "2")]
+        self.pick.shuffle(copies)
+        for kest, python in copies:
+            self.put(1, f"say(@({kest}))",
+                     f"say({'float' if self.real else 'int'}({python}))")
         self.put(1, f"let task = Task({one}, {two}, Pair({two}, {one}), 0, "
                     "TaskAt.Start)",
                  f"task = Task({one}, {two}, Pair({two}, {one}))")
@@ -600,6 +613,14 @@ fn twin(n: @) -> @ {
 
 fn twin(n: @, m: @) -> @ {
     return n - m
+}
+
+fn len(xs: [@]) -> i32 {
+    return 44
+}
+
+fn many<T>(xs: [T]) -> i32 {
+    return xs.len()
 }
 
 fn last(run: [@; 4], at: i32) -> @ {

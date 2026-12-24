@@ -1979,6 +1979,10 @@ static KestType *check_builtin_here(Checker *checker, KestExpr *expr,
 
 static KestType *check_builtin(Checker *checker, KestExpr *expr,
                                const KestType *expected, bool *handled) {
+    // The language's own is no function and no name of the body, whatever
+    // another copy of this body called here.
+    expr->call.callee->type = NULL;
+    expr->call.callee->name.of_body = false;
     bool was_handing = checker->handing_a_name_over;
     checker->handing_a_name_over = false;
     KestType *answered = check_builtin_here(checker, expr, expected, handled);
@@ -4043,9 +4047,6 @@ static KestType *check_call(Checker *checker, KestExpr *expr,
         return check_called(checker, expr, NULL, expected);
     }
     if (expr->call.callee->kind == KEST_EXPR_NAME) {
-        // The language's own has no type, whatever another copy of this body
-        // called here.
-        expr->call.callee->type = NULL;
         bool handled = false;
         uint32_t said = checker->program->diags->count;
         KestType *result = check_builtin(checker, expr, expected, &handled);
