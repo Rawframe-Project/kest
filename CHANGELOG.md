@@ -2,6 +2,155 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.19.0](https://github.com/Rawframe-Project/kest/compare/v0.18.0...v0.19.0) (2026-12-24)
+
+**This release mends wrong numbers that 0.18.0 gives without a word.** They come from a few ways of writing a number down, and no diagnostic told of them. So take it soon, and read the next part. It also makes sums of floats and small arrays faster: a program that lives on them takes up to 23% less time in the machine on arm64, and about as much fewer cycles on x86-64.
+
+### Wrong numbers, mended
+
+- **A value written where an optional is wanted** ([#550](https://github.com/Rawframe-Project/kest/pull/550)). It was worked out as the optional and not as what the optional holds:
+  - `-x` as an `f32?` or an `f64?` negated the bits of the number: 1.5 came out as -3.0, and `-0.5` as -8.0.
+  - `0.1` as an `f32?` kept the bits of an `f64`. The machine and the generated C could even answer differently.
+  - `~5` as a `u8?` was `18446744073709551610`.
+  - A `-` that has to stop, as of the least `i8`, did not.
+  - An array such as `[0.5, 0.25]` as a `[f32]?` did not build at all, with `K0411` or `K0505`.
+
+  It happened in a `let`, an argument, a `return`, a field and any other place with an optional type. A value that was put into a variable of its own type first was right.
+- **What is worked out while compiling** ([#551](https://github.com/Rawframe-Project/kest/pull/551)):
+  - `~` of a written `u8`, `u16` or `u32`: `let a = ~u16(13213)` held `18446744073709538402` and not 52322. `~` of a variable was right.
+  - `<`, `<=`, `>` and `>=` of two `u64` in a `const`, once one of them is 2^63 or above: the largest `u64` was not greater than 1.
+  - Text with a nought byte, compared in a `const`: `"a\0b" == "a\0c"` was true.
+- **`f32(n)` of an `i64` or a `u64`** ([#551](https://github.com/Rawframe-Project/kest/pull/551)). It was rounded twice, everywhere, and next to half way between two `f32` gave the one beside the nearest: 18014399583223809 became 18014398509481984 and not 18014400656965632. Only numbers of 2^53 and above can be hit.
+- **An `f32` next to half way between two** ([#549](https://github.com/Rawframe-Project/kest/pull/549)). It was rounded twice and could be the one beside the nearest: `1.0000001788139343` is one such. `text.real` could be off for long spellings, so a number out of a document and the same one in a source file could differ. Both give the nearest now.
+- **A number of more than 768 digits, on Windows** ([#549](https://github.com/Rawframe-Project/kest/pull/549)). Its last bit could be another than on Linux, because Microsoft's C library drops what comes after. Kest reads and writes numbers itself now, alike everywhere.
+
+**How far the search went.** The machine and the generated C were held to each other before, and that says nothing where both give the same wrong number. Now each answer is held to one reckoned outside Kest, in whole numbers and fractions: every operator and conversion over the borders of every type, 25,683 of them, as a constant, in the machine and as compiled C, and 3,000 random programs that work one expression out in thirteen places where a value can stand. None is wrong any more. The verifier refused each of the arrays above before it ran, so none of this was a way into memory.
+
+### What to do when taking it
+
+- **Look at replays and saves, and write `kest-det 11`** in every `kest.project` that names a profile. The profile moves because of the numbers above. A game that wrote none of them answers as it did.
+- **If you build with clang and flags of your own, look at them.** With `-fdenormal-fp-math=preserve-sign`, C written by 0.18.0 can answer wrong bits without a word: a program that halves the constant `1e-310` prints nought, and the machine the right number. Numbers that small, under about `2.2e-308`, are the ones it loses.
+- **Take these flags off Kest's sources and off the C it writes:** `-ffp-contract=fast`, `-ffp-model=fast`, `-fdenormal-fp-math` and the single flags of the `-ffast-math` group, such as `-fno-honor-nans`. A library built with one that changes its arithmetic does not start a machine now, and such C does not bind; both say so with `K0674` ([#544](https://github.com/Rawframe-Project/kest/pull/544)). Every other file of a game may keep them, and `-march=native` is safe.
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+- **If you write a machine's `stack_slots` yourself and call `text.real`,** give it 30 slots more. A host that asks `kest_needs` is told.
+
+The profile is `kest-det 11`. The ABI version (5), the JSON schema (4) and the edition (2026) are what they were.
+
+### Beside Lua and Luau
+
+0.18.0 stands beside this release, from the same sitting; tables of two releases cannot be compared. Less is better. Each figure is the middle of all rounds, with the engines in random order in each. Bold is where this release is behind: the machine against Lua and Luau's interpreter, compiled Kest against Luau's native code. Luau is 0.747 at `-O2`, Lua 5.4.9. A dash is a bench that engine does not run.
+
+**arm64:** Apple M5 Pro, macOS, Kest built by Apple clang 21.0.0. Milliseconds, fifteen rounds, at a load between 2 and 4. The first ten benches are Luau's own, timed inside the program; the last six are the time of the whole process.
+
+The machine:
+
+| bench | Lua | Luau | machine, 0.18.0 | machine, 0.19.0 |
+| --- | ---: | ---: | ---: | ---: |
+| `binarytrees` | 14.9 | 11.8 | 11.9 | 11.1 |
+| `fannkuch` | 5.01 | 5.89 | 4.21 | 4.15 |
+| `life` | 29.4 | 30.1 | 17.6 | 17.6 |
+| `mandel` | 42.5 | 22.1 | 2.10 | 2.07 |
+| `matrixmult` | - | 7.28 | 4.49 | 3.75 |
+| `nbody` | 15.0 | 11.4 | 9.23 | 7.47 |
+| `pcmmix` | - | 2.76 | 3.01 | **3.01** |
+| `qsort` | - | 44.7 | 24.5 | 24.7 |
+| `spectralnorm` | 6.89 | 3.43 | 4.84 | **3.74** |
+| `trig` | - | 7.06 | 6.98 | 7.03 |
+| `kernel` | 29.9 | 59.9 | 16.6 | 16.1 |
+| `control` | 35.6 | 37.7 | 22.7 | 22.6 |
+| `graph` | 6.80 | 8.15 | 3.71 | 3.61 |
+| `words` | 14.2 | 13.0 | 5.52 | 5.65 |
+| `rules` | 185 | 181 | 99.7 | 101 |
+| `bodies` | 69.6 | 89.6 | 34.6 | 30.3 |
+
+Compiled:
+
+| bench | Luau native | compiled, 0.18.0 | compiled, 0.19.0 |
+| --- | ---: | ---: | ---: |
+| `binarytrees` | 8.95 | 6.96 | 6.34 |
+| `fannkuch` | 2.33 | 1.03 | 1.04 |
+| `life` | 11.1 | 6.62 | 6.61 |
+| `mandel` | 15.2 | 0.29 | 0.29 |
+| `matrixmult` | 3.59 | 1.20 | 1.19 |
+| `nbody` | 3.84 | 0.83 | 0.84 |
+| `pcmmix` | 0.25 | 0.16 | 0.16 |
+| `qsort` | 22.8 | 9.03 | 8.93 |
+| `spectralnorm` | 0.58 | 0.27 | 0.27 |
+| `trig` | 2.71 | 1.51 | 1.51 |
+| `kernel` | 13.9 | 2.32 | 2.31 |
+| `control` | 14.7 | 3.98 | 3.94 |
+| `graph` | 5.81 | 2.33 | 2.33 |
+| `words` | 12.4 | 4.56 | 4.63 |
+| `rules` | 61.3 | 18.8 | 18.9 |
+| `bodies` | 28.9 | 5.77 | 5.79 |
+
+**x86-64:** AMD Ryzen 9 9950X, Linux under WSL 2, Kest built by clang 20.1.2 and by gcc 14.2.0. Millions of cycles of the whole process outside the kernel, fifteen rounds. It is cycles and not time because the PC was in use, by builds and other programs, at a load between 5 and 8.
+
+The machine:
+
+| bench | Lua | Luau | clang, 0.18.0 | clang, 0.19.0 | gcc, 0.18.0 | gcc, 0.19.0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `binarytrees` | 3481 | 2228 | 2643 | **2468** | 2445 | **2364** |
+| `fannkuch` | 1113 | 970 | 756 | 772 | 826 | 810 |
+| `life` | 7192 | 5868 | 3167 | 3133 | 3318 | 3262 |
+| `mandel` | 8894 | 4254 | 404 | 402 | 403 | 398 |
+| `matrixmult` | - | 1654 | 875 | 812 | 1024 | 856 |
+| `nbody` | 3480 | 2429 | 1782 | 1373 | 1715 | 1474 |
+| `pcmmix` | - | 767 | 669 | 626 | 667 | 717 |
+| `qsort` | - | 6556 | 4622 | 5047 | 4928 | 5000 |
+| `spectralnorm` | 1551 | 878 | 1010 | 832 | 1031 | 832 |
+| `trig` | - | 1917 | 1484 | 1561 | 1507 | 1579 |
+| `kernel` | 271 | 244 | 103 | 119 | 119 | 115 |
+| `control` | 333 | 314 | 165 | 170 | 176 | 170 |
+| `graph` | 49.0 | 33.6 | 18.7 | 19.5 | 19.5 | 17.7 |
+| `words` | 85.4 | 74.9 | 31.0 | 27.6 | 28.4 | 29.2 |
+| `rules` | 2215 | 1406 | 822 | 812 | 781 | 884 |
+| `bodies` | 758 | 636 | 294 | 247 | 262 | 239 |
+
+Compiled:
+
+| bench | Luau native | clang, 0.18.0 | clang, 0.19.0 | gcc, 0.18.0 | gcc, 0.19.0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `binarytrees` | 1935 | 1593 | 1583 | 1588 | 1580 |
+| `fannkuch` | 434 | 189 | 180 | 177 | 191 |
+| `life` | 2082 | 1048 | 1148 | 1142 | 1224 |
+| `mandel` | 3354 | 207 | 204 | 252 | 248 |
+| `matrixmult` | 766 | 303 | 294 | 293 | 294 |
+| `nbody` | 871 | 179 | 184 | 184 | 182 |
+| `pcmmix` | 108 | 34.5 | 33.2 | 35.1 | 43.3 |
+| `qsort` | 4568 | 1897 | 1659 | 1831 | 1769 |
+| `spectralnorm` | 174 | 95.4 | 87.2 | 131 | 130 |
+| `trig` | 848 | 400 | 410 | 407 | 408 |
+| `kernel` | 108 | 15.0 | 11.3 | 14.0 | 18.2 |
+| `control` | 121 | 30.6 | 30.6 | 29.3 | 30.2 |
+| `graph` | 30.2 | 8.38 | 8.76 | 11.7 | 11.3 |
+| `words` | 75.9 | 22.9 | 23.9 | 21.6 | 22.3 |
+| `rules` | 674 | 146 | 146 | 132 | 150 |
+| `bodies` | 278 | 38.3 | 43.2 | 36.4 | 34.9 |
+
+- **On arm64 the machine is behind Luau's interpreter on two of sixteen,** `pcmmix` and `spectralnorm`, by 9% each, where 0.18.0 was behind on three and on `spectralnorm` by 41%. It is ahead of Lua 5.4 on every bench there.
+- **What gained most there:** `spectralnorm` takes 23% less time, `nbody` 19%, `matrixmult` 17%, `bodies` 13% and `binarytrees` 7%, and compiled `binarytrees` 9%. Nothing is slower by more than 3%.
+- **On x86-64 it is behind on one,** `binarytrees`, by 11% with clang and 6% with gcc, where 0.18.0 was by 19% and 10%. On `spectralnorm`, where 0.18.0 was behind by 15% and 17%, it is ahead by 5% with either compiler.
+- **What gained most there,** with clang and with gcc: `nbody` takes 23% and 14% fewer cycles, `spectralnorm` 18% and 19%, `bodies` 16% and 9%, `matrixmult` 7% and 16%.
+- **Compiled Kest is ahead of Luau's native code** on all sixteen, on both processors and with every compiler tried.
+- **What is slower than in 0.18.0, on x86-64,** each by 41 runs of it alone: `qsort` in the machine built by clang, by 7%, and `fannkuch` and `bodies` compiled by gcc, by 11% and 7%. The two compiled ones run the same instructions as before, which lie elsewhere: moved by 16 bytes at a time within a cache line, the same `fannkuch` takes 177 to 198 million cycles in either release.
+- **The shorter benches of the x86-64 tables swing,** since the PC was in use: compiled `kernel` with gcc and `pcmmix` with gcc look 30% and 23% slower there and are within 3% of 0.18.0 in 41 runs alone. `kernel` in clang's machine, which 0.18.0 had made slower, takes 8% fewer cycles than in 0.18.0 by the same count ([#538](https://github.com/Rawframe-Project/kest/issues/538)).
+- `agents`, the seventeenth bench, has no counterpart in the other languages, and is where it was on arm64, within 2%.
+
+### Breaking
+
+- **The profile is `kest-det 11`,** for the wrong numbers above.
+- **A build whose flags change its arithmetic is refused as it starts** ([#544](https://github.com/Rawframe-Project/kest/pull/544)). 0.18.0 refused the flags a compiler has a name for as it compiles. clang has none for the others, so a machine works out seven small pieces of arithmetic as it starts, and compiled C as it is bound, and each comes out otherwise under one of these flags. A flag that changes nothing on that processor passes. A flag given to another source of Kest than `src/vm.c` alone is not seen, so give them all one set.
+
+### Changed
+
+- **A number is written in a sixth of the time or less** ([#549](https://github.com/Rawframe-Project/kest/pull/549)), in a hole of a string and everywhere else: 95 nanoseconds where it took 632, for a number like `9999.5`. Reading one takes as long as before, but for the very smallest there are, and `text.real` is slower next to half way between two `f32` and for very large and small numbers.
+- **`std.decimal`** is a new module of the library, which `text.real` asks for the spellings that are hard to settle. A program has no need to import it.
+- `kest call` takes an argument as small as `1e-310`, and refuses `nan(0x1)`.
+- **A sum of floats changes its variable where it is** ([#544](https://github.com/Rawframe-Project/kest/pull/544)). A loop that adds up the products of two arrays takes four instructions of the machine a turn where it took six, and one that adds up an array three where it took four. It is so in `f64` and in `f32`. The product is rounded before it is added, as before.
+- **A small place is cleared without a call** ([#545](https://github.com/Rawframe-Project/kest/pull/545)). Most places the heap hands out are the head of an array or a few elements, and for those the call took longer than the writing. A program that makes many small arrays gains by it.
+- **clang keeps the address of the machine's table of instructions in a register** ([#544](https://github.com/Rawframe-Project/kest/pull/544)). It did or did not by what else had changed, and where it did not, every instruction was one longer.
+
 ## [0.18.0](https://github.com/Rawframe-Project/kest/compare/v0.17.2...v0.18.0) (2026-12-24)
 
 This release makes the machine much faster on arm64, 31% less time over seventeen benches and 59% less on the best of them, and it closes two ways in which a program could answer other bits without a word: a compiler told that arithmetic may be fast, and a host's thread told to round or flush. Both change what some hosts see, so read the next part.
