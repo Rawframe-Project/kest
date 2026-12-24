@@ -10,7 +10,6 @@
 
 #include <assert.h>
 #include <errno.h>
-#include <float.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -3662,7 +3661,7 @@ bool kest_value_read(KestArena *arena, const char *text, const KestType *type,
     }
     case KEST_T_FLOAT: {
         errno = 0;
-        double value = kest_real_read(text, &end);
+        double value = kest_real_read(text, &end, type->width == 32);
         if (end == text || *end != '\0') {
             *why = "is not a number";
             return false;
@@ -3672,12 +3671,7 @@ bool kest_value_read(KestArena *arena, const char *text, const KestType *type,
                              kest_type_name(arena, type));
             return false;
         }
-        if (type->width == 32 && value > (double)FLT_MAX) {
-            *why = reason_of(arena, "does not fit in `%s`",
-                             kest_type_name(arena, type));
-            return false;
-        }
-        into->real = type->width == 32 ? (double)(float)value : value;
+        into->real = value;
         return true;
     }
     case KEST_T_BOOL:

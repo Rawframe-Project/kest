@@ -174,14 +174,18 @@ static double real_of_bits(uint64_t bits, bool negative) {
 #define ENDLESS (UINT64_C(0x7ff) << 52)
 
 // The bits of the `double` nearest to a number, and of two as near the even
-// one. Those of an infinity where it is past the largest.
-static uint64_t nearest(Top top) {
+// one, or where `narrow` those of the nearest `f32` as a `double`. Rounded once
+// either way: the `f32` nearest to the nearest `double` may be another. Those
+// of an infinity where it is past the largest.
+static uint64_t nearest(Top top, bool narrow) {
+    int32_t least = narrow ? -126 : -1022;
+    int32_t most = narrow ? 127 : 1023;
     int32_t power = top.raised + 63;
-    if (power > 1023) {
+    if (power > most) {
         return ENDLESS;
     }
     // Under the smallest normal number there is a bit less for each power.
-    int32_t drop = power >= -1022 ? 11 : 11 - 1022 - power;
+    int32_t drop = (narrow ? 40 : 11) + (power < least ? least - power : 0);
     if (drop > 64) {
         return 0;
     }
@@ -191,18 +195,30 @@ static uint64_t nearest(Top top) {
     if (rest > half || (rest == half && (top.more || (kept & 1) != 0))) {
         kept++;
     }
-    // The highest bit kept is one that a normal number does not write down, and
-    // adding it makes up for the power being one too low. It carries where the
-    // rounding did, into the next power and into an infinity after the last.
-    uint64_t under = power >= -1022 ? (uint64_t)(power + 1022) << 52 : 0;
-    return under + kept;
+    if (kept == 0) {
+        return 0;
+    }
+    // What is kept is a whole number of the last bit's size, which the rounding
+    // may have made one bit longer, and then all under the highest is nought.
+    int32_t bits = bits_in(kept);
+    power = top.raised + drop + bits - 1;
+    if (power > most) {
+        return ENDLESS;
+    }
+    if (power < -1022) {
+        return kept;
+    }
+    // The highest bit is one that a normal number does not write down, and
+    // adding it makes up for the power being one too low.
+    kept = bits > 53 ? kept >> 1 : kept << (53 - bits);
+    return ((uint64_t)(power + 1022) << 52) + kept;
 }
 
 // The number `whole` times ten to the power `raised`, which is not nought.
-static uint64_t scaled(Whole *whole, int32_t raised) {
+static uint64_t scaled(Whole *whole, int32_t raised, bool narrow) {
     if (raised >= 0) {
         whole_times_fives(whole, raised);
-        return nearest(whole_top(whole, raised, false));
+        return nearest(whole_top(whole, raised, false), narrow);
     }
     // Five to the power is under two to this one, so what is left of the
     // division has more bits than are asked for.
@@ -214,7 +230,7 @@ static uint64_t scaled(Whole *whole, int32_t raised) {
         twice = 0;
     }
     bool more = whole_over_fives(whole, -raised);
-    return nearest(whole_top(whole, raised - twice, more));
+    return nearest(whole_top(whole, raised - twice, more), narrow);
 }
 
 static int digit_value(char c, bool hex) {
@@ -304,7 +320,8 @@ static long long exponent_at(const char **at, const char *stop, char letter) {
     return sign == '-' ? -exponent : exponent;
 }
 
-static double real_read(const char *text, const char *stop, char **end) {
+static double real_read(const char *text, const char *stop, char **end,
+                        bool narrow) {
     const char *at = text;
     while (char_at(at, 0, stop) == ' ' ||
            (char_at(at, 0, stop) >= '\t' && char_at(at, 0, stop) <= '\r')) {
@@ -396,14 +413,15 @@ static double real_read(const char *text, const char *stop, char **end) {
     } else if (size < (hex ? -1074 : -323)) {
         bits = 0;
     } else if (hex) {
-        bits = nearest(top_of(digits.top, (int32_t)exponent, digits.more));
+        bits =
+            nearest(top_of(digits.top, (int32_t)exponent, digits.more), narrow);
     } else {
         if (digits.more) {
             digits_add(&digits, 1);
             exponent--;
         }
         digits_flush(&digits);
-        bits = scaled(&digits.whole, (int32_t)exponent);
+        bits = scaled(&digits.whole, (int32_t)exponent, narrow);
     }
     if (bits == ENDLESS) {
         errno = ERANGE;
@@ -411,12 +429,12 @@ static double real_read(const char *text, const char *stop, char **end) {
     return real_of_bits(bits, negative);
 }
 
-double kest_real_read(const char *text, char **end) {
-    return real_read(text, NULL, end);
+double kest_real_read(const char *text, char **end, bool narrow) {
+    return real_read(text, NULL, end, narrow);
 }
 
-double kest_real_read_within(const char *text, size_t length) {
-    return real_read(text, text + length, NULL);
+double kest_real_read_within(const char *text, size_t length, bool narrow) {
+    return real_read(text, text + length, NULL, narrow);
 }
 
 // The first digits of a number that is not nought, as a whole number of
@@ -605,26 +623,6 @@ size_t kest_real_write(char *into, size_t room, char conversion, int digits,
     return kest_put(into, room, 0, "%s", made);
 }
 
-// The bits of the `f32` nearest to the `double` with these, which has no sign.
-static uint32_t narrowed(uint64_t bits) {
-    int32_t power = (int32_t)(bits >> 52) - 1023;
-    if (power < -150) {
-        return 0;
-    }
-    if (power > 127) {
-        return UINT32_C(0xff) << 23;
-    }
-    uint64_t whole = (bits & ((UINT64_C(1) << 52) - 1)) | UINT64_C(1) << 52;
-    uint32_t drop = power >= -126 ? 29 : (uint32_t)(29 - 126 - power);
-    uint64_t kept = whole >> drop;
-    uint64_t rest = whole & ((UINT64_C(1) << drop) - 1);
-    uint64_t half = UINT64_C(1) << (drop - 1);
-    if (rest > half || (rest == half && (kept & 1) != 0)) {
-        kept++;
-    }
-    return (power >= -126 ? (uint32_t)(power + 126) << 23 : 0) + (uint32_t)kept;
-}
-
 // Whether a decimal of `count` digits is read as the number with these bits,
 // which is `whole` to eighteen.
 static bool reads_back(Decimal decimal, int count, Decimal whole, uint64_t bits,
@@ -644,8 +642,7 @@ static bool reads_back(Decimal decimal, int count, Decimal whole, uint64_t bits,
     }
     Whole read_from;
     whole_set(&read_from, decimal.digits);
-    uint64_t read = scaled(&read_from, decimal.power - count + 1);
-    return read == bits || (narrow && narrowed(read) == narrowed(bits));
+    return scaled(&read_from, decimal.power - count + 1, narrow) == bits;
 }
 
 int kest_write_real(char *buffer, size_t size, double value, bool narrow) {

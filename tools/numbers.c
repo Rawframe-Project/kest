@@ -4,12 +4,12 @@
  *
  * First a table of what is easy to get wrong, then every power of two there is
  * with its neighbours, and then numbers out of a seeded generator: any bits,
- * short decimals, digits as they fall, and whole numbers half way between two
- * that a `double` can be, alone and with a digit far behind them. Those last
- are
- * held to what they are known to be, because Microsoft's `strtod` drops what is
- * past 768 digits. The text the language writes is held to what it promises: it
- * is read back as the number, and no text of fewer digits is.
+ * short decimals, digits as they fall, decimals close to half way between two
+ * `f32`, and whole numbers half way between two that a `double` can be, alone
+ * and with a digit far behind them. Those last are held to what they are known
+ * to be, because Microsoft's `strtod` drops what is past 768 digits. The text
+ * the language writes is held to what it promises: it is read back as the
+ * number, and no text of fewer digits is.
  */
 
 #include <errno.h>
@@ -60,6 +60,17 @@ static const char *const READ[] = {
     "1.7976931348623157e308",
     "1.7976931348623158e308",
     "1.7976931348623159e308",
+    // The same about the ends of an `f32`, and one between two of them that the
+    // nearest `f64` is half way between.
+    "0x1p-150",
+    "0x1.0000000000000001p-150",
+    "7.0064923216240853e-46",
+    "7.0064923216240862e-46",
+    "3.4028234663852886e38",
+    "3.4028235677973364e38",
+    "3.4028235677973367e38",
+    "0x1.ffffffp127",
+    "1.0000001788139343",
     "  \t42.25rest",
     "9007199254740993",
     "",
@@ -104,28 +115,32 @@ static void say_text(int digits, double value, const char *ours,
 static void read_text(const char *text) {
     char *end = NULL;
     char *c_end = NULL;
-    errno = 0;
-    double ours = kest_real_read(text, &end);
-    int too_large = errno == ERANGE;
-    double theirs = strtod(text, &c_end);
-    if (bits_of(ours) != bits_of(theirs) || end != c_end) {
-        say("read", text, ours, theirs);
-    }
     // Only a number written too large is said to be, and not an infinity.
     int digits = strpbrk(text, "nN") == NULL;
-    if (too_large != (digits && isinf(theirs))) {
-        say("wrongly said to be too large or not", text, ours, theirs);
-    }
-    double within = kest_real_read_within(text, strlen(text));
-    if (digits && bits_of(within) != bits_of(theirs)) {
-        say("read as a literal", text, within, theirs);
+    for (int narrow = 0; narrow < 2; narrow++) {
+        double theirs =
+            narrow ? (double)strtof(text, &c_end) : strtod(text, &c_end);
+        errno = 0;
+        double ours = kest_real_read(text, &end, narrow != 0);
+        int too_large = errno == ERANGE;
+        const char *what = narrow ? "read as an `f32`" : "read";
+        if (bits_of(ours) != bits_of(theirs) || end != c_end) {
+            say(what, text, ours, theirs);
+        }
+        if (too_large != (digits && isinf(theirs))) {
+            say("wrongly said to be too large or not", text, ours, theirs);
+        }
+        double within = kest_real_read_within(text, strlen(text), narrow != 0);
+        if (digits && bits_of(within) != bits_of(theirs)) {
+            say(what, text, within, theirs);
+        }
     }
 }
 
 // A text whose number is known.
 static void read_as(const char *text, double right) {
-    double ours = kest_real_read(text, NULL);
-    double within = kest_real_read_within(text, strlen(text));
+    double ours = kest_real_read(text, NULL, false);
+    double within = kest_real_read_within(text, strlen(text), false);
     if (bits_of(ours) != bits_of(right) || bits_of(within) != bits_of(right)) {
         say("read", text, ours, right);
     }
@@ -171,9 +186,9 @@ static void write_real(double value, bool narrow) {
         say("written in hexadecimal", ours, strtod(ours, NULL), value);
     }
     int wrote = kest_write_real(ours, sizeof(ours), value, narrow);
-    double back = strtod(ours, NULL);
-    if ((narrow ? (float)back != (float)value : back != value) ||
-        (size_t)wrote != strlen(ours) || strpbrk(ours, ".e") == NULL) {
+    double back = narrow ? (double)strtof(ours, NULL) : strtod(ours, NULL);
+    if (back != value || (size_t)wrote != strlen(ours) ||
+        strpbrk(ours, ".e") == NULL) {
         say("not read back", ours, back, value);
     }
     int digits = 0;
@@ -188,8 +203,8 @@ static void write_real(double value, bool narrow) {
     // A number written up to its point may say digits that it does not need.
     if (digits > 1 && digits <= most && strchr(ours, 'e') != NULL) {
         snprintf(theirs, sizeof(theirs), "%.*g", digits - 1, value);
-        back = strtod(theirs, NULL);
-        if (narrow ? (float)back == (float)value : back == value) {
+        back = narrow ? (double)strtof(theirs, NULL) : strtod(theirs, NULL);
+        if (back == value) {
             say("not the shortest", ours, back, value);
         }
     }
@@ -218,7 +233,7 @@ int main(void) {
         read_text(READ[i]);
     }
     char *end = NULL;
-    double none = kest_real_read("-nan", &end);
+    double none = kest_real_read("-nan", &end, false);
     if (bits_of(none) != UINT64_C(0x7ff8000000000000) || *end != '\0') {
         say("read", "-nan", none, none);
     }
@@ -262,6 +277,16 @@ int main(void) {
         at = digits_as_they_fall(text, at);
         snprintf(text + at, sizeof(text) - at, "e%d",
                  (int)(next() % 700) - 380);
+        read_text(text);
+
+        // Half way between two `f32`, which an `f64` holds whole, cut off after
+        // so many digits that it falls a little to one side of it. Read as an
+        // `f64` first, most of these are the half itself.
+        uint32_t single = (uint32_t)(next() % 0x7f7fffff);
+        float low = 0.0f;
+        memcpy(&low, &single, sizeof(low));
+        value = ((double)low + (double)nextafterf(low, FLT_MAX)) / 2.0;
+        snprintf(text, sizeof(text), "%.*e", 12 + (int)(next() % 30), value);
         read_text(text);
 
         // An odd whole number of fifty-four bits, half way between the even

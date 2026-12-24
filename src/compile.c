@@ -993,10 +993,6 @@ static const char *literal_text(Compiler *compiler, KestSpan span,
                              compiler->program->source, span, length);
 }
 
-static double parse_real(Compiler *compiler, KestSpan span) {
-    return kest_literal_real(compiler->program->source, span);
-}
-
 static void emit_constant(Compiler *compiler, KestValue value,
                           KestConstClass class, const KestType *type,
                           KestSpan span);
@@ -4614,12 +4610,10 @@ static void compile_expr_kind(Compiler *compiler, const KestExpr *expr) {
     }
     case KEST_EXPR_FLOAT: {
         KestValue value = {0};
-        value.real = parse_real(compiler, expr->span);
-        // An `f32` literal is the nearest `f32`, not the nearest double that
-        // happens to be spelled the same way.
-        if (kest_is_narrow(expr->type)) {
-            value.real = (float)value.real;
-        }
+        // An `f32` literal is the nearest `f32`, and not the one nearest to the
+        // nearest `f64`.
+        value.real = kest_literal_real(compiler->program->source, expr->span,
+                                       kest_is_narrow(expr->type));
         emit_constant(compiler, value, KEST_CONST_FLOAT, expr->type,
                       expr->span);
         break;

@@ -980,10 +980,8 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
         return true;
     }
     case KEST_EXPR_FLOAT:
-        out->real = kest_literal_real(program->source, expr->span);
-        if (kest_is_narrow(type)) {
-            out->real = (float)out->real;
-        }
+        out->real = kest_literal_real(program->source, expr->span,
+                                      kest_is_narrow(type));
         return true;
     case KEST_EXPR_STRING: {
         KestSpan content = {expr->span.offset + 1, expr->span.length - 2};

@@ -131,7 +131,7 @@ ann, bo, cy
 
 What a program does with text beyond the builtins is `std.text`, written in Kest:
 
-- reading: `number` and `real` give `T?` and refuse anything that is not exactly a number of that type, including one too large for it; there are no exponents in what they read except the spellings a hole writes;
+- reading: `number` and `real` give `T?`, the very number the same spelling is in a source file, and refuse anything that is not exactly a number of that type, including one too large for it; there are no exponents in what they read except the spellings a hole writes;
 - writing: `fixed(value, places)` writes a float with that many places; `left` and `right` pad to a column width in bytes;
 - testing: `contains`, `starts`, `ends`;
 - cutting and joining: `trim`, `split`, `join`, `repeat`;

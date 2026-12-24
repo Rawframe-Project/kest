@@ -351,10 +351,10 @@ static KestJson *read_any(Reading *reading) {
     // A reply writes an id back as the number it was, and infinity written
     // back is not JSON, so the client never had its answer.
     const char *stop = number_end(reading->at, reading->end);
-    double value =
-        stop == NULL
-            ? 0.0
-            : kest_real_read_within(reading->at, (size_t)(stop - reading->at));
+    double value = stop == NULL
+                       ? 0.0
+                       : kest_real_read_within(
+                             reading->at, (size_t)(stop - reading->at), false);
     if (stop == NULL || !isfinite(value)) {
         reading->broke = true;
         return NULL;

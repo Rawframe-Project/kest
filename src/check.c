@@ -838,7 +838,7 @@ static double worked_out(const Checker *checker, const KestExpr *expr,
     if (expr->kind == KEST_EXPR_UNARY) {
         value = -worked_out(checker, expr->unary.operand, narrow);
     } else if (expr->kind != KEST_EXPR_BINARY) {
-        value = kest_literal_real(checker->program->source, expr->span);
+        value = kest_literal_real(checker->program->source, expr->span, narrow);
     } else {
         double left = worked_out(checker, expr->binary.left, narrow);
         double right = worked_out(checker, expr->binary.right, narrow);

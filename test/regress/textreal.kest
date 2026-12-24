@@ -1,5 +1,6 @@
-// Guards against text.real overflowing its f64 accumulator past 308 digits
-// when an exponent or leading zeros bring the final value back into f32 range.
+// Guards against text.real answering another number than the same spelling in a
+// source file is: running out of room past 308 digits, rounding twice near half
+// way between two, and dropping the sign of nought.
 
 module test.regress.textreal
 
@@ -37,7 +38,7 @@ fn main() -> i32 {
     if !matchesBits("1{zeros320}e-700", u32(0)) {
         return 6
     }
-    if !matchesBits("-0.0", u32(0)) {
+    if !matchesBits("-0.0", u32(0x80000000)) {
         return 7
     }
     if !matchesBits("-1{zeros320}e-320", u32(0xbf800000)) {
@@ -76,6 +77,30 @@ fn main() -> i32 {
     }
     if !matchesBits("1.000000178813934326171875", u32(0x3f800002)) {
         return 19
+    }
+    // Close to half way: the nearest `f64` is the half itself, and to both
+    // sides of a half of the smallest number and of the step past the largest.
+    let near: f32 = 1.0000001788139343
+    let past: f32 = 1.0000001788139344
+    if bits(near) != 0x3f800001 ||
+            !matchesBits("1.0000001788139343", bits(near)) {
+        return 21
+    }
+    if bits(past) != 0x3f800002 ||
+            !matchesBits("1.0000001788139344", bits(past)) {
+        return 22
+    }
+    if !matchesBits("1.000000178813934326171875{zeros400}1", u32(0x3f800002)) ||
+            !matchesBits("1.00000017881393432617187{zeros400}1", u32(0x3f800001)) {
+        return 23
+    }
+    if !matchesBits("7.0064923216240853e-46", u32(0)) ||
+            !matchesBits("7.0064923216240862e-46", u32(1)) {
+        return 24
+    }
+    if !matchesBits("3.4028235677973365e38", u32(0x7f7fffff)) ||
+            text.real("3.4028235677973367e38") != none {
+        return 25
     }
     if text.real("") != none ||
             text.real(".") != none ||
