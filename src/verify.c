@@ -5245,6 +5245,9 @@ bool kest_module_prove(const KestModule *module, KestArena *arena,
                                            sizeof said);
             }
             if (code == NULL) {
+                // A number stands for an enum while one body is proved, so the
+                // room for them is each body's and not the program's.
+                verifying.enum_count = 0;
                 code = laid == NULL
                            ? "K0411"
                            : holds_on_every_path(&verifying, chunk, depth, laid,
