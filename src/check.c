@@ -4027,6 +4027,9 @@ static KestType *check_method(Checker *checker, KestExpr *expr,
                               const KestType *expected);
 static bool is_method_call(Checker *checker, const KestExpr *expr);
 static bool calls_a_field(Checker *checker, KestExpr *expr);
+static bool calls_what_is_held(Checker *checker, const KestExpr *callee);
+static KestType *check_called(Checker *checker, KestExpr *expr,
+                              KestType *callee, const KestType *expected);
 
 static KestType *check_call(Checker *checker, KestExpr *expr,
                             const KestType *expected) {
@@ -4034,7 +4037,15 @@ static KestType *check_call(Checker *checker, KestExpr *expr,
         (is_method_call(checker, expr) && !calls_a_field(checker, expr))) {
         return check_method(checker, expr, expected);
     }
+    // What the body holds is what is called, whatever else has the name: the
+    // language, a type, a module or a function of the file.
+    if (calls_what_is_held(checker, expr->call.callee)) {
+        return check_called(checker, expr, NULL, expected);
+    }
     if (expr->call.callee->kind == KEST_EXPR_NAME) {
+        // The language's own has no type, whatever another copy of this body
+        // called here.
+        expr->call.callee->type = NULL;
         bool handled = false;
         uint32_t said = checker->program->diags->count;
         KestType *result = check_builtin(checker, expr, expected, &handled);
@@ -4267,6 +4278,31 @@ static KestType *check_call(Checker *checker, KestExpr *expr,
             return error_type(checker);
         }
     }
+    return check_called(checker, expr, callee, expected);
+}
+
+// Whether a call is of a function this body holds: a name of its own that is
+// one, or a part of a value of its own. A name that holds anything else calls
+// nothing, and `bits(x)` beside a `let bits = 0` is the language's.
+static bool calls_what_is_held(Checker *checker, const KestExpr *callee) {
+    const KestExpr *root = callee;
+    while (root->kind == KEST_EXPR_FIELD || root->kind == KEST_EXPR_INDEX) {
+        root = root->kind == KEST_EXPR_FIELD ? root->field.object
+                                             : root->index.object;
+    }
+    const Local *local =
+        root->kind == KEST_EXPR_NAME
+            ? find_local(checker, span_text(checker, root->span),
+                         root->span.length)
+            : NULL;
+    return local != NULL && (root != callee || (local->type != NULL &&
+                                                local->type->tag == KEST_T_FN));
+}
+
+// A call once what is called is settled, or is to be read as any value is where
+// `callee` is NULL.
+static KestType *check_called(Checker *checker, KestExpr *expr,
+                              KestType *callee, const KestType *expected) {
     if (callee == NULL) {
         bool was = checker->naming_callee;
         checker->naming_callee = true;

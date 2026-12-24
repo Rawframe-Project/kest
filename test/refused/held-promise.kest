@@ -1,0 +1,24 @@
+// Refused with K0402. The promise was proved over the file's function while the
+// one handed in under its name was called, which promises nothing.
+module test.refused.held_promise
+
+fn calm(n: i32) -> i32 no.alloc {
+    return n
+}
+
+fn calm(n: i32, m: i32) -> i32 no.alloc {
+    return n + m
+}
+
+fn go(calm: fn(i32) -> i32, n: i32) -> i32 no.alloc {
+    return calm(n)
+}
+
+fn loud(n: i32) -> i32 {
+    let xs = [n]
+    return len(xs)
+}
+
+fn main() -> i32 {
+    return go(loud, 3) - 1
+}

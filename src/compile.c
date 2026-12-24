@@ -3534,10 +3534,7 @@ static void compile_call(Compiler *compiler, const KestExpr *expr) {
     // of the line as often as not.
     const KestExpr *only =
         expr->call.arg_count == 1 ? expr->call.args[0] : NULL;
-    bool is_a_function =
-        callee->type != NULL && callee->type->tag == KEST_T_FN &&
-        callee->type->symbol != NULL &&
-        kest_module_find(compiler->module, callee->type->symbol) >= 0;
+    bool is_a_function = callee->type != NULL && callee->type->tag == KEST_T_FN;
     if (!is_a_function && only != NULL && only->kind == KEST_EXPR_NAME &&
         only->type != NULL && only->type->tag == KEST_T_FIXED &&
         callee->kind == KEST_EXPR_NAME &&

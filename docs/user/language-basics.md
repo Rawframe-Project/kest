@@ -54,6 +54,8 @@ The layout is the formatter's: four spaces a level, one space around a binary op
 
 `const` names a value worked out while compiling, and always writes its type, because it can be read from other files.
 
+**The body's name is the one meant.** A parameter, a `let` or a name that `for`, `match` or `if let` binds may be a constant's too, or a module's: with `const N: i32 = 5` in the file, `N` in a body that declares one is the body's, and so is `math.x` where the body has a `math`. A call is of the function the body holds under that name, before the file's, a type's and the language's own; a name of the body that holds no function calls nothing, so `hash(x)` beside `let hash = 0` is the language's. Types see no name of a body: the `N` in `[i32; N]` is always a constant, and `x.f(a)` calls a function that is declared.
+
 ```kest
 module totals
 

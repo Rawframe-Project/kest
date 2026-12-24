@@ -20,6 +20,8 @@ waits and goes on. Each says what it holds as it goes.
 And most of those names are a constant's of the module too, of one type or
 another, and other constants are made of them: the body's name is the one meant
 wherever it is in reach, and the constant's in what the module says of itself.
+Functions are handed in under names that are taken too: the language's own, a
+type's, a module's, one the file has once and one it has twice.
 
 With `--compiled` each is built as C as well, from the body with the passes and
 from the one without, by a compiler and the directory `libkest.a` is in.
@@ -37,6 +39,8 @@ TYPES = ["i32", "i32", "i64", "u8", "i16", "f64", "f32"]
 WAYS = [("as it is", {}), ("under KEST_NOOPT", {"KEST_NOOPT": "1"}),
         ("under KEST_PLAIN", {"KEST_PLAIN": "1"})]
 FUNCTIONS = 5
+TAKEN = ["hash", "len", "bits", "float", "push", "pop", "find", "clear", "u32",
+         "Task", "TaskAt", "lone", "twin"]
 
 
 class Program:
@@ -52,6 +56,7 @@ class Program:
         self.python = []
         self.made = 0
         self.walking = False
+        self.held = None
         # What may be read and not written: the constants no body has a name
         # for, and the counts in reach.
         self.reads = []
@@ -202,10 +207,26 @@ class Program:
             self.told(names, pairs, depth, indent)
             return
         on = self.one_of([("true", "True"), ("false", "False")])
-        call = "{} = f{}({}, {}, {}, xs, ".format(
+        call = "{} = f{}({}, {}, {}, xs, {}, ".format(
             self.one_of(names), self.pick.randrange(self.made),
-            self.one_of(names), self.one_of(names), self.one_of(pairs))
+            self.one_of(names), self.one_of(names), self.one_of(pairs),
+            self.handed_in())
         self.put(indent, f"{call}{on[0]})", f"{call}{on[1]})")
+
+    def handed_in(self):
+        """Two functions, one of them in a value named as a module is."""
+        return "{}, Tools({})".format(self.one_of(["up", "down"]),
+                                      self.one_of(["up", "down"]))
+
+    def through(self, names, pairs, depth, indent):
+        """What the body holds, called."""
+        if self.held is None:
+            self.told(names, pairs, depth, indent)
+            return
+        name, by = self.one_of(names), self.one_of(names)
+        self.put(indent, *self.one_of([
+            (f"{name} = {self.held}({by})", f"{name} = held({by})"),
+            (f"{name} = math.abs({by})",) * 2]))
 
     def kept(self, names, pairs, depth, indent):
         if self.walking:
@@ -329,9 +350,9 @@ class Program:
         self.closes(indent)
 
     simple = [assign, assign, assign, halved, swap, declare, declare, pair, pair,
-              element, found, row, told, called, kept]
-    nested = [under, under, under, counted, walked, stored, turned, matched, opened,
-              handed]
+              element, found, row, told, called, through, kept]
+    nested = [under, under, under, counted, walked, stored, turned, matched,
+              opened, handed]
 
     def constants(self):
         """The names the bodies use, as constants, and some made of them."""
@@ -364,8 +385,15 @@ class Program:
     def function(self, which):
         self.made = which
         self.count = 0
-        self.put(0, f"fn f{which}(a: @, b: @, p: Pair, xs: [@], on: bool) -> @ {{",
-                 f"def f{which}(a, b, p, xs, on):")
+        self.held = self.one_of(TAKEN)
+        # A promise is held to what is handed in and not to what has its name.
+        self.put(0, f"fn g{which}({self.held}: fn(@) -> @ no.alloc no.host, "
+                    "n: @) -> @ no.alloc no.host {", f"def g{which}(held, n):")
+        self.put(1, f"return {self.held}(n)", "return held(n)")
+        self.closes(0)
+        self.put(0, f"fn f{which}(a: @, b: @, p: Pair, xs: [@], {self.held}: "
+                    "fn(@) -> @, math: Tools, on: bool) -> @ {",
+                 f"def f{which}(a, b, p, xs, held, math, on):")
         self.put(1, "", "p = p.copy()")
         names = ["a", "b", "p.x", "p.y"]
         pairs = ["p"]
@@ -395,6 +423,7 @@ class Program:
         names = ["s.x", "s.y", "s.p.x", "s.p.y", "by"]
         self.made = 0
         self.count = 0
+        self.held = None
         self.put(0, "fn step(s: Task, by: @, xs: [@]) -> Task resumes s.at {",
                  "def steps(s, by):")
         for where in ("First", "Second", "Third"):
@@ -439,10 +468,11 @@ class Program:
                  f"xs = [{one}, {two}, {one}, {two}]")
         for which in range(FUNCTIONS):
             for on in ("true", "false"):
-                call = "say(f{}({}, {}, Pair({}, {}), xs, ".format(
+                call = "say(f{}({}, {}, Pair({}, {}), xs, {}, ".format(
                     which, self.number(), self.number(), self.number(),
-                    self.number())
+                    self.number(), self.handed_in())
                 self.put(1, f"{call}{on}))", f"{call}{on.capitalize()}))")
+            self.put(1, f"say(g{which}(up, {self.number()}))")
         self.put(1, f"let task = Task({one}, {two}, Pair({two}, {one}), 0, "
                     "TaskAt.Start)",
                  f"task = Task({one}, {two}, Pair({two}, {one}))")
@@ -458,7 +488,8 @@ class Program:
         self.put(2, "", "goes.send(xs[0])")
         self.put(1, "return 0")
         self.closes(0)
-        self.text = HEAD.replace("@", self.type) + "\n".join(
+        self.text = HEAD.replace("@", self.type).replace(
+            "#", ".0" if self.real else "") + "\n".join(
             self.kest).replace("@", self.type) + "\n"
         self.same = "\n".join(self.python) + "\n"
 
@@ -466,7 +497,9 @@ class Program:
         """What Python says it says."""
         said = []
         names = {"say": lambda one: said.append(f"{one} \n"), "Pair": Pair,
-                 "Task": Task,
+                 "Task": Task, "Tools": Tools,
+                 "up": lambda n: n + 1 if n < 9 else n - n,
+                 "down": lambda n: n - 1 if n > 3 else n + 2,
                  "may": lambda one, other: one if one < other else None}
         exec(compile(self.same, "passes", "exec"), names)
         names["main"]()
@@ -481,6 +514,11 @@ class Pair:
         return Pair(self.x, self.y)
 
 
+class Tools:
+    def __init__(self, called):
+        self.abs = called
+
+
 class Task:
     def __init__(self, x, y, p):
         self.x, self.y, self.p = x, y, p
@@ -490,6 +528,7 @@ class Task:
 HEAD = """module passes
 
 import std.io
+import std.math
 
 struct Pair {
     x: @
@@ -500,6 +539,10 @@ enum Way {
     nothing
     one(@)
     two(@, @)
+}
+
+struct Tools {
+    abs: fn(@) -> @
 }
 
 struct Kept {
@@ -531,6 +574,32 @@ fn may(one: @, other: @) -> @? {
         return one
     }
     return none
+}
+
+fn up(n: @) -> @ no.alloc no.host {
+    if n < 9# {
+        return n + 1#
+    }
+    return n - n
+}
+
+fn down(n: @) -> @ {
+    if n > 3# {
+        return n - 1#
+    }
+    return n + 2#
+}
+
+fn lone(n: @) -> @ {
+    return n - n
+}
+
+fn twin(n: @) -> @ {
+    return n - n
+}
+
+fn twin(n: @, m: @) -> @ {
+    return n - m
 }
 
 fn last(run: [@; 4], at: i32) -> @ {

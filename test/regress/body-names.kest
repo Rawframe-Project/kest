@@ -127,7 +127,73 @@ fn blocks() -> i32 {
     return all
 }
 
+// A function handed in is the one that is called: under a name the language
+// has, a module, a struct, and a function the file has once or twice.
+struct Tools {
+    abs: fn(i32) -> i32
+}
+
+fn once(n: i32) -> i32 {
+    return n + 100
+}
+
+fn twice(n: i32) -> i32 {
+    return n * 2
+}
+
+fn twice(n: i32, m: i32) -> i32 {
+    return n * 2 + m
+}
+
+fn next(n: i32) -> i32 no.alloc {
+    return n + 1
+}
+
+fn last(xs: [i32; 3]) -> i32 {
+    return xs[2]
+}
+
+fn hashed(hash: fn(i32) -> i32, n: i32) -> i32 {
+    return hash(n)
+}
+
+fn counted(len: fn([i32; 3]) -> i32, xs: [i32; 3]) -> i32 {
+    return len(xs)
+}
+
+fn under(math: Tools, n: i32) -> i32 {
+    return math.abs(n)
+}
+
+fn pushed<T>(push: fn(T) -> T no.alloc, n: T) -> T no.alloc {
+    return push(n)
+}
+
+fn made_by(Pair: fn(i32) -> i32, n: i32) -> i32 {
+    return Pair(n)
+}
+
+fn called(once: fn(i32) -> i32, twice: fn(i32) -> i32 no.alloc, n: i32) -> i32 {
+    return once(n) * 10 + twice(n)
+}
+
+// And a name that holds no function calls nothing.
+fn beside(n: i32) -> bool {
+    let hash = n
+    return hash(hash) == hash(n + 0)
+}
+
 fn main() -> i32 {
+    let handed = "{hashed(next, 1)} {counted(last, T)} {under(Tools(next), 1)} {pushed(next, 1)}"
+    let others = "{made_by(next, 1)} {called(next, next, 1)} {beside(3)} {twice(1, 2)} {once(1)}"
+    io.print(handed)
+    io.print(others)
+    if handed != "2 3 2 2" {
+        return 5
+    }
+    if others != "2 22 true 4 101" {
+        return 6
+    }
     let said = "{more(1)} {sum([10, 20, 30])} {field(Pair(1, 2))} {kept(1)} {walked([1, 2])}"
     let then = "{matched(Way.one(1))} {opened(1)} {indexed([7, 8, 9], 1)} {made()}"
     let last = "{held(Held(Way.full))} {turned(Turn(1.5))} {blocks()} {N + M + T[1] + P.y}"
