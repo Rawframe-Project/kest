@@ -832,6 +832,9 @@ bool kest_takes_a_block(const KestType *function);
 // comparison, a shift and a widening go. Two bodies for that as well.
 bool kest_is_unsigned(const KestType *type);
 
+// Whether it is a number, whole or not: what arithmetic is done on.
+bool kest_is_numeric(const KestType *type);
+
 // Whether it is a float at all, which is what says arithmetic on it is the
 // machine's floating instruction rather than its whole-number one.
 bool kest_is_float(const KestType *type);
