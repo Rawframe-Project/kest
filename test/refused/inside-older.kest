@@ -1,4 +1,4 @@
-// Refused with K0507 in 16 places. Guards against an older array that a block writes into where it was inside something: a function gives back a new list with it in it, or reads it from two in, and neither its age nor whose it is may be lost on the way. Each function below is one way there.
+// Refused with K0507 in 18 places. Guards against an older array that a block writes into where it was inside something: a function gives back a new list with it in it, or reads it from two in, and neither its age nor whose it is may be lost on the way. Each function below is one way there.
 
 module test.refused.insideolder
 
@@ -222,6 +222,24 @@ fn twoInOfStore(names: [text], n: i32) {
     }
 }
 
+// An older one in a struct that the block's own list holds, whose empty element
+// is older than nothing.
+fn inElement(names: [text], n: i32) {
+    scratch {
+        let pages: [Page] = array()
+        push(pages, Page(n, [names]))
+        setPage(pages[0], "made {n} here")
+    }
+}
+
+fn inElementByIndex(names: [text], n: i32) {
+    scratch {
+        let pages: [Page] = array()
+        push(pages, Page(n, [names]))
+        pages[0].rows[0][0] = "made {n} here"
+    }
+}
+
 fn main() -> i32 {
     let names = ["Ada"]
     let world: store<Hero> = store(1)
@@ -243,5 +261,7 @@ fn main() -> i32 {
     twoInByIndex(names, n)
     twoInPure(names, n)
     twoInOfStore(names, n)
+    inElement(names, n)
+    inElementByIndex(names, n)
     return len(names[0]) - 11
 }

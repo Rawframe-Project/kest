@@ -1077,9 +1077,16 @@ static int fuzz_migrate(uint64_t seed, unsigned long many, const char *where) {
 // has to answer or be refused in words the way anything else does. A report
 // from the sanitisers here is a chunk the verifier should have refused.
 static const char *const PROVEN[] = {
-    "examples/math.kest",  "examples/vectors.kest", "examples/boxes.kest",
-    "examples/words.kest", "examples/tree.kest",    "examples/state.kest",
-    "examples/queue.kest", "examples/player.kest",
+    "examples/math.kest",
+    "examples/vectors.kest",
+    "examples/boxes.kest",
+    "examples/words.kest",
+    "examples/tree.kest",
+    "examples/state.kest",
+    "examples/queue.kest",
+    "examples/player.kest",
+    "test/regress/nested-case.kest",
+    "test/regress/wide-case.kest",
 };
 
 // What the programs above write is not what is asked about, so it goes

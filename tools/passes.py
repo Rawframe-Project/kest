@@ -25,6 +25,8 @@ type's, a module's, one the file has once and one it has twice. A number under
 the name of a function stands beside a call of it, and copies of one generic call
 the file's own on one type and the language's on another.
 
+Beside each stands one of `values.py`, made of values inside values.
+
 With `--compiled` each is built as C as well, from the body with the passes and
 from the one without, by a compiler and the directory `libkest.a` is in.
 """
@@ -35,6 +37,10 @@ import random
 import subprocess
 import sys
 import tempfile
+
+# Nothing is written beside the tools, which are run from the tree itself.
+sys.dont_write_bytecode = True
+from values import Values
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TYPES = ["i32", "i32", "i64", "u8", "i16", "f64", "f32"]
@@ -679,8 +685,9 @@ def main():
     first, count = asked.programs
     wrong = 0
     with tempfile.TemporaryDirectory() as where:
-        for seed in range(first, first + count):
-            program = Program(seed)
+        for seed, of in ((seed, of) for seed in range(first, first + count)
+                         for of in (Program, Values)):
+            program = of(seed)
             with open(os.path.join(where, "passes.kest"), "w",
                       encoding="utf-8") as out:
                 out.write(program.text)
@@ -694,21 +701,21 @@ def main():
             differ = [way for way in ways if way[1][:2] != (0, right)]
             if differ:
                 wrong += 1
-                print(f"    program {seed} answers wrongly "
+                print(f"    {of.__name__} {seed} answers wrongly "
                       f"{', '.join(name for name, _ in differ)} "
                       f"{differ[0][1][2]}")
                 if asked.keep:
                     for ends, text in (("kest", program.text),
                                        ("py", program.same)):
                         with open(os.path.join(asked.keep,
-                                               f"passes-{seed}.{ends}"),
+                                               f"{of.__name__}-{seed}.{ends}"),
                                   "w", encoding="utf-8") as out:
                             out.write(text)
     if wrong:
-        print(f"passes: {wrong} of {count} programs from {first} answer another "
-              "way than Python does")
+        print(f"passes: {wrong} of {count * 2} programs from {first} answer "
+              "another way than Python does")
         return 1
-    print(f"{count} programs from seed {first} answer what the same in Python "
+    print(f"{count * 2} programs from seed {first} answer what the same in Python "
           "does, with the passes and without")
     return 0
 

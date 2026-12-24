@@ -113,8 +113,9 @@ jobs:
           if [ ${#files[@]} -eq 0 ]; then echo "::error::no C file found"; exit 1; fi
           clang-format --dry-run -Werror "${files[@]}"
 
-  # The libFuzzer target over the source boundary, through the family's
-  # tools/fuzz_target.sh, which prints neither the seed nor a finding's input.
+  # The libFuzzer targets over the source boundary and over the bytecode, through
+  # the family's tools/fuzz_target.sh, which prints neither the seed nor a
+  # finding's input.
   # A pull request fuzzes a minute from the committed programs alone; the
   # night fuzzes longer from the corpus the nights before kept, minimizes it
   # and saves it from main. Nothing of a corpus is uploaded, and of a finding
@@ -123,7 +124,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # A dispatch may ask for an hour.
+    timeout-minutes: ${{ inputs.fuzz-seconds && 90 || 20 }}
     container:
       image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
       options: --init
@@ -139,7 +141,7 @@ jobs:
       - name: The target
         run: |
           cmake --preset linux-clang
-          cmake --build --preset linux-clang --target fuzz-cover
+          cmake --build --preset linux-clang --target fuzz-cover fuzz-forge
       - if: github.event_name != 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -158,7 +160,25 @@ jobs:
           status=0
           tools/fuzz_target.sh out/linux-clang/tools/fuzz-cover out/fuzz-corpus/fuzz-cover \
             out/fuzz-seeds -max_total_time="$SECONDS_EACH" -rss_limit_mb=4096 \
-            -timeout=25 || status=$?
+            -timeout=25 &
+          cover=$!
+          # The bytecode of right programs with a number of it changed. An
+          # input names a program by its place among these, so none is kept
+          # for a tree that may have others.
+          # A night has programs of its own; a request has the same each time.
+          first=1
+          if [ "$NIGHT" = true ]; then
+            first=$((GITHUB_RUN_NUMBER * 1000))
+          fi
+          python3 tools/forged.py out/forge-seeds "$first" 600
+          python3 tools/values.py out/forge-seeds "$first" 200
+          cp test/regress/*.kest out/forge-seeds/
+          KEST_FORGE=out/forge-seeds tools/fuzz_target.sh out/linux-clang/tools/fuzz-forge \
+            -max_total_time="$SECONDS_EACH" -max_len=20 -len_control=0 \
+            -rss_limit_mb=4096 -timeout=25 &
+          forge=$!
+          wait "$cover" || status=$?
+          wait "$forge" || status=$?
           cat out/fuzz-reports/*.txt 2>/dev/null || true
           exit "$status"
       - if: github.event_name != 'pull_request'

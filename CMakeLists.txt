@@ -309,7 +309,7 @@ if(KEST_RACES)
     DEPENDS kest_races COMMENT "ThreadSanitizer objects into build/races" VERBATIM)
 endif()
 
-# The libFuzzer target over the source boundary.
+# The libFuzzer targets: over the source boundary, and over the bytecode.
 if(KEST_FUZZ)
   if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "KEST_FUZZ needs clang's libFuzzer")
@@ -327,6 +327,22 @@ if(KEST_FUZZ)
   target_link_options(fuzz-cover PRIVATE -fsanitize=fuzzer,address,undefined)
   target_link_libraries(fuzz-cover PRIVATE m)
   kest_output(fuzz-cover tools)
+  # And over the bytecode, run by the machine that checks itself and proved by a
+  # verifier that asks after each step whether its rule about tags holds.
+  add_library(kest_forge OBJECT ${kest_sources})
+  target_include_directories(kest_forge PUBLIC ${PROJECT_SOURCE_DIR}/include)
+  target_compile_definitions(kest_forge PRIVATE KEST_LIB_DIR="${KEST_LIB_DIR}"
+                             KEST_ASKS_THE_RULE)
+  target_compile_options(kest_forge PRIVATE ${kest_warn} ${kest_checked_flags} -O1
+                         -fsanitize=fuzzer-no-link)
+  add_executable(fuzz-forge tools/fuzz-forge.c $<TARGET_OBJECTS:kest_forge>)
+  target_include_directories(fuzz-forge PRIVATE ${PROJECT_SOURCE_DIR}/include
+                             ${PROJECT_SOURCE_DIR}/src)
+  target_compile_options(fuzz-forge PRIVATE ${kest_checked_flags} -O1
+                         -fsanitize=fuzzer)
+  target_link_options(fuzz-forge PRIVATE -fsanitize=fuzzer,address,undefined)
+  target_link_libraries(fuzz-forge PRIVATE m)
+  kest_output(fuzz-forge tools)
 endif()
 
 # The command line as WebAssembly, and the playground page around it. Built
