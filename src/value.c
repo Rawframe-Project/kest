@@ -2067,6 +2067,7 @@ static const Instruction INSTRUCTIONS[] = {
     {"u2f", NONE, {}},
     {"f2i", U16, {IS_NUMBER}},
     {"to.f32", NONE, {}},
+    {"i2f32", U16, {IS_NUMBER}},
     {"add.f", NONE, {}},
     {"sub.f", NONE, {}},
     {"mul.f", NONE, {}},
@@ -2759,6 +2760,7 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_U2F:
     case KEST_OP_F2I:
     case KEST_OP_TO_F32:
+    case KEST_OP_I2F32:
     case KEST_OP_ADD_F:
     case KEST_OP_SUB_F:
     case KEST_OP_MUL_F:
@@ -3119,6 +3121,7 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_U2F:
     case KEST_OP_F2I:
     case KEST_OP_TO_F32:
+    case KEST_OP_I2F32:
     case KEST_OP_NEG_F:
     case KEST_OP_NEG_F32:
     case KEST_OP_SIN_F:

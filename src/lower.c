@@ -1039,6 +1039,7 @@ static const struct {
     {KEST_OP_U2F, {NO_OPERAND}},
     {KEST_OP_F2I, {A_NUMBER}},
     {KEST_OP_TO_F32, {NO_OPERAND}},
+    {KEST_OP_I2F32, {A_NUMBER}},
     {KEST_OP_FLOAT_BITS, {A_NUMBER}},
     {KEST_OP_BITS_F32, {NO_OPERAND}},
     {KEST_OP_ADD_F, {NO_OPERAND}},
@@ -2434,6 +2435,11 @@ static void lower_op(Lower *lower, uint32_t index, const KestIrOp *op) {
         emit_u16(lower, op->imm[0], span);
         return;
     case KEST_IR_TO_F32:
+        if (op->type->tag == KEST_T_INT) {
+            emit(lower, KEST_OP_I2F32, span);
+            emit_u16(lower, kest_scalar_of(op->type), span);
+            return;
+        }
         emit(lower, KEST_OP_TO_F32, span);
         return;
     case KEST_IR_BITS:

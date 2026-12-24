@@ -46,6 +46,9 @@ const NARROWED: i8 = NARROW / 3
 const CUT: i32 = i32(HIGHEST >> 33)
 const BYTE: u8 = u8(HIGHEST >> 56)
 const ROUNDED: f32 = f32(1.0 / 3.0)
+// A whole number of sixty-four bits is rounded once on its way to an `f32`.
+const ONCE: f32 = f32(HIGHEST >> 9)
+const ONCE_WIDE: f32 = f32(WIDEST)
 const TRUNCATED: i16 = i16(3.9)
 const STOPPED: i8 = i8(1000.0)
 
@@ -559,6 +562,9 @@ fn main() -> i32 {
     }
     if f32(realAsRun(1.0 / 3.0)) != ROUNDED {
         return 70
+    }
+    if f32(asRun(HIGHEST) >> 9) != ONCE || f32(asRunWide(WIDEST)) != ONCE_WIDE {
+        return 109
     }
     if i16(realAsRun(3.9)) != TRUNCATED || i8(realAsRun(1000.0)) != STOPPED {
         return 71

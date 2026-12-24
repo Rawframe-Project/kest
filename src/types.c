@@ -945,6 +945,35 @@ static const char *overflowed(const KestType *type) {
     return SAID[(type->is_signed ? 0u : 4u) + at];
 }
 
+static size_t folded_text_length(KestProgram *program, const KestExpr *expr,
+                                 const char *bytes, uint32_t depth);
+
+int64_t kest_text_order(const char *left, int64_t left_length,
+                        const char *right, int64_t right_length,
+                        int64_t *read) {
+    if (left_length < 0) {
+        left_length = 0;
+    }
+    if (right_length < 0) {
+        right_length = 0;
+    }
+    int64_t shorter = left_length < right_length ? left_length : right_length;
+    int64_t far = 0;
+    while (far < shorter && left[far] == right[far]) {
+        far++;
+    }
+    if (read != NULL) {
+        *read = far;
+    }
+    if (far == left_length || far == right_length) {
+        // One ran out before they differed, so the shorter one comes first,
+        // and two that ran out together are one piece of text.
+        return left_length - right_length;
+    }
+    return (int64_t)(unsigned char)left[far] -
+           (int64_t)(unsigned char)right[far];
+}
+
 // What a constant is, worked out where it is written rather than where it is
 // used: one value, so it is the same value everywhere it appears and it costs
 // one instruction to push. The checker has already said the expression makes
@@ -1165,6 +1194,10 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
             : (from != NULL && from->tag == KEST_T_INT && !from->is_signed)
                 ? (double)(uint64_t)held.integer
                 : (double)held.integer;
+        if (from != NULL && from->tag == KEST_T_INT && to->width == 32) {
+            out->real = kest_whole_to_f32(kest_scalar_of(from), held.integer);
+            return true;
+        }
         // A slot holds a double either way, so widening is nothing and
         // narrowing is a rounding.
         out->real = to->width == 32 ? (double)(float)as_real : as_real;
@@ -1240,6 +1273,9 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
         // numbers gives a truth.
         const KestType *side = expr->binary.left->type;
         bool numbers = side != NULL && side->tag == KEST_T_FLOAT;
+        // And so does whether the numbers have a sign: the order of two `u64`
+        // is a truth, and a truth says nothing of it.
+        unsigned_ = side != NULL && kest_is_unsigned(side);
         if (numbers) {
             double a = left.real;
             double b = right.real;
@@ -1294,8 +1330,17 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
             return true;
         }
         if (side != NULL && side->tag == KEST_T_TEXT) {
-            // Text compares and does not add: there is no `+` on text.
-            int order = strcmp(left.text, right.text);
+            // Text compares and does not add: there is no `+` on text. A
+            // nought is a byte it may hold, so its length is asked for.
+            int64_t read = 0;
+            int64_t order =
+                kest_text_order(left.text,
+                                (int64_t)folded_text_length(
+                                    program, expr->binary.left, left.text, 0),
+                                right.text,
+                                (int64_t)folded_text_length(
+                                    program, expr->binary.right, right.text, 0),
+                                &read);
             switch (expr->binary.op) {
             case KEST_TOK_EQEQ:
                 out->integer = order == 0;
@@ -1515,6 +1560,23 @@ static size_t folded_text_length(KestProgram *program, const KestExpr *expr,
                 return folded_text_length(program, written, bytes, depth + 1);
             }
             break;
+        }
+        case KEST_EXPR_FIELD: {
+            // Another module's, whose spans are into its own file.
+            const KestSymbol *elsewhere = kest_lookup_global(
+                program, kest_span_text(program->source, expr->span),
+                expr->span.length);
+            if (elsewhere == NULL || !elsewhere->is_const) {
+                break;
+            }
+            const KestSource *reading = program->source;
+            if (elsewhere->source != NULL) {
+                program->source = elsewhere->source;
+            }
+            size_t length =
+                folded_text_length(program, elsewhere->value, bytes, depth + 1);
+            program->source = reading;
+            return length;
         }
         default:
             break;

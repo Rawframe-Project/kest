@@ -2806,6 +2806,7 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_U2F:
     case KEST_OP_F2I:
     case KEST_OP_TO_F32:
+    case KEST_OP_I2F32:
     case KEST_OP_NEG_F:
     case KEST_OP_NEG_F32:
     case KEST_OP_SIN_F:

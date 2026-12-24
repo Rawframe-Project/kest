@@ -276,6 +276,7 @@ typedef enum {
     KEST_OP_U2F,
     KEST_OP_F2I, // u16 scalar kind, saturating
     KEST_OP_TO_F32,
+    KEST_OP_I2F32, // u16 scalar kind, of sixty-four bits: rounded once
 
     KEST_OP_ADD_F,
     KEST_OP_SUB_F,

@@ -4692,6 +4692,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_I2F] = &&thread_KEST_OP_I2F,
         [KEST_OP_U2F] = &&thread_KEST_OP_U2F,
         [KEST_OP_TO_F32] = &&thread_KEST_OP_TO_F32,
+        [KEST_OP_I2F32] = &&thread_KEST_OP_I2F32,
         [KEST_OP_FLOAT_BITS] = &&thread_KEST_OP_FLOAT_BITS,
         [KEST_OP_BITS_F32] = &&thread_KEST_OP_BITS_F32,
         [KEST_OP_F2I] = &&thread_KEST_OP_F2I,
@@ -6887,6 +6888,10 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         case KEST_OP_TO_F32:
             THREADED(KEST_OP_TO_F32)
             top[-1].real = (double)(float)top[-1].real;
+            NEXT;
+        case KEST_OP_I2F32:
+            THREADED(KEST_OP_I2F32)
+            top[-1].real = kest_whole_to_f32(READ_U16(), top[-1].integer);
             NEXT;
         // A float as its bits. What is not a number is one value, whatever
         // the processor that made it put in its sign and its payload: x86
@@ -11753,32 +11758,6 @@ bool kest_store_seek(KestRuntime *rt, KestValue handle, int64_t from,
 int64_t kest_text_hash(const char *bytes, int64_t length) {
     return (int64_t)kest_mark_bytes(KEST_MARK_START, bytes,
                                     length < 0 ? 0 : (size_t)length);
-}
-
-int64_t kest_text_order(const char *left, int64_t left_length,
-                        const char *right, int64_t right_length,
-                        int64_t *read) {
-    if (left_length < 0) {
-        left_length = 0;
-    }
-    if (right_length < 0) {
-        right_length = 0;
-    }
-    int64_t shorter = left_length < right_length ? left_length : right_length;
-    int64_t far = 0;
-    while (far < shorter && left[far] == right[far]) {
-        far++;
-    }
-    if (read != NULL) {
-        *read = far;
-    }
-    if (far == left_length || far == right_length) {
-        // One ran out before they differed, so the shorter one comes first,
-        // and two that ran out together are one piece of text.
-        return left_length - right_length;
-    }
-    return (int64_t)(unsigned char)left[far] -
-           (int64_t)(unsigned char)right[far];
 }
 
 bool kest_text_at(KestRuntime *runtime, const char *bytes, int64_t length,

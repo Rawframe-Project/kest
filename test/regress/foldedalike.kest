@@ -1,0 +1,51 @@
+// Guards against a value worked out while compiling being another than the
+// machine's. The order of two `u64` past the top of an `i64` was read with a
+// sign in a constant, and text was compared up to its first nought. And against
+// a whole number of sixty-four bits being rounded twice on its way to an `f32`,
+// which both did alike.
+
+module test.regress.foldedalike
+
+const TOP: u64 = 18446744073709551615
+const OVER: bool = TOP > 1
+const UNDER: bool = TOP <= 9223372036854775807
+const ONE: text = "a\0b"
+const OTHER: text = "a\0c"
+const SAME: bool = ONE == OTHER
+const FIRST: bool = ONE < OTHER
+
+// 2^54 + 2^30 + 1, a little over half way between two `f32`.
+const NEAR: i64 = 18014399583223809
+const BELOW: i64 = -NEAR
+const HIGH: u64 = 9223372586610589697
+
+fn over(a: u64, b: u64) -> bool {
+    return a > b
+}
+
+fn narrowed(n: i64) -> f32 {
+    return f32(n)
+}
+
+fn narrowedHigh(n: u64) -> f32 {
+    return f32(n)
+}
+
+fn main() -> i32 {
+    if !OVER || OVER != over(TOP, 1) || UNDER {
+        return 1
+    }
+    if SAME || !FIRST {
+        return 2
+    }
+    if bits(narrowed(NEAR)) != 1518338049 || bits(f32(NEAR)) != 1518338049 {
+        return 3
+    }
+    if bits(narrowed(BELOW)) != 3665821697 || bits(f32(BELOW)) != 3665821697 {
+        return 4
+    }
+    if bits(narrowedHigh(HIGH)) != 1593835521 || bits(f32(HIGH)) != 1593835521 {
+        return 5
+    }
+    return 0
+}

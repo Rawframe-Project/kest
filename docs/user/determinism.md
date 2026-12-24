@@ -24,6 +24,8 @@ The number moves when a release answers a deterministic program differently, and
 
 **Floats.** `f32` arithmetic rounds to `f32` at every step, and a multiply followed by an add is always two roundings: nothing is ever fused into one. Subnormals behave as IEEE 754 says. The two zeros compare equal and hash alike. Every value that is not a number has one set of bits (`0x7FC00000` for `f32`, `0x7FF8000000000000` for `f64`) as far as `bits` and `hash` can see, because processors disagree about the sign of `inf - inf`.
 
+**Whole numbers to floats.** The nearest one, and of two as near the even one, rounded once.
+
 **Floats to whole numbers.** Truncate toward zero, stop at the ends of the width, and give 0 for a value that is not a number, the same while compiling and while running.
 
 **Mathematics.** `sin`, `cos`, `pow`, `atan2`, `exp`, the logarithms and `hypot` in `std.math` are written in Kest out of additions, multiplications and divisions (fdlibm's algorithms, in `std.fdlibm`), so they are the same steps on every machine. They are within an ulp of the C library's for ordinary arguments, and `sin` and `cos` within an ulp of the true value however large the angle is. `sqrt` is rounded to the nearest and `floor` and `ceil` are exact, as IEEE 754 says they are.
