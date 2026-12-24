@@ -65,6 +65,9 @@ if(KEST_CHECKED)
   kest_check(declarations gate ${KEST_SH} tools/check-dead.sh)
   kest_check(doors gate ${KEST_SH} tools/check-doors.sh)
   kest_check(fuzzing gate ${KEST_SH} tools/check-fuzz.sh)
+  # It begins no seed after 1,000 seconds, and one takes under two minutes on
+  # the slowest runner, so this is a seed that hangs.
+  set_tests_properties(fuzzing PROPERTIES TIMEOUT 1500)
 endif()
 # WebAssembly builds its own module from the sources with clang and wasi-libc,
 # so every gate asks it, as the Makefile's did; KEST_WASM is the playground.
