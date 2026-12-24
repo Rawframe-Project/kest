@@ -2253,6 +2253,291 @@ bool kest_type_holds_own(const KestType *type, const KestType **what) {
     return false;
 }
 
+struct KestInsideOne {
+    const KestType *type;
+    KestInside inside;
+    // The first of the edges to this one from what holds it.
+    uint32_t holders;
+    // How far the walk that found it has read it, while it is on the way.
+    uint32_t item;
+    uint32_t part;
+    bool open;
+    bool waits;
+};
+
+typedef struct {
+    uint32_t holder;
+    uint32_t next;
+    // In an array or a store of the holder's rather than in it.
+    bool within;
+} InsideEdge;
+
+typedef struct {
+    InsideEdge *edges;
+    uint32_t count;
+    uint32_t room;
+    KestArena *arena;
+} InsideEdges;
+
+static const KestInside HOLDS_ANYTHING = {KEST_INSIDE_ALL, KEST_INSIDE_ALL,
+                                          KEST_INSIDE_ALL, true, true};
+
+static uint32_t inside_at(const KestInsides *insides, const KestType *type) {
+    uint32_t slot = (uint32_t)(((uintptr_t)type >> 4) * 2654435761u);
+    slot = (slot ^ slot >> 15) & insides->mask;
+    while (insides->slots[slot] != 0 &&
+           insides->items[insides->slots[slot] - 1u].type != type) {
+        slot = (slot + 1u) & insides->mask;
+    }
+    return slot;
+}
+
+// Where a type is in the list, put there if it was not. `UINT32_MAX` for no
+// room.
+static uint32_t inside_of(KestInsides *insides, const KestType *type,
+                          bool *fresh) {
+    *fresh = false;
+    if (insides->count == insides->room) {
+        uint32_t room = insides->room == 0 ? 32 : insides->room * 2;
+        KestInsideOne *items =
+            KEST_ARENA_ARRAY(insides->arena, KestInsideOne, room);
+        uint32_t *slots = KEST_ARENA_ARRAY(insides->arena, uint32_t, room * 2);
+        if (items == NULL || slots == NULL) {
+            return UINT32_MAX;
+        }
+        if (insides->count > 0) {
+            memcpy(items, insides->items, sizeof *items * insides->count);
+        }
+        memset(slots, 0, sizeof *slots * room * 2);
+        insides->items = items;
+        insides->room = room;
+        insides->slots = slots;
+        insides->mask = room * 2 - 1u;
+        for (uint32_t i = 0; i < insides->count; i++) {
+            slots[inside_at(insides, items[i].type)] = i + 1u;
+        }
+    }
+    uint32_t slot = inside_at(insides, type);
+    if (insides->slots[slot] != 0) {
+        return insides->slots[slot] - 1u;
+    }
+    KestInsideOne *one = &insides->items[insides->count];
+    *one = (KestInsideOne){.type = type, .holders = UINT32_MAX};
+    if (type->tag == KEST_T_TEXT) {
+        one->inside.itself = KEST_INSIDE_TEXT;
+    } else if (type->tag == KEST_T_ARRAY || type->tag == KEST_T_STORE) {
+        one->inside.itself = KEST_INSIDE_HANDLE;
+    } else if (type->tag == KEST_T_REF || type->tag == KEST_T_FN) {
+        one->inside.itself = KEST_INSIDE_OTHER;
+    }
+    *fresh = true;
+    insides->slots[slot] = ++insides->count;
+    return insides->count - 1u;
+}
+
+// The next type one holds, or NULL when there is no more. A `ref` names a place
+// in a store and reaches nothing by itself.
+static const KestType *next_inside(KestInsideOne *one) {
+    const KestType *type = one->type;
+    switch (type->tag) {
+    case KEST_T_STRUCT:
+        while (one->item < type->member_count) {
+            const KestType *held = type->members[one->item++].type;
+            if (held != NULL) {
+                return held;
+            }
+        }
+        return NULL;
+    case KEST_T_ENUM:
+        while (one->item < type->case_count) {
+            const KestVariantType *each = &type->cases[one->item];
+            if (one->part >= each->payload_count) {
+                one->item++;
+                one->part = 0;
+                continue;
+            }
+            const KestType *held = each->payload[one->part++];
+            if (held != NULL) {
+                return held;
+            }
+        }
+        return NULL;
+    case KEST_T_ARRAY:
+    case KEST_T_STORE:
+    case KEST_T_OPTIONAL:
+        return one->item++ == 0 ? type->element : NULL;
+    case KEST_T_FIXED:
+        // Twice, since two of them may stand in it.
+        return one->item++ < (type->count > 1 ? 2u : 1u) ? type->element : NULL;
+    case KEST_T_TEXT:
+    case KEST_T_REF:
+    case KEST_T_FN:
+    case KEST_T_ERROR:
+    case KEST_T_VOID:
+    case KEST_T_BOOL:
+    case KEST_T_INT:
+    case KEST_T_FLOAT:
+    case KEST_T_FLAGS:
+    case KEST_T_MODULE:
+    case KEST_T_PARAM:
+        return NULL;
+    }
+    return NULL;
+}
+
+// What a holder holds for holding what `was` had nothing of and `now` has.
+// Whether that changed it.
+static bool holds_more(KestInside *holder, const KestInside *was,
+                       const KestInside *now, bool within) {
+    KestInside had = *holder;
+    if (within) {
+        holder->first |= now->itself;
+        holder->further |= now->first | now->further;
+    } else {
+        holder->several =
+            holder->several || now->several ||
+            (was->itself == 0 && now->itself != 0 && holder->itself != 0);
+        holder->itself |= now->itself;
+        holder->first |= now->first;
+        holder->further |= now->further;
+    }
+    holder->turns = holder->turns || now->turns;
+    return had.itself != holder->itself || had.first != holder->first ||
+           had.further != holder->further || had.several != holder->several ||
+           had.turns != holder->turns;
+}
+
+static bool held_by(InsideEdges *edges, KestInsideOne *held, uint32_t holder,
+                    bool within) {
+    if (edges->count == edges->room) {
+        uint32_t room = edges->room == 0 ? 64 : edges->room * 2;
+        InsideEdge *grown = KEST_ARENA_ARRAY(edges->arena, InsideEdge, room);
+        if (grown == NULL) {
+            return false;
+        }
+        if (edges->count > 0) {
+            memcpy(grown, edges->edges, sizeof *grown * edges->count);
+        }
+        edges->edges = grown;
+        edges->room = room;
+    }
+    edges->edges[edges->count] = (InsideEdge){holder, held->holders, within};
+    held->holders = edges->count++;
+    return true;
+}
+
+// Works out one type and all it reaches that was not asked about before: finds
+// them, and then tells each holder what it holds until nothing is new, which
+// is a few times for each edge at the most.
+static bool work_inside(KestInsides *insides, uint32_t of, uint32_t from,
+                        KestArena *arena) {
+    InsideEdges edges = {.arena = arena};
+    uint32_t room = 64;
+    uint32_t count = 0;
+    uint32_t *work = KEST_ARENA_ARRAY(arena, uint32_t, room);
+    if (work == NULL) {
+        return false;
+    }
+    insides->items[of].open = true;
+    work[count++] = of;
+    while (count > 0) {
+        uint32_t at = work[count - 1u];
+        const KestType *held = next_inside(&insides->items[at]);
+        if (held == NULL) {
+            insides->items[at].open = false;
+            count--;
+            continue;
+        }
+        bool fresh = false;
+        uint32_t found = inside_of(insides, held, &fresh);
+        if (found == UINT32_MAX) {
+            return false;
+        }
+        KestTypeTag tag = insides->items[at].type->tag;
+        bool within = tag == KEST_T_ARRAY || tag == KEST_T_STORE;
+        KestInsideOne *one = &insides->items[found];
+        if (found < from) {
+            // Known already, and nothing more will be said of it.
+            KestInside nothing = {0};
+            (void)holds_more(&insides->items[at].inside, &nothing, &one->inside,
+                             within);
+            continue;
+        }
+        one->inside.turns = one->inside.turns || one->open;
+        if (!held_by(&edges, one, at, within)) {
+            return false;
+        }
+        if (!fresh) {
+            continue;
+        }
+        if (count == room) {
+            uint32_t *grown = KEST_ARENA_ARRAY(arena, uint32_t, room * 2);
+            if (grown == NULL) {
+                return false;
+            }
+            memcpy(grown, work, sizeof *grown * count);
+            work = grown;
+            room *= 2;
+        }
+        one->open = true;
+        work[count++] = found;
+    }
+    uint32_t many = insides->count - from;
+    KestInside *said = KEST_ARENA_ARRAY(arena, KestInside, many);
+    work = KEST_ARENA_ARRAY(arena, uint32_t, many);
+    if (said == NULL || work == NULL) {
+        return false;
+    }
+    memset(said, 0, sizeof *said * many);
+    for (uint32_t i = 0; i < many; i++) {
+        work[count++] = from + i;
+        insides->items[from + i].waits = true;
+    }
+    while (count > 0) {
+        uint32_t at = work[--count];
+        KestInsideOne *one = &insides->items[at];
+        one->waits = false;
+        KestInside was = said[at - from];
+        KestInside now = one->inside;
+        said[at - from] = now;
+        for (uint32_t e = one->holders; e != UINT32_MAX;
+             e = edges.edges[e].next) {
+            KestInsideOne *holder = &insides->items[edges.edges[e].holder];
+            if (holds_more(&holder->inside, &was, &now,
+                           edges.edges[e].within) &&
+                !holder->waits) {
+                holder->waits = true;
+                work[count++] = edges.edges[e].holder;
+            }
+        }
+    }
+    return true;
+}
+
+KestInside kest_inside(KestInsides *insides, const KestType *type) {
+    if (type == NULL) {
+        return HOLDS_ANYTHING;
+    }
+    uint32_t from = insides->count;
+    bool fresh = false;
+    uint32_t at = inside_of(insides, type, &fresh);
+    if (at == UINT32_MAX) {
+        return HOLDS_ANYTHING;
+    }
+    if (!fresh) {
+        return insides->items[at].inside;
+    }
+    KestArena *arena = kest_arena_new_under(insides->arena);
+    bool known = arena != NULL && work_inside(insides, at, from, arena);
+    kest_arena_free(arena);
+    if (!known) {
+        for (uint32_t i = from; i < insides->count; i++) {
+            insides->items[i].inside = HOLDS_ANYTHING;
+        }
+    }
+    return insides->items[at].inside;
+}
+
 const char *kest_type_written(const KestType *type) {
     if (type == NULL || type->name == NULL) {
         return NULL;

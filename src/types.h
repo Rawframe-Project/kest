@@ -565,6 +565,9 @@ typedef struct {
     // how many copies are `unsaid`.
     uint32_t heard;
     uint32_t unsaid;
+    // Whether the host is asked for anything that could hand over an array or
+    // a store it kept.
+    bool host_keeps;
 } KestProgram;
 
 // A generic function with its type names bound. The symbol is what the copy
@@ -1195,6 +1198,45 @@ bool kest_type_has_text(const KestType *type, const KestType **without);
 // pointer in them is one the machine can neither vouch for nor take back.
 // `what` names the one that is, for the message.
 bool kest_type_holds_own(const KestType *type, const KestType **what);
+
+// The kinds of thing the machine keeps that a value can hold. An array and a
+// store are one kind, since either holds others.
+#define KEST_INSIDE_TEXT 1u
+#define KEST_INSIDE_HANDLE 2u
+#define KEST_INSIDE_OTHER 4u
+#define KEST_INSIDE_ALL 7u
+#define KEST_INSIDE_KINDS 3u
+
+// What a value of a type holds, by those kinds.
+typedef struct {
+    // Itself, and not inside an array or a store it holds.
+    uint8_t itself;
+    // Inside an array or a store it holds itself, and inside those in them at
+    // any depth.
+    uint8_t first;
+    uint8_t further;
+    // Whether it holds more than one of them itself.
+    bool several;
+    // Whether an array or a store in it could hold one of its own type.
+    bool turns;
+} KestInside;
+
+// The answers for the types that were asked about. Each is worked out once,
+// with those of all it reaches, so asking costs what the types are and not how
+// many ways there are through them.
+typedef struct KestInsideOne KestInsideOne;
+typedef struct {
+    KestArena *arena;
+    KestInsideOne *items;
+    uint32_t count;
+    uint32_t room;
+    uint32_t *slots;
+    uint32_t mask;
+} KestInsides;
+
+// What a value of `type` holds. Anything, where there is no type or no room to
+// find out.
+KestInside kest_inside(KestInsides *insides, const KestType *type);
 
 // The spelling used in diagnostics: `i32`, `[Player]`, `ref<Npc>?`.
 const char *kest_type_name(KestArena *arena, const KestType *type);

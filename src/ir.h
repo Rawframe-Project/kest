@@ -305,6 +305,9 @@ typedef struct {
     // answer is that it goes on. Read only by the C backend, which writes
     // the arithmetic without the question; the machine asks it anyway.
     bool proved;
+    // Of a call: whether it may hand over an array or a store that the host
+    // kept, which is older than any block.
+    bool hands_kept;
     // Where a branch lands, as the operation it lands on. A body can hold
     // more operations than two bytes count, so this is not one of the three
     // above.
@@ -493,6 +496,9 @@ typedef struct {
     int64_t *gives_most;
     bool *gives_known;
     uint32_t function_count;
+    // What the types hold that a body with a block of working memory was asked
+    // about, for the bodies after it.
+    KestInsides insides;
 } KestIrProgram;
 
 // A reading of a clock that may not be there, and nought when it is not.
@@ -574,7 +580,7 @@ const char *kest_ir_word(KestIrKind kind);
 // kept past it. Answers what is wrong and where, or NULL. The rule is that
 // shorter-lived memory does not reach longer-lived state, followed through
 // every value a body makes.
-const char *kest_ir_escapes(const KestIrBody *body, KestArena *arena,
+const char *kest_ir_escapes(KestIrProgram *program, const KestIrBody *body,
                             KestSpan *where);
 
 // Holds a body to what a body is: every value made once and read once, every

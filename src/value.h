@@ -705,6 +705,9 @@ typedef struct {
     // it. What lets a walk that calls it be proved inside its array. Set by
     // the compiler when the body is finished.
     bool keeps_runs;
+    // Whether what it gives back, or puts into what it is handed, may be an
+    // array or a store that the host kept from before.
+    bool hands_kept;
     bool no_host;
     bool deterministic;
     // The same body, compiled by the host's compiler out of the C this

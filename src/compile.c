@@ -3102,6 +3102,7 @@ static uint32_t copy_for_known(Compiler *compiler, uint32_t index,
     made->returns_value = one->returns_value;
     made->result_slots = one->result_slots;
     made->no_alloc = one->no_alloc;
+    made->hands_kept = one->hands_kept;
     made->no_host = one->no_host;
     made->deterministic = one->deterministic;
     // It does what the one it is a copy of does.
@@ -3127,6 +3128,7 @@ static void compile_value_call(Compiler *compiler, const KestExpr *expr) {
                               callee->result_slots, expr->span);
         ir_carries(compiler, at, (uint16_t)(known - 1u), through,
                    callee->no_alloc ? 1 : 0);
+        ir_at(compiler, at)->hands_kept = callee->hands_kept;
         return;
     }
     compile_expr(compiler, expr->call.callee);
@@ -3149,6 +3151,8 @@ static void compile_value_call(Compiler *compiler, const KestExpr *expr) {
     // shape here is reading it off the type.
     ir_carries(compiler, at, through, coming_back,
                shape != NULL && shape->no_alloc ? 1 : 0);
+    ir_at(compiler, at)->hands_kept =
+        compiler->program->host_keeps && (shape == NULL || !shape->no_host);
 }
 
 // A function that takes a block is written into every place it is called,
@@ -3738,6 +3742,8 @@ static void compile_call(Compiler *compiler, const KestExpr *expr) {
                    (uint16_t)copy_for_known(compiler, (uint32_t)index, expr),
                    (uint16_t)argument_slots,
                    callee->type != NULL && callee->type->no_alloc ? 1 : 0);
+        ir_at(compiler, at)->hands_kept =
+            compiler->module->functions[index]->hands_kept;
         return;
     }
 
@@ -7119,8 +7125,7 @@ static bool close_body(Compiler *compiler, const KestDecl *decl,
     // than watched while it was written: the block is what says a value is
     // shorter-lived, and what it reaches is a question about the body.
     KestSpan escaped = declared;
-    const char *keeps =
-        kest_ir_escapes(compiler->body, compiler->ir->arena, &escaped);
+    const char *keeps = kest_ir_escapes(compiler->ir, compiler->body, &escaped);
     if (keeps != NULL) {
         refuse(compiler, escaped, "K0507", "%s", keeps);
         kest_diags_suggest(compiler->program->diags,
@@ -7253,6 +7258,7 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
             chunk->result_slots =
                 symbol->type->result == NULL ? 0 : symbol->type->result->slots;
             chunk->no_alloc = symbol->type->no_alloc;
+            chunk->hands_kept = decl->function.hands_kept;
             chunk->no_host = symbol->type->no_host;
             chunk->deterministic = symbol->type->deterministic;
             chunk->param_slots = 0;
@@ -7284,6 +7290,7 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
         chunk->result_slots =
             instance->type->result == NULL ? 0 : instance->type->result->slots;
         chunk->no_alloc = instance->type->no_alloc;
+        chunk->hands_kept = instance->decl->function.hands_kept;
         chunk->no_host = instance->type->no_host;
         chunk->deterministic = instance->type->deterministic;
     }

@@ -533,6 +533,10 @@ typedef struct {
             bool reaches_heap;
             bool reaches_host;
             bool not_deterministic;
+            // Whether it may hand over an array or a store the host kept: it
+            // reaches a function of the host's that gives one or is handed
+            // something one can be put into.
+            bool hands_kept;
             // NULL when it has none, which is almost every function: a
             // record of its own rather than its three fields here, because a
             // node widened is every node of every program widened. Read it
