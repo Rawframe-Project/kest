@@ -7,7 +7,8 @@
  * short decimals, digits as they fall, decimals close to half way between two
  * `f32`, and whole numbers half way between two that a `double` can be, alone
  * and with a digit far behind them. Those last are held to what they are known
- * to be, because Microsoft's `strtod` drops what is past 768 digits. The text
+ * to be, because Microsoft's `strtod` drops what is past 768 digits and its
+ * `strtof` takes `37799.111328125`, a half, to the odd one. The text
  * the language writes is held to what it promises: it is read back as the
  * number, and no text of fewer digits is.
  */
@@ -138,11 +139,11 @@ static void read_text(const char *text) {
 }
 
 // A text whose number is known.
-static void read_as(const char *text, double right) {
-    double ours = kest_real_read(text, NULL, false);
-    double within = kest_real_read_within(text, strlen(text), false);
+static void read_as(const char *text, double right, bool narrow) {
+    double ours = kest_real_read(text, NULL, narrow);
+    double within = kest_real_read_within(text, strlen(text), narrow);
     if (bits_of(ours) != bits_of(right) || bits_of(within) != bits_of(right)) {
-        say("read", text, ours, right);
+        say(narrow ? "read as an `f32`" : "read", text, ours, right);
     }
 }
 
@@ -240,11 +241,11 @@ int main(void) {
     // 2^53 + 1 is half way between two numbers and goes to the even one, which
     // is down; a digit past the ones a reading keeps says that it is over.
     snprintf(text, sizeof(text), "9007199254740993%0900d1e-901", 0);
-    read_as(text, 9007199254740994.0);
+    read_as(text, 9007199254740994.0, false);
     snprintf(text, sizeof(text), "9007199254740993.%0900d", 0);
-    read_as(text, 9007199254740992.0);
+    read_as(text, 9007199254740992.0, false);
     snprintf(text, sizeof(text), "0.%01200d25e1200", 0);
-    read_as(text, 0.25);
+    read_as(text, 0.25, false);
 
     for (uint64_t power = 0; power < 2047; power++) {
         for (uint64_t beside = 0; beside < 3; beside++) {
@@ -286,8 +287,25 @@ int main(void) {
         float low = 0.0f;
         memcpy(&low, &single, sizeof(low));
         value = ((double)low + (double)nextafterf(low, FLT_MAX)) / 2.0;
-        snprintf(text, sizeof(text), "%.*e", 12 + (int)(next() % 30), value);
-        read_text(text);
+        // Which side is told by the digits, since Microsoft's `strtof` takes
+        // some halves to the odd one.
+        char whole[200];
+        int kept = 12 + (int)(next() % 30);
+        snprintf(whole, sizeof(whole), "%.160e", value);
+        snprintf(text, sizeof(text), "%.*e", kept, value);
+        size_t digits = (size_t)kept + 2;
+        int side = memcmp(text, whole, digits);
+        if (side == 0 && strspn(whole + digits, "0") < 160 - (size_t)kept) {
+            side = -1;
+        }
+        if (strcmp(strchr(text, 'e'), strchr(whole, 'e')) != 0) {
+            side = 1;
+        }
+        read_as(text,
+                side == 0  ? (double)(float)value
+                : side < 0 ? (double)low
+                           : (double)nextafterf(low, FLT_MAX),
+                true);
 
         // An odd whole number of fifty-four bits, half way between the even
         // ones beside it, with as many twos under it as still leave its digits
@@ -303,10 +321,10 @@ int main(void) {
         at = (size_t)snprintf(text, sizeof(text), "%llu.",
                               (unsigned long long)half);
         snprintf(text + at, sizeof(text) - at, "0e-%d", twos);
-        read_as(text, ldexp(even, -twos));
+        read_as(text, ldexp(even, -twos), false);
         snprintf(text + at, sizeof(text) - at, "%0*d1e-%d",
                  (int)(next() % 1000) + 1, 0, twos);
-        read_as(text, ldexp(above, -twos));
+        read_as(text, ldexp(above, -twos), false);
     }
     if (wrong != 0) {
         printf("%lu numbers read or written wrong\n", wrong);
