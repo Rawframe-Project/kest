@@ -21,6 +21,7 @@ Importing a module compiles all of it and asks the host for every door it declar
 | `std.wrapping` | `add`, `sub`, `mul`, `neg`, `div`, `shl` and `shr` that wrap at their width, and `toI8` to `toU64`, conversions that keep the low bits |
 | `std.bytes` | numbers, truths and text written into and read out of `[u8]`, for saves and records |
 | `std.os` | `read`, `write` and `exists` for files, `argCount`, `arg` and `args`, `now` and `millisBetween`, all through host doors |
+| `std.decimal` | the `f32` nearest to a spelling, which `text.real` asks where one multiplication does not settle it |
 | `std.fdlibm` | the algorithms `std.math` computes sines, cosines, arctangents, powers, exponentials, logarithms and lengths with |
 
 Most functions promise `no.alloc no.host deterministic` where they can; `kest check lib/std/<module>.kest` prints each signature with its promises.

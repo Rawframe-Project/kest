@@ -5,6 +5,7 @@ mode
 mem
 ground
 diag
+real
 lexer
 ast
 parser

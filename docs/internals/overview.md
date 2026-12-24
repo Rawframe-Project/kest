@@ -39,7 +39,7 @@ IR (ir.h)
 
 `tools/modules.txt` lists the modules of `src/` in dependency order, and `tools/check-tables.sh` holds the tree to it: a module includes only modules above it. The order is the pipeline above, with the lower layers first:
 
-- `kest` is first because every module may use the public types; `mode` holds the thread to one way of working numbers out; `mem` (arenas) and `ground` (the heap a running program stands on) are the memory layers; `diag` is how anything is said.
+- `kest` is first because every module may use the public types; `mode` holds the thread to one way of working numbers out; `mem` (arenas) and `ground` (the heap a running program stands on) are the memory layers; `diag` is how anything is said, and `real` reads and writes numbers.
 - the front end: `lexer`, `ast`, `parser`, `project`, `loader`. See [Front end](front-end.md).
 - the middle: `types`, `check`, `contract`. See [Checking and promises](checking.md).
 - `value` (the instruction set) and `verify` sit before the backends because the instruction table is shared by the compiler, the verifier and the machine. See [Verifier](verifier.md).

@@ -4909,19 +4909,23 @@ int main(int argc, char **argv) {
     //
     // Held as nothing rather than as less than a walk: less than a walk is
     // satisfied by one byte, and one byte is a race. The walk is worked out
-    // once and handed over, so a machine is cheaper than it by all of it.
+    // once and handed over, so a machine is cheaper than it by all of it --
+    // beside the stack, which is as large as this program asked for.
     size_t machine_on_build = kest_build_cost(build) - build_before_machine;
-    if (one_walk == 0 || machine_on_build != 0 ||
-        kest_runtime_cost(engine.runtime) >= one_walk) {
+    size_t machine_alone = kest_runtime_cost(engine.runtime) -
+                           limits.stack_slots * sizeof(KestValue);
+    if (one_walk == 0 || machine_on_build != 0 || machine_alone >= one_walk) {
         fprintf(stderr,
-                "a machine is %zu bytes and cost the build %zu, and a "
+                "a machine is %zu bytes beside its stack and cost the build "
+                "%zu, and a "
                 "walk of the program is %zu\n",
-                kest_runtime_cost(engine.runtime), machine_on_build, one_walk);
+                machine_alone, machine_on_build, one_walk);
         return 1;
     }
-    printf("a machine is %zu bytes and cost this build nothing at all, against "
+    printf("a machine is %zu bytes beside its stack and cost this build "
+           "nothing at all, against "
            "the %zu of the walk it was handed\n",
-           kest_runtime_cost(engine.runtime), one_walk);
+           machine_alone, one_walk);
 
     // A program `kest hostile` wrote has one more function, which calls every
     // door this host binds with what a program nobody trusts could hand it:
@@ -9380,11 +9384,10 @@ int main(int argc, char **argv) {
         // And the two numbers a host actually has to pick between: what the
         // whole program needs, and what the functions this host calls need
         // with the way back in on top. The program has a run of calls ten
-        // deep that nothing here enters, so what saying nothing costs
-        // is that chain's frames. The slots it costs are nothing at all --
-        // naming what it calls is a slot dearer, not cheaper, because the way
-        // back in is nearly the whole program's width and the function called
-        // from there is added to it.
+        // deep that nothing here enters, and one that reads a number out of
+        // text, which is the widest thing it does and which nothing here
+        // enters either. So what saying nothing costs is the frames of the
+        // one and the slots of the other.
         KestLimits whole = {sizeof(KestLimits), 0, 0, 0, 0};
         KestLimits driven = {sizeof(KestLimits), 0, 0, 0, 0};
         static const char *const drives[] = {"step", "create", "spawn", NULL};
@@ -9422,15 +9425,9 @@ int main(int argc, char **argv) {
         }
         size_t quiet_cost = kest_runtime_cost(saying_nothing);
         size_t named_cost = kest_runtime_cost(naming);
-        // The frames are the whole of what naming buys. The stack goes the
-        // other way: the way back in is 32 of the program's 34, and the
-        // function called from inside a host function is added to it, so
-        // naming asks for more slots than saying nothing does. Refused at
-        // equal as well as at less, because equal is what this said for a
-        // while and what stopped being true without anything saying so -- an
-        // order kept by two different arithmetics is the weaker one written
-        // down.
-        if (driven.stack_slots <= whole.stack_slots ||
+        // Naming buys both. Refused at equal as well as at more, because a
+        // host told the same number twice has been told nothing by naming.
+        if (driven.stack_slots >= whole.stack_slots ||
             driven.call_depth >= whole.call_depth || named_cost >= quiet_cost) {
             fprintf(stderr,
                     "saying nothing wants %u slots and %u frames, "
@@ -9445,11 +9442,11 @@ int main(int argc, char **argv) {
             return 1;
         }
         printf("saying nothing is %u slots and %u frames at %zu bytes, and "
-               "naming what it calls is %u and %u at %zu -- %u slot(s) dearer "
-               "and %u frame(s) cheaper\n",
+               "naming what it calls is %u and %u at %zu -- %u slot(s) and %u "
+               "frame(s) cheaper\n",
                whole.stack_slots, whole.call_depth, quiet_cost,
                driven.stack_slots, driven.call_depth, named_cost,
-               driven.stack_slots - whole.stack_slots,
+               whole.stack_slots - driven.stack_slots,
                whole.call_depth - driven.call_depth);
 
         // And what happens when this host calls something it did not name. A

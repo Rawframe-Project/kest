@@ -1,0 +1,52 @@
+// Guards against an `f32` being read as an `f64` first, which rounds twice: the
+// nearest `f64` to this number is half way between two `f32`, and the even one
+// of them is not the nearer.
+
+module test.regress.nearestf32
+
+const NAMED: f32 = 1.0000001788139343
+const TURNED: f32 = f32(-1.0000001788139343)
+
+struct Held {
+    at: f32
+    maybe: f32?
+}
+
+fn is(value: f32, right: u32) -> bool {
+    return bits(value) == right
+}
+
+fn main() -> i32 {
+    let right = u32(0x3f800001)
+    if !is(NAMED, right) || !is(TURNED, u32(0xbf800001)) {
+        return 1
+    }
+    let plain = 1.0000001788139343
+    if !is(plain, right) || !is(1.0000001788139343, right) {
+        return 2
+    }
+    let run: [f32; 2] = [1.0000001788139343, 1.0000001788139344]
+    if !is(run[0], right) || !is(run[1], u32(0x3f800002)) {
+        return 3
+    }
+    let held = Held(1.0000001788139343, 1.0000001788139343)
+    if !is(held.at, right) {
+        return 4
+    }
+    if let one = held.maybe {
+        if !is(one, right) {
+            return 5
+        }
+    }
+    // An `f64` that is written so and made an `f32` is rounded twice because
+    // the program says so.
+    let wide: f64 = 1.0000001788139343
+    if !is(f32(wide), u32(0x3f800002)) {
+        return 6
+    }
+    // What is written of a number is read back as it.
+    if "{plain}" != "1.0000001" {
+        return 7
+    }
+    return 0
+}

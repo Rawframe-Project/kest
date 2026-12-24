@@ -1266,11 +1266,6 @@ const char *kest_scalar_name(uint8_t kind);
 // whatever the last one fell through to.
 const char *kest_reach_name(KestReach reach);
 
-// The shortest spelling that reads back as the same number, so what is
-// printed is what is there. A float with nothing after the point still gets
-// one, because `3` and `3.0` are not the same value in this language.
-int kest_write_real(char *buffer, size_t size, double value, bool narrow);
-
 // A whole number in decimal, signed or not, into a buffer of at least
 // `KEST_WHOLE_ROOM` bytes, ended with a nought; answers how many characters it
 // wrote before it. Written out rather than asked of `snprintf`, which reads a

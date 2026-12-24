@@ -55,13 +55,12 @@ uint32_t kest_mode_enter(void);
 // And gives the host's back, from the profile's.
 void kest_mode_leave(uint32_t host);
 
-// The same for what the C library rounds by where it reads a number and writes
-// one. On x86 that is the older unit's own word, which `fesetround` sets beside
-// the other register: glibc asks it for the way to round, and others work in
-// that unit. On x86-64 a program works nothing out there, so it is taken on
-// around those two and not at every call, and around a function of the host's
-// that promised to be `deterministic`, which may do as it likes. On 32-bit x86
-// a whole number of sixty-four bits becomes a real there, by the host's word.
+// The same for what the C library may round by beside that register. On x86 it
+// is the older unit's own word, which `fesetround` sets as well. On x86-64 a
+// program works nothing out there, so it is not taken on at every call but
+// around a function of the host's that promised to be `deterministic`, which
+// may ask the library for anything. On 32-bit x86 a whole number of sixty-four
+// bits becomes a real there, by the host's word.
 uint32_t kest_mode_library_enter(void);
 void kest_mode_library_leave(uint32_t host);
 

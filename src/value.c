@@ -1,5 +1,7 @@
 #include "value.h"
 
+#include "real.h"
+
 #if defined(__SSE2__) || defined(_M_X64)
 #include <emmintrin.h>
 #elif defined(__aarch64__) || defined(_M_ARM64)
@@ -8,61 +10,11 @@
 
 #include <assert.h>
 #include <errno.h>
-#include <float.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-// The shortest spelling that reads back as the same number, so what is
-// printed is what is there. A float with nothing after the point still gets
-// one, because `3` and `3.0` are not the same value in this language.
-int kest_write_real(char *buffer, size_t size, double value, bool narrow) {
-    // Not a number has no sign worth printing: which one comes out of a
-    // divide is the machine's business and `-nan` says something about the
-    // bits rather than about the value. It is also the one answer here that
-    // cannot be read back, because there is no way to write it in the
-    // language; an infinity is the same and keeps its sign, which does mean
-    // something.
-    if (value != value) {
-        return snprintf(buffer, size, "nan");
-    }
-    // Every width from one up. The first that reads back is the shortest, and
-    // a ladder that steps from six to nine prints nine digits for a number
-    // that needed eight. Most numbers a program prints are short, so counting
-    // up is where the answer usually is as well.
-    int most = narrow ? 9 : 17;
-
-    // Shortest is counted in characters and not in digits, because `%g` moves
-    // to an exponent when the digits it is given run out: `123456792` reads
-    // back at nine and at eight it is `1.2345679e+08`, which is fewer digits
-    // and more to read. Once one is found without an exponent in it nothing
-    // wider can be shorter, so that is where this stops.
-    int chosen = most;
-    size_t shortest = 0;
-    for (int digits = 1; digits <= most; digits++) {
-        size_t wrote = kest_real_write(buffer, size, 'g', digits, value);
-        double back = kest_real_read(buffer, NULL);
-        if (narrow ? (float)back != (float)value : back != value) {
-            continue;
-        }
-        if (shortest == 0 || wrote < shortest) {
-            shortest = wrote;
-            chosen = digits;
-        }
-        if (strchr(buffer, 'e') == NULL) {
-            break;
-        }
-    }
-    // How long the text is as written into `buffer`, which is never more than
-    // fits in it, whatever `snprintf` says it would have needed.
-    size_t written = kest_real_write(buffer, size, 'g', chosen, value);
-    if (strpbrk(buffer, ".eni") == NULL) {
-        written = kest_put(buffer, size, written, ".0");
-    }
-    return (int)written;
-}
 
 int kest_write_whole(char *buffer, uint64_t bits, bool is_signed) {
     static const char PAIRS[] = "00010203040506070809"
@@ -3709,22 +3661,17 @@ bool kest_value_read(KestArena *arena, const char *text, const KestType *type,
     }
     case KEST_T_FLOAT: {
         errno = 0;
-        double value = kest_real_read(text, &end);
+        double value = kest_real_read(text, &end, type->width == 32);
         if (end == text || *end != '\0') {
             *why = "is not a number";
             return false;
         }
-        if (errno == ERANGE && value != 0.0) {
+        if (errno == ERANGE) {
             *why = reason_of(arena, "does not fit in `%s`",
                              kest_type_name(arena, type));
             return false;
         }
-        if (type->width == 32 && value > (double)FLT_MAX) {
-            *why = reason_of(arena, "does not fit in `%s`",
-                             kest_type_name(arena, type));
-            return false;
-        }
-        into->real = type->width == 32 ? (double)(float)value : value;
+        into->real = value;
         return true;
     }
     case KEST_T_BOOL:
