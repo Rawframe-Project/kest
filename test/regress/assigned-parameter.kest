@@ -1,0 +1,104 @@
+module assigned_parameter
+
+import std.io
+
+// A parameter written once in its body was taken for a name with one value, so
+// every read of it was pointed at what it was written from: `least(1, 5)`
+// answered 5. What a caller hands a body is a write of its own.
+
+struct Pair {
+    x: i32
+    y: i32
+}
+
+enum WalkAt {
+    Start
+    Half
+    Done
+}
+
+struct Walk {
+    pos: i32
+    to: i32
+    seen: i32
+    at: WalkAt
+}
+
+fn least(a: i32, b: i32) -> i32 {
+    if b < a {
+        a = b
+    }
+    return a
+}
+
+fn chosen(a: Pair, b: Pair, take: bool) -> i32 {
+    if take {
+        a = b
+    }
+    return a.x * 10 + a.y
+}
+
+// Read before it is written, on the way round.
+fn looped(a: f64, b: f64) -> f64 {
+    let seen: f64 = 0.0
+    for i in 0..3 {
+        seen = seen * 10.0 + a
+        a = b
+    }
+    return seen
+}
+
+fn settled(a: i32, take: bool) -> i32 {
+    if take {
+        a = 7
+    }
+    return a
+}
+
+// A field, before a `wait` and after it, from a name and from a number.
+fn step(w: Walk, by: i32, take: bool) -> Walk resumes w.at {
+    if take {
+        w.pos = by
+    }
+    w.seen = w.seen * 10 + w.pos
+    wait Half
+    w.seen = w.seen * 10 + w.pos
+    if take {
+        w.pos = w.to
+        w.to = 4
+    }
+    w.seen = w.seen * 100 + w.pos * 10 + w.to
+    w.at = WalkAt.Done
+    return w
+}
+
+fn walked(take: bool) -> i32 {
+    let w = Walk(1, 2, 0, WalkAt.Start)
+    while w.at != WalkAt.Done {
+        w = step(w, 3, take)
+    }
+    return w.seen
+}
+
+fn main() -> i32 {
+    let one = Pair(1, 2)
+    let two = Pair(3, 4)
+    io.print("{least(1, 5)} {least(5, 1)} {settled(1, false)} {settled(1, true)}")
+    io.print("{chosen(one, two, false)} {chosen(one, two, true)} {looped(1.0, 2.0)}")
+    io.print("{walked(false)} {walked(true)}")
+    if least(1, 5) != 1 ||
+            least(5, 1) != 1 ||
+            settled(1, false) != 1 ||
+            settled(1, true) != 7 {
+        return 1
+    }
+    if chosen(one, two, false) != 12 ||
+            chosen(one, two, true) != 34 ||
+            looped(1.0, 2.0) != 122.0 {
+        return 2
+    }
+    if walked(false) != 1112 || walked(true) != 3324 {
+        return 3
+    }
+    return 0
+}

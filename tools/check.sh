@@ -2430,7 +2430,7 @@ allocation reads whole each time"
 # either way and prints something else the second time is a program one of the
 # two got wrong.
 plainly=0
-for file in $sources; do
+for file in $sources $(find bench -name '*.kest' | sort); do
     if ! grep -q '^fn main(' "$file"; then
         continue
     fi

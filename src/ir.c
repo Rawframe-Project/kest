@@ -1106,6 +1106,11 @@ static bool take_the_copy(KestIrProgram *program, KestIrBody *body,
         addressed(body, &into)) {
         return false;
     }
+    // What a body is handed was written before its first operation, by whoever
+    // called it: a parameter written once in the body holds two values.
+    if (into.slot < body->param_slots) {
+        return false;
+    }
     if (named_by_hand(body, &from) || named_by_hand(body, &into)) {
         return false;
     }

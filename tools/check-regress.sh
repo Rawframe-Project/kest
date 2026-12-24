@@ -3,8 +3,9 @@
 # `test/regress` checks itself and answers 0. It is checked with nothing to
 # say, then run every way the tree can run it: the release build, the checking
 # build, the checking build walking the heap at every allocation, without the
-# lowering's fusions, without the IR rewrites, and compiled to C. Every run has
-# to answer 0 and write what the release build wrote. Each one in
+# lowering's fusions, without the IR rewrites, and compiled to C with them and
+# without. Every run has to answer 0 and write what the release build wrote.
+# Each one in
 # `test/refused` says on its first line which code it is refused with, and
 # both builds have to refuse it with that code first, and the release build
 # in the same words and at the same place without the fusions and without the
@@ -84,22 +85,27 @@ for file in test/regress/*.kest; do
             diff "$scratch/$name.want" "$scratch/$name.$way" | head -5
         fi
     done
-    mkdir -p "$scratch/c"
-    if ! (cd "$scratch/c" && $build_dir/kest build --release "$here/$file") \
-            >"$scratch/$name.build" 2>&1 </dev/null; then
-        complain "$file" "would not build as C"
-        sed 's/^/    /' "$scratch/$name.build" | head -5
-    else
-        "$scratch/c/$name" >"$scratch/$name.c" 2>&1 </dev/null
+    # The C once from the body the passes left and once from the one they had,
+    # since what they get wrong the machine and the C get wrong alike.
+    for way in KEST_UNSET KEST_NOOPT; do
+        mkdir -p "$scratch/$way"
+        if ! (cd "$scratch/$way" && env "$way=1" $build_dir/kest build \
+                --release "$here/$file") >"$scratch/$name.build" 2>&1 \
+                </dev/null; then
+            complain "$file" "would not build as C under $way"
+            sed 's/^/    /' "$scratch/$name.build" | head -5
+            continue
+        fi
+        env "$way=1" "$scratch/$way/$name" >"$scratch/$name.c" 2>&1 </dev/null
         status=$?
         if [ "$status" -ne 0 ]; then
-            complain "$file" "answered $status compiled to C"
+            complain "$file" "answered $status compiled to C under $way"
             sed 's/^/    /' "$scratch/$name.c" | head -5
         elif ! cmp -s "$scratch/$name.want" "$scratch/$name.c"; then
-            complain "$file" "wrote something else compiled to C"
+            complain "$file" "wrote something else compiled to C under $way"
             diff "$scratch/$name.want" "$scratch/$name.c" | head -5
         fi
-    fi
+    done
     ran=$((ran + 1))
 done
 
