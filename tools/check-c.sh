@@ -1576,13 +1576,22 @@ int main(int argc, char **argv) {
 }
 HOST
 $build_dir/kest emit --c "$work"/written.kest >"$work"/bodies.c 2>"$work"/why
+# The processor's own fusing is asked of a program built to use it and run: a
+# compiler takes `-mfma` for a processor that has no such instruction, and where
+# nothing fuses, the flag for it changes nothing.
 fma=""
-if printf 'int main(void) { return 0; }\n' |
-        $cc -mfma -o "$work"/probe -x c - 2>/dev/null; then
-    fma="-mfma"
-fi
+fast="right"
+for flags in "-mfma" ""; do
+    # shellcheck disable=SC2086
+    if $cc -O1 $flags -ffp-contract=fast -o "$work"/probe "$work"/probe.c \
+            2>/dev/null && "$work"/probe 2>/dev/null; then
+        fma=$flags
+        fast="refused"
+        break
+    fi
+done
 if $cc --version 2>/dev/null | grep -qi clang; then
-    told="refused $fma -ffp-contract=fast
+    told="$fast $fma -ffp-contract=fast
 refused -freciprocal-math
 refused -fno-signed-zeros
 refused -fno-honor-infinities
