@@ -220,9 +220,19 @@ typedef enum {
     KEST_OP_SUB_I_NARROW_TO, // u16 scalar kind, u16 slot
     KEST_OP_ADD_F_TO,        // u16 slot
     KEST_OP_SUB_F_TO,        // u16 slot
-    KEST_OP_ADD,             // u16 stride
-    KEST_OP_GET,             // u16 stride, leaves an optional
-    KEST_OP_SET,             // u16 stride
+    // A float local added to or taken from where it is, `sum += e`, and by a
+    // product, `sum += a * b`: the local is never on the stack.
+    KEST_OP_ADD_F_SELF,       // u16 slot
+    KEST_OP_SUB_F_SELF,       // u16 slot
+    KEST_OP_ADD_MUL_F_SELF,   // u16 slot
+    KEST_OP_SUB_MUL_F_SELF,   // u16 slot
+    KEST_OP_ADD_F32_SELF,     // u16 slot
+    KEST_OP_SUB_F32_SELF,     // u16 slot
+    KEST_OP_ADD_MUL_F32_SELF, // u16 slot
+    KEST_OP_SUB_MUL_F32_SELF, // u16 slot
+    KEST_OP_ADD,              // u16 stride
+    KEST_OP_GET,              // u16 stride, leaves an optional
+    KEST_OP_SET,              // u16 stride
     KEST_OP_REMOVE,
     KEST_OP_COUNT,
     // Walking a store. The first live slot at or after one, and the reference
@@ -360,10 +370,7 @@ typedef enum {
     KEST_OP_JUMP_FALSE_GE_F,
     KEST_OP_JUMP_FALSE_EQ_F,
     KEST_OP_JUMP_FALSE_NE_F,
-    KEST_OP_JUMP_TRUE_LT_F,
-    KEST_OP_JUMP_TRUE_LE_F,
     KEST_OP_JUMP_TRUE_GT_F,
-    KEST_OP_JUMP_TRUE_GE_F,
     // A local weighed against a constant and the jump that reads it, as one
     // instruction: `load.k` and then one of the six above was two dispatches
     // for `if one.hp > 20` and every flag test, which are what a rule is made
@@ -407,9 +414,6 @@ typedef enum {
     KEST_OP_JUMP_FALSE_EQ_FK,
     KEST_OP_JUMP_FALSE_NE_FK,
     KEST_OP_JUMP_TRUE_LT_FK,
-    KEST_OP_JUMP_TRUE_LE_FK,
-    KEST_OP_JUMP_TRUE_GT_FK,
-    KEST_OP_JUMP_TRUE_GE_FK,
     // A float sum or difference of two locals written into a local: `load2`
     // and the arithmetic that writes where it is going, which is every
     // `one.x += one.dx` a frame moves something by.
@@ -457,14 +461,12 @@ typedef enum {
     KEST_OP_FLOAT_BITS,
     KEST_OP_BITS_F32,
     // An element of a run read by a run and an index where they are, weighed
-    // against a constant, and the jump: `index.ll`, `const` and one of the six
-    // whole-number jumps, which is every `if one.cools[at] > 0` a rule asks of
-    // a timer.
-    KEST_OP_JUMP_FALSE_LT_E, // u16 run, u16 index, u16 layout, u16 constant,
+    // against a constant, and the jump: `index.ll`, `const` and one of four of
+    // the whole-number jumps, which is every `if one.cools[at] > 0` a rule asks
+    // of a timer.
+    KEST_OP_JUMP_FALSE_LE_E, // u16 run, u16 index, u16 layout, u16 constant,
                              // u16 forward offset
-    KEST_OP_JUMP_FALSE_LE_E,
     KEST_OP_JUMP_FALSE_GT_E,
-    KEST_OP_JUMP_FALSE_GE_E,
     KEST_OP_JUMP_FALSE_EQ_E,
     KEST_OP_JUMP_FALSE_NE_E,
     KEST_OP_LOOP, // u16 backward offset

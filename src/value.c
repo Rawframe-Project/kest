@@ -2069,6 +2069,14 @@ static const Instruction INSTRUCTIONS[] = {
     {"sub.i.narrow.to", U16_U16, {IS_NUMBER, IS_SLOT}},
     {"add.f.to", U16, {IS_SLOT}},
     {"sub.f.to", U16, {IS_SLOT}},
+    {"add.f.self", U16, {IS_SLOT}},
+    {"sub.f.self", U16, {IS_SLOT}},
+    {"add.mul.f.self", U16, {IS_SLOT}},
+    {"sub.mul.f.self", U16, {IS_SLOT}},
+    {"add.f32.self", U16, {IS_SLOT}},
+    {"sub.f32.self", U16, {IS_SLOT}},
+    {"add.mul.f32.self", U16, {IS_SLOT}},
+    {"sub.mul.f32.self", U16, {IS_SLOT}},
     {"add", U16, {IS_NUMBER}},
     {"get", U16, {IS_NUMBER}},
     {"set", U16, {IS_NUMBER}},
@@ -2160,10 +2168,7 @@ static const Instruction INSTRUCTIONS[] = {
     {"jump.false.ge.f", JUMP, {IS_FORWARD}},
     {"jump.false.eq.f", JUMP, {IS_FORWARD}},
     {"jump.false.ne.f", JUMP, {IS_FORWARD}},
-    {"jump.true.lt.f", JUMP, {IS_FORWARD}},
-    {"jump.true.le.f", JUMP, {IS_FORWARD}},
     {"jump.true.gt.f", JUMP, {IS_FORWARD}},
-    {"jump.true.ge.f", JUMP, {IS_FORWARD}},
     {"store.k", U16_U16, {IS_SLOT, IS_CONSTANT}},
     {"add.k.self", U16_U16_U16, {IS_NUMBER, IS_SLOT, IS_CONSTANT}},
     {"sub.k.self", U16_U16_U16, {IS_NUMBER, IS_SLOT, IS_CONSTANT}},
@@ -2188,9 +2193,6 @@ static const Instruction INSTRUCTIONS[] = {
     {"jump.false.eq.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
     {"jump.false.ne.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
     {"jump.true.lt.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
-    {"jump.true.le.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
-    {"jump.true.gt.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
-    {"jump.true.ge.f.k", FIND, {IS_SLOT, IS_CONSTANT, IS_FORWARD}},
     {"add.f.ll", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_SLOT}},
     {"sub.f.ll", U16_U16_U16, {IS_SLOT, IS_SLOT, IS_SLOT}},
     {"mul.f.ll", U16_U16, {IS_SLOT, IS_SLOT}},
@@ -2212,16 +2214,10 @@ static const Instruction INSTRUCTIONS[] = {
     {"mul.i.narrow.k", U16_U16_U16, {IS_NUMBER, IS_SLOT, IS_CONSTANT}},
     {"float.bits", U16, {IS_NUMBER}},
     {"bits.f32", NONE, {}},
-    {"jump.false.lt.e",
-     WEIGH_ELEMENT,
-     {IS_SLOT, IS_SLOT, IS_LAYOUT, IS_CONSTANT, IS_FORWARD}},
     {"jump.false.le.e",
      WEIGH_ELEMENT,
      {IS_SLOT, IS_SLOT, IS_LAYOUT, IS_CONSTANT, IS_FORWARD}},
     {"jump.false.gt.e",
-     WEIGH_ELEMENT,
-     {IS_SLOT, IS_SLOT, IS_LAYOUT, IS_CONSTANT, IS_FORWARD}},
-    {"jump.false.ge.e",
      WEIGH_ELEMENT,
      {IS_SLOT, IS_SLOT, IS_LAYOUT, IS_CONSTANT, IS_FORWARD}},
     {"jump.false.eq.e",
@@ -2741,6 +2737,14 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_SUB_I_NARROW_TO:
     case KEST_OP_ADD_F_TO:
     case KEST_OP_SUB_F_TO:
+    case KEST_OP_ADD_F_SELF:
+    case KEST_OP_ADD_F32_SELF:
+    case KEST_OP_SUB_F_SELF:
+    case KEST_OP_SUB_F32_SELF:
+    case KEST_OP_ADD_MUL_F_SELF:
+    case KEST_OP_ADD_MUL_F32_SELF:
+    case KEST_OP_SUB_MUL_F_SELF:
+    case KEST_OP_SUB_MUL_F32_SELF:
     case KEST_OP_ADD_F_LL:
     case KEST_OP_SUB_F_LL:
     case KEST_OP_MUL_F_LL:
@@ -2856,10 +2860,7 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_JUMP_FALSE_GE_F:
     case KEST_OP_JUMP_FALSE_EQ_F:
     case KEST_OP_JUMP_FALSE_NE_F:
-    case KEST_OP_JUMP_TRUE_LT_F:
-    case KEST_OP_JUMP_TRUE_LE_F:
     case KEST_OP_JUMP_TRUE_GT_F:
-    case KEST_OP_JUMP_TRUE_GE_F:
     case KEST_OP_STORE_K:
     case KEST_OP_ADD_K_SELF:
     case KEST_OP_SUB_K_SELF:
@@ -2883,14 +2884,9 @@ bool kest_op_allocates(uint8_t op) {
     case KEST_OP_JUMP_FALSE_EQ_FK:
     case KEST_OP_JUMP_FALSE_NE_FK:
     case KEST_OP_JUMP_TRUE_LT_FK:
-    case KEST_OP_JUMP_TRUE_LE_FK:
-    case KEST_OP_JUMP_TRUE_GT_FK:
-    case KEST_OP_JUMP_TRUE_GE_FK:
     case KEST_OP_JUMP_FALSE_NE_C:
-    case KEST_OP_JUMP_FALSE_LT_E:
     case KEST_OP_JUMP_FALSE_LE_E:
     case KEST_OP_JUMP_FALSE_GT_E:
-    case KEST_OP_JUMP_FALSE_GE_E:
     case KEST_OP_JUMP_FALSE_EQ_E:
     case KEST_OP_JUMP_FALSE_NE_E:
     case KEST_OP_LOOP:
@@ -2982,6 +2978,10 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_STORE_SLOTS:
         t = u[3] + 1;
         break;
+    case KEST_OP_ADD_F_SELF:
+    case KEST_OP_ADD_F32_SELF:
+    case KEST_OP_SUB_F_SELF:
+    case KEST_OP_SUB_F32_SELF:
     case KEST_OP_STORE:
     case KEST_OP_POP:
     case KEST_OP_CLEAR:
@@ -3032,6 +3032,10 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_SUB_I_NARROW_TO:
     case KEST_OP_ADD_F_TO:
     case KEST_OP_SUB_F_TO:
+    case KEST_OP_ADD_MUL_F_SELF:
+    case KEST_OP_ADD_MUL_F32_SELF:
+    case KEST_OP_SUB_MUL_F_SELF:
+    case KEST_OP_SUB_MUL_F32_SELF:
     case KEST_OP_JUMP_FALSE_LT_I:
     case KEST_OP_JUMP_FALSE_LE_I:
     case KEST_OP_JUMP_FALSE_GT_I:
@@ -3044,10 +3048,7 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_JUMP_FALSE_GE_F:
     case KEST_OP_JUMP_FALSE_EQ_F:
     case KEST_OP_JUMP_FALSE_NE_F:
-    case KEST_OP_JUMP_TRUE_LT_F:
-    case KEST_OP_JUMP_TRUE_LE_F:
     case KEST_OP_JUMP_TRUE_GT_F:
-    case KEST_OP_JUMP_TRUE_GE_F:
         t = 2;
         break;
     case KEST_OP_INDEX:
@@ -3279,9 +3280,6 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_JUMP_FALSE_EQ_FK:
     case KEST_OP_JUMP_FALSE_NE_FK:
     case KEST_OP_JUMP_TRUE_LT_FK:
-    case KEST_OP_JUMP_TRUE_LE_FK:
-    case KEST_OP_JUMP_TRUE_GT_FK:
-    case KEST_OP_JUMP_TRUE_GE_FK:
     case KEST_OP_ADD_F_LL:
     case KEST_OP_SUB_F_LL:
     case KEST_OP_MOVE:
@@ -3289,10 +3287,8 @@ const char *kest_op_stack(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_INDEX_TO_LL_W:
     case KEST_OP_ELEM_FROM_LL:
     case KEST_OP_ELEM_FROM_LL_W:
-    case KEST_OP_JUMP_FALSE_LT_E:
     case KEST_OP_JUMP_FALSE_LE_E:
     case KEST_OP_JUMP_FALSE_GT_E:
-    case KEST_OP_JUMP_FALSE_GE_E:
     case KEST_OP_JUMP_FALSE_EQ_E:
     case KEST_OP_JUMP_FALSE_NE_E:
     case KEST_OP_LOOP:

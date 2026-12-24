@@ -211,7 +211,7 @@ static const char *PROGRAM =
     "fn weighed(pairs: [Pair], k: i32) -> i32 {\n"
     "    let ns: [i32] = array()\n"
     "    push(ns, len(pairs))\n"
-    "    if ns[k] < 5 {\n"
+    "    if ns[k] > 5 {\n"
     "        return 1\n"
     "    }\n"
     "    return 0\n"
@@ -1524,7 +1524,7 @@ int main(int argc, char **argv) {
         uint32_t at = 0;
         KestChunk *made = NULL;
         uint32_t making = 0;
-        if (!first_with(&build->module, "jump.false.lt.e", 0, false,
+        if (!first_with(&build->module, "jump.false.gt.e", 0, false,
                         "refused.weighed", &chunk, &at) ||
             !first_with(&build->module, "make.array", 0, false, "refused.main",
                         &made, &making)) {

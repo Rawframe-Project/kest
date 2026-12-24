@@ -2858,6 +2858,26 @@ static const char *kinds_step(Kinds *w) {
         }
         SLOT(w, u[0]) = HOLDS_NUMBER;
         return NULL;
+    case KEST_OP_ADD_F_SELF:
+    case KEST_OP_ADD_F32_SELF:
+    case KEST_OP_SUB_F_SELF:
+    case KEST_OP_SUB_F32_SELF:
+        if ((wrong = simply(w, "n", "")) != NULL ||
+            (wrong = needs_slot(w, u[0], NEEDS_NUMBER)) != NULL) {
+            return wrong;
+        }
+        SLOT(w, u[0]) = HOLDS_NUMBER;
+        return NULL;
+    case KEST_OP_ADD_MUL_F_SELF:
+    case KEST_OP_ADD_MUL_F32_SELF:
+    case KEST_OP_SUB_MUL_F_SELF:
+    case KEST_OP_SUB_MUL_F32_SELF:
+        if ((wrong = simply(w, "nn", "")) != NULL ||
+            (wrong = needs_slot(w, u[0], NEEDS_NUMBER)) != NULL) {
+            return wrong;
+        }
+        SLOT(w, u[0]) = HOLDS_NUMBER;
+        return NULL;
     case KEST_OP_ADD_F_LL:
     case KEST_OP_SUB_F_LL:
         if ((wrong = needs_slot(w, u[1], NEEDS_NUMBER)) != NULL ||
@@ -2908,10 +2928,7 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_JUMP_FALSE_GE_F:
     case KEST_OP_JUMP_FALSE_EQ_F:
     case KEST_OP_JUMP_FALSE_NE_F:
-    case KEST_OP_JUMP_TRUE_LT_F:
-    case KEST_OP_JUMP_TRUE_LE_F:
     case KEST_OP_JUMP_TRUE_GT_F:
-    case KEST_OP_JUMP_TRUE_GE_F:
         return simply(w, "nn", "");
     case KEST_OP_JUMP_FALSE_LT_K:
     case KEST_OP_JUMP_FALSE_LE_K:
@@ -2926,9 +2943,6 @@ static const char *kinds_step(Kinds *w) {
     case KEST_OP_JUMP_FALSE_EQ_FK:
     case KEST_OP_JUMP_FALSE_NE_FK:
     case KEST_OP_JUMP_TRUE_LT_FK:
-    case KEST_OP_JUMP_TRUE_LE_FK:
-    case KEST_OP_JUMP_TRUE_GT_FK:
-    case KEST_OP_JUMP_TRUE_GE_FK:
         return needs_slot(w, u[0], NEEDS_NUMBER);
     case KEST_OP_JUMP_FALSE_LT_LL:
     case KEST_OP_JUMP_FALSE_LE_LL:
@@ -2936,10 +2950,8 @@ static const char *kinds_step(Kinds *w) {
             return wrong;
         }
         return needs_slot(w, u[1], NEEDS_NUMBER);
-    case KEST_OP_JUMP_FALSE_LT_E:
     case KEST_OP_JUMP_FALSE_LE_E:
     case KEST_OP_JUMP_FALSE_GT_E:
-    case KEST_OP_JUMP_FALSE_GE_E:
     case KEST_OP_JUMP_FALSE_EQ_E:
     case KEST_OP_JUMP_FALSE_NE_E: {
         // An element read as the number it is weighed as: a layout that is
