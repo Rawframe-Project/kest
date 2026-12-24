@@ -31,6 +31,13 @@ kest_check(paths gate ${KEST_SH} tools/check-paths.sh ${Python3_EXECUTABLE})
 kest_check(numbers fast $<TARGET_FILE:numbers>)
 # And what a program answers, reckoned outside this language.
 kest_check(reckoned fast ${Python3_EXECUTABLE} tools/reckoned.py $<TARGET_FILE:kest>)
+# And what one made of names written from names answers, where every pass that
+# counts who writes a slot is asked to count.
+kest_check(passes fast ${Python3_EXECUTABLE} tools/passes.py $<TARGET_FILE:kest>)
+if(NOT MSVC)
+  kest_check(passes-as-c gate ${Python3_EXECUTABLE} tools/passes.py $<TARGET_FILE:kest>
+             --programs 1001 40 --compiled ${CMAKE_C_COMPILER} ${PROJECT_BINARY_DIR})
+endif()
 # And, by a compiler of Microsoft's kind, that neither the machine nor the
 # written C can be built where arithmetic may be fast.
 if(MSVC)
