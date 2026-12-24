@@ -1608,7 +1608,7 @@ typedef struct {
 // the fast group. So the machine asks as it starts, and compiled C as it is
 // bound: a product rounded before what is taken from it, a quotient of a number
 // by itself, a sum in the order it is written, nought added to minus nought,
-// whether what is past the largest number is, and less itself is none, and
+// whether what is past the largest number is endless, and less itself none, and
 // whether half of a number under the smallest normal one is still something.
 // That one is there for the compiler to work out itself, and the others are
 // read where it cannot.
@@ -1631,7 +1631,7 @@ typedef struct {
         double endless = most * most;                                          \
         double none = endless - endless;                                       \
         return left == 0.0 && one == 1.0 && low == 0.0 && sign == 0 &&         \
-               endless > DBL_MAX && none != none && small * 0.5 > 0.0;         \
+               endless == HUGE_VAL && none != none && small * 0.5 > 0.0;       \
     })
 #define KEST_AS_CODE(...) __VA_ARGS__
 #define KEST_AS_TEXT(...) #__VA_ARGS__ "\n"

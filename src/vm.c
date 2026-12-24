@@ -10,6 +10,7 @@
 #include <sanitizer/asan_interface.h>
 #endif
 
+#include <math.h>
 #include <stdatomic.h>
 #include <stdarg.h>
 #include <stddef.h>
