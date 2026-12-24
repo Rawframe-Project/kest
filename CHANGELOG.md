@@ -2,6 +2,28 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.19.0](https://github.com/Rawframe-Project/kest/compare/v0.18.0...v0.19.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **compiler:** `~` of a written `u8`, `u16` or `u32`, the order of two `u64` in a constant, text with a nought byte compared in a constant, and `f32(n)` of an `i64` or a `u64` give the right answer, which can be another than before. The profile is `kest-det 11`: look at replays and saves.
+* **lexer:** a number of type `f32` and `text.real` give the nearest `f32`, which next to half way between two is another than before, `text.real("-0.0")` keeps its sign, and a number written to more than 768 digits is read alike on every platform. The profile is `kest-det 11`: look at replays and saves. `text.real` needs 30 slots more of the stack: a host that writes `stack_slots` itself looks at it again.
+* **compiler:** the profile is `kest-det 11`: write it in `kest.project` and look at replays and saves. A negated number, a float literal or a `~` written where an optional is wanted was another number than the one written.
+* **vm:** a machine does not start, and compiled C does not bind, where Kest or that C was built with a flag that changes its arithmetic (clang's -ffp-contract=fast, -ffp-model=fast, -fdenormal-fp-math and the single flags of the -ffast-math group); build those files without it.
+
+### Fixed
+
+* **compiler:** work a constant out as the machine does ([#551](https://github.com/Rawframe-Project/kest/issues/551)) ([387a4b1](https://github.com/Rawframe-Project/kest/commit/387a4b19a2c7df5ee28a2dfdd4a0b75d69103555))
+* **compiler:** work a value out as what the optional holds ([#550](https://github.com/Rawframe-Project/kest/issues/550)) ([f5038f4](https://github.com/Rawframe-Project/kest/commit/f5038f4a6834abe80927e07d6a4de25686729420))
+* **lexer:** read and write numbers by whole numbers of our own ([#549](https://github.com/Rawframe-Project/kest/issues/549)) ([a76c1ec](https://github.com/Rawframe-Project/kest/commit/a76c1ec62f80ced38e8889fd59fd6f53137b0a05)), refs [#542](https://github.com/Rawframe-Project/kest/issues/542)
+
+
+### Changed
+
+* **heap:** clear a small place without a call ([#545](https://github.com/Rawframe-Project/kest/issues/545)) ([ff99e02](https://github.com/Rawframe-Project/kest/commit/ff99e021395f4586a4ff455a19721bc1b907a779))
+* **vm:** change a float sum's local where it is ([#544](https://github.com/Rawframe-Project/kest/issues/544)) ([5fd51e9](https://github.com/Rawframe-Project/kest/commit/5fd51e922003633d726f48ff04b5f8dd893f40cf))
+
 ## [0.18.0](https://github.com/Rawframe-Project/kest/compare/v0.17.2...v0.18.0) (2026-12-24)
 
 This release makes the machine much faster on arm64, 31% less time over seventeen benches and 59% less on the best of them, and it closes two ways in which a program could answer other bits without a word: a compiler told that arithmetic may be fast, and a host's thread told to round or flush. Both change what some hosts see, so read the next part.
