@@ -8170,8 +8170,8 @@ static bool compiled_as_written(KestDiags *diags, const char *what,
                    "and would answer other bits than it is written to",
                    what);
     kest_diags_suggest(diags, "compile it without `-ffp-contract=fast`, "
-                              "`-ffp-model=fast` and every flag of the "
-                              "`-ffast-math` group");
+                              "`-ffp-model=fast`, `-fdenormal-fp-math` "
+                              "and every flag of the `-ffast-math` group");
     return false;
 }
 

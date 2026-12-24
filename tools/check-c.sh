@@ -1580,7 +1580,11 @@ if printf 'int main(void) { return 0; }\n' |
     fma="-mfma"
 fi
 flags_said=""
-for flags in "$fma" "$fma -ffp-contract=fast" "-funsafe-math-optimizations"; do
+for flags in "$fma" "$fma -ffp-contract=fast" "-funsafe-math-optimizations" \
+        "-fno-honor-nans"; do
+    # shellcheck disable=SC2086
+    printf 'int main(void) { return 0; }\n' |
+        $cc $flags -o "$work"/probe -x c - 2>/dev/null || continue
     # The machine first and then the C, each beside the rest as it was built.
     for file in src/vm.c "$work"/bodies.c; do
         own="$work"/bodies.c
@@ -1605,7 +1609,7 @@ for flags in "$fma" "$fma -ffp-contract=fast" "-funsafe-math-optimizations"; do
         answer=$(KEST_LIB=lib/ "$work"/written "$work"/written.kest $compiled 2>&1)
         case "$flags:$answer" in
         *:right) ;;
-        *fast:*K0674* | -funsafe*:*K0674*) flags_said=", or says so" ;;
+        *fast:*K0674* | -funsafe*:*K0674* | *-nans:*K0674*) flags_said=", or says so" ;;
         *)
             echo "    $(basename "$file") compiled with $flags answers: \
 $answer" >>"$said"

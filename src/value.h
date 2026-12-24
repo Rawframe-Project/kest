@@ -1607,14 +1607,18 @@ typedef struct {
 // pragma under `-ffp-contract=fast`, and has no name for the single flags of
 // the fast group. So the machine asks as it starts, and compiled C as it is
 // bound: a product rounded before what is taken from it, a quotient of a number
-// by itself, a sum in the order it is written, and nought added to minus
-// nought.
+// by itself, a sum in the order it is written, nought added to minus nought,
+// whether what is past the largest number is, and less itself is none, and
+// whether half of a number under the smallest normal one is still something.
+// That one is there for the compiler to work out itself, and the others are
+// read where it cannot.
 #define KEST_AS_WRITTEN_CODE(F)                                                \
     F(static bool as_written(void) {                                           \
         volatile double tenth = 0.1;                                           \
         volatile double many = 49.0;                                           \
         volatile double vast = 1e16;                                           \
         volatile double nought = -0.0;                                         \
+        volatile double most = 1e300;                                          \
         double product = tenth * 10.0;                                         \
         double left = product - 1.0;                                           \
         double one = many / 49.0;                                              \
@@ -1623,7 +1627,11 @@ typedef struct {
         double sum = nought + 0.0;                                             \
         uint64_t sign = 1;                                                     \
         memcpy(&sign, &sum, sizeof sign);                                      \
-        return left == 0.0 && one == 1.0 && low == 0.0 && sign == 0;           \
+        double small = 1e-310;                                                 \
+        double endless = most * most;                                          \
+        double none = endless - endless;                                       \
+        return left == 0.0 && one == 1.0 && low == 0.0 && sign == 0 &&         \
+               endless > DBL_MAX && none != none && small * 0.5 > 0.0;         \
     })
 #define KEST_AS_CODE(...) __VA_ARGS__
 #define KEST_AS_TEXT(...) #__VA_ARGS__ "\n"
