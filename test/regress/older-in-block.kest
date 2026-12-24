@@ -1,0 +1,105 @@
+// Guards against an array from outside a `scratch` block left standing on memory the block gave back: grown in it through something the block made that holds the array, it was given the block's own memory to grow into.
+module test.regress.olderinblock
+
+struct Named {
+    name: text
+    ys: [i32]
+}
+
+enum Kept {
+    nothing
+    some(text, [i32])
+}
+
+fn grow(ys: [i32]) {
+    for i in 0..1000 {
+        push(ys, 7)
+    }
+}
+
+fn growAll(all: [[i32]]) {
+    for ys in all {
+        grow(ys)
+    }
+}
+
+fn growKept(k: Kept) {
+    match k {
+        some(name, ys) {
+            grow(ys)
+        }
+        nothing {
+        }
+    }
+}
+
+// Whatever a block gave back is used again here.
+fn used() -> i32 {
+    let all = 0
+    for k in 0..8 {
+        scratch {
+            let other: [i32] = array()
+            for i in 0..3000 {
+                push(other, 123456)
+            }
+            all += len(other)
+        }
+    }
+    return all
+}
+
+fn whole(ys: [i32], many: i32) -> bool {
+    if used() != 24000 || len(ys) != many {
+        return false
+    }
+    for y in ys {
+        if y != 7 {
+            return false
+        }
+    }
+    return true
+}
+
+fn main() -> i32 {
+    let ys = [7]
+    let things: store<Named> = store()
+    scratch {
+        growAll([ys])
+    }
+    if !whole(ys, 1001) {
+        return 1
+    }
+    scratch {
+        let held = Named("{len(ys)}", ys)
+        for i in 0..5000 {
+            push(held.ys, 7)
+        }
+        growKept(Kept.some("{len(ys)}", ys))
+        for one in [things] {
+            for i in 0..40 {
+                let _ = add(one, Named("kept", ys))
+            }
+        }
+    }
+    if !whole(ys, 7001) || len(things) != 40 {
+        return 2
+    }
+    for r in things {
+        if let one = get(things, r) {
+            if one.name != "kept" || len(one.ys) != 7001 {
+                return 4
+            }
+        }
+    }
+    let right = true
+    scratch {
+        let inner = [7]
+        scratch {
+            for i in 0..5000 {
+                push(inner, 7)
+            }
+        }
+        right = whole(inner, 5001)
+    }
+    return if right -> 0 else -> 3
+}

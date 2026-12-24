@@ -108,6 +108,9 @@ typedef struct {
     bool still;
     uint32_t guard_from;
     KestSpan span;
+    // In the frame, which of the body's named slots the first of it is: see
+    // `kest_ir_slots_named`.
+    uint32_t named;
 } KestIrPlace;
 
 // What an operation does that a promise is about. The contract proof reads
@@ -372,6 +375,14 @@ typedef struct {
     uint32_t folded;
     uint32_t folded_slots;
 
+    // Which of the slots named so far each slot of the frame is now, from one
+    // on, and how many there were. `named_by_slot` when some place is in
+    // slots that were not named together, and then a slot is only itself.
+    uint32_t *named;
+    uint32_t named_room;
+    uint32_t named_count;
+    bool named_by_slot;
+
     // How many slots the frame needs, and how many of them the arguments are.
     uint16_t slot_count;
     uint16_t param_slots;
@@ -523,6 +534,12 @@ KestIrBody *kest_ir_body_begin(KestIrProgram *program);
 // the way it says any other.
 bool kest_ir_program_functions(KestIrProgram *program, uint32_t count);
 bool kest_ir_body_end(KestIrProgram *program);
+
+// Says that `slots` from `slot` on are something else's now: a name's, or what
+// a value is kept in for a while. A slot serves many of them one after another,
+// and what one held says nothing about the next.
+void kest_ir_slots_named(KestIrProgram *program, KestIrBody *body,
+                         uint32_t slot, uint32_t slots);
 
 uint32_t kest_ir_place_add(KestIrProgram *program, KestIrBody *body,
                            const KestIrPlace *place);

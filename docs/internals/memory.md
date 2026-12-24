@@ -42,7 +42,7 @@ A lend is a header on the heap in front of a block that is the host's. The heade
 
 ## Scratch
 
-A `scratch` block in a program, and `kest_scratch_mark` and `kest_scratch_rewind` from a host, both record where the heap's allocations have reached and put everything made after that back. Eight may be open at once per body (nested lexically) and 64 per machine. Inside the language the compiler proves nothing escapes (see [Checking](checking.md)); from the host it is the host's rule, because the machine cannot tell a kept pointer from a dropped one. Every way out of a block puts the heap back, including a fault, a spent budget and a cancel.
+A `scratch` block in a program, and `kest_scratch_mark` and `kest_scratch_rewind` from a host, both open a block that lists what the heap hands out, and closing it gives that back. An array and a store know how many blocks were open where they were made, and the room they grow into is written in the list of the innermost of those, or in none: one that is older than a block stays whole when it is grown inside it. Eight may be open at once per body (nested lexically) and 64 per machine. Inside the language the compiler proves nothing escapes (see [Checking](checking.md)); from the host it is the host's rule, because the machine cannot tell a kept pointer from a dropped one. Every way out of a block puts the heap back, including a fault, a spent budget and a cancel.
 
 ## Reset
 

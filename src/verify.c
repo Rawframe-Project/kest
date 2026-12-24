@@ -1635,6 +1635,22 @@ static bool payload_can_keep(Kinds *w, Kind raw, uint32_t deep) {
     return false;
 }
 
+// How deep the deepest block is that made any of the top `n` slots. A body that
+// promises to make nothing gives back what it was handed, or something out of
+// it, and that is no deeper than what it is in.
+static uint32_t handed_deepest(Kinds *w, uint32_t n) {
+    uint32_t deepest = 0;
+    for (uint32_t k = 1; k <= n; k++) {
+        Kind has = resolved(w->v, w->now, w->chunk->slot_count,
+                            w->chunk->slot_count + w->depth - k);
+        uint32_t depth = HOLDS_OF(has) == HOLDS_ANY        ? w->region
+                         : made_on_the_heap(HOLDS_OF(has)) ? DEPTH_OF(has)
+                                                           : 0;
+        deepest = depth > deepest ? depth : deepest;
+    }
+    return deepest;
+}
+
 // Whether a call is handed something made in a block of working memory beside
 // something older that could keep it: what the body called does with what it
 // is handed is not this body's to know.
@@ -3031,13 +3047,14 @@ static const char *kinds_step(Kinds *w) {
         if ((wrong = handed_to_keep(w, u[1])) != NULL) {
             return wrong;
         }
+        uint32_t made = callee->no_alloc ? handed_deepest(w, u[1]) : w->region;
         bool handed = hands_over_a_handle(w, u[1]);
         w->depth -= u[1];
         if (handed) {
             forget_addresses(w);
         }
         if (callee->result_slots > 0) {
-            push_laid_at(w, callee->gives, w->region);
+            push_laid_at(w, callee->gives, made);
         }
         return NULL;
     }
@@ -3111,6 +3128,8 @@ static const char *kinds_step(Kinds *w) {
         if ((wrong = handed_to_keep(w, u[0] + 1)) != NULL) {
             return wrong;
         }
+        uint32_t made =
+            type->no_alloc ? handed_deepest(w, u[0] + 1) : w->region;
         bool handed = hands_over_a_handle(w, u[0] + 1);
         w->depth -= u[0] + 1;
         if (handed) {
@@ -3127,7 +3146,7 @@ static const char *kinds_step(Kinds *w) {
                 return "K0411";
             }
             for (uint32_t s = 0; s < at; s++) {
-                push(w, deeper_of(w->laid[s], w->region));
+                push(w, deeper_of(w->laid[s], made));
             }
         }
         return NULL;

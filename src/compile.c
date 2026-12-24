@@ -509,12 +509,20 @@ static uint16_t type_slots(const KestType *type) {
 }
 
 // A slot with no name, for what `for` needs to keep between iterations.
+static void slots_named(Compiler *compiler, uint32_t slot, uint32_t slots) {
+    if (compiler->body != NULL && !compiler->past_a_limit &&
+        slot + slots <= UINT16_MAX) {
+        kest_ir_slots_named(compiler->ir, compiler->body, slot, slots);
+    }
+}
+
 static uint16_t reserve_slot(Compiler *compiler, uint16_t size) {
     uint32_t slot = compiler->next_slot;
     compiler->next_slot += size;
     if (compiler->next_slot > compiler->slot_high_water) {
         compiler->slot_high_water = compiler->next_slot;
     }
+    slots_named(compiler, slot, size);
     // Cut to what an instruction holds only in a body `hold_slots` refuses,
     // which never runs.
     return (uint16_t)slot;
@@ -646,6 +654,7 @@ static uint16_t declare_local(Compiler *compiler, KestSpan span,
     local->size = type_slots(type);
     local->depth = compiler->depth;
 
+    slots_named(compiler, compiler->next_slot, local->size);
     compiler->next_slot += local->size;
     if (compiler->next_slot > compiler->slot_high_water) {
         compiler->slot_high_water = compiler->next_slot;

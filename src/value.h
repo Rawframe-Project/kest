@@ -1356,6 +1356,7 @@ bool kest_module_disassemble_json(const KestModule *module,
     F(uint32_t, asked)                                                         \
     F(uint16_t, stride)                                                        \
     F(bool, borrowed)                                                          \
+    F(uint8_t, made_in)                                                        \
     F(unsigned char *, bytes)                                                  \
     F(const void *, of)
 #define KEST_CALL_FIELDS(F)                                                    \
