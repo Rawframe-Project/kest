@@ -2,6 +2,61 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.20.0](https://github.com/Rawframe-Project/kest/compare/v0.19.0...v0.20.0) (2026-12-24)
+
+**Take this release.** Two kinds of program could answer wrongly in every release before it, on every platform, without a word: one that assigns a parameter, and one where a name in a function is a constant's, a module's or another function's too.
+
+### Fixed
+
+- **A parameter assigned from another name was read as that name everywhere in its body** ([#560](https://github.com/Rawframe-Project/kest/pull/560), [#559](https://github.com/Rawframe-Project/kest/issues/559)). This gave `b` back whatever it was asked, so `least(1, 5)` was 5:
+
+  ```kest
+  fn least(a: i32, b: i32) -> i32 {
+      if b < a {
+          a = b
+      }
+      return a
+  }
+  ```
+
+  The machine and the C were wrong alike, from v0.0.1 to v0.19.0. A program is touched where all of these hold:
+  - a parameter, or a field of one, is assigned from another name (`a = b`), in one place of its body;
+  - it is read before that place, or where the assignment was passed over: under an `if`, in a loop;
+  - neither holds a reference, a text or an array.
+
+  Assigning a number or a sum was right, and so was an assignment that comes before every read. Nothing in the standard library, the examples or the benchmarks was touched.
+- **A name in a function that a constant has too was read as the constant** ([#562](https://github.com/Rawframe-Project/kest/pull/562), [#561](https://github.com/Rawframe-Project/kest/issues/561)). With `const N: i32 = 5` in the module, this gave 6 whatever it was asked:
+
+  ```kest
+  fn more(N: i32) -> i32 {
+      return N + 1
+  }
+  ```
+
+  A program is touched where a parameter, a `let`, or a name that a `for`, a `match` or an `if let` binds is also the name of a constant, and stands in a sum, a product, a conversion or an index, or has a field or an element read from it. `return N` alone was right. Some right programs were refused as well: `xs[N]` was held to the constant's value and said to be out of range (`K0315`). Read the wrong way like it, and right now:
+  - a field of a local with the name of a module that has a constant so called: `math.PI` of a local `math`;
+  - a field with the name a case of its own type has;
+  - a function handed in under a name that is taken, `hash`, `math.abs`, a struct's or one of the file's: the call was of the other one, or refused;
+  - a call beside a number of the same name, `let twice = 0` and `twice(n)`, with two such functions in the file;
+  - `x.f(a)` in a generic used with several types, where the file declares a function with one of the language's own names, such as `hash` or `len`: the copy for one type called what the copy before it did. With `hash(n: i32)` in the file, `x.hash()` of an `i64` answered with that one, and nothing was said; an array of another type was refused (`K0411`).
+- **Building with clang-cl** ([#548](https://github.com/Rawframe-Project/kest/pull/548)). The library, the command line and the C that Kest writes build with it.
+
+**How the search went on.** The machine and the generated C are written from the same body, so holding one to the other could not show either. Random programs are now written in Python too and held to what Python answers, with the compiler's rewriting and without. They write names from names by every way there is to write one, and most of their names are a constant's too. With 0.19.0 none of the first 150 got through: 59 answered wrongly and 91 were refused. All are right now, and so were more than 7,000 others on x86-64 and arm64, more than 400 of them as C.
+
+### Changed
+
+- **An index written more than once is worked out once** ([#556](https://github.com/Rawframe-Project/kest/pull/556)). `grid[y * width + x]` read and written in one turn is one product and one sum in the machine. It stops where it did, and spends the same fuel. A loop that reads two arrays at such indexes runs 18% fewer instructions, and takes 11% less time on x86-64 and 6% less on an Apple M5 Pro. No benchmark is slower.
+
+### What to do when taking it
+
+- **Look at replays and saves, and write `kest-det 12`** in every `kest.project` that names a profile. A game with neither of the two answers as it did.
+- **Rename a name in a function that hid nothing and does now.** After `let math = r * 2.0`, `math.PI` is refused (`K0307`), and beside a parameter `len` that is a function, `len(xs)` is that function.
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+- **If you write a machine's `stack_slots` yourself,** a function may want up to 16 slots more. A host that asks `kest_needs` is told.
+- **If you cannot take it now,** copy a parameter into a `let` and assign that, and give no name in a function a spelling that a constant, a module, a type or a function has.
+
+The profile is `kest-det 12`. The ABI version (5), the JSON schema (4) and the edition (2026) are what they were.
+
 ## [0.19.0](https://github.com/Rawframe-Project/kest/compare/v0.18.0...v0.19.0) (2026-12-24)
 
 **This release mends wrong numbers that 0.18.0 gives without a word.** They come from a few ways of writing a number down, and no diagnostic told of them. So take it soon, and read the next part. It also makes sums of floats and small arrays faster: a program that lives on them takes up to 23% less time in the machine on arm64, and about as much fewer cycles on x86-64.
