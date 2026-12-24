@@ -1530,6 +1530,91 @@ for flags in $fast_flags; do
     done
 done
 
+# And the flags no file can see, on the machine's own sources and on compiled C:
+# where a processor has one instruction for a product and a sum, clang uses it
+# under `-ffp-contract=fast` whatever the file asks for, and it has no name for a
+# single flag of the fast group. What is built with one of them answers right or
+# says that it was, and with the flags a project may well have it answers right.
+cat >"$work"/written.kest <<'PROGRAM'
+module written
+
+fn left(tenth: f64) -> f64 {
+    let sum = tenth * 10.0
+    sum = sum - tenth * 10.0
+    return sum
+}
+PROGRAM
+cat >"$work"/written.c <<'HOST'
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "kest.h"
+
+bool kest_natives_here(KestRuntime *rt);
+
+int main(int argc, char **argv) {
+    KestBuild *build =
+        kest_build(argv[1], KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"),
+                                               .errors = stdout));
+    KestRuntime *rt = kest_start(build, NULL, NULL);
+    if (rt == NULL) {
+        kest_build_report(build, stdout, KEST_FORM_TEXT);
+        return 1;
+    }
+    int32_t left = -1;
+    KestValue frame[4] = {{.real = 0.1}};
+    if ((argc > 2 && !kest_natives_here(rt)) ||
+        !kest_entry(rt, "written.left", &left) ||
+        !kest_call(rt, left, frame, 4)) {
+        kest_report(rt, stdout, KEST_FORM_TEXT);
+        return 1;
+    }
+    puts(frame[0].real == 0.0 ? "right" : "wrong");
+    return 0;
+}
+HOST
+$build_dir/kest emit --c "$work"/written.kest >"$work"/bodies.c 2>"$work"/why
+fma=""
+if printf 'int main(void) { return 0; }\n' |
+        $cc -mfma -o "$work"/probe -x c - 2>/dev/null; then
+    fma="-mfma"
+fi
+flags_said=""
+for flags in "$fma" "$fma -ffp-contract=fast" "-funsafe-math-optimizations"; do
+    # The machine first and then the C, each beside the rest as it was built.
+    for file in src/vm.c "$work"/bodies.c; do
+        own="$work"/bodies.c
+        [ "$file" = src/vm.c ] || own=
+        # shellcheck disable=SC2086
+        if ! { $cc -std=gnu11 -O2 $flags -Iinclude -DKEST_NO_MAIN \
+                   -c -o "$work"/flagged.o \
+                   "$file" &&
+               $cc -std=gnu11 -O1 -Iinclude -DKEST_NO_MAIN -o "$work"/written \
+                   "$work"/written.c "$work"/flagged.o $own \
+                   $build_dir/libkest.a -lm; } 2>"$work"/why; then
+            # A flag the compiler has a name for is refused as it is compiled,
+            # which is held above.
+            grep -q "error.*build .*Kest" "$work"/why && continue
+            echo "    $(basename "$file") will not compile with $flags:" >>"$said"
+            sed 's/^/        /' "$work"/why | head -5 >>"$said"
+            wrong=$((wrong + 1))
+            continue
+        fi
+        compiled=
+        [ "$file" = src/vm.c ] || compiled=yes
+        answer=$(KEST_LIB=lib/ "$work"/written "$work"/written.kest $compiled 2>&1)
+        case "$flags:$answer" in
+        *:right) ;;
+        *fast:*K0674* | -funsafe*:*K0674*) flags_said=", or says so" ;;
+        *)
+            echo "    $(basename "$file") compiled with $flags answers: \
+$answer" >>"$said"
+            wrong=$((wrong + 1))
+            ;;
+        esac
+    done
+done
+
 # And the same answers whatever mode the host's thread is in: how it rounds,
 # whether it flushes, whether it traps. A host of its own puts the thread in
 # each before it builds the program and calls it, with the C and without, and
@@ -4065,6 +4150,7 @@ host compiler takes, $both program(s) written here and $alike of this tree's \
 own run both ways for the same answer and the same words, $walked of those \
 again walking the heap before every allocation with $not_walked left out for \
 growing worlds, $sanitised again under the sanitisers, $fused_said, \
+built with flags that change arithmetic right$flags_said, \
 $modes_said, $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
 $storeref_said, $ranged_said, \
 $runsof_said, $broken_said, $overflow_said, $twice_said, $edges_said, $fuzzed_said, \

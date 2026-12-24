@@ -59,9 +59,12 @@ uint64_t kest_runtime_ran_out(const KestRuntime *runtime);
 // changed has the name it had, in the program and in the library alike; a C
 // backend that was mended wrote another body for the same program; and where a
 // body stops is a place in the text it was written from. Answers false for
-// another, and says which of the four it was in the report.
+// another, and says which of the four it was in the report. And false where
+// `asks`, the file's own copy of the question in `KEST_AS_WRITTEN_CODE`,
+// says that it was compiled to other arithmetic than it holds.
 bool kest_native_from(KestRuntime *runtime, uint32_t shapes,
-                      const char *version, uint32_t profile, uint64_t mark);
+                      const char *version, uint32_t profile, uint64_t mark,
+                      bool (*asks)(void));
 
 // Binding a body the host's compiler compiled to the chunk it was written
 // from. `shapes` is the `KEST_NATIVE_SHAPES` the file was written for, so a

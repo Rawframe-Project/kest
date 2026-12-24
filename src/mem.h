@@ -28,6 +28,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Every file that works a number out includes this one, and so what `mode.h`
+// asks of the compiler.
+#include "mode.h"
+
 // A bump allocator for everything the compiler produces before the program
 // runs: tokens, syntax nodes, types, diagnostic strings. None of it outlives
 // compilation, so none of it is freed individually.

@@ -4350,17 +4350,7 @@ bool kest_module_disassemble(const KestModule *module,
     return whole;
 }
 
-// The sine and the cosine of `KEST_SINE_PARTS`. A multiply and an add stay two
-// roundings however the host's compiler would have them, as they are in the
-// machine and in the C the other backend writes.
-#if defined(__clang__)
-#pragma STDC FP_CONTRACT OFF
-#elif defined(__GNUC__)
-#pragma GCC optimize("fp-contract=off")
-#elif defined(_MSC_VER)
-#pragma fp_contract(off)
-#endif
-
+// The sine and the cosine of `KEST_SINE_PARTS`.
 KEST_SINE_PARTS(KEST_AS_CODE)
 KEST_SINE_CODE(KEST_AS_CODE)
 KEST_COSINE_CODE(KEST_AS_CODE)

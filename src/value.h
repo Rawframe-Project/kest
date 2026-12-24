@@ -1,24 +1,10 @@
 #ifndef KEST_VALUE_H
 #define KEST_VALUE_H
 
-#include <float.h>
 #include <stdatomic.h>
 
 #include "kest.h"
 #include "types.h"
-
-// A compiler told that arithmetic may be fast answers other bits than the other
-// engine and other machines do, and takes it that nothing is not a number.
-#if defined(__FAST_MATH__) || defined(_M_FP_FAST) ||                           \
-    (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__) ||                 \
-    defined(__ASSOCIATIVE_MATH__) || defined(__RECIPROCAL_MATH__) ||           \
-    defined(__NO_SIGNED_ZEROS__)
-#error "build Kest without -ffast-math, any flag of its group or /fp:fast"
-// Nor one that works a number out wider than it is, as the x87 of 32-bit x86
-// does: 16 is a half as itself and the rest as here.
-#elif FLT_EVAL_METHOD != 0 && FLT_EVAL_METHOD != 16
-#error "build Kest where a float is worked out as one: -msse2 -mfpmath=sse"
-#endif
 
 typedef enum {
     KEST_OP_CONST, // u16 index
@@ -1616,6 +1602,29 @@ typedef struct {
                : r.quarter == 2 ? negated(cosine_kernel(r.head, r.tail))       \
                                 : sine_kernel(r.head, r.tail, true);           \
     })
+// Whether arithmetic comes out as it is written. A compiler may be told to
+// change it in ways that no file it compiles can see or undo: clang heeds no
+// pragma under `-ffp-contract=fast`, and has no name for the single flags of
+// the fast group. So the machine asks as it starts, and compiled C as it is
+// bound: a product rounded before what is taken from it, a quotient of a number
+// by itself, a sum in the order it is written, and nought added to minus
+// nought.
+#define KEST_AS_WRITTEN_CODE(F)                                                \
+    F(static bool as_written(void) {                                           \
+        volatile double tenth = 0.1;                                           \
+        volatile double many = 49.0;                                           \
+        volatile double vast = 1e16;                                           \
+        volatile double nought = -0.0;                                         \
+        double product = tenth * 10.0;                                         \
+        double left = product - 1.0;                                           \
+        double one = many / 49.0;                                              \
+        double high = vast;                                                    \
+        double low = (high + one) - high;                                      \
+        double sum = nought + 0.0;                                             \
+        uint64_t sign = 1;                                                     \
+        memcpy(&sign, &sum, sizeof sign);                                      \
+        return left == 0.0 && one == 1.0 && low == 0.0 && sign == 0;           \
+    })
 #define KEST_AS_CODE(...) __VA_ARGS__
 #define KEST_AS_TEXT(...) #__VA_ARGS__ "\n"
 
@@ -1623,6 +1632,6 @@ typedef struct {
 // calls, a file was written for. It moves whenever any of them changes, and
 // whenever where a file finds one of them does: the ledger is read as the
 // first thing a machine holds.
-#define KEST_NATIVE_SHAPES 4u
+#define KEST_NATIVE_SHAPES 5u
 
 #endif

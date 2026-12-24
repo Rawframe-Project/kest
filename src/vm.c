@@ -8147,6 +8147,34 @@ static bool execute(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 // because one thing in it is: what the next place handed out in a store is
 // stamped with belongs to the build, so two machines made from it are two
 // worlds of one program rather than two programs counting from one.
+KEST_AS_WRITTEN_CODE(KEST_AS_CODE)
+
+static KEST_IN_ONE_MODE bool answered(bool (*asks)(void)) {
+    return asks();
+}
+
+// Whether `what`, which holds that question, was compiled to work numbers out
+// as it is written to, and why not in the report. Asked in the profile's mode:
+// a host's may round another way, and then all arithmetic comes out otherwise.
+static bool compiled_as_written(KestDiags *diags, const char *what,
+                                bool (*asks)(void)) {
+    uint32_t host = kest_mode_enter();
+    bool is = answered(asks);
+    kest_mode_leave(host);
+    if (is) {
+        return true;
+    }
+    KestSpan nowhere = {0, 0};
+    kest_diags_add(diags, KEST_SEVERITY_ERROR, "K0674", nowhere,
+                   "%s was compiled with a flag that changes its arithmetic, "
+                   "and would answer other bits than it is written to",
+                   what);
+    kest_diags_suggest(diags, "compile it without `-ffp-contract=fast`, "
+                              "`-ffp-model=fast` and every flag of the "
+                              "`-ffast-math` group");
+    return false;
+}
+
 KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
                               const KestHost *host, KestDiags *diags,
                               const KestLimits *limits, const KestWalk *walked,
@@ -8166,6 +8194,9 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
         // could not have it. The arena is the caller's and is given back
         // there.
         kest_diags_starve(diags);
+        return NULL;
+    }
+    if (!compiled_as_written(diags, "this library", as_written)) {
         return NULL;
     }
     rt->own = own;
@@ -10490,7 +10521,8 @@ bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
 }
 
 bool kest_native_from(KestRuntime *runtime, uint32_t shapes,
-                      const char *version, uint32_t profile, uint64_t mark) {
+                      const char *version, uint32_t profile, uint64_t mark,
+                      bool (*asks)(void)) {
     if (runtime == NULL || runtime->module == NULL) {
         return false;
     }
@@ -10516,7 +10548,7 @@ bool kest_native_from(KestRuntime *runtime, uint32_t shapes,
                        "this C was written from another text of this program, "
                        "or of the standard library, than this machine runs");
     } else {
-        return true;
+        return compiled_as_written(runtime->diags, "this C", asks);
     }
     kest_diags_suggest(runtime->diags,
                        "`kest emit --c` with this library's `kest` writes it "
