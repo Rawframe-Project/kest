@@ -93,6 +93,14 @@ static void say(const char *what, const char *text, double ours,
     }
 }
 
+static void say_text(int digits, double value, const char *ours,
+                     const char *theirs) {
+    if (wrong++ < 20) {
+        printf("%a written to %d digits: `%s`, and the C library writes `%s`\n",
+               value, digits < 0 ? 6 : digits, ours, theirs);
+    }
+}
+
 static void read_text(const char *text) {
     char *end = NULL;
     char *c_end = NULL;
@@ -123,6 +131,26 @@ static void read_as(const char *text, double right) {
     }
 }
 
+// `%g` leaves no nought at the end of a fraction. Apple's `printf` leaves one
+// where it rounded down from half way: `6.35850e+06` for 6358505 to six digits.
+static void without_noughts(char *text) {
+    if (strchr(text, '.') == NULL) {
+        return;
+    }
+    char *stop = strchr(text, 'e');
+    if (stop == NULL) {
+        stop = text + strlen(text);
+    }
+    char *last = stop;
+    while (last[-1] == '0') {
+        last--;
+    }
+    if (last[-1] == '.') {
+        last--;
+    }
+    memmove(last, stop, strlen(stop) + 1);
+}
+
 static void write_real(double value, bool narrow) {
     char ours[64];
     char theirs[64];
@@ -131,8 +159,9 @@ static void write_real(double value, bool narrow) {
     for (int digits = -1; digits <= 17; digits += digits < 0 ? 2 : 1) {
         length = kest_real_write(ours, sizeof(ours), 'g', digits, value);
         snprintf(theirs, sizeof(theirs), "%.*g", digits, value);
+        without_noughts(theirs);
         if (strcmp(ours, theirs) != 0 || length != strlen(ours)) {
-            say(ours, theirs, value, value);
+            say_text(digits, value, ours, theirs);
         }
     }
     read_text(theirs);
