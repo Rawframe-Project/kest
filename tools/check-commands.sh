@@ -2150,7 +2150,7 @@ SH
              >/dev/null 2>&1 </dev/null)
         handed=$(tr '\n' ' ' <"$CL_HANDED")
         case "$handed" in
-        "/nologo /std:c11 /O2 /I"*" /Feasking asking.release.c "*) ;;
+        "/nologo /std:c11 /O2 /D_CRT_SECURE_NO_WARNINGS /I"*" /Feasking asking.release.c "*) ;;
         *)
             complain "release: \`$msvc\` was handed $handed"
             ;;

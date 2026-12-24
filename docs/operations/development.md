@@ -19,6 +19,7 @@ A preset configures a build into `out/<preset>`, and everything it makes lands t
 | `linux-arm64-fuzz` | the same build, for the seeded fuzzer that CI runs on arm64 on `main` and at night |
 | `macos-clang` | Apple Clang |
 | `windows-msvc` | MSVC through Visual Studio: the release build and the hosts |
+| `windows-clang-cl` | the same by clang-cl, which Visual Studio has as its C++ Clang tools |
 | `release` | the release build with the sources, documentation and editor extension installed, for `cpack` |
 
 | Target or option | Builds |

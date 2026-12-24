@@ -215,18 +215,26 @@ jobs:
       preset: ${{ matrix.preset }}
       runner: ${{ matrix.runner || 'ubuntu-24.04' }}
 
-  # The seeded fuzzer under the checking build on arm64, on main and at night
-  # rather than on a pull request: it takes ten minutes on that runner, and the
-  # same inputs run on every pull request in the Linux Clang cell.
+  # On main and at night rather than on a pull request. The seeded fuzzer under
+  # the checking build on arm64 takes ten minutes on that runner, and the same
+  # inputs run on every pull request in the Linux Clang cell. clang-cl reads
+  # what the Windows and the Clang cells read between them, and is here so that
+  # a build with it does not break unseen.
   build-main:
     needs: changes
     if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { preset: linux-arm64-fuzz, runner: ubuntu-24.04-arm }
+          - { preset: windows-clang-cl, runner: windows-2025 }
     uses: Rawframe-Project/.github/.github/workflows/cpp.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
     permissions:
       contents: read
     with:
-      preset: linux-arm64-fuzz
-      runner: ubuntu-24.04-arm
+      preset: ${{ matrix.preset }}
+      runner: ${{ matrix.runner }}
       timeout: 30
 
   # The release archive on every platform, unpacked into a room of its own and
