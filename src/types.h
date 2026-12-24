@@ -363,7 +363,8 @@ typedef struct {
     // While a walk written out once a turn is being compiled, what a name the
     // body declared is worth: true for a name the body has, with the value
     // where it holds one and NULL where it does not. NULL otherwise, and then
-    // every name the folder reads is a constant's.
+    // no name of a body is worth anything. Asked only of those the checker says
+    // are a body's: what a constant is made of are other constants.
     bool (*held_name)(void *context, const char *name, uint32_t length,
                       const KestValue **value, uint32_t *slots);
     void *held_context;

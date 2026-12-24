@@ -138,6 +138,13 @@ struct KestExpr {
     KestType *type;
     union {
         bool boolean;
+        // Set by the checker on a name the body it stands in declared: a
+        // parameter, a `let`, what a walk or a `match` binds. A constant of the
+        // module may have the same name, and which of the two is meant is
+        // settled where the scopes are and read from here after.
+        struct {
+            bool of_body;
+        } name;
         struct {
             KestTokenKind op;
             KestExpr *operand;
@@ -184,6 +191,16 @@ struct KestExpr {
         KestLambda *lambda;
     };
 };
+
+// Whether what is written begins at a name of the body: `p.x` and `p.xs[1]`
+// where `p` is one, whatever else is called `p` or `p.x`.
+static inline bool kest_begins_in_body(const KestExpr *expr) {
+    while (expr->kind == KEST_EXPR_FIELD || expr->kind == KEST_EXPR_INDEX) {
+        expr = expr->kind == KEST_EXPR_FIELD ? expr->field.object
+                                             : expr->index.object;
+    }
+    return expr->kind == KEST_EXPR_NAME && expr->name.of_body;
+}
 
 typedef struct KestStmt KestStmt;
 

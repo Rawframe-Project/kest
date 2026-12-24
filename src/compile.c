@@ -478,15 +478,19 @@ static const char *span_text(Compiler *compiler, KestSpan span) {
     return kest_span_text(compiler->program->source, span);
 }
 
-static Local *find_local(Compiler *compiler, KestSpan span) {
-    const char *name = span_text(compiler, span);
+static Local *local_called(Compiler *compiler, const char *name,
+                           size_t length) {
     for (uint16_t i = compiler->local_count; i > compiler->visible_floor; i--) {
         Local *local = &compiler->locals[i - 1];
-        if (!local->hidden && kest_word_same(local->name, name, span.length)) {
+        if (!local->hidden && kest_word_same(local->name, name, length)) {
             return local;
         }
     }
     return NULL;
+}
+
+static Local *find_local(Compiler *compiler, KestSpan span) {
+    return local_called(compiler, span_text(compiler, span), span.length);
 }
 
 // Locals are a stack, so a slot is the position and a scope is dropped by
@@ -1250,7 +1254,8 @@ static bool compile_folded(Compiler *compiler, const KestExpr *expr) {
     // reads what came of that rather than working it out again. Without it a
     // wide constant read forty times was folded forty times, which the count
     // of folds says out loud.
-    if (expr->kind == KEST_EXPR_NAME || expr->kind == KEST_EXPR_FIELD) {
+    if ((expr->kind == KEST_EXPR_NAME || expr->kind == KEST_EXPR_FIELD) &&
+        !kest_begins_in_body(expr)) {
         const KestSymbol *named = kest_lookup_global(
             compiler->program, span_text(compiler, expr->span),
             expr->span.length);
@@ -2046,16 +2051,13 @@ static bool compile_address(Compiler *compiler, const KestExpr *expr,
 // holds, if it holds one.
 static bool held_by_body(void *context, const char *name, uint32_t length,
                          const KestValue **value, uint32_t *slots) {
-    Compiler *compiler = context;
-    for (uint16_t i = compiler->local_count; i > 0; i--) {
-        const Local *local = &compiler->locals[i - 1];
-        if (kest_word_same(local->name, name, length)) {
-            *value = local->folded;
-            *slots = local->size;
-            return true;
-        }
+    const Local *local = local_called(context, name, length);
+    if (local == NULL) {
+        return false;
     }
-    return false;
+    *value = local->folded;
+    *slots = local->size;
+    return true;
 }
 
 // A fold asked for what it answers rather than as a value a body is given:
@@ -3532,10 +3534,7 @@ static void compile_call(Compiler *compiler, const KestExpr *expr) {
     // of the line as often as not.
     const KestExpr *only =
         expr->call.arg_count == 1 ? expr->call.args[0] : NULL;
-    bool is_a_function =
-        callee->type != NULL && callee->type->tag == KEST_T_FN &&
-        callee->type->symbol != NULL &&
-        kest_module_find(compiler->module, callee->type->symbol) >= 0;
+    bool is_a_function = callee->type != NULL && callee->type->tag == KEST_T_FN;
     if (!is_a_function && only != NULL && only->kind == KEST_EXPR_NAME &&
         only->type != NULL && only->type->tag == KEST_T_FIXED &&
         callee->kind == KEST_EXPR_NAME &&
@@ -3617,8 +3616,7 @@ static void compile_call(Compiler *compiler, const KestExpr *expr) {
         callee->type != NULL && callee->type->tag == KEST_T_FN &&
         !callee->type->is_foreign &&
         (callee->type->symbol == NULL ||
-         (callee->kind == KEST_EXPR_NAME && !expr->call.method &&
-          find_local(compiler, callee->span) != NULL));
+         (callee->kind == KEST_EXPR_NAME && callee->name.of_body));
     if (through_value) {
         compile_value_call(compiler, expr);
         return;
@@ -4026,8 +4024,12 @@ static void compile_field(Compiler *compiler, const KestExpr *expr) {
     // `box.CELLS` is one name with a dot in it, the same way
     // `sort.ascending` is: a constant another module declared, which
     // crosses out of the file it is in.
-    const KestSymbol *elsewhere = kest_lookup_global(
-        compiler->program, span_text(compiler, expr->span), expr->span.length);
+    const KestSymbol *elsewhere =
+        kest_begins_in_body(expr)
+            ? NULL
+            : kest_lookup_global(compiler->program,
+                                 span_text(compiler, expr->span),
+                                 expr->span.length);
     if (elsewhere != NULL && elsewhere->is_const) {
         compile_constant(compiler, expr);
         return;
