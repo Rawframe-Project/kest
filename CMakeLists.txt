@@ -57,8 +57,13 @@ list(REMOVE_ITEM kest_sources ${PROJECT_SOURCE_DIR}/src/main.c)
 # Warnings: the library is held to everything; the hosts drop shadowing and
 # conversions, since each is one long main of blocks that reuse short names.
 if(MSVC)
-  set(kest_warn /W4 /experimental:c11atomics /D_CRT_SECURE_NO_WARNINGS)
-  set(kest_host_warn /W4 /wd4456 /experimental:c11atomics /D_CRT_SECURE_NO_WARNINGS)
+  set(kest_warn /W4 /D_CRT_SECURE_NO_WARNINGS)
+  set(kest_host_warn /W4 /wd4456 /D_CRT_SECURE_NO_WARNINGS)
+  # `cl` has `stdatomic.h` only when asked; clang-cl has its own.
+  if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+    list(APPEND kest_warn /experimental:c11atomics)
+    list(APPEND kest_host_warn /experimental:c11atomics)
+  endif()
   set(kest_optimize /O2)
   if(KEST_WERROR)
     list(APPEND kest_warn /WX)

@@ -3161,11 +3161,13 @@ static char *released(const char *program, const char *written,
     if (msvc) {
         // MSVC's flags, which `clang-cl` reads too. The archive is built
         // with the static C runtime, which is what `cl` links when it is
-        // told nothing, and the mathematics is in that runtime.
+        // told nothing, and the mathematics is in that runtime. Microsoft's
+        // headers call `getenv` deprecated, which clang-cl would say.
         snprintf(include, include_room, "/I%s", header);
         snprintf(named, sizeof(named), "/Fe%s", out);
-        const char *to_cl[] = {"/nologo", "/std:c11", "/O2",  include,
-                               named,     source,     archive};
+        const char *to_cl[] = {
+            "/nologo", "/std:c11", "/O2",  "/D_CRT_SECURE_NO_WARNINGS",
+            include,   named,      source, archive};
         fixed = sizeof(to_cl) / sizeof(to_cl[0]);
         memcpy(words + extra, to_cl, sizeof(to_cl));
     } else {

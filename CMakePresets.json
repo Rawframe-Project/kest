@@ -86,6 +86,12 @@
       }
     },
     {
+      "name": "windows-clang-cl",
+      "displayName": "clang-cl through Visual Studio, on main and at night",
+      "inherits": "windows-msvc",
+      "toolset": "ClangCL"
+    },
+    {
       "name": "release",
       "displayName": "A release archive: the release build with the sources and documentation installed",
       "inherits": "base",
@@ -124,6 +130,11 @@
     {
       "name": "windows-msvc",
       "configurePreset": "windows-msvc",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-clang-cl",
+      "configurePreset": "windows-clang-cl",
       "configuration": "Release"
     },
     {
@@ -218,6 +229,12 @@
       "name": "windows-msvc",
       "inherits": "base",
       "configurePreset": "windows-msvc",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-clang-cl",
+      "inherits": "base",
+      "configurePreset": "windows-clang-cl",
       "configuration": "Release"
     }
   ],
