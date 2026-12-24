@@ -1840,9 +1840,11 @@ typedef struct {
     // made or checked, an instruction laid down or walked over while it is
     // proved, so the count is the same on every machine and for every run of
     // the same files, and a ceiling that let one through lets it through
-    // again. Nought is as much as it needs. A build that reaches the ceiling
-    // stops where it is and is refused with K0666, which says how much it was
-    // given; the count one that got through took is in `kest_build_work`.
+    // again. Another release may count another number, so a ceiling leaves room
+    // above what a program took. Nought is as much as it needs. A build that
+    // reaches the ceiling stops where it is and is refused with K0666, which
+    // says how much it was given; the count one that got through took is in
+    // `kest_build_work`.
     uint64_t work;
 } KestBuildOptions;
 

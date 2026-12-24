@@ -3170,41 +3170,158 @@ static const char *kinds_step(Kinds *w) {
     return NULL;
 }
 
+// What a frame holds at each place two ways meet, a page at a time. Most of a
+// wide frame is the same at one of them as at the one before it, which then
+// hold one page between them. A place that is changed copies it first, and
+// writes over its own copy from then on, so there are never more pages than
+// two whole frames a place would take, and mostly one frame and a few pages.
+#define PAGE_KINDS 256u
+typedef struct {
+    // Whether another place holds it too, and it is copied before it changes.
+    bool shared;
+    Kind kinds[];
+} Page;
+
+typedef struct {
+    // The pages of each place, NULL where nothing has arrived yet.
+    Page ***at;
+    // How far up each place's frame goes over what the body declares.
+    const uint32_t *depth;
+    uint32_t slots;
+    uint32_t wide;
+    // The place that was arrived at last, whose pages the next most likely
+    // holds too.
+    uint32_t last;
+    // One frame in one piece, for the pages of two ways that differ.
+    Kind *whole;
+    KestArena *scratch;
+    bool starved;
+} Kept;
+
+// How many slots of the page that starts at `from` are below `live`.
+static uint32_t page_holds(uint32_t from, uint32_t live) {
+    return live - from < PAGE_KINDS ? live - from : PAGE_KINDS;
+}
+
+static Page *page_of(Kept *kept, uint32_t from, const Kind *kinds,
+                     uint32_t many) {
+    Page *page = kest_arena_alloc(
+        kept->scratch,
+        sizeof(Page) + sizeof(Kind) * page_holds(from, kept->wide),
+        _Alignof(Page));
+    if (page == NULL) {
+        kept->starved = true;
+        return NULL;
+    }
+    page->shared = false;
+    memcpy(page->kinds, kinds + from, sizeof(Kind) * many);
+    return page;
+}
+
+static void frame_at(const Kept *kept, uint32_t place, Kind *into) {
+    uint32_t live = kept->slots + kept->depth[place];
+    for (uint32_t from = 0; from < live; from += PAGE_KINDS) {
+        memcpy(into + from, kept->at[place][from / PAGE_KINDS]->kinds,
+               sizeof(Kind) * page_holds(from, live));
+    }
+}
+
+// The first way into a place, which it holds as it came.
+static bool first_there(Kept *kept, uint32_t place, const Kind *now) {
+    uint32_t live = kept->slots + kept->depth[place];
+    Page **pages =
+        KEST_ARENA_ARRAY(kept->scratch, Page *, kept->wide / PAGE_KINDS + 1);
+    if (pages == NULL) {
+        kept->starved = true;
+        return false;
+    }
+    Page **beside = kept->last == UINT32_MAX ? NULL : kept->at[kept->last];
+    uint32_t beside_live =
+        beside == NULL ? 0 : kept->slots + kept->depth[kept->last];
+    for (uint32_t from = 0; from < live; from += PAGE_KINDS) {
+        uint32_t many = page_holds(from, live);
+        Page *page = NULL;
+        if (from + many <= beside_live) {
+            page = beside[from / PAGE_KINDS];
+            if (memcmp(page->kinds, now + from, sizeof(Kind) * many) != 0) {
+                page = NULL;
+            } else {
+                page->shared = true;
+            }
+        }
+        if (page == NULL) {
+            page = page_of(kept, from, now, many);
+            if (page == NULL) {
+                return false;
+            }
+        }
+        pages[from / PAGE_KINDS] = page;
+    }
+    kept->at[place] = pages;
+    kept->last = place;
+    return true;
+}
+
 // Folds what one way into a place holds into what the others did, as far up
 // as the stack is there. Answers whether anything changed.
-static bool fold_into(Verifying *v, Kind **kept, uint32_t place,
-                      const Kind *now, uint32_t live, uint32_t wide,
-                      uint32_t frame, KestArena *scratch, bool *starved) {
-    if (kept[place] == NULL) {
-        kept[place] = KEST_ARENA_ARRAY(scratch, Kind, wide);
-        if (kept[place] == NULL) {
-            *starved = true;
-            return false;
-        }
-        memcpy(kept[place], now, sizeof(Kind) * live);
-        return true;
+static bool fold_into(Verifying *v, Kept *kept, uint32_t place,
+                      const Kind *now) {
+    // Nothing is asked of a proof that has run out of room.
+    if (kept->starved) {
+        return false;
     }
+    uint32_t live = kept->slots + kept->depth[place];
+    if (kept->at[place] == NULL) {
+        return first_there(kept, place, now);
+    }
+    Page **pages = kept->at[place];
+    bool gathered = false;
     bool changed = false;
-    for (uint32_t s = 0; s < live; s++) {
-        // What a case carries, met by something else, is what its own tag
-        // says it is on the way it came.
-        uint32_t region = s < frame ? 0 : frame;
-        Kind was = kept[place][s];
-        Kind is = now[s];
+    for (uint32_t from = 0; from < live; from += PAGE_KINDS) {
+        uint32_t many = page_holds(from, live);
+        Page *page = pages[from / PAGE_KINDS];
         // Most of a frame is what it was the last time this place was met.
-        if (was == is) {
+        if (memcmp(page->kinds, now + from, sizeof(Kind) * many) == 0) {
             continue;
         }
-        if (HOLDS_OF(was) == HOLDS_PAYLOAD) {
-            was = resolved(v, kept[place], region, s);
+        if (!gathered) {
+            frame_at(kept, place, kept->whole);
+            gathered = true;
         }
-        if (was != is && HOLDS_OF(is) == HOLDS_PAYLOAD) {
-            is = resolved(v, now, region, s);
+        bool page_changed = false;
+        for (uint32_t s = from; s < from + many; s++) {
+            // What a case carries, met by something else, is what its own tag
+            // says it is on the way it came.
+            uint32_t region = s < kept->slots ? 0 : kept->slots;
+            Kind was = kept->whole[s];
+            Kind is = now[s];
+            if (was == is) {
+                continue;
+            }
+            if (HOLDS_OF(was) == HOLDS_PAYLOAD) {
+                was = resolved(v, kept->whole, region, s);
+            }
+            if (was != is && HOLDS_OF(is) == HOLDS_PAYLOAD) {
+                is = resolved(v, now, region, s);
+            }
+            Kind both = joined(v, was, is);
+            if (both != kept->whole[s]) {
+                kept->whole[s] = both;
+                page_changed = true;
+            }
         }
-        Kind both = joined(v, was, is);
-        if (both != kept[place][s]) {
-            kept[place][s] = both;
-            changed = true;
+        if (!page_changed) {
+            continue;
+        }
+        changed = true;
+        if (page->shared) {
+            page = page_of(kept, from, kept->whole, many);
+            if (page == NULL) {
+                return false;
+            }
+            pages[from / PAGE_KINDS] = page;
+        } else {
+            memcpy(page->kinds, kept->whole + from, sizeof(Kind) * many);
         }
     }
     return changed;
@@ -3423,7 +3540,14 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
     uint32_t wide = (uint32_t)chunk->slot_count + chunk->stack_needed + 1;
     uint32_t count = chunk->code_count;
     KestMark mark = kest_arena_mark(scratch);
-    Kind **kept = KEST_ARENA_ARRAY(scratch, Kind *, count + 1);
+    Kept kept = {KEST_ARENA_ARRAY(scratch, Page **, count + 1),
+                 depth,
+                 chunk->slot_count,
+                 wide,
+                 UINT32_MAX,
+                 KEST_ARENA_ARRAY(scratch, Kind, wide),
+                 scratch,
+                 false};
     uint8_t *lands = kest_arena_alloc(scratch, count + 1, 1);
     // One more than the layout of the enum made at each place, or nought.
     uint32_t *made = KEST_ARENA_ARRAY(scratch, uint32_t, count + 1);
@@ -3436,8 +3560,9 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
     // How many blocks of working memory are open at each place two ways meet,
     // which is one number or one way leaves a block the other never opened.
     uint8_t *opened = kest_arena_alloc(scratch, count + 1, 1);
-    if (kept == NULL || lands == NULL || queued == NULL || work == NULL ||
-        now == NULL || spare == NULL || opened == NULL || made == NULL) {
+    if (kept.at == NULL || kept.whole == NULL || lands == NULL ||
+        queued == NULL || work == NULL || now == NULL || spare == NULL ||
+        opened == NULL || made == NULL) {
         kest_arena_rewind(scratch, mark);
         snprintf(said, room, WANTED_ROOM);
         return "K0411";
@@ -3486,9 +3611,7 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
     for (uint32_t p = 0; p < chunk->takes_count; p++) {
         slot += laid_out(v, chunk->takes[p], now + slot);
     }
-    bool starved = false;
-    fold_into(v, kept, 0, now, chunk->slot_count, wide, chunk->slot_count,
-              scratch, &starved);
+    fold_into(v, &kept, 0, now);
     memset(opened, 0xFF, count + 1);
     opened[0] = 0;
     uint32_t waiting = 0;
@@ -3497,11 +3620,10 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
     const char *wrong = NULL;
     Kinds w = {module, v, chunk, now,  0,    laid, laid_room,
                spare,  0, 0,     NULL, said, room};
-    while (waiting > 0 && wrong == NULL && !starved) {
+    while (waiting > 0 && wrong == NULL && !kept.starved) {
         uint32_t at = place_pop(work, &waiting);
         queued[at] = 0;
-        memcpy(now, kept[at],
-               sizeof(Kind) * ((size_t)chunk->slot_count + depth[at]));
+        frame_at(&kept, at, now);
         w.region = opened[at];
         // Out of work is a build that stops, which it has already been told:
         // what is left of this body is not walked.
@@ -3611,10 +3733,7 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                         NULL) {
                     break;
                 }
-                if (place != UINT32_MAX &&
-                    fold_into(v, kept, place, now,
-                              (uint32_t)chunk->slot_count + depth[place], wide,
-                              chunk->slot_count, scratch, &starved) &&
+                if (place != UINT32_MAX && fold_into(v, &kept, place, now) &&
                     !queued[place]) {
                     queued[place] = 1;
                     place_push(work, &waiting, place);
@@ -3634,10 +3753,7 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
                 if ((wrong = same_blocks(opened, next, w.region, &w)) != NULL) {
                     break;
                 }
-                if (fold_into(v, kept, next, now,
-                              (uint32_t)chunk->slot_count + depth[next], wide,
-                              chunk->slot_count, scratch, &starved) &&
-                    !queued[next]) {
+                if (fold_into(v, &kept, next, now) && !queued[next]) {
                     queued[next] = 1;
                     place_push(work, &waiting, next);
                 }
@@ -3649,7 +3765,7 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
             at = next;
         }
     }
-    if (wrong == NULL && starved) {
+    if (wrong == NULL && kept.starved) {
         snprintf(said, room, WANTED_ROOM);
         wrong = "K0411";
     }

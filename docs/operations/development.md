@@ -74,6 +74,7 @@ Every check script runs on its own from the root of the tree after a build, read
 - No global mutable state except the reference stamp counter. A switch read from the environment is read once into an atomic, and two threads that read it agree. `tools/check.sh` runs two builds on two threads beside four machines under the thread sanitiser.
 - Every list that has to stay in step with another (instruction names, token names, keywords, builtins, commands and options, promise names, reach reasons) is held by `tools/check-tables.sh`. A `switch` over one of those enums has no `default`, so a new case is a compile error until it is handled.
 - Every allocation can fail, and every failure ends in a diagnostic, never a crash. Every limit is a named constant with a diagnostic that says the number.
+- A stage goes over what it reads a number of times that does not depend on how long it is, or counts what it goes over: a program written to find a loop inside a loop would hold the machine that compiles it. A name is looked up in a table; a list that is walked says so to `kest_diags_looked`, which is part of `--work`. `tools/growth.py` measures it.
 - A diagnostic code is never reused for another meaning. A new code needs a check that makes it happen.
 - Comments say why, not what, and cite no record numbers.
 
