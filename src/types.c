@@ -1219,7 +1219,9 @@ static bool fold(KestProgram *program, const KestExpr *expr, KestValue *out,
             out->integer = !held.integer;
             return true;
         case KEST_TOK_TILDE:
-            out->integer = ~held.integer;
+            // Every bit of its own width: `~u8(5)` is 250 and not the slot's
+            // -6.
+            out->integer = kest_narrow_to(kest_scalar_of(type), ~held.integer);
             return true;
         default:
             return false;
