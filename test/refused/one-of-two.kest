@@ -1,0 +1,146 @@
+// Refused with K0507 in 9 places. Guards against a call through a value that may
+// be either of two functions, judged as if it were the first of them: the other
+// puts what a block made into what the host kept.
+module test.refused.oneoftwo
+
+enum Way {
+    one
+    two
+}
+
+extern fn Shelf.words() -> [text]
+
+fn quiet(t: text) -> i32 {
+    return len(t)
+}
+
+fn put(t: text) -> i32 {
+    push(Shelf.words(), t)
+    return 1
+}
+
+fn picked(c: bool, t: text) -> i32 {
+    let f = if c -> quiet else -> put
+    return f(t)
+}
+
+fn matched(w: Way, t: text) -> i32 {
+    let f = match w {
+        one -> quiet
+        two -> put
+    }
+    return f(t)
+}
+
+fn atOnce(c: bool, t: text) -> i32 {
+    return (if c -> quiet else -> put)(t)
+}
+
+fn renamed(c: bool, t: text) -> i32 {
+    let g = quiet
+    let f = if c -> g else -> put
+    let e = f
+    return e(t)
+}
+
+fn listed(t: text) -> i32 {
+    let fs = [quiet, put]
+    return fs[1](t)
+}
+
+fn setLater(t: text) -> i32 {
+    let fs = [quiet]
+    fs[0] = put
+    return fs[0](t)
+}
+
+fn pushed(t: text) -> i32 {
+    let fs = [quiet]
+    push(fs, put)
+    let n = 0
+    for f in fs {
+        n += f(t)
+    }
+    return n
+}
+
+fn popped(t: text) -> i32 {
+    if let f = pop([quiet, put]) {
+        return f(t)
+    }
+    return 0
+}
+
+fn filled(t: text) -> i32 {
+    let fs = array(2, quiet)
+    fs[1] = put
+    return fs[1](t)
+}
+
+fn pickedInBlock(n: i32) -> i32 {
+    scratch {
+        return picked(false, "made {n} here")
+    }
+}
+
+fn matchedInBlock(n: i32) -> i32 {
+    scratch {
+        return matched(Way.two, "made {n} here")
+    }
+}
+
+fn atOnceInBlock(n: i32) -> i32 {
+    scratch {
+        return atOnce(false, "made {n} here")
+    }
+}
+
+fn renamedInBlock(n: i32) -> i32 {
+    scratch {
+        return renamed(false, "made {n} here")
+    }
+}
+
+fn listedInBlock(n: i32) -> i32 {
+    scratch {
+        return listed("made {n} here")
+    }
+}
+
+fn setLaterInBlock(n: i32) -> i32 {
+    scratch {
+        return setLater("made {n} here")
+    }
+}
+
+fn pushedInBlock(n: i32) -> i32 {
+    scratch {
+        return pushed("made {n} here")
+    }
+}
+
+fn poppedInBlock(n: i32) -> i32 {
+    scratch {
+        return popped("made {n} here")
+    }
+}
+
+fn filledInBlock(n: i32) -> i32 {
+    scratch {
+        return filled("made {n} here")
+    }
+}
+
+fn main() -> i32 {
+    let n = 0
+    n += pickedInBlock(n)
+    n += matchedInBlock(n)
+    n += atOnceInBlock(n)
+    n += renamedInBlock(n)
+    n += listedInBlock(n)
+    n += setLaterInBlock(n)
+    n += pushedInBlock(n)
+    n += poppedInBlock(n)
+    n += filledInBlock(n)
+    return n
+}

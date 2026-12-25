@@ -208,6 +208,44 @@ fn pongWord(ts: [text], n: i32) -> [text] {
     return ts
 }
 
+// Through a function that is a value: a name for one, one that is handed over,
+// and one of two, however it was picked.
+fn byName(ts: [text], n: i32) {
+    let f = addWords
+    f(ts, n)
+}
+
+fn byValue(f: fn([text], text), ts: [text], t: text) {
+    f(ts, t)
+}
+
+fn setOrAdd(ts: [text], t: text, n: i32) {
+    let f = if n % 2 == 0 -> addWord else -> setWord
+    f(ts, t)
+}
+
+fn eachWay(ts: [text], t: text, n: i32) {
+    let all = [ignoredWord]
+    if n % 2 == 0 {
+        all[0] = setWord
+    }
+    push(all, addWord)
+    for f in all {
+        f(ts, t)
+    }
+}
+
+fn ignoredWord(ts: [text], t: text) {
+    if len(ts) == len(t) {
+        return
+    }
+}
+
+fn pickedBy(ts: [text], n: i32) -> [text] {
+    let f = if n % 2 == 0 -> copied else -> sameWords
+    return f(ts)
+}
+
 fn listedIn(l: Listed) no.alloc {
     setWord(l.names, l.name)
 }
@@ -479,6 +517,43 @@ fn shelfSet(t: text) {
     setWord(Shelf.words(), t)
 }
 
+// And through others, which hand it on or make what is put there.
+fn shelfThrough(t: text, n: i32) {
+    if n > 0 {
+        shelfThrough(t, n - 1)
+        return
+    }
+    shelfSet(t)
+}
+
+fn shelfMade(n: i32) {
+    shelfThrough("made {n} for the shelf", n % 3)
+}
+
+fn shelfRow(ts: [text]) {
+    let all = Shelf.rows()
+    if len(all) > 0 {
+        all[0] = ts
+    }
+}
+
+// Through one of two functions, of which only the other reaches the shelf.
+fn shelfNever(t: text) {
+    if len(t) == 0 {
+        return
+    }
+}
+
+fn shelfMaybe(t: text, n: i32) {
+    let f = if n % 2 == 0 -> shelfNever else -> shelfSet
+    f(t)
+}
+
+fn shelfListed(t: text, n: i32) {
+    let all = [shelfNever, shelfSet]
+    all[n % 2](t)
+}
+
 """
 
 
@@ -532,6 +607,8 @@ class Program:
                 ways.append("%s(%s, %d)" %
                             (pick.choice(["sameAgain", "copyAgain", "fillAgain"]),
                              self.value(names, WORDS, deep + 1), pick.randint(0, 2)))
+                ways.append("pickedBy(%s, %d)" %
+                            (self.value(names, WORDS, deep + 1), pick.randint(0, 1)))
                 ways.append("thisWay(%s, %s, %d)" %
                             (self.value(names, WORDS, deep + 1),
                              self.value(names, WORDS, deep + 1), pick.randint(0, 2)))
@@ -654,6 +731,11 @@ class Program:
         hosted = [
             lambda: "shelfFill(%d)" % many,
             lambda: "shelfSet(%s)" % v("text"),
+            lambda: "shelfThrough(%s, %d)" % (v("text"), many % 3),
+            lambda: "shelfMade(%d)" % many,
+            lambda: "shelfRow(%s)" % v(WORDS),
+            lambda: "shelfMaybe(%s, %d)" % (v("text"), many % 4),
+            lambda: "shelfListed(%s, %d)" % (v("text"), many % 4),
         ] if self.shelved else []
         return self.pick.choice(hosted + [
             lambda: "setFrom(%s, %s, %s)" % (v(WORDS), v("Listed"), v(COUNTS)),
@@ -675,6 +757,11 @@ class Program:
             lambda: "wordRows(%s, %d)" % (v(WORDROWS), many),
             lambda: "setWordRows(%s, %s)" % (v(WORDROWS), v("text")),
             lambda: "setDeep(%s, %s, %s)" % (v(DEEP), v(WORDS), v("text")),
+            lambda: "byName(%s, %d)" % (v(WORDS), many),
+            lambda: "byValue(%s, %s, %s)" %
+            (self.pick.choice(["addWord", "setWord"]), v(WORDS), v("text")),
+            lambda: "setOrAdd(%s, %s, %d)" % (v(WORDS), v("text"), many % 4),
+            lambda: "eachWay(%s, %s, %d)" % (v(WORDS), v("text"), many % 4),
             lambda: "tie(%s, %s)" % (v("Node"), v("Node")),
             lambda: "ring(%s)" % self.handed(names, ["Node"] * 3),
             lambda: "setNext(%s, %s)" % (v("Node"), v("text")),

@@ -124,6 +124,8 @@ struct KestType {
     // takes, because two functions may share a name if they take different
     // things. Set for every function, generic or not.
     const char *symbol;
+    // And its type without that name, once something holds it as any of them.
+    struct KestType *held;
     // A generic function, whose parameters mention type names. It has no body
     // to compile until a call says what they stand for, so where it was
     // written is kept: a call makes the copy from there.
@@ -794,6 +796,13 @@ void kest_say_unsaid(KestProgram *program, KestType *type);
 // In a build that checks itself, that every type has the size of what it
 // holds.
 void kest_types_hold_together(const KestProgram *program);
+
+// The type a value is held as. A declaration's type carries the symbol the
+// function was compiled under, which is which function it is, and whether it
+// `fails`. A place that may hold another later, and a value that is one of
+// several, may be any that fits, so their type has neither. `NULL` where there
+// is no room.
+KestType *kest_held_as(KestProgram *program, KestType *given);
 
 // Something that holds another. One made of more than `KEST_MOST_TYPES`, or too
 // big for a value, is refused at `where` and is a type that is wrong.

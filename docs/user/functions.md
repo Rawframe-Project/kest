@@ -227,7 +227,7 @@ fn main() -> i32 {
 
 **There are no closures.** A function value names a function, and what a closure would have captured is passed beside it: a predicate that needs a threshold takes the threshold as a parameter. To run something later, store a struct holding the function and its data. A generic function is called, not handed around, and two function values do not compare.
 
-`let f = twice` binds the name to that one function, and assigning another to it is an error. To hold any function of a shape, write the shape on the `let`. Assigning to a place asks the value to fit the place, so a function that promises less is not written into a field that promises more (`K0310`).
+`let f = twice` binds the name to that one function, and assigning another to it is an error. To hold any function of a shape, write the shape on the `let`, or pick one of several: `let f = if fast -> quick else -> careful` holds either, and an array holds any that fit. A call through one of those is judged by the type, since it may be any of them. Assigning to a place asks the value to fit the place, so a function that promises less is not written into a field that promises more (`K0310`).
 
 A function that may not be there is an optional of a function type, opened with `if let` like any other. `fn(i32) -> i32?` is a function giving an optional, so the optional is reached through a type parameter, as a generic struct's field `T?` is:
 

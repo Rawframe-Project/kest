@@ -2789,6 +2789,22 @@ static KestType *as_taken(KestProgram *program, KestType *type,
         span);
 }
 
+static KestType *fn_of(KestProgram *program, KestType **params, uint32_t count,
+                       KestType *result, bool no_alloc, bool no_host,
+                       bool deterministic);
+
+KestType *kest_held_as(KestProgram *program, KestType *given) {
+    if (given == NULL || given->tag != KEST_T_FN || given->symbol == NULL) {
+        return given;
+    }
+    if (given->held == NULL) {
+        given->held =
+            fn_of(program, given->params, given->param_count, given->result,
+                  given->no_alloc, given->no_host, given->deterministic);
+    }
+    return given->held;
+}
+
 // Made where it was written, which is where one that is too big is refused.
 static KestType *compose_at(KestProgram *program, KestTypeTag tag,
                             KestType *element, uint32_t count,
@@ -2800,6 +2816,14 @@ static KestType *compose_at(KestProgram *program, KestTypeTag tag,
     // a different question.
     if (!composed_room(program)) {
         return NULL;
+    }
+    // One function named where an optional is wanted is an optional of that
+    // one. All the others hold what is put there later too.
+    if (tag != KEST_T_OPTIONAL) {
+        element = kest_held_as(program, element);
+        if (element == NULL) {
+            return NULL;
+        }
     }
     element = as_value(program, element, where, span,
                        tag == KEST_T_ARRAY      ? "an array holds values"
@@ -5997,17 +6021,6 @@ KestType *kest_substitute(KestProgram *program, KestType *type,
     return type;
 }
 
-// The type a value is held as. A declaration's type carries the symbol the
-// function was compiled under, which is which function it is, and whether it
-// `fails`; what holds one may hold any that fits, so its type has neither.
-static KestType *held_as(KestProgram *program, const KestType *given) {
-    if (given->tag != KEST_T_FN || given->symbol == NULL) {
-        return (KestType *)given;
-    }
-    return fn_of(program, given->params, given->param_count, given->result,
-                 given->no_alloc, given->no_host, given->deterministic);
-}
-
 // Works out what a type name has to stand for by putting the declared type
 // beside the one that was passed. Anything that does not mention a name is
 // checked later, against the instance, where a mismatch reports properly.
@@ -6023,7 +6036,7 @@ bool kest_unify(KestProgram *program, const KestType *declared,
                 continue;
             }
             if (bindings[i] == NULL) {
-                bindings[i] = held_as(program, given);
+                bindings[i] = kest_held_as(program, (KestType *)given);
                 return bindings[i] != NULL;
             }
             return kest_type_equal(given, bindings[i]);
