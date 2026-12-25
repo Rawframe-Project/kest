@@ -1,0 +1,97 @@
+// Guards against an enum that carries a text being refused where it is put into an array that the function was handed: the slot of the text was taken for one that may hold an array too, and an array nothing is known of for anyone's.
+
+module test.regress.enumoftext
+
+enum Said {
+    nothing
+    line(text)
+}
+
+// And one with an array too, in a case that is not the one that is put.
+enum Kept {
+    nothing
+    line(text)
+    many([text])
+}
+
+fn keep(all: [Kept], n: i32) {
+    let one = if n > 0 -> Kept.line("made {n}") else -> Kept.nothing
+    push(all, one)
+}
+
+// And one where the length of a text that is written here is in the slot of what
+// another case carries.
+enum Told {
+    kept(Kept)
+    line(text)
+}
+
+fn tell(all: [Told], n: i32) {
+    let one = if n > 0 -> Told.kept(Kept.nothing) else -> Told.line("told")
+    push(all, one)
+}
+
+// And one that holds no array, in a case of one that does.
+enum Around {
+    said(Said)
+    many([text])
+}
+
+fn saidOf(n: i32) -> Said {
+    return if n > 0 -> Said.line("said {n}") else -> Said.nothing
+}
+
+fn around(all: [Around], n: i32) {
+    push(all, Around.said(saidOf(n)))
+}
+
+// Which case it is, only a run knows: one of two, a parameter, and out of an
+// array.
+fn put(all: [Said], n: i32) {
+    let one = if n > 0 -> Said.line("made {n}") else -> Said.nothing
+    push(all, one)
+}
+
+fn hand(all: [Said], one: Said) {
+    push(all, one)
+}
+
+fn again(all: [Said]) {
+    all[0] = all[len(all) - 1]
+}
+
+fn main() -> i32 {
+    let all: [Said] = array()
+    put(all, 0)
+    put(all, 1)
+    hand(all, all[0])
+    hand(all, all[1])
+    again(all)
+    let kept: [Kept] = array()
+    keep(kept, 0)
+    keep(kept, 1)
+    push(kept, Kept.many(["a"]))
+    let told: [Told] = array()
+    tell(told, 0)
+    tell(told, 1)
+    let held: [Around] = [Around.many(["a"])]
+    around(held, 1)
+    // Nothing of this is asked in a program without a block.
+    scratch {
+        let some = ["{len(all)}"]
+        if len(some) != 1 {
+            return 1
+        }
+    }
+    let lines = 0
+    for one in all {
+        match one {
+            line(t) {
+                lines += len(t)
+            }
+            nothing {
+            }
+        }
+    }
+    return lines - 25 + len(kept) + len(told) + len(held)
+}

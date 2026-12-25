@@ -2385,19 +2385,65 @@ static void set_laid_at(Kinds *w, uint32_t which, uint32_t first, Out out) {
     lay(w, first, w->laid, slots);
 }
 
+#define HELD_KINDS (KEST_INSIDE_TEXT | KEST_INSIDE_HANDLE)
+
+// Which of the kinds in `KEST_INSIDE_` that the heap hands out a slot may hold,
+// which says `raw` and is `has` read through its tag. What a case carries that
+// is one of several things is one of those that its enum has, and no array and
+// no store where it says that neither went in.
+static unsigned heap_kinds(Kinds *w, Kind raw, Kind has) {
+    has = HOLDS_OF(has) == HOLDS_ANY ? raw : has;
+    switch (HOLDS_OF(has)) {
+    case HOLDS_TEXT:
+        return KEST_INSIDE_TEXT;
+    case HOLDS_ARRAY:
+    case HOLDS_STORE:
+        return KEST_INSIDE_HANDLE;
+    case HOLDS_PAYLOAD: {
+        uint32_t laid = ENUM_OF(has);
+        const KestType *type =
+            laid == 0 || laid > w->v->enum_count ? NULL : w->v->enums[laid - 1];
+        unsigned kinds = kest_inside(&w->v->insides, type).itself & HELD_KINDS;
+        return w->v->origins.asked && OLDEST_OF(origin_of(has)) == NOBODYS
+                   ? kinds & ~KEST_INSIDE_HANDLE
+                   : kinds;
+    }
+    case HOLDS_ANY:
+        return HELD_KINDS;
+    // A length is a number, and may be one that is no text's: what the heap
+    // hands out is in the slot before it.
+    case HOLDS_LENGTH:
+    case HOLDS_JUNK:
+    case HOLDS_ZERO:
+    case HOLDS_NUMBER:
+    case HOLDS_ADDRESS:
+    case HOLDS_FUNCTION:
+    case HOLDS_TAG:
+        return 0;
+    }
+    return HELD_KINDS;
+}
+
 // What is said by `laid` of a slot that holds what stands at `pos`: as deep and
 // of the origin that is said there, read as it is and through its tag. The top
 // byte of a number is part of the number.
-static Kind put_as(const Kinds *w, Kind laid, uint32_t pos) {
+static Kind put_as(Kinds *w, Kind laid, uint32_t pos) {
     Kind raw = w->now[pos];
     Kind one = resolved(w->v, w->now, w->chunk->slot_count, pos);
     uint32_t came = made_on_the_heap(HOLDS_OF(raw)) ? CAME_FROM(raw) : NOBODYS;
     if (made_on_the_heap(HOLDS_OF(one))) {
         came = came_from_either(came, CAME_FROM(one));
     }
+    // A length is of nobody: its text is in the slot before.
+    if (HOLDS_OF(one) == HOLDS_LENGTH) {
+        came = NOBODYS;
+    }
     uint32_t origin = NO_ORIGIN;
     if (HOLDS_OF(raw) == HOLDS_PAYLOAD) {
-        origin = origin_of(raw);
+        // One enum may hold no array where the one around it does.
+        origin = (heap_kinds(w, raw, raw) & KEST_INSIDE_HANDLE) != 0
+                     ? origin_of(raw)
+                     : NO_ORIGIN;
     } else if (HOLDS_OF(one) == HOLDS_ARRAY || HOLDS_OF(one) == HOLDS_STORE) {
         origin = origin_of(one);
     }
@@ -2561,38 +2607,6 @@ static void goes_inside(Origins *o, uint32_t node, uint32_t origin,
     put_in(o, node, oldest, before_it(oldest) ? whose(oldest) : 0, newest);
 }
 
-#define HELD_KINDS (KEST_INSIDE_TEXT | KEST_INSIDE_HANDLE)
-
-// Which of the kinds in `KEST_INSIDE_` that the heap hands out a slot may hold.
-static unsigned heap_kinds(Kinds *w, Kind has) {
-    switch (HOLDS_OF(has)) {
-    case HOLDS_TEXT:
-        return KEST_INSIDE_TEXT;
-    case HOLDS_ARRAY:
-    case HOLDS_STORE:
-        return KEST_INSIDE_HANDLE;
-    case HOLDS_PAYLOAD: {
-        uint32_t laid = ENUM_OF(has);
-        const KestType *type =
-            laid == 0 || laid > w->v->enum_count ? NULL : w->v->enums[laid - 1];
-        return kest_inside(&w->v->insides, type).itself & HELD_KINDS;
-    }
-    case HOLDS_ANY:
-        return HELD_KINDS;
-    // A length is a number, and may be one that is no text's: what the heap
-    // hands out is in the slot before it.
-    case HOLDS_LENGTH:
-    case HOLDS_JUNK:
-    case HOLDS_ZERO:
-    case HOLDS_NUMBER:
-    case HOLDS_ADDRESS:
-    case HOLDS_FUNCTION:
-    case HOLDS_TAG:
-        return 0;
-    }
-    return HELD_KINDS;
-}
-
 // What says where a slot's value came from: a payload does itself, as what
 // its case is may be of any age.
 static Kind says_whence(Kind raw, Kind has) {
@@ -2660,7 +2674,7 @@ static uint64_t bit_of(const Kinds *w, Kind container) {
 
 // What a slot holds goes into those of an origin.
 static void goes_in_slot(Kinds *w, uint32_t node, Kind raw, Kind has) {
-    unsigned kinds = heap_kinds(w, has);
+    unsigned kinds = heap_kinds(w, raw, has);
     uint32_t made = MADE(CAME_FROM(says_whence(raw, has)));
     bool handle =
         (kinds & KEST_INSIDE_HANDLE) != 0 &&
@@ -2699,7 +2713,7 @@ static const char *kept_in(Kinds *w, Kind container, uint32_t n,
         uint32_t pos = w->chunk->slot_count + w->depth - (n - k);
         Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
         uint32_t came = CAME_FROM(says_whence(w->now[pos], has));
-        unsigned kinds = heap_kinds(w, has);
+        unsigned kinds = heap_kinds(w, w->now[pos], has);
         if (kinds == 0) {
             continue;
         }
@@ -2776,7 +2790,7 @@ static void hand(Kinds *w, Handing *all, KestInside held, uint32_t n,
         bool into = (slot & all->into_slots) != 0;
         Kind raw = w->now[pos];
         Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
-        unsigned kinds = heap_kinds(w, has) & held.itself;
+        unsigned kinds = heap_kinds(w, raw, has) & held.itself;
         if (kinds == 0) {
             continue;
         }
@@ -2944,7 +2958,7 @@ static uint32_t newest_handed(Kinds *w, uint32_t slots) {
         uint32_t pos = w->chunk->slot_count + w->depth - (slots - s);
         Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
         uint32_t deep = MADE(CAME_FROM(says_whence(w->now[pos], has)));
-        if (heap_kinds(w, has) != 0 && deep > newest) {
+        if (heap_kinds(w, w->now[pos], has) != 0 && deep > newest) {
             newest = deep;
         }
     }
@@ -3025,7 +3039,7 @@ static uint32_t held_by(Kinds *w, const Calling *call) {
             uint32_t pos = w->chunk->slot_count + w->depth - left;
             Kind raw = w->now[pos];
             Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
-            unsigned kinds = heap_kinds(w, has) & held.itself;
+            unsigned kinds = heap_kinds(w, raw, has) & held.itself;
             bool any =
                 HOLDS_OF(has) == HOLDS_ANY && HOLDS_OF(raw) != HOLDS_PAYLOAD;
             if (kinds != 0 && !any) {
@@ -3213,7 +3227,7 @@ static const char *back_said(Kinds *w, uint32_t count) {
         uint32_t pos = w->chunk->slot_count + w->depth - (count - k);
         Kind raw = w->now[pos];
         Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
-        if ((heap_kinds(w, has) & KEST_INSIDE_HANDLE) == 0 ||
+        if ((heap_kinds(w, raw, has) & KEST_INSIDE_HANDLE) == 0 ||
             !before_it(OLDEST_OF(origin_of(says_whence(raw, has))))) {
             continue;
         }
@@ -3240,7 +3254,7 @@ static void push_back(Kinds *w, uint32_t slots, bool makes,
                       const uint32_t back[2], uint32_t origin) {
     for (uint32_t s = 0; s < slots; s++) {
         Kind one = w->laid[s];
-        unsigned kinds = heap_kinds(w, one);
+        unsigned kinds = heap_kinds(w, one, one);
         uint32_t deep = NOBODYS;
         for (unsigned k = 0; k < 2; k++) {
             if ((kinds & 1u << k) != 0) {
