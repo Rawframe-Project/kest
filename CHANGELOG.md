@@ -2,6 +2,17 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.23.1](https://github.com/Rawframe-Project/kest/compare/v0.23.0...v0.23.1) (2026-12-25)
+
+
+### Fixed
+
+* **checker:** follow what a call makes, puts away and gives back ([#616](https://github.com/Rawframe-Project/kest/issues/616)) ([8195c1e](https://github.com/Rawframe-Project/kest/commit/8195c1e74a177bf6676192fc85bd53813ce86b1f)), refs [#615](https://github.com/Rawframe-Project/kest/issues/615)
+* **checker:** let one of several functions promise what all of them do ([#595](https://github.com/Rawframe-Project/kest/issues/595)) ([db51908](https://github.com/Rawframe-Project/kest/commit/db51908314a954383943dddf9dd5043a285c1f1e)), refs [#591](https://github.com/Rawframe-Project/kest/issues/591)
+* **reload:** hold a door first called during a reload to the new program ([#610](https://github.com/Rawframe-Project/kest/issues/610)) ([8f2360b](https://github.com/Rawframe-Project/kest/commit/8f2360bf08fe69ba1c42d1c10db5a6dc3a35ea00)), refs [#599](https://github.com/Rawframe-Project/kest/issues/599)
+* **verifier:** read what a tag says through the tag it was written with ([#566](https://github.com/Rawframe-Project/kest/issues/566)) ([660b911](https://github.com/Rawframe-Project/kest/commit/660b911a9992470ecdeddf4e17eb9a006f3a471f)), refs [#564](https://github.com/Rawframe-Project/kest/issues/564) [#565](https://github.com/Rawframe-Project/kest/issues/565) [#568](https://github.com/Rawframe-Project/kest/issues/568)
+* **verifier:** take an enum that carries a text for no array ([#612](https://github.com/Rawframe-Project/kest/issues/612)) ([dffc6de](https://github.com/Rawframe-Project/kest/commit/dffc6dec02f3fde247be0adadddb1e9414516820)), refs [#611](https://github.com/Rawframe-Project/kest/issues/611)
+
 ## [0.23.0](https://github.com/Rawframe-Project/kest/compare/v0.22.0...v0.23.0) (2026-12-25)
 
 **Take this release, whatever version you have, if your game goes on after a call was refused, and above all if it runs scripts that somebody else wrote.** In every release before this one two mistakes in a script can end the whole process.
