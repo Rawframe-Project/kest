@@ -3786,6 +3786,78 @@ static bool wrote_world(const char *path, const char *step, bool bytes,
     return fclose(file) == 0;
 }
 
+// A host's function that a door of a held program calls: it asks for that
+// program to go and to be loaded again, and calls another door of it, which
+// takes more than the first.
+typedef struct {
+    KestHeld *held;
+    bool stood;
+} Within;
+
+static void asked_within(KestValue *frame, KestRuntime *runtime,
+                         void *context) {
+    (void)runtime;
+    Within *within = context;
+    KestValue row[64];
+    for (int i = 0; i < 64; i++) {
+        row[i] = (KestValue){.integer = i};
+    }
+    char said[128] = "";
+    KestValue sum = {0};
+    within->stood = !kest_held_free(within->held) &&
+                    !kest_held_reload(within->held, NULL, said, sizeof said) &&
+                    strstr(said, "from inside a call or a reload") != NULL &&
+                    kest_held_call(within->held, "summed", row, 64, &sum);
+    frame[0].integer = sum.integer + frame[0].integer;
+}
+
+static bool held_from_inside(void) {
+    const char *room = getenv("TMPDIR");
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/held-inside.kest",
+             room != NULL && room[0] != '\0' ? room : ".");
+    FILE *file = fopen(path, "wb");
+    if (file != NULL) {
+        fputs("module inside\n\nextern fn Host.within(n: i32) -> i32\n\n"
+              "struct World {\n    turns: [i32]\n}\n\n"
+              "fn begin(from: i32) -> World {\n"
+              "    return World(array(1, from))\n}\n\n"
+              "fn asks(w: World, n: i32) -> i32 {\n"
+              "    return Host.within(n) * 10 + w.turns[0]\n}\n\n"
+              "fn summed(w: World, row: [i32; 64]) -> i32 {\n"
+              "    let all = 0\n    for one in row {\n        all += one\n"
+              "    }\n    return all\n}\n",
+              file);
+        fclose(file);
+    }
+    Within within = {NULL, false};
+    KestHost *host = kest_host_new();
+    KestValue from = {.integer = 3};
+    KestValue handed = {.integer = 4};
+    KestValue got = {0};
+    bool right =
+        host != NULL &&
+        kest_host_bind(host, "Host.within", asked_within, &within) &&
+        (within.held = kest_held_new(
+             path, host, KEST_BUILD_OPTIONS(.errors = stderr))) != NULL &&
+        kest_held_begin(within.held, "begin", &from, 1) &&
+        kest_held_call(within.held, "asks", &handed, 1, &got) && within.stood &&
+        got.integer == (2016 + 4) * 10 + 3;
+    right = kest_held_free(within.held) && right;
+    kest_host_free(host);
+    remove(path);
+    if (!right) {
+        fprintf(stderr,
+                "a held program called from inside its own call answered "
+                "%lld\n",
+                (long long)got.integer);
+        return false;
+    }
+    printf("a held program stood while it was called from inside its own "
+           "call\n");
+    return true;
+}
+
 // Every stage a reload says it stopped at, each of which no check reached:
 // the new program has lost a door the host called, or takes more there, its
 // `restore` fails on what was saved, the running `save` answers something
@@ -10757,6 +10829,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!held_past_its_text()) {
+        return 1;
+    }
+    if (!held_from_inside()) {
         return 1;
     }
     if (!reload_refused_where_it_said()) {
