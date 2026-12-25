@@ -56,7 +56,8 @@ fn inTheBlock(world: World) -> i32 {
     return many
 }
 
-// Or hand it no older array of a type it puts things into, and not `world`.
+// Or hand it nothing older to put things into: it puts them into `found`, and
+// not into `world.log`.
 fn noOlder(world: World) -> i32 {
     let many = 0
     scratch {

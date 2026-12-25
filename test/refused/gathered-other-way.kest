@@ -1,0 +1,23 @@
+// Refused with K0507. Guards against a call judged by the wrong argument: what the block made goes into the array the world has, and the world is the older.
+
+module test.refused.gatheredotherway
+
+struct World {
+    names: [text]
+    log: [text]
+}
+
+fn note(world: World, names: [text]) {
+    for name in names {
+        push(world.log, name)
+    }
+}
+
+fn main() -> i32 {
+    let world = World(["Ada"], [])
+    scratch {
+        let found = ["made {len(world.names)} here"]
+        note(world, found)
+    }
+    return len(world.log) - 1
+}
