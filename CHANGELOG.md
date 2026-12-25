@@ -2,6 +2,24 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.23.0](https://github.com/Rawframe-Project/kest/compare/v0.22.0...v0.23.0) (2026-12-25)
+
+
+### Added
+
+* **api:** hand what was said to the host without a file ([#598](https://github.com/Rawframe-Project/kest/issues/598)) ([391f8d7](https://github.com/Rawframe-Project/kest/commit/391f8d7bdf67c05e907c421e909fc6b7fc2407a4)), refs [#597](https://github.com/Rawframe-Project/kest/issues/597)
+* **verifier:** prove by itself what a block lets out ([#585](https://github.com/Rawframe-Project/kest/issues/585)) ([9dce918](https://github.com/Rawframe-Project/kest/commit/9dce91880d5f90055fac75de1d1d69e4d6025af3)), refs [#575](https://github.com/Rawframe-Project/kest/issues/575)
+
+
+### Fixed
+
+* **checker:** say once what is wrong in many copies of a generic body ([#596](https://github.com/Rawframe-Project/kest/issues/596)) ([2f90c4a](https://github.com/Rawframe-Project/kest/commit/2f90c4a1fdc913c6211272313e7c045fbe25ae8a)), refs [#573](https://github.com/Rawframe-Project/kest/issues/573)
+* **promises:** take an empty element to be older than nothing ([#592](https://github.com/Rawframe-Project/kest/issues/592)) ([fd18399](https://github.com/Rawframe-Project/kest/commit/fd18399d82cd1625d55fdf33f348114fec3d5cf4)), refs [#587](https://github.com/Rawframe-Project/kest/issues/587)
+* **tools:** read .gitignore itself in a tree that is no repository ([#594](https://github.com/Rawframe-Project/kest/issues/594)) ([f55c7eb](https://github.com/Rawframe-Project/kest/commit/f55c7ebb394292bd8d09b073045a7aa4463ad392))
+* **verifier:** give each body its own room for enums ([#600](https://github.com/Rawframe-Project/kest/issues/600)) ([d044629](https://github.com/Rawframe-Project/kest/commit/d0446291818192c82b831cff8ec77d0d031ba719)), refs [#569](https://github.com/Rawframe-Project/kest/issues/569)
+* **vm:** keep a machine's open blocks apart from what it said ([#603](https://github.com/Rawframe-Project/kest/issues/603)) ([7386b84](https://github.com/Rawframe-Project/kest/commit/7386b844a469f7c0f31b5448650890a90fca3918)), refs [#602](https://github.com/Rawframe-Project/kest/issues/602)
+* **vm:** let a lend outlast the block it was made in ([#605](https://github.com/Rawframe-Project/kest/issues/605)) ([203e135](https://github.com/Rawframe-Project/kest/commit/203e135ca20f377509533e7e6bc7963879497ab5)), refs [#604](https://github.com/Rawframe-Project/kest/issues/604)
+
 ## [0.22.0](https://github.com/Rawframe-Project/kest/compare/v0.21.0...v0.22.0) (2026-12-25)
 
 **Take this release if you run 0.21.0 with a program that uses `scratch`, or with Kest that somebody else wrote.** 0.21.0 takes some programs that read memory given back, and never ends on some others. 0.20.0 is no way out: it compiles the second kind and refuses most of the first, but has the faults that 0.21.0 mended.
