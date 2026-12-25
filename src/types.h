@@ -804,6 +804,15 @@ void kest_types_hold_together(const KestProgram *program);
 // is no room.
 KestType *kest_held_as(KestProgram *program, KestType *given);
 
+// The type of a value that is one of either: `a` where `b` fits it, and
+// otherwise, where they differ only in what functions promise, the one that
+// promises what both do. It is asked wherever `kest_type_equal` lets a value
+// fit a type that promises less, so not of what an array, a store or a
+// reference holds, which has to be the same. What does not fit it is no mistake
+// of this, and is said where the two are held to it. Made in `arena`; `NULL`
+// where there is no room.
+KestType *kest_either_of(KestArena *arena, KestType *a, KestType *b);
+
 // Something that holds another. One made of more than `KEST_MOST_TYPES`, or too
 // big for a value, is refused at `where` and is a type that is wrong.
 KestType *kest_array_of(KestProgram *program, KestType *element,

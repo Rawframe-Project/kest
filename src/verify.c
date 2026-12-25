@@ -553,14 +553,18 @@ typedef struct {
 } Origins;
 
 // What the walk of what every slot holds keeps between bodies: the module,
-// and every enum a tag has named and every function type a function value has,
-// by number -- an enum or a function type inside a struct has no layout of its
-// own, and a tag or a function value names the type it is of.
+// and every enum a tag has named, by number -- an enum inside a struct has no
+// layout of its own, and a tag names the type it is of.
 typedef struct {
     const KestModule *module;
     const KestType **enums;
     uint32_t enum_count;
     uint32_t enum_room;
+    // The function types met that the program lays out no layout for, in the
+    // same arena as what is inside a type.
+    const KestType **functions;
+    uint32_t function_count;
+    uint32_t function_room;
     // What proving is counted against, beside everything else compiling
     // does: a walk goes over a place once for every way into it that says
     // something new, which is more than once.
@@ -601,6 +605,33 @@ static uint32_t enum_number(Verifying *v, const KestType *type) {
     }
     v->enums[v->enum_count++] = type;
     return v->enum_count;
+}
+
+// What a slot says of a function type that nothing laid out, or nought where
+// there is no room for it.
+static uint32_t function_named(Verifying *v, const KestType *type) {
+    for (uint32_t i = 0; i < v->function_count; i++) {
+        if (one_type(v->functions[i], type)) {
+            return NAMED | (i + 1);
+        }
+    }
+    if (v->function_count == v->function_room) {
+        uint32_t room = v->function_room == 0 ? 16 : v->function_room * 2;
+        const KestType **grown =
+            room >= NAMED
+                ? NULL
+                : KEST_ARENA_ARRAY(v->insides.arena, const KestType *, room);
+        if (grown == NULL) {
+            return 0;
+        }
+        if (v->function_count > 0) {
+            memcpy(grown, v->functions, sizeof *grown * v->function_count);
+        }
+        v->functions = grown;
+        v->function_room = room;
+    }
+    v->functions[v->function_count++] = type;
+    return NAMED | v->function_count;
 }
 
 // Whether a kind holds something the heap was asked for, which a block of
@@ -741,7 +772,9 @@ static const KestType *function_type(const Verifying *v, uint32_t of) {
     }
     if (of & NAMED) {
         uint32_t which = of & ~NAMED;
-        return which == 0 || which > v->enum_count ? NULL : v->enums[which - 1];
+        return which == 0 || which > v->function_count
+                   ? NULL
+                   : v->functions[which - 1];
     }
     return v->module->layout_types[of - 1];
 }
@@ -820,9 +853,105 @@ static bool chunk_fits(const KestModule *module, const KestChunk *one,
     return given != NULL && wanted != NULL && kest_type_equal(given, wanted);
 }
 
+static uint32_t laid_for(const KestModule *module, const KestType *type);
+
+// What a function that gives nothing gives, as a type.
+static const KestType GIVES_NOTHING = {.tag = KEST_T_VOID};
+
+// Whether a type says all of itself. `kest_type_equal` lets one that is not
+// there, one that is a mistake and a name standing for one be anything, which
+// the checker says once and goes on from, and which proves nothing here.
+static bool says_all(const KestType *type) {
+    if (type == NULL || type->tag == KEST_T_ERROR ||
+        type->tag == KEST_T_PARAM) {
+        return false;
+    }
+    switch (type->tag) {
+    case KEST_T_ARRAY:
+    case KEST_T_FIXED:
+    case KEST_T_REF:
+    case KEST_T_STORE:
+    case KEST_T_OPTIONAL:
+        return says_all(type->element);
+    case KEST_T_FN:
+        for (uint32_t i = 0; i < type->param_count; i++) {
+            if (!says_all(type->params[i])) {
+                return false;
+            }
+        }
+        return says_all(type->result);
+    case KEST_T_ERROR:
+    case KEST_T_VOID:
+    case KEST_T_BOOL:
+    case KEST_T_INT:
+    case KEST_T_FLOAT:
+    case KEST_T_TEXT:
+    case KEST_T_STRUCT:
+    case KEST_T_ENUM:
+    case KEST_T_FLAGS:
+    case KEST_T_MODULE:
+    case KEST_T_PARAM:
+        return true;
+    }
+    return false;
+}
+
+// What a slot holding a function is as a type, made where it says which
+// function it is, or NULL.
+static KestType *type_held(Verifying *v, uint32_t of) {
+    const KestModule *module = v->module;
+    if (!(of & EXACTLY)) {
+        return (KestType *)function_type(v, of);
+    }
+    uint32_t which = of & ~EXACTLY;
+    if (which >= module->count) {
+        return NULL;
+    }
+    const KestChunk *chunk = module->functions[which];
+    KestArena *arena = v->insides.arena;
+    KestType *type = KEST_ARENA_NEW(arena, KestType);
+    KestType **params = KEST_ARENA_ARRAY(
+        arena, KestType *, chunk->takes_count == 0 ? 1 : chunk->takes_count);
+    if (type == NULL || params == NULL) {
+        return NULL;
+    }
+    for (uint32_t p = 0; p < chunk->takes_count; p++) {
+        params[p] = (KestType *)module->layout_types[chunk->takes[p]];
+    }
+    type->tag = KEST_T_FN;
+    type->params = params;
+    type->param_count = chunk->takes_count;
+    type->result = (KestType *)(chunk->result_slots == 0
+                                    ? &GIVES_NOTHING
+                                    : module->layout_types[chunk->gives]);
+    type->no_alloc = chunk->no_alloc;
+    type->no_host = chunk->no_host;
+    type->deterministic = chunk->deterministic;
+    type->slots = 1;
+    return type;
+}
+
+// What two slots holding functions are where neither fits the other: of the
+// type the checker gives a value that is one of the two, or nothing a call can
+// be made through.
+static uint32_t both_as(Verifying *v, uint32_t a, uint32_t b) {
+    KestType *one = type_held(v, a);
+    KestType *two = type_held(v, b);
+    if (!says_all(one) || !says_all(two)) {
+        return 0;
+    }
+    const KestType *both = kest_either_of(v->insides.arena, one, two);
+    if (both == NULL || !function_fits(one, both) ||
+        !function_fits(two, both)) {
+        return 0;
+    }
+    uint32_t laid = laid_for(v->module, both);
+    return laid == 0 ? function_named(v, both) : laid;
+}
+
 // What two slots holding functions are between them: the one both are called
 // as, or nothing a call can be made through.
-static uint32_t functions_joined(const Verifying *v, uint32_t a, uint32_t b) {
+static uint32_t functions_joined(Verifying *v, uint32_t a, uint32_t b) {
     const KestModule *module = v->module;
     if (a == b || a == 0 || b == 0) {
         return a == b ? a : 0;
@@ -831,7 +960,7 @@ static uint32_t functions_joined(const Verifying *v, uint32_t a, uint32_t b) {
     // promises less, because a call is proved by what is said here: said to
     // be the one that promises more, a call through the other was proved
     // against promises it does not make. Two that each promise what the
-    // other does not are nothing a call can be made through.
+    // other does not are of the type that promises what both do.
     // Two functions of the program are the one the other fits, which is the
     // one that promises less and takes the least: a call proved for that one
     // is proved for the other.
@@ -848,7 +977,7 @@ static uint32_t functions_joined(const Verifying *v, uint32_t a, uint32_t b) {
         return chunk_fits(module, module->functions[one],
                           module->functions[two])
                    ? b
-                   : 0;
+                   : both_as(v, a, b);
     }
     // One function and a value of a type: the type, where the function
     // fits it; and where the type fits the function instead, which is where
@@ -868,7 +997,7 @@ static uint32_t functions_joined(const Verifying *v, uint32_t a, uint32_t b) {
                        type_fits_chunk(module, function_type(v, typed),
                                        module->functions[which])
                    ? exact
-                   : 0;
+                   : both_as(v, a, b);
     }
     // Two types, the same way: the one the other fits, which is the one
     // that promises less, as the checker types an `if` whose other arm fits
@@ -876,7 +1005,9 @@ static uint32_t functions_joined(const Verifying *v, uint32_t a, uint32_t b) {
     if (function_fits(function_type(v, a), function_type(v, b))) {
         return b;
     }
-    return function_fits(function_type(v, b), function_type(v, a)) ? a : 0;
+    return function_fits(function_type(v, b), function_type(v, a))
+               ? a
+               : both_as(v, a, b);
 }
 
 // One more than the layout of a type, or nought where the program laid none.
@@ -1424,8 +1555,7 @@ static void typed(Verifying *v, const KestType *type, Kind *into, uint32_t *at,
     case KEST_T_FN: {
         uint32_t laid = laid_for(module, type);
         if (laid == 0) {
-            uint32_t named = enum_number(v, type);
-            laid = named == 0 ? 0 : NAMED | named;
+            laid = function_named(v, type);
         }
         into[(*at)++] = KIND(HOLDS_FUNCTION, laid);
         return;
@@ -5160,7 +5290,7 @@ bool kest_module_prove(const KestModule *module, KestArena *arena,
     }
     Kind *laid =
         scratch == NULL ? NULL : KEST_ARENA_ARRAY(scratch, Kind, widest);
-    Verifying verifying = {module, NULL, 0, 0, diags, {0}, {0}};
+    Verifying verifying = {.module = module, .diags = diags};
     verifying.insides.arena = types;
     verifying.insides.work = scratch;
     if (scratch != NULL) {
@@ -5396,8 +5526,10 @@ KestProved kest_module_proved(const KestModule *module, uint32_t which,
         KEST_ARENA_ARRAY(scratch, const KestType *, MOST_ENUMS);
     KestDiags diags;
     kest_diags_init(&diags, scratch);
-    Verifying verifying = {module, enums, 0,  enums == NULL ? 0 : MOST_ENUMS,
-                           &diags, {0},   {0}};
+    Verifying verifying = {.module = module,
+                           .enums = enums,
+                           .enum_room = enums == NULL ? 0 : MOST_ENUMS,
+                           .diags = &diags};
     verifying.insides.arena = types;
     verifying.insides.work = scratch;
     if (scratch != NULL) {

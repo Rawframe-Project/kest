@@ -137,6 +137,14 @@ static const char *PROGRAM =
     "    return calm(n) * 2\n"
     "}\n"
     "\n"
+    "fn idly(n: i32) deterministic {\n"
+    "}\n"
+    "\n"
+    "fn idles(n: i32) {\n"
+    "    let f: fn(i32) = idly\n"
+    "    f(n)\n"
+    "}\n"
+    "\n"
     "fn calm(n: i32) -> i32 {\n"
     "    return n + 1\n"
     "}\n"
@@ -2089,6 +2097,7 @@ int main(int argc, char **argv) {
     {
         uint32_t calm = UINT32_MAX;
         uint32_t halving = UINT32_MAX;
+        uint32_t idly = UINT32_MAX;
         uint32_t quartering = UINT32_MAX;
         for (uint32_t f = 0; f < build->module.count; f++) {
             const char *wrote = build->module.functions[f]->wrote;
@@ -2101,6 +2110,8 @@ int main(int argc, char **argv) {
                 halving = f;
             } else if (strcmp(wrote, "refused.quartering") == 0) {
                 quartering = f;
+            } else if (strcmp(wrote, "refused.idly") == 0) {
+                idly = f;
             }
         }
         const struct {
@@ -2112,6 +2123,9 @@ int main(int argc, char **argv) {
             {"refused.viaElement", "pushed onto an array"},
             {"refused.viaGeneric", "handed through a generic copy"},
             {"refused.viaJoin", "met with another where two ways join"},
+            // Both of these promise what is asked, and only one gives
+            // something back.
+            {"refused.viaJoin", "and giving nothing met with one that gives"},
         };
         for (size_t r = 0; r < sizeof roads / sizeof roads[0]; r++) {
             KestChunk *chunk = NULL;
@@ -2132,14 +2146,15 @@ int main(int argc, char **argv) {
                     named = c;
                 }
             }
-            if (calm == UINT32_MAX || named == UINT32_MAX) {
+            if (calm == UINT32_MAX || idly == UINT32_MAX ||
+                named == UINT32_MAX) {
                 printf("refuse: no constant naming a promising function in "
                        "`%s`\n",
                        roads[r].body);
                 missed++;
                 continue;
             }
-            chunk->constants[named].integer = (int64_t)calm;
+            chunk->constants[named].integer = (int64_t)(r == 5 ? idly : calm);
             if (!refused_with(build, NULL)) {
                 refused++;
             } else {

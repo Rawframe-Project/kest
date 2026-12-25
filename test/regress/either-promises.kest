@@ -1,0 +1,175 @@
+// Guards against the second of two functions refused for promising less than the
+// first, where the value is one of them: it promises what both do, whichever is
+// written first, and goes where that is enough.
+
+enum Way {
+    zero
+    one
+    two
+}
+
+fn calm(n: i32) -> i32 no.alloc no.host {
+    return n + 1
+}
+
+fn silent(n: i32) -> i32 no.host {
+    let all = [n, n]
+    return len(all)
+}
+
+fn still(n: i32) -> i32 no.alloc deterministic {
+    return n * 2
+}
+
+fn loud(n: i32) -> i32 {
+    let all = [n]
+    return len(all) + n
+}
+
+fn plain(c: bool) -> i32 {
+    let f: fn(i32) -> i32 = if c -> calm else -> loud
+    let g = if c -> loud else -> calm
+    return f(3) * 10 + g(3)
+}
+
+// Both keep `no.alloc`, and each promises one thing more.
+fn both(c: bool) -> i32 no.alloc {
+    let f = if c -> calm else -> still
+    return f(5)
+}
+
+fn matched(w: Way) -> i32 no.host {
+    let f = match w {
+        zero -> calm
+        one -> silent
+        two -> calm
+    }
+    return f(6)
+}
+
+fn listed(at: i32) -> i32 {
+    let all = [calm, still, loud]
+    push(all, silent)
+    return all[at](7)
+}
+
+// What a function takes goes the other way round: one of these two is handed what
+// keeps both promises, and what either gives back keeps `no.alloc`.
+fn viaCalm(f: fn(i32) -> i32 no.alloc) -> fn(i32) -> i32 no.alloc no.host {
+    return if f(1) > 1 -> calm else -> calm
+}
+
+fn viaSilent(f: fn(i32) -> i32 no.host) -> fn(i32) -> i32 no.alloc deterministic {
+    return if f(1) > 9 -> still else -> still
+}
+
+fn nested(c: bool) -> i32 {
+    let f = if c -> viaCalm else -> viaSilent
+    let g = if c -> viaSilent else -> viaCalm
+    return f(calm)(8) * 100 + g(calm)(8)
+}
+
+// An optional function and a run of them go the same way.
+fn kept<T>(x: T) -> T? {
+    return x
+}
+
+fn opened(c: bool) -> i32 {
+    let f = if c -> kept(calm) else -> kept(loud)
+    let g = if c -> kept(loud) else -> kept(calm)
+    if let one = f {
+        if let two = g {
+            return one(3) * 10 + two(3)
+        }
+    }
+    return 0
+}
+
+fn run(c: bool) -> i32 {
+    let few: [fn(i32) -> i32 no.alloc; 2] = [calm, still]
+    let many: [fn(i32) -> i32; 2] = [loud, silent]
+    let all = if c -> few else -> many
+    return all[0](4) * 10 + all[1](4)
+}
+
+struct Holder {
+    run: fn(i32) -> i32 no.alloc
+}
+
+// Nothing calls through what is held, so no type of a call says what it is.
+fn held(c: bool) -> i32 {
+    let all = [Holder(if c -> calm else -> still)]
+    return len(all)
+}
+
+fn one(f: fn(i32) -> i32 no.alloc) -> i32 deterministic {
+    return 1
+}
+
+fn two(f: fn(i32) -> i32 no.host) -> i32 deterministic {
+    return 2
+}
+
+fn most(n: i32) -> i32 no.alloc no.host deterministic {
+    return n
+}
+
+// Both may be called as either type, and neither of the types fits the other.
+fn apart(c: bool) -> i32 {
+    let t: fn(fn(i32) -> i32 no.alloc no.host) -> i32 = if c -> one else -> two
+    let u: fn(fn(i32) -> i32 no.alloc no.host deterministic) -> i32 deterministic = if c -> two
+        else -> one
+    return t(most) * 10 + u(most)
+}
+
+// Two that give nothing back.
+fn quietly(all: [i32]) no.alloc no.host {
+    all[0] += 1
+}
+
+fn exactly(all: [i32]) no.alloc deterministic {
+    all[0] += 10
+}
+
+fn nothing(c: bool) -> i32 {
+    let all = [0]
+    let f = if c -> quietly else -> exactly
+    let g = if c -> exactly else -> quietly
+    f(all)
+    f(all)
+    g(all)
+    return all[0]
+}
+
+fn main() -> i32 {
+    if plain(true) != 44 || plain(false) != 44 {
+        return 1
+    }
+    if both(true) != 6 || both(false) != 10 {
+        return 2
+    }
+    if matched(Way.zero) + matched(Way.two) != 14 || matched(Way.one) != 2 {
+        return 3
+    }
+    if listed(0) != 8 || listed(1) != 14 || listed(2) != 8 || listed(3) != 2 {
+        return 4
+    }
+    if nested(true) != 916 || nested(false) != 1609 {
+        return 5
+    }
+    if opened(true) != 44 || opened(false) != 44 {
+        return 6
+    }
+    if run(true) != 58 || run(false) != 52 {
+        return 7
+    }
+    if held(true) + held(false) != 2 ||
+            apart(true) != 12 ||
+            apart(false) != 21 {
+        return 8
+    }
+    if nothing(true) != 12 || nothing(false) != 21 {
+        return 9
+    }
+    return 0
+}
