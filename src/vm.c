@@ -1210,6 +1210,10 @@ struct KestRuntime {
     // can say, which is not in the list because making a list entry is what
     // there was no room for.
     bool starve_said;
+    // While a report is being written, and the sentence about memory that ran
+    // out that `kest_said` answers with.
+    bool saying;
+    char starve_words[160];
     // Which instruction the machine was running when it last asked a door
     // for something. A door takes where it was asked from so that a refusal
     // inside it is reported where the machine would have reported it, and
@@ -8480,6 +8484,15 @@ bool kest_runtime_free(KestRuntime *runtime) {
         // there be no machine, and there is none.
         return true;
     }
+    if (runtime->saying) {
+        KestSpan nowhere = {0, 0};
+        kest_diags_in(runtime->diags, NULL);
+        kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0613", nowhere,
+                       "the machine cannot be freed while what it said is "
+                       "being written");
+        kest_diags_suggest(runtime->diags, "free it after the report returns");
+        return false;
+    }
     if (is_running(runtime)) {
         // The frames and the stack are the machine's own and the program is
         // standing on them. Saying so and doing nothing leaves the heap until
@@ -9320,15 +9333,51 @@ bool kest_heap_reset(KestRuntime *runtime) {
     return true;
 }
 
-void kest_report(KestRuntime *runtime, FILE *out, KestForm form) {
-    if (runtime == NULL || out == NULL) {
+// Where what has not been reported yet begins.
+static uint32_t unreported(const KestRuntime *runtime) {
+    return runtime->reported > runtime->said_before ? runtime->reported
+                                                    : runtime->said_before;
+}
+
+bool kest_said(KestRuntime *runtime, uint32_t which, KestSaid *said) {
+    if (said == NULL) {
+        return false;
+    }
+    if (runtime == NULL) {
+        memset(said, 0, sizeof *said);
+        return false;
+    }
+    return kest_diags_said(runtime->diags, unreported(runtime),
+                           runtime->diags->starved && !runtime->starve_said,
+                           which, runtime->starve_words,
+                           sizeof runtime->starve_words, said);
+}
+
+static void report_out(KestRuntime *runtime, FILE *file, KestWrite write,
+                       void *own, KestForm form);
+
+void kest_report(KestRuntime *runtime, FILE *file, KestForm form) {
+    if (file != NULL) {
+        report_out(runtime, file, NULL, NULL, form);
+    }
+}
+
+void kest_report_to(KestRuntime *runtime, KestWrite write, void *own,
+                    KestForm form) {
+    report_out(runtime, NULL, write, own, form);
+}
+
+static void report_out(KestRuntime *runtime, FILE *file, KestWrite write,
+                       void *own, KestForm form) {
+    if (runtime == NULL || runtime->saying) {
         return;
     }
-    uint32_t from = runtime->reported > runtime->said_before
-                        ? runtime->reported
-                        : runtime->said_before;
+    uint32_t from = unreported(runtime);
     bool starving = runtime->diags->starved && !runtime->starve_said;
-    if (from >= runtime->diags->count && !starving) {
+    // What was not kept may be all there is, where it was said during the last
+    // report.
+    if (from >= runtime->diags->count && !starving &&
+        runtime->diags->not_said == 0) {
         return;
     }
     // A view of the tail rather than anything taken out, so the whole run is
@@ -9348,12 +9397,21 @@ void kest_report(KestRuntime *runtime, FILE *out, KestForm form) {
     }
     tail.starved = starving;
     tail.error_count += starving ? 1 : 0;
-    if (form == KEST_FORM_JSON) {
-        kest_diags_render_json(&tail, out);
-    } else {
-        kest_diags_render(&tail, out);
-    }
     runtime->starve_said = runtime->starve_said || starving;
+    if (file != NULL || write != NULL) {
+        KestOut out;
+        runtime->saying = true;
+        kest_diags_out(&tail, kest_out_begin(&out, file, write, own), form);
+        runtime->saying = false;
+    }
+    // What the host's function had this machine say while it was handed the
+    // rest is there for the next report, and so is the room it is in.
+    if (runtime->diags->count != from + tail.count ||
+        runtime->diags->not_said != tail.not_said) {
+        runtime->reported = from + tail.count;
+        runtime->diags->not_said -= tail.not_said;
+        return;
+    }
     // And back where it stood. What a host has been told is the host's -- it
     // is written wherever the host asked for it -- and the room the words were
     // in is this machine's. A program refused every frame says the same

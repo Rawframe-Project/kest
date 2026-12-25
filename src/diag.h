@@ -393,6 +393,37 @@ void kest_diags_starve(KestDiags *diags);
 // what it cannot do without one.
 FILE *kest_scratch_file(void);
 
+// Where a report goes, a piece at a time: a file, a function of the host's, or
+// nowhere where both are NULL.
+typedef struct {
+    KestWrite write;
+    void *own;
+    FILE *file;
+    size_t used;
+    char held[512];
+} KestOut;
+
+// Makes one ready and hands it back. `write` goes before `file`.
+KestOut *kest_out_begin(KestOut *out, FILE *file, KestWrite write, void *own);
+
+// Hands over what is still held.
+void kest_out_end(KestOut *out);
+
+void kest_out_text(KestOut *out, const char *text);
+
+// Everything a list holds, in one of the two forms, and the end of `out`.
+void kest_diags_out(const KestDiags *diags, KestOut *out, KestForm form);
+
+// The same as `kest_diags_say_one`, and the end of `out`.
+void kest_diags_say_out(KestOut *out, KestForm form, const char *code,
+                        const char *message);
+
+// The one at `which` of what a report from `from` on would say, `starving`
+// where it would say that memory ran out, whose sentence goes into `room`.
+// False past the last.
+bool kest_diags_said(const KestDiags *diags, uint32_t from, bool starving,
+                     uint32_t which, char *room, size_t space, KestSaid *said);
+
 // One diagnostic from something that has no arena to make one in: a build that
 // could not be opened at all, which is the only way to be here. The words are
 // the ones every other diagnostic is written with because they are written
@@ -446,12 +477,8 @@ void kest_json_text(const char *text, FILE *out);
 // is written needs no copy ended with a nought, so it needs no memory.
 void kest_json_bytes(const char *text, size_t length, FILE *out);
 
-// Renders the identical set as JSON, for tooling and for models repairing
-// their own output.
-void kest_diags_render_json(const KestDiags *diags, FILE *out);
-
-// The same without the object around it, for when something else is going in
-// beside it.
+// The same as JSON, for tooling and for models repairing their own output,
+// without the object around it: something else is going in beside it.
 void kest_diags_write_json(const KestDiags *diags, FILE *out);
 
 #endif
