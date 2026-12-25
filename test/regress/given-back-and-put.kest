@@ -1,0 +1,56 @@
+// Guards against right programs being refused for a call that gives back what it made and put away: a call through a value was said to put something into the numbers of a row, and a text copied into such a row was taken for the table it was read from.
+
+module test.regress.givenbackandput
+
+struct Bag {
+    n: i32
+    ys: [i32]
+}
+
+fn rowInto(all: [[i32]]) -> [i32] {
+    let row: [i32] = array()
+    push(all, row)
+    return row
+}
+
+fn bagInto(all: [Bag]) -> Bag {
+    let bag = Bag(len(all), array())
+    push(all, bag)
+    return bag
+}
+
+fn wordsInto(all: [[text]]) -> [text] {
+    let row: [text] = array()
+    push(all, row)
+    return row
+}
+
+fn byRow(all: [[i32]], make: fn([[i32]]) -> [i32]) {
+    push(make(all), 1)
+}
+
+fn byBag(all: [Bag], make: fn([Bag]) -> Bag) {
+    push(make(all).ys, 1)
+}
+
+fn copyRow(all: [[text]], rows: [[text]]) {
+    let row = wordsInto(all)
+    for one in rows[0] {
+        push(row, one)
+    }
+}
+
+fn main() -> i32 {
+    let all: [[i32]] = array()
+    byRow(all, rowInto)
+    let bags: [Bag] = array()
+    byBag(bags, bagInto)
+    let rows = [["Ada", "Bo"]]
+    let n = 0
+    scratch {
+        let copy: [[text]] = array()
+        copyRow(copy, rows)
+        n = len(copy[0])
+    }
+    return n + len(all[0]) + len(bags[0].ys) - 4
+}

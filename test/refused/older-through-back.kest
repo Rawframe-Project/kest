@@ -1,0 +1,25 @@
+// Refused with K0507. Guards against an older array going into what a call made, put away and gave back, in a function that did not tell its caller so, and being written to by way of where it was put.
+
+module test.refused.olderthroughback
+
+fn addRow(all: [[[text]]]) -> [[text]] {
+    let row: [[text]] = array()
+    push(all, row)
+    return row
+}
+
+fn addNames(all: [[[text]]], names: [text]) {
+    let row = addRow(all)
+    push(row, names)
+}
+
+fn main() -> i32 {
+    let names = ["Ada"]
+    scratch {
+        let all: [[[text]]] = array()
+        addNames(all, names)
+        let again = all[0][0]
+        again[0] = "made {len(all)} here"
+    }
+    return len(names) - 1
+}

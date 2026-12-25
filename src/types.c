@@ -2279,7 +2279,8 @@ typedef struct {
 } InsideEdges;
 
 static const KestInside HOLDS_ANYTHING = {
-    KEST_INSIDE_ALL, KEST_INSIDE_ALL, KEST_INSIDE_ALL, UINT64_MAX, UINT64_MAX};
+    KEST_INSIDE_ALL, KEST_INSIDE_ALL, KEST_INSIDE_ALL,
+    UINT64_MAX,      UINT64_MAX,      {UINT64_MAX, UINT64_MAX, UINT64_MAX}};
 
 // The same for two that are one type: out of the words the type is made of, as
 // far down as one is usually written.
@@ -2412,17 +2413,25 @@ static bool holds_more(KestInside *holder, const KestInside *now, bool within) {
         holder->first |= now->itself;
         holder->further |= now->first | now->further;
         holder->within_types |= now->itself_types | now->within_types;
+        holder->inner_types[0] |= now->itself_types;
+        holder->inner_types[1] |= now->inner_types[0];
+        holder->inner_types[2] |= now->inner_types[1] | now->inner_types[2];
     } else {
         holder->itself |= now->itself;
         holder->first |= now->first;
         holder->further |= now->further;
         holder->itself_types |= now->itself_types;
         holder->within_types |= now->within_types;
+        for (uint32_t i = 0; i < KEST_INSIDE_LEVELS - 1u; i++) {
+            holder->inner_types[i] |= now->inner_types[i];
+        }
     }
     return had.itself != holder->itself || had.first != holder->first ||
            had.further != holder->further ||
            had.itself_types != holder->itself_types ||
-           had.within_types != holder->within_types;
+           had.within_types != holder->within_types ||
+           memcmp(had.inner_types, holder->inner_types,
+                  sizeof had.inner_types) != 0;
 }
 
 static bool held_by(InsideEdges *edges, KestInsideOne *held, uint32_t holder,
@@ -2551,6 +2560,20 @@ bool kest_been_round(KestRound *round, uint32_t at) {
         round->until = round->until == 0 ? 1 : round->until * 2;
     }
     return false;
+}
+
+uint64_t kest_inside_types(const KestInside *held, uint32_t level) {
+    return level == 0 ? held->itself_types : held->inner_types[level - 1u];
+}
+
+uint64_t kest_inside_put(const KestInside *held, uint64_t into,
+                         uint32_t level) {
+    uint32_t last = KEST_INSIDE_LEVELS - 1u;
+    uint64_t around = level == last ? held->inner_types[last - 1u] : 0;
+    for (uint32_t i = 0; i < level; i++) {
+        around |= kest_inside_types(held, i);
+    }
+    return (around & into) != 0 ? kest_inside_types(held, level) : 0;
 }
 
 unsigned kest_inside_taken(KestInside held, uint64_t into) {
