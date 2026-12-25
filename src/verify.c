@@ -2358,9 +2358,7 @@ static Out out_of(Kinds *w, Kind container) {
     uint32_t node = used(o, NODE_OF(origin));
     uint32_t in = inside_of(o, node);
     o->all[node].read = true;
-    uint32_t oldest =
-        older_of(before_it(OLDEST_OF(origin)) ? OLDEST_OF(origin) : NOBODYS,
-                 o->all[node].oldest);
+    uint32_t oldest = older_of(OLDEST_OF(origin), o->all[node].oldest);
     out.origin = ORIGIN(in, oldest == NOBODYS ? out.came : oldest);
     return out;
 }
@@ -2561,9 +2559,8 @@ static void newest_of(uint32_t *newest, uint32_t made) {
 
 static Within inside_it(Kinds *w, uint32_t origin, uint32_t made, bool deep) {
     Origins *o = &w->v->origins;
-    Within all = {NOBODYS, 0, {0, 0}, {0, 0}};
-    if (before_it(OLDEST_OF(origin))) {
-        all.oldest = OLDEST_OF(origin);
+    Within all = {OLDEST_OF(origin), 0, {0, 0}, {0, 0}};
+    if (before_it(all.oldest)) {
         all.whose = whose(all.oldest);
     }
     uint32_t start = used(o, NODE_OF(origin));
@@ -3120,9 +3117,37 @@ static void call_puts(Kinds *w, const Calling *call, uint32_t count,
     }
 }
 
+// The origin of those `level` in from those of one, three being as far in as
+// that and further.
+static uint32_t origin_at(Origins *o, uint32_t node, uint32_t level) {
+    for (uint32_t i = 0; i < level; i++) {
+        node = inside_of(o, node);
+    }
+    return level == KEST_INSIDE_LEVELS - 1u
+               ? one_origin(o, node, inside_of(o, node))
+               : node;
+}
+
+// What a call gives back, of the origin `node`, may be what it made and put
+// into something it was handed, into one of the types in `made`, or have a part
+// of that in it. So what is of one type in both may be one.
+static void put_away(Origins *o, uint32_t node, const KestInside *given,
+                     const Held *into, uint64_t made) {
+    for (uint32_t in = 1; in < KEST_INSIDE_LEVELS; in++) {
+        uint64_t types = kest_inside_put(&into->held, made, in);
+        for (uint32_t out = 0; types != 0 && out < KEST_INSIDE_LEVELS; out++) {
+            if ((kest_inside_types(given, out) & types) != 0) {
+                one_origin(o, origin_at(o, node, out),
+                           origin_at(o, NODE_OF(into->origin), in));
+            }
+        }
+    }
+}
+
 // What a call does to the arrays and stores it is handed, and the origin of
-// what it gives back.
-static uint32_t call_origin(Kinds *w, const Calling *call) {
+// what it gives back. `shares` is what goes into those that were there before
+// by way of that: it may be what the call made and put there.
+static uint32_t call_origin(Kinds *w, const Calling *call, Puts *shares) {
     Origins *o = &w->v->origins;
     if (!o->asked) {
         return 0;
@@ -3150,6 +3175,7 @@ static uint32_t call_origin(Kinds *w, const Calling *call) {
     unsigned taken = 0;
     unsigned filled = 0;
     uint64_t types = 0;
+    uint64_t gives_types = given.itself_types | given.within_types;
     for (uint32_t h = 0; h < count; h++) {
         const Held *one = &o->handed[h];
         uint64_t handed = (one->slot & puts->into) != 0 ? puts->handed : 0;
@@ -3164,6 +3190,23 @@ static uint32_t call_origin(Kinds *w, const Calling *call) {
         taken |= by_hand;
         filled |= by_made;
         types |= one->held.within_types;
+        // Those that take an array of what it gives back, and were there
+        // before.
+        bool shared = (one->held.within_types & gives_types) != 0;
+        if (shared && (one->held.first & KEST_INSIDE_HANDLE) != 0 &&
+            (one->held.itself_types & made) != 0 &&
+            before_it(OLDEST_OF(one->origin))) {
+            shares->handed |= one->held.itself_types & made;
+            shares->into |= whose(OLDEST_OF(one->origin));
+        }
+        if (shared && (one->held.further & KEST_INSIDE_HANDLE) != 0 &&
+            (one->held.within_types & made) != 0) {
+            Within in = inside_it(w, one->origin, 0, true);
+            if (before_it(in.oldest)) {
+                shares->handed |= one->held.within_types & made;
+                shares->into |= in.whose;
+            }
+        }
         uint32_t node = NODE_OF(one->origin);
         if ((one->held.itself_types & (handed | made)) != 0 &&
             one->held.first != 0) {
@@ -3216,6 +3259,17 @@ static uint32_t call_origin(Kinds *w, const Calling *call) {
             call_puts(w, call, count, inside_all(o, node), given.within_types,
                       given.further, given.further, KEST_ANY_SLOT);
         }
+    }
+    for (uint32_t h = 0; call->makes && h < count; h++) {
+        const Held *one = &o->handed[h];
+        if ((one->kinds & KEST_INSIDE_HANDLE) != 0 &&
+            (one->slot & puts->made_into) != 0) {
+            put_away(o, node, &given, one, puts->made);
+        }
+    }
+    if (shares->into != 0) {
+        shares->from = inside_it(w, ORIGIN(node, NOBODYS), 0, true).whose;
+        w->laid_in |= shares->from;
     }
     return ORIGIN(root_of(o, node), oldest == NOBODYS ? made_here(w) : oldest);
 }
@@ -4640,7 +4694,11 @@ static const char *kinds_step(Kinds *w) {
             return wrong;
         }
         bool handed = hands_over_a_handle(w, u[1]);
-        uint32_t origin = call_origin(w, &call);
+        Puts shares = {0};
+        uint32_t origin = call_origin(w, &call, &shares);
+        if ((wrong = puts_said(w, &shares)) != NULL) {
+            return wrong;
+        }
         w->depth -= u[1];
         if (handed) {
             forget_addresses(w);
@@ -4737,7 +4795,11 @@ static const char *kinds_step(Kinds *w) {
         // The function itself is on top of what it is handed.
         w->depth--;
         call.slots--;
-        uint32_t origin = call_origin(w, &call);
+        Puts shares = {0};
+        uint32_t origin = call_origin(w, &call, &shares);
+        if ((wrong = puts_said(w, &shares)) != NULL) {
+            return wrong;
+        }
         w->depth -= u[0];
         if (handed) {
             forget_addresses(w);
@@ -4783,7 +4845,11 @@ static const char *kinds_step(Kinds *w) {
             return wrong;
         }
         bool handed = hands_over_a_handle(w, u[1]);
-        uint32_t origin = call_origin(w, &call);
+        Puts shares = {0};
+        uint32_t origin = call_origin(w, &call, &shares);
+        if ((wrong = puts_said(w, &shares)) != NULL) {
+            return wrong;
+        }
         w->depth -= u[1];
         if (handed) {
             forget_addresses(w);

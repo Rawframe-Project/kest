@@ -302,6 +302,18 @@ static const char *PROGRAM =
     "    return xs[0]\n"
     "}\n"
     "\n"
+    "fn rowed(xs: [[[i32]]]) -> [[i32]] {\n"
+    "    let row: [[i32]] = array()\n"
+    "    push(xs, row)\n"
+    "    return row\n"
+    "}\n"
+    "\n"
+    "fn byRow(xs: [[[i32]]], x: [i32]) {\n"
+    "    let row = rowed(xs)\n"
+    "    push(row, x)\n"
+    "    push(row, x)\n"
+    "}\n"
+    "\n"
     "enum Said {\n"
     "    Quiet\n"
     "    Words(text)\n"
@@ -1989,8 +2001,9 @@ int main(int argc, char **argv) {
         KestChunk *shelved = body_named(&build->module, "refused.shelved");
         KestChunk *through = body_named(&build->module, "refused.through");
         KestChunk *given = body_named(&build->module, "refused.given");
+        KestChunk *by_row = body_named(&build->module, "refused.byRow");
         if (stash == NULL || shelved == NULL || through == NULL ||
-            given == NULL) {
+            given == NULL || by_row == NULL) {
             printf("refuse: a body that puts things somewhere is not there\n");
             return 1;
         }
@@ -2016,6 +2029,7 @@ int main(int argc, char **argv) {
              &through->reaches_kept},
             {"`given`: gives back nothing it is handed", "gives back",
              &given->puts_back, NULL},
+            {"`byRow`: out of nothing", puts, &by_row->puts_from, NULL},
         };
         for (size_t s = 0; s < sizeof LESS / sizeof LESS[0]; s++) {
             uint64_t bits = LESS[s].says == NULL ? 1 : *LESS[s].says;

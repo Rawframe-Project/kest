@@ -1237,7 +1237,18 @@ typedef struct {
     // common says that they may be one type and none says that they are not.
     uint64_t itself_types;
     uint64_t within_types;
+    // Those inside them by how far in: right inside, inside those, and further.
+    uint64_t inner_types[3];
 } KestInside;
+
+// Those `level` in, nought being the ones it holds itself and three the ones as
+// far in as that and further.
+#define KEST_INSIDE_LEVELS 4u
+uint64_t kest_inside_types(const KestInside *held, uint32_t level);
+
+// And those `level` in that something put into one of a type in `into` may be,
+// or may have in it.
+uint64_t kest_inside_put(const KestInside *held, uint64_t into, uint32_t level);
 
 // The answers for the types that were asked about. Each is worked out once,
 // with those of all it reaches, so asking costs what the types are and not how

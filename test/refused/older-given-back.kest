@@ -1,0 +1,25 @@
+// Refused with K0507. Guards against an older array going into what a call made, put away and gave back, and being written to by way of where it was put: the two were taken for two arrays.
+
+module test.refused.oldergivenback
+
+fn addRow(all: [[[text]]]) -> [[text]] {
+    let row: [[text]] = array()
+    push(all, row)
+    return row
+}
+
+fn step(names: [text], n: i32) {
+    scratch {
+        let all: [[[text]]] = array()
+        let row = addRow(all)
+        push(row, names)
+        let again = all[0][0]
+        again[0] = "made {n} here"
+    }
+}
+
+fn main() -> i32 {
+    let names = ["Ada"]
+    step(names, 7)
+    return len(names) - 1
+}

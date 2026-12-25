@@ -110,6 +110,98 @@ fn lineOf(one: Said, or: text) -> text no.alloc {
     }
 }
 
+// What makes something, puts it away and gives it back, so that one thing is
+// reached two ways.
+fn rowInto(all: [[text]]) -> [text] {
+    let row: [text] = array()
+    push(all, row)
+    return row
+}
+
+fn rowsInto(all: [[[text]]]) -> [[text]] {
+    let rows: [[text]] = array()
+    push(all, rows)
+    return rows
+}
+
+fn rowDeep(all: [[[text]]]) -> [text] {
+    return rowInto(rowsInto(all))
+}
+
+fn rowMaybe(all: [[text]], n: i32) -> [text]? {
+    return if n % 3 == 0 -> none else -> rowInto(all)
+}
+
+fn listedInto(s: store<Listed>) -> Listed {
+    let one = Listed("made and kept", array())
+    add(s, one)
+    return one
+}
+
+fn nodeInto(all: [Node]) -> Node {
+    let one = nodeOf(array())
+    push(all, one)
+    return one
+}
+
+// And what puts into that what it was handed.
+fn fillRow(all: [[text]], t: text) {
+    push(rowInto(all), t)
+}
+
+fn fillRows(all: [[[text]]], ts: [text]) {
+    push(rowsInto(all), ts)
+}
+
+fn fillMaybe(all: [[text]], t: text, n: i32) {
+    if let row = rowMaybe(all, n) {
+        push(row, t)
+    }
+}
+
+fn countsInto(all: [[i32]]) -> [i32] {
+    let row: [i32] = array()
+    push(all, row)
+    return row
+}
+
+fn bagInto(all: [[i32]], bags: [Bag]) -> Bag {
+    let bag = Bag(1, countsInto(all))
+    push(bags, bag)
+    return bag
+}
+
+// Through a value, which says nothing of what it does.
+fn countsBy(all: [[i32]], make: fn([[i32]]) -> [i32], n: i32) {
+    addCounts(make(all), n)
+}
+
+fn wordsBy(all: [[text]], make: fn([[text]]) -> [text], t: text) {
+    push(make(all), t)
+}
+
+fn rowsBy(all: [[[text]]], make: fn([[[text]]]) -> [[text]], ts: [text]) {
+    push(make(all), ts)
+}
+
+fn listedBy(s: store<Listed>, make: fn(store<Listed>) -> Listed, t: text) {
+    push(make(s).names, t)
+}
+
+fn bagBy(all: [[i32]], make: fn([[i32]], [Bag]) -> Bag, n: i32) {
+    addCounts(make(all, array()).ys, n)
+}
+
+// And out of another table, of which only the texts go along.
+fn copyRow(all: [[text]], rows: [[text]]) {
+    let row = rowInto(all)
+    for ts in rows {
+        for t in ts {
+            push(row, t)
+        }
+    }
+}
+
 fn addCounts(ys: [i32], n: i32) {
     for i in 0..n {
         push(ys, i)
@@ -762,6 +854,11 @@ class Program:
                 ways.append("thisWay(%s, %s, %d)" %
                             (self.value(names, WORDS, deep + 1),
                              self.value(names, WORDS, deep + 1), pick.randint(0, 2)))
+            if kind == WORDS:
+                ways.append("rowInto(%s)" % self.value(names, WORDROWS, deep + 1))
+                ways.append("rowDeep(%s)" % self.value(names, DEEP, deep + 1))
+            if kind == WORDROWS:
+                ways.append("rowsInto(%s)" % self.value(names, DEEP, deep + 1))
             if kind in (WORDS, WORDROWS):
                 ways.append("%s(%s, %s)" %
                             ("wordsDeep" if kind == WORDS else "rowsDeep",
@@ -775,6 +872,7 @@ class Program:
                             (self.value(names, STORE, deep + 1),
                              self.value(names, WORDS, deep + 1), pick.randint(0, 2)))
             if kind == "Node":
+                ways.append("nodeInto(%s)" % self.value(names, NODES, deep + 1))
                 ways.append("nextOf(%s, %d)" %
                             (self.value(names, "Node", deep + 1), pick.randint(1, 3)))
             if kind == "Kept":
@@ -782,6 +880,7 @@ class Program:
                             (self.value(names, "Listed", deep + 1),
                              self.value(names, WORDS, deep + 1), pick.randint(1, 2)))
             if kind == "Listed":
+                ways.append("listedInto(%s)" % self.value(names, STORE, deep + 1))
                 ways.append("listedOf(%s, %s)" %
                             (self.value(names, WORDROWS, deep + 1),
                              self.value(names, "Listed", deep + 1)))
@@ -951,6 +1050,15 @@ class Program:
             lambda: "putEither1(%s, %d%s)" %
             (v(ANYS), many % 4, "".join(", " + v(kind)
                                         for kind in self.either[1])),
+            lambda: "copyRow(%s, %s)" % (v(WORDROWS), v(WORDROWS)),
+            lambda: "countsBy(%s, countsInto, %d)" % (v(ROWS), many),
+            lambda: "bagBy(%s, bagInto, %d)" % (v(ROWS), many),
+            lambda: "wordsBy(%s, rowInto, %s)" % (v(WORDROWS), v("text")),
+            lambda: "rowsBy(%s, rowsInto, %s)" % (v(DEEP), v(WORDS)),
+            lambda: "listedBy(%s, listedInto, %s)" % (v(STORE), v("text")),
+            lambda: "fillRow(%s, %s)" % (v(WORDROWS), v("text")),
+            lambda: "fillRows(%s, %s)" % (v(DEEP), v(WORDS)),
+            lambda: "fillMaybe(%s, %s, %d)" % (v(WORDROWS), v("text"), many % 4),
             lambda: "addSaid(%s, %s)" % (v(SAIDS), v("Said")),
             lambda: "addEither(%s, %s, %d)" % (v(SAIDS), v("text"), many % 4),
             lambda: "addLine(%s, %d)" % (v(SAIDS), many),
@@ -960,8 +1068,41 @@ class Program:
             lambda: "setListed(%s, %s)" % (v(STORE), v("Listed")),
         ])()
 
+    def two_ways(self, indent, names):
+        """What a call made and put away, filled by what it gave back and read
+        from where it was put."""
+        pick = self.pick
+        v = lambda kind: self.value(names, kind)
+        all, one = self.name("all"), self.name("one")
+        made = '"made {n + %d} here"' % pick.randint(1, 9)
+        if pick.random() < 0.3:
+            self.say(indent, "let %s: [Node] = %s" %
+                     (all, pick.choice(["array()", v(NODES)])))
+            self.say(indent, "let %s = nodeInto(%s)" % (one, all))
+            self.say(indent, "push(%s.next, %s)" % (one, v("Node")))
+            self.say(indent, "push(%s[len(%s) - 1].next[0].names, %s)" %
+                     (all, all, made))
+            return
+        self.say(indent, "let %s: [[[text]]] = %s" %
+                 (all, pick.choice(["array()", v(DEEP)])))
+        words = v(WORDS)
+        way = pick.randrange(3)
+        if way == 0:
+            self.say(indent, "fillRows(%s, %s)" % (all, words))
+        else:
+            make = "rowsInto"
+            if way == 2:
+                make = self.name("f")
+                self.say(indent, "let %s = rowsInto" % make)
+            self.say(indent, "let %s = %s(%s)" % (one, make, all))
+            self.say(indent, "push(%s, %s)" % (one, words))
+        self.say(indent, "push(%s[len(%s) - 1][0], %s)" % (all, all, made))
+
     def statement(self, indent, names, blocks, deep):
         pick = self.pick
+        if pick.random() < 0.03:
+            self.two_ways(indent, names)
+            return
         way = pick.random()
         if way < 0.22:
             self.made(indent, names, pick.choice(self.types))
