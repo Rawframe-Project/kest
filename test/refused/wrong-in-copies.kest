@@ -1,0 +1,20 @@
+// Refused with K0310 in 2 places.
+//
+// What is wrong in a generic body is said once at its place, and not once for
+// each copy of it. What is wrong only in some of the copies is said of the first
+// of those, with how many more there are.
+
+struct Two<A, B> {
+    left: A
+    right: B
+}
+
+fn grown<T>(x: T, n: i32) -> i32 {
+    let same: text = n
+    let own: text = x
+    return len(same) + len(own)
+}
+
+fn main() -> i32 {
+    return grown(1, 1) + grown(true, 1) + grown(Two(1, true), 1)
+}

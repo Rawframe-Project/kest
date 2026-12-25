@@ -59,6 +59,10 @@ typedef struct {
     // `KEST_MOST_PLACES` of them says how many it left out rather than stopping
     // where a reader would take it for the end of the list.
     uint32_t left_out;
+    // How many more copies of a generic body had this wrong at the same place,
+    // and the last of them that was counted.
+    uint32_t more_copies;
+    uint32_t counted_in;
     // Where it stood before the list was sorted, which `kest_diags_sort`
     // writes.
     uint32_t reported;
@@ -207,16 +211,26 @@ void kest_diags_in(KestDiags *diags, const KestSource *source);
 // caller hands back when it is done: one pass runs inside another.
 bool kest_diags_mute(KestDiags *diags, bool muted);
 
-// What a list holds, by what each says and where.
+// What a list holds, by where each is said, how many copies were asked, and
+// where what the bodies themselves were refused for ends.
 typedef struct {
     uint32_t *at;
     uint32_t room;
     uint32_t upto;
+    uint32_t copies;
+    uint32_t bodies;
 } KestSpoken;
 
-// Takes out everything from `from` on that an earlier one says word for word at
-// the same place. `said` begins empty and is handed in again for the next.
+// Takes out what one copy of a generic body said, from `from` on, where one
+// before it was refused at the same place with the same code, and counts the
+// copy there. The words may differ, since they name the types of the copy.
+// `said` begins empty and is handed in again for the next copy.
 void kest_diags_once(KestDiags *diags, KestSpoken *said, uint32_t from);
+
+// Says of what a copy was the first to be refused for how many more copies
+// were, in the note that names it, which is its last. What is wrong in the body
+// itself is wrong in each of them.
+void kest_diags_say_copies(KestDiags *diags, const KestSpoken *said);
 
 // Says of the last one that it is there only because nothing was wanted.
 void kest_diags_unwanted(KestDiags *diags);

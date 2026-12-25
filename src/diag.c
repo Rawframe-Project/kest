@@ -348,6 +348,8 @@ static void add_formatted(KestDiags *diags, KestSeverity severity,
     diag->source = diags->source;
     diag->note_count = 0;
     diag->left_out = 0;
+    diag->more_copies = 0;
+    diag->counted_in = 0;
     diag->after_the_room = after_the_room;
     diag->unwanted = false;
 
@@ -576,22 +578,39 @@ static bool says_the_same(const KestDiag *a, const KestDiag *b) {
 }
 
 // Where a diagnostic belongs among those already said: the place that holds one
-// like it, or the empty one it would take.
+// like it, or the empty one it would take. One that says the same is like it,
+// and so is one from before `from` with its code at its place.
 static uint32_t place_said(const KestDiags *diags, const KestSpoken *said,
-                           const KestDiag *one) {
+                           const KestDiag *one, uint32_t from) {
     uint32_t at = one->span.offset * 2654435761u ^ one->span.length;
+    uint32_t found = UINT32_MAX;
     for (;; at++) {
         at &= said->room - 1;
         if (said->at[at] == 0) {
+            return found != UINT32_MAX ? found : at;
+        }
+        uint32_t which = said->at[at] - 1;
+        const KestDiag *there = &diags->items[which];
+        if (there->source != one->source ||
+            there->span.offset != one->span.offset ||
+            there->span.length != one->span.length ||
+            !same_words(there->code, one->code)) {
+            continue;
+        }
+        if (same_words(there->message, one->message) &&
+            (which < from || says_the_same(there, one))) {
             return at;
         }
-        if (says_the_same(&diags->items[said->at[at] - 1], one)) {
-            return at;
+        if (which < from && found == UINT32_MAX) {
+            found = at;
         }
     }
 }
 
 void kest_diags_once(KestDiags *diags, KestSpoken *said, uint32_t from) {
+    if (said->copies++ == 0) {
+        said->bodies = from;
+    }
     if (diags->count == from) {
         return;
     }
@@ -606,14 +625,19 @@ void kest_diags_once(KestDiags *diags, KestSpoken *said, uint32_t from) {
             return;
         }
         memset(at, 0, sizeof(uint32_t) * room);
-        *said = (KestSpoken){at, room, 0};
+        *said = (KestSpoken){at, room, 0, said->copies, said->bodies};
     }
     uint32_t kept = said->upto;
     for (uint32_t i = kept; i < diags->count; i++) {
-        uint32_t at = place_said(diags, said, &diags->items[i]);
+        uint32_t at = place_said(diags, said, &diags->items[i], from);
         if (said->at[at] == 0) {
             said->at[at] = kept + 1;
         } else if (i >= from) {
+            KestDiag *first = &diags->items[said->at[at] - 1];
+            if (said->at[at] - 1 < from && first->counted_in != said->copies) {
+                first->counted_in = said->copies;
+                first->more_copies++;
+            }
             // The one said already is an error too, so there is still one.
             if (diags->items[i].severity == KEST_SEVERITY_ERROR) {
                 diags->error_count--;
@@ -627,6 +651,26 @@ void kest_diags_once(KestDiags *diags, KestSpoken *said, uint32_t from) {
     }
     diags->count = kept;
     said->upto = kept;
+}
+
+void kest_diags_say_copies(KestDiags *diags, const KestSpoken *said) {
+    for (uint32_t i = said->bodies; i < diags->count; i++) {
+        KestDiag *diag = &diags->items[i];
+        if (diag->more_copies == 0 || diag->note_count == 0) {
+            continue;
+        }
+        KestNote *note = &diag->notes[diag->note_count - 1];
+        size_t room = strlen(note->label) + 64;
+        char *label = kest_arena_alloc(diags->arena, room, 1);
+        if (label == NULL) {
+            kest_diags_starve(diags);
+            return;
+        }
+        kest_put(label, room, 0, "%s; %u more %s wrong here too", note->label,
+                 diag->more_copies,
+                 diag->more_copies == 1 ? "copy is" : "copies are");
+        note->label = label;
+    }
 }
 
 void kest_diags_unwanted(KestDiags *diags) {

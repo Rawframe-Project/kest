@@ -1,0 +1,25 @@
+// Refused with K0356 in 1 places.
+//
+// What is wrong only in some of the copies of a body is said once, of the first
+// of those, with how many more there are.
+
+fn quiet() {
+    return
+}
+
+fn seven() -> i32 {
+    return 7
+}
+
+fn beside<T, N>(run: fn() -> T, n: N) -> N {
+    let held = [run()]
+    push(held, run())
+    return n
+}
+
+fn main() -> i32 {
+    if beside(quiet, true) && beside(quiet, 2.0) > 1.0 {
+        return 1
+    }
+    return beside(seven, 1) + beside(quiet, 1)
+}

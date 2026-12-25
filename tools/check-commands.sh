@@ -4758,7 +4758,7 @@ K0332|enum D {\n    A\n    B\n}\n\nfn main() -> i32 {\n    let d = D.A\n    retu
 K0363|fn pair<A>(a: A, b: A) -> i32 {\n    return 1\n}\n\nfn main() -> i32 {\n    return pair(1, "x")\n}|two arguments disagree about what `A` is
 K0363|fn pair<A>(a: A, b: A) -> i32 {\n    return 1\n}\n\nfn main() -> i32 {\n    return pair(1, "x")\n}|this one makes it `i32`
 K0329|fn pick(a: i32, b: i32) -> i32 {\n    return 0\n}\n\nfn pick(a: f32, b: f32) -> i32 {\n    return 1\n}\n\nfn pick(a: f64, b: f64) -> i32 {\n    return 2\n}\n\nfn pick(a: u8, b: u8) -> i32 {\n    return 3\n}\n\nfn pick(a: u16, b: u16) -> i32 {\n    return 4\n}\n\nfn pick(a: u32, b: u32) -> i32 {\n    return 5\n}\n\nfn pick(a: u64, b: u64) -> i32 {\n    return 6\n}\n\nfn pick(a: i8, b: i8) -> i32 {\n    return 7\n}\n\nfn pick(a: i16, b: i16) -> i32 {\n    return 8\n}\n\nfn pick(a: text) -> i32 {\n    return 99\n}\n\nfn main() -> i32 {\n    return pick(true)\n}|this one takes (text)
-K0329|fn pick(n: i32) -> i32 {\n    return 1\n}\n\nfn pick(n: f32) -> i32 {\n    return 1\n}\n\nfn pick(n: f64) -> i32 {\n    return 1\n}\n\nfn pick(n: u8) -> i32 {\n    return 1\n}\n\nfn pick(n: u16) -> i32 {\n    return 1\n}\n\nfn pick(n: u32) -> i32 {\n    return 1\n}\n\nfn pick(n: u64) -> i32 {\n    return 1\n}\n\nfn pick(n: i8) -> i32 {\n    return 1\n}\n\nfn pick(n: i16) -> i32 {\n    return 1\n}\n\nfn pick(n: i64) -> i32 {\n    return 1\n}\n\nfn box<T>(x: T) -> i32 {\n    return pick(x)\n}\n\nfn main() -> i32 {\n    return box("a")\n}|this copy was asked for here
+K0329|fn pick(n: i32) -> i32 {\n    return 1\n}\n\nfn pick(n: f32) -> i32 {\n    return 1\n}\n\nfn pick(n: f64) -> i32 {\n    return 1\n}\n\nfn pick(n: u8) -> i32 {\n    return 1\n}\n\nfn pick(n: u16) -> i32 {\n    return 1\n}\n\nfn pick(n: u32) -> i32 {\n    return 1\n}\n\nfn pick(n: u64) -> i32 {\n    return 1\n}\n\nfn pick(n: i8) -> i32 {\n    return 1\n}\n\nfn pick(n: i16) -> i32 {\n    return 1\n}\n\nfn pick(n: i64) -> i32 {\n    return 1\n}\n\nstruct Named {\n    name: text\n}\n\nfn box<T>(x: T) -> i32 {\n    let all = 0\n    for name, value in fields(x) {\n        all += pick(value)\n    }\n    return all\n}\n\nfn main() -> i32 {\n    return box(Named("a"))\n}|this copy was asked for here
 K0363|struct Pair<A> {\n    a: A\n    b: A\n}\n\nfn main() -> i32 {\n    let p = Pair(1, "x")\n    return 0\n}|two fields disagree about what `A` is
 K0343|struct Box<T> {\n    it: T\n}\n\nfn main() -> i32 {\n    let b = Box()\n    return 0\n}|what `T` is here cannot be told from what this is built with
 K0343|struct Holder<Held> {\n    it: Held\n}\n\nfn main() -> i32 {\n    let h = Holder()\n    return 0\n}|what tells `Held` is what is passed, or where the value is going
@@ -6609,21 +6609,27 @@ case "$chose" in
     ;;
 esac
 
-# What a generic's body says of itself is said once, however many copies of it
-# there are, and what is about one copy is said for each and says which.
+# What is wrong in a generic's body is said once, however many copies of it there
+# are, and says nothing of them. What is wrong only in copies is said of the first
+# and counts the others.
 {
     printf 'fn both<T>(a: T, b: T) -> T {\n    let spare = 1\n'
-    printf '    return a + b\n}\n\nfn main() -> i32 {\n'
+    printf '    return a + b\n}\n\n'
+    printf 'fn kept<T, N>(run: fn() -> T, n: N) -> N {\n'
+    printf '    push([run()], run())\n    return n\n}\n\n'
+    printf 'fn quiet() {\n    return\n}\n\nfn main() -> i32 {\n'
     printf '    both(true, false)\n    both("a", "b")\n'
-    printf '    return both(1, 2)\n}\n'
+    printf '    kept(quiet, true)\n    kept(quiet, 1.0)\n'
+    printf '    return both(1, 2) + kept(quiet, 1)\n}\n'
 } >"$scratch"/copies.kest
 "$kest" check "$scratch"/copies.kest >"$scratch"/copies.said 2>&1 </dev/null
 if [ "$(grep -c 'reads `spare`' "$scratch"/copies.said)" != 1 ] ||
-    [ "$(grep -c 'where `T` is `bool`' "$scratch"/copies.said)" != 1 ] ||
-    [ "$(grep -c 'where `T` is `text`' "$scratch"/copies.said)" != 1 ]; then
-    complain "check: three copies of a generic said \
-$(grep -c '^warning' "$scratch"/copies.said) warning(s) and \
-$(grep -c 'where `T` is' "$scratch"/copies.said) note(s) of which copy"
+    [ "$(grep -c 'does not apply to `T`' "$scratch"/copies.said)" != 1 ] ||
+    [ "$(grep -c 'this copy was asked for' "$scratch"/copies.said)" != 1 ] ||
+    [ "$(grep -c '`N` is `bool`; 2 more copies are wrong here too' \
+              "$scratch"/copies.said)" != 1 ]; then
+    complain "check: what is wrong in three copies of a generic was not said once"
+    sed 's/^/    /' "$scratch"/copies.said | head -30
 fi
 
 # What a refused call says of its arguments: what is wrong in one, never that a
