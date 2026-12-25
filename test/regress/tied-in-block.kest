@@ -1,0 +1,51 @@
+// Guards against a block refused for writing into what it made itself, by way of
+// an array of structs that hold arrays: the empty element that such an array is
+// made for was taken for something older than the block.
+
+struct Node {
+    names: [text]
+    up: [Node]
+}
+
+fn bare() -> Node {
+    return Node(array(), array())
+}
+
+fn tie(parent: Node, child: Node) {
+    push(parent.up, child)
+    push(child.up, parent)
+}
+
+fn named(n: Node, t: text) {
+    push(n.names, t)
+    for u in n.up {
+        push(u.names, t)
+    }
+}
+
+fn main() -> i32 {
+    let total = 0
+    scratch {
+        let a = Node(array(), array())
+        let b = Node(array(), array())
+        push(a.up, b)
+        push(b.up, a)
+        named(a, "x {total}")
+        total += len(a.names) + len(b.names)
+    }
+    scratch {
+        let a = bare()
+        let b = bare()
+        tie(a, b)
+        tie(b, bare())
+        named(b, "y {total}")
+        total += len(a.names) + len(b.up[1].names)
+    }
+    scratch {
+        let all: [Node] = array()
+        push(all, bare())
+        named(all[0], "z {total}")
+        total += len(all[0].names)
+    }
+    return total - 5
+}

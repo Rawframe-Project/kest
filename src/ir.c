@@ -1188,8 +1188,11 @@ static bool may_be_old(const Ages *ages, KestIrRef ref) {
     uint32_t by = body->values[ref].made_by;
     if (by > 0 && by <= body->op_count) {
         uint16_t kind = body->ops[by - 1u].kind;
+        // What is put together holds what its parts do, which was said of it
+        // then. Of noughts alone it is an empty one: the element that an array
+        // is made for.
         if (kind == KEST_IR_CONST || kind == KEST_IR_TRUE ||
-            kind == KEST_IR_FALSE) {
+            kind == KEST_IR_FALSE || kind == KEST_IR_MAKE) {
             return false;
         }
     }
