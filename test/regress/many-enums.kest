@@ -1,0 +1,135 @@
+// Guards against a program being refused for having more than 256 enum types: the verifier had numbers for so many in all, and this has 289 copies of one.
+
+module test.regress.manyenums
+
+struct S0 {
+    at: i32
+}
+
+struct S1 {
+    at: i32
+}
+
+struct S2 {
+    at: i32
+}
+
+struct S3 {
+    at: i32
+}
+
+struct S4 {
+    at: i32
+}
+
+struct S5 {
+    at: i32
+}
+
+struct S6 {
+    at: i32
+}
+
+struct S7 {
+    at: i32
+}
+
+struct S8 {
+    at: i32
+}
+
+struct S9 {
+    at: i32
+}
+
+struct S10 {
+    at: i32
+}
+
+struct S11 {
+    at: i32
+}
+
+struct S12 {
+    at: i32
+}
+
+struct S13 {
+    at: i32
+}
+
+struct S14 {
+    at: i32
+}
+
+struct S15 {
+    at: i32
+}
+
+struct S16 {
+    at: i32
+}
+
+enum Either<A, B> {
+    left(A, i32)
+    right(text, B)
+}
+
+fn both<A, B>(a: A, b: B, n: i32) -> i32 {
+    let held: Either<A, B> = Either.left(a, n)
+    if n > 1 {
+        held = Either.right("ab", b)
+    }
+    match held {
+        left(x, m) {
+            return m
+        }
+        right(t, y) {
+            return len(t)
+        }
+    }
+}
+
+fn row<A>(a: A) -> i32 {
+    let all = 0
+    all += both(a, S0(0), 1)
+    all += both(a, S1(1), 2)
+    all += both(a, S2(2), 3)
+    all += both(a, S3(3), 1)
+    all += both(a, S4(4), 2)
+    all += both(a, S5(5), 3)
+    all += both(a, S6(6), 1)
+    all += both(a, S7(7), 2)
+    all += both(a, S8(8), 3)
+    all += both(a, S9(9), 1)
+    all += both(a, S10(10), 2)
+    all += both(a, S11(11), 3)
+    all += both(a, S12(12), 1)
+    all += both(a, S13(13), 2)
+    all += both(a, S14(14), 3)
+    all += both(a, S15(15), 1)
+    all += both(a, S16(16), 2)
+    return all
+}
+
+fn main() -> i32 {
+    let all = 0
+    all += row(S0(0))
+    all += row(S1(1))
+    all += row(S2(2))
+    all += row(S3(3))
+    all += row(S4(4))
+    all += row(S5(5))
+    all += row(S6(6))
+    all += row(S7(7))
+    all += row(S8(8))
+    all += row(S9(9))
+    all += row(S10(10))
+    all += row(S11(11))
+    all += row(S12(12))
+    all += row(S13(13))
+    all += row(S14(14))
+    all += row(S15(15))
+    all += row(S16(16))
+    return all - 476
+}
