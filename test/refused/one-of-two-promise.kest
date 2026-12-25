@@ -1,0 +1,92 @@
+// Refused with K0402 in 9 places. Guards against a promise proved through the
+// first of two functions that a value may be, where the other breaks it: that was
+// found over the bytecode alone, and said as a fault of the compiler.
+module test.refused.oneoftwopromise
+
+enum Way {
+    one
+    two
+}
+
+extern fn Shelf.words() -> [text]
+
+fn quiet(t: text) -> i32 {
+    return len(t)
+}
+
+fn put(t: text) -> i32 {
+    push(Shelf.words(), t)
+    return 1
+}
+
+fn picked(c: bool, t: text) -> i32 no.host {
+    let f = if c -> quiet else -> put
+    return f(t)
+}
+
+fn matched(w: Way, t: text) -> i32 no.host {
+    let f = match w {
+        one -> quiet
+        two -> put
+    }
+    return f(t)
+}
+
+fn atOnce(c: bool, t: text) -> i32 no.host {
+    return (if c -> quiet else -> put)(t)
+}
+
+fn renamed(c: bool, t: text) -> i32 no.host {
+    let g = quiet
+    let f = if c -> g else -> put
+    let e = f
+    return e(t)
+}
+
+fn listed(t: text) -> i32 no.host {
+    let fs = [quiet, put]
+    return fs[1](t)
+}
+
+fn setLater(t: text) -> i32 no.host {
+    let fs = [quiet]
+    fs[0] = put
+    return fs[0](t)
+}
+
+fn pushed(t: text) -> i32 no.host {
+    let fs = [quiet]
+    push(fs, put)
+    let n = 0
+    for f in fs {
+        n += f(t)
+    }
+    return n
+}
+
+fn popped(t: text) -> i32 no.host {
+    if let f = pop([quiet, put]) {
+        return f(t)
+    }
+    return 0
+}
+
+fn filled(t: text) -> i32 no.host {
+    let fs = array(2, quiet)
+    fs[1] = put
+    return fs[1](t)
+}
+
+fn main() -> i32 {
+    let n = 0
+    n += picked(false, "here")
+    n += matched(Way.two, "here")
+    n += atOnce(false, "here")
+    n += renamed(false, "here")
+    n += listed("here")
+    n += setLater("here")
+    n += pushed("here")
+    n += popped("here")
+    n += filled("here")
+    return n
+}

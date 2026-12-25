@@ -5492,6 +5492,26 @@ static size_t name_combination(KestType *const *subjects, uint32_t count,
 // lines, and a check reading the message read the second of them.
 #define MAX_SUBJECTS 8
 
+// The type of a value that is one of several, `given` being that of the first.
+// One of two functions is neither by name, whichever way it is taken.
+static KestType *one_of_several(Checker *checker, const KestExpr *expr,
+                                KestType *given) {
+    bool may_be_none = given->tag == KEST_T_OPTIONAL;
+    KestType *held =
+        kest_held_as(checker->program, may_be_none ? given->element : given);
+    if (may_be_none && held != NULL) {
+        held = held == given->element
+                   ? given
+                   : kest_optional_of(checker->program, held,
+                                      checker->program->source, expr->span);
+    }
+    if (held == NULL) {
+        checker->out_of_memory = true;
+        return error_type(checker);
+    }
+    return held;
+}
+
 static KestType *check_match(Checker *checker, KestExpr *expr,
                              const KestType *expected) {
     KestChoose *choose = expr->choose;
@@ -5793,7 +5813,7 @@ static KestType *check_match(Checker *checker, KestExpr *expr,
             expected_but(checker, value->span, given, value->type, "this arm");
         }
     }
-    return given;
+    return one_of_several(checker, expr, given);
 }
 
 // What is between the quotes, or -1 with a reason given. The escapes are the
@@ -6317,7 +6337,7 @@ static KestType *check_branch(Checker *checker, KestExpr *expr,
                          "this arm");
         }
     }
-    return given;
+    return one_of_several(checker, expr, given);
 }
 
 // `wait Walking`: where the next call carries on from, which is a case of the
