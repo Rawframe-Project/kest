@@ -587,9 +587,8 @@ typedef struct {
     char *said;
     size_t room;
     // Whose arrays and stores, of the slots the body was handed, went into
-    // whose.
+    // another's.
     uint64_t laid_in;
-    uint64_t laid_into;
 } Kinds;
 
 // Whether two layouts are one type. The same type is one layout; two copies of
@@ -1703,16 +1702,13 @@ static const char *puts_said(Kinds *w, const Puts *puts) {
     return "K0411";
 }
 
-// What is put into those that others were laid in may be put into the others,
-// which a body has to say too.
+// What is put anywhere may be put into those that were laid in another, since
+// two parameters may be one array, or one may be reached through the other. A
+// body has to say that too.
 static const char *joined_said(Kinds *w) {
     const KestChunk *says = w->chunk;
-    uint64_t sets[] = {says->puts_from, says->puts_into, says->puts_made_into};
-    Puts all = {0, 0, 0, 0, 0};
-    uint64_t *asked[] = {&all.from, &all.into, &all.made_into};
-    for (uint32_t s = 0; s < 3; s++) {
-        *asked[s] = (sets[s] & w->laid_into) != 0 ? w->laid_in : 0;
-    }
+    Puts all = {.into = says->puts_into != 0 ? w->laid_in : 0,
+                .made_into = says->puts_made_into != 0 ? w->laid_in : 0};
     return puts_said(w, &all);
 }
 
@@ -1754,7 +1750,6 @@ static const char *kept_in(Kinds *w, Kind container, uint32_t n,
             }
             if ((kinds & KEST_INSIDE_HANDLE) != 0) {
                 w->laid_in |= puts.from;
-                w->laid_into |= into;
             }
         }
         if (outlived(MADE(came), DEPTH_OF(container))) {
@@ -1774,9 +1769,9 @@ static const char *kept_in(Kinds *w, Kind container, uint32_t n,
 // takes the kind or leads to one that does. Only the slots in `out_of` are
 // asked for the first, and those in `into_slots` for the second. `takes` is
 // which of them were there before the body, `own` out of whose slots what is
-// handed came and `own_into` out of whose those that take it did, `lays` and
-// `lays_into` the same where that is an array or a store, and `back` where what
-// of each kind may come back came from.
+// handed came and `own_into` out of whose those that take it did, `lays` the
+// same where that is an array or a store and goes into one, and `back` where
+// what of each kind may come back came from.
 typedef struct {
     KestInside given;
     uint32_t slots;
@@ -1788,7 +1783,7 @@ typedef struct {
     uint64_t own;
     uint64_t own_into;
     uint64_t lays;
-    uint64_t lays_into;
+    bool lays_into;
     uint32_t young[2];
     uint32_t old[2];
     uint32_t back[2];
@@ -1830,8 +1825,8 @@ static void hand(Kinds *w, Handing *all, KestInside held, uint32_t n,
             all->takes |= (held.first != 0 ? held.itself_types : 0) |
                           (held.further != 0 ? held.within_types : 0);
             all->own_into |= whose(came);
-            all->lays_into |=
-                (taken & KEST_INSIDE_HANDLE) != 0 ? whose(came) : 0;
+            all->lays_into =
+                all->lays_into || (taken & KEST_INSIDE_HANDLE) != 0;
         }
         if (out && !any) {
             all->own |= whose(came);
@@ -1945,8 +1940,7 @@ static const char *called_with(Kinds *w, const Calling *call, bool host,
     if (mine.handed != 0) {
         mine.from = gone.own;
         mine.into = gone.own_into;
-        w->laid_in |= gone.lays_into != 0 ? gone.lays : 0;
-        w->laid_into |= gone.lays_into;
+        w->laid_in |= gone.lays_into ? gone.lays : 0;
     }
     if (mine.made != 0) {
         mine.made_into = made.own_into;
@@ -3972,8 +3966,8 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
     place_push(work, &waiting, 0);
     queued[0] = 1;
     const char *wrong = NULL;
-    Kinds w = {module, v, chunk, now,  0,    laid, laid_room, spare,
-               0,      0, NULL,  said, room, 0,    0};
+    Kinds w = {module, v, chunk, now,  0,    laid, laid_room,
+               spare,  0, 0,     NULL, said, room, 0};
     while (waiting > 0 && wrong == NULL && !kept.starved) {
         uint32_t at = place_pop(work, &waiting);
         queued[at] = 0;

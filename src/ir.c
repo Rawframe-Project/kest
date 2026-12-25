@@ -1511,7 +1511,6 @@ static void put_by(KestIrPuts *caller, const KestIrPuts *callee,
             caller->made_into |= made ? one->into : 0;
             if ((taken_by(one->held, callee->handed) & HOLDS_HANDLE) != 0) {
                 caller->laid |= laid;
-                caller->laid_into |= one->into;
             }
         }
         if (makes != 0) {
@@ -1997,12 +1996,11 @@ static KestIrHanded handing_on(const Ages *ages, KestIrRef ref,
     return one;
 }
 
-// What is put into those that others were laid in may be put into the others.
+// What is put anywhere may be put into those that were laid in another: two
+// parameters may be one array, or one may be reached through the other.
 static void joined_by(KestIrPuts *puts) {
-    uint64_t *sets[] = {&puts->from, &puts->into, &puts->made_into};
-    for (uint32_t s = 0; s < 3; s++) {
-        *sets[s] |= (*sets[s] & puts->laid_into) != 0 ? puts->laid : 0;
-    }
+    puts->into |= puts->into != 0 ? puts->laid : 0;
+    puts->made_into |= puts->made_into != 0 ? puts->laid : 0;
 }
 
 // How many places a function is remembered to put something at.
@@ -2067,7 +2065,6 @@ static bool summed(Ages *ages) {
                                  .span = op->span});
             if ((kinds & HOLDS_HANDLE) != 0) {
                 mine.laid |= whose_all(ages, ref);
-                mine.laid_into |= whose;
             }
         }
         KestIrRef given = arg_of(body, op, 0);
@@ -2251,7 +2248,7 @@ void kest_ir_escapes(KestIrProgram *program, const KestIrBody *body,
 static bool same_puts(const KestIrPuts *a, const KestIrPuts *b) {
     return a->made == b->made && a->handed == b->handed && a->from == b->from &&
            a->into == b->into && a->made_into == b->made_into &&
-           a->laid == b->laid && a->laid_into == b->laid_into;
+           a->laid == b->laid;
 }
 
 // Carries what the callees put in up to those that hand them something on.

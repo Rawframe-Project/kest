@@ -1,0 +1,17 @@
+// Refused with K0507. Guards against a function whose two parameters are one array: what it puts into one is reached through the other, and written into there.
+
+module test.refused.gatheredtwice
+
+fn lay(all: [[text]], other: [[text]], names: [text], n: i32) {
+    all[0] = names
+    other[0][0] = "made {n} here"
+}
+
+fn main() -> i32 {
+    let names = ["Ada"]
+    scratch {
+        let rows: [[text]] = [["made {len(names)}"]]
+        lay(rows, rows, names, 2)
+    }
+    return len(names[0]) - 11
+}

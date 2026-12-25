@@ -114,6 +114,33 @@ fn moveWord(to: [text], from: [text]) no.alloc {
     }
 }
 
+fn firstOf(all: [[text]], or: [text]) -> [text] no.alloc {
+    if len(all) > 0 {
+        return all[0]
+    }
+    return or
+}
+
+// Puts one into the first and writes through the second, which may be the
+// first or be reached through it.
+fn layIn(all: [[text]], other: [[text]], ts: [text], n: i32) {
+    if len(all) > 0 {
+        all[0] = ts
+    }
+    if len(other) > 0 && len(other[0]) > 0 {
+        other[0][0] = "laid {n} and made"
+    }
+}
+
+fn layOne(all: [[text]], one: [[text]], ts: [text], t: text) no.alloc {
+    if len(all) > 0 {
+        all[0] = ts
+    }
+    for each in one {
+        setWord(each, t)
+    }
+}
+
 fn moveInRows(all: [[text]], from: [text]) no.alloc {
     for ts in all {
         moveWord(ts, from)
@@ -386,6 +413,9 @@ class Program:
                 ways.append("sameWords(%s)" % self.value(names, WORDS, deep + 1))
                 ways.append("namesOf(%s)" % self.value(names, "Listed", deep + 1))
                 ways.append("copied(%s)" % self.value(names, WORDS, deep + 1))
+                ways.append("firstOf(%s, %s)" %
+                            (self.value(names, WORDROWS, deep + 1),
+                             self.value(names, WORDS, deep + 1)))
                 ways.append("wordsIn(%s, %s)" %
                             (self.value(names, STORE, deep + 1),
                              self.value(names, WORDS, deep + 1)))
@@ -446,9 +476,18 @@ class Program:
                                               self.value(names, kind)))
         names.append((name, kind))
 
+    def handed(self, names, kinds, deep=0):
+        """What a call is handed, now and then one thing for two parameters."""
+        given = {}
+        said = []
+        for kind in kinds:
+            if kind not in given or self.pick.random() < 0.6:
+                given[kind] = self.value(names, kind, deep)
+            said.append(given[kind])
+        return ", ".join(said)
+
     def called(self, names, own, deep=0):
-        return "%s(%s)" % (own[0], ", ".join(self.value(names, kind, deep)
-                                             for kind in own[1]))
+        return "%s(%s)" % (own[0], self.handed(names, own[1], deep))
 
     def function(self):
         """One that takes several things and does to them what `main` does."""
@@ -483,6 +522,10 @@ class Program:
         ] if self.shelved else []
         return self.pick.choice(hosted + [
             lambda: "setFrom(%s, %s, %s)" % (v(WORDS), v("Listed"), v(COUNTS)),
+            lambda: "layIn(%s, %d)" %
+            (self.handed(names, [WORDROWS, WORDROWS, WORDS]), many),
+            lambda: "layOne(%s)" %
+            self.handed(names, [WORDROWS, WORDROWS, WORDS, "text"]),
             lambda: "moveWord(%s, %s)" % (v(WORDS), v(WORDS)),
             lambda: "moveInRows(%s, %s)" % (v(WORDROWS), v(WORDS)),
             lambda: "swapAgain(%s, %s, %d)" % (v(WORDS), v(WORDS), len(names) % 3),

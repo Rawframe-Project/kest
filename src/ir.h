@@ -473,8 +473,8 @@ struct KestIrPutAt {
 // which it takes what it was handed, and into which it puts that and what it
 // made. One set for all it takes and one for all it puts, and no pairs, since
 // two parameters may be one array. Those whose arrays and stores it puts into
-// others are `laid`, in `laid_into`: what is put into the others from then on
-// may be put into them.
+// another's are `laid`. They may be reached through any of the parameters from
+// then on, so whatever it puts anywhere it may put into them.
 typedef struct {
     uint64_t made;
     uint64_t handed;
@@ -483,7 +483,6 @@ typedef struct {
     uint64_t into;
     uint64_t made_into;
     uint64_t laid;
-    uint64_t laid_into;
     // Where it does, for whoever is told that a call of it is refused.
     const KestIrPutAt *at;
     bool known;
