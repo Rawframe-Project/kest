@@ -2832,6 +2832,14 @@ static const char *puts_said(Kinds *w, const Puts *puts) {
 // body has to say that too.
 static const char *joined_said(Kinds *w) {
     const KestChunk *says = w->chunk;
+    if (w->v->origins.asked && says->puts_itself &&
+        !kest_chunk_puts_itself(w->module, says, &w->v->insides)) {
+        snprintf(w->said, w->room,
+                 "`%s` at %u may put into something inside what it was handed, "
+                 "which it says it does not",
+                 w->name, w->at);
+        return "K0411";
+    }
     Puts all = {.into = says->puts_into != 0 ? w->laid_in : 0,
                 .made_into = says->puts_made_into != 0 ? w->laid_in : 0};
     return puts_said(w, &all);
@@ -3634,16 +3642,26 @@ static const char *back_said(Kinds *w, uint32_t count) {
         uint32_t pos = w->chunk->slot_count + w->depth - (count - k);
         Kind raw = w->now[pos];
         Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
-        if ((heap_kinds(w, raw, has) & KEST_INSIDE_HANDLE) == 0 ||
-            !before_it(word_of(&w->v->origins, says_whence(raw, has)).oldest)) {
+        if ((heap_kinds(w, raw, has) & KEST_INSIDE_HANDLE) == 0) {
+            continue;
+        }
+        KestInside given = kest_inside(
+            &w->v->insides, w->module->layout_types[w->chunk->gives]);
+        if ((given.itself & KEST_INSIDE_HANDLE) != 0 &&
+            (whose_slot(w, raw, has) & ~w->chunk->gives_from) != 0) {
+            snprintf(w->said, w->room,
+                     "`%s` at %u gives back something with what the body was "
+                     "handed in it, which it does not say it does",
+                     w->name, w->at);
+            return "K0411";
+        }
+        if (!before_it(word_of(&w->v->origins, says_whence(raw, has)).oldest)) {
             continue;
         }
         uint64_t types =
             HOLDS_OF(has) == HOLDS_ARRAY || HOLDS_OF(has) == HOLDS_STORE
                 ? bit_of(w, has)
-                : kest_inside(&w->v->insides,
-                              w->module->layout_types[w->chunk->gives])
-                      .itself_types;
+                : given.itself_types;
         if ((types & ~w->chunk->puts_back) != 0) {
             snprintf(w->said, w->room,
                      "`%s` at %u gives back what the body was handed, which "

@@ -975,8 +975,8 @@ struct KestRuntime {
     // Separate from the arena the compiler used, so what a running program
     // allocates is visibly its own. What is on it is what lasts as long as the
     // machine does and is never given back a piece at a time: the frames of a
-    // world, the list of what is lent, the runs a store keeps beside its
-    // places. What a program makes and replaces is not here -- see `ground`.
+    // world, and the runs a store keeps beside its places. What a program makes
+    // and replaces is not here -- see `ground`.
     KestArena *heap;
     // And where what a program makes stands: text, arrays and worlds, in
     // places that are given back when nothing can reach them. An arena could
@@ -988,6 +988,8 @@ struct KestRuntime {
     // walk cannot see, and a walk that cannot see it gives its memory away.
     KestValue *held_by_host;
     uint32_t held_count;
+    // Whether any of it may be what a block that is open gives back.
+    bool held_in_a_block;
     uint32_t held_room;
     // And what the host itself was handed and did not ask to keep: text this
     // machine made for a host, and the header in front of a block a host
@@ -1258,6 +1260,15 @@ struct KestRuntime {
     KestMark *kept;
     uint32_t kept_count;
     uint32_t kept_room;
+    // How many of those were open when a function of the host's called in, and
+    // which gives back what that call makes: the one that would have where the
+    // host was called, if the function it calls puts nothing away that it made,
+    // and none if it does. That is proved as a body with no block around it.
+    uint32_t kept_outside;
+    uint32_t makes_outside;
+    // Which block gives back what is made now, counted from one: the innermost
+    // that the call that is running opened, or `makes_outside`. See `made_now`.
+    uint32_t makes_in;
     // Every lend the host has not ended, so that ending one ends every handle
     // over that block: a host lending the same memory twice has two handles
     // and one block, and it is the block it takes back.
@@ -1813,6 +1824,13 @@ static void under_the_ceiling(Vm *rt) {
                                     : 1);
 }
 
+// After a block opened or closed, or a call from the host began or ended.
+static void made_now(Vm *rt) {
+    rt->makes_in =
+        rt->kept_count > rt->kept_outside ? rt->kept_count : rt->makes_outside;
+    kest_ground_taken_by(rt->ground, rt->makes_in);
+}
+
 static void *take(Vm *rt, KestValue *reach, size_t bytes, KestGroundKind kind) {
     under_the_ceiling(rt);
     if (rt->walk_every || kest_ground_since(rt->ground) >= rt->walk_at) {
@@ -1998,7 +2016,7 @@ bool kest_text(KestRuntime *runtime, const char *bytes, uint32_t length,
 }
 
 // A lend that could not be written down. What it costs is a header and a place
-// in the list of what is lent, both on the machine's heap, so a host that lends
+// in the list of what is lent, both the machine's own, so a host that lends
 // without ending pays for every one of them until the heap goes -- and the heap
 // that runs out here is the one the host itself gave. Nothing about the value
 // says which of the reasons in this function it was: a `NULL` for a name that
@@ -2257,7 +2275,7 @@ KestValue kest_borrow(KestRuntime *runtime, void *data, uint32_t length,
         kest_ground_taken_by(runtime->ground, 0);
         array =
             kest_ground_take(runtime->ground, sizeof(Array), KEST_GROUND_ARRAY);
-        kest_ground_taken_by(runtime->ground, KEST_GROUND_INNERMOST);
+        kest_ground_taken_by(runtime->ground, runtime->makes_in);
     }
     if (array == NULL) {
         no_room_to_lend(runtime);
@@ -3398,7 +3416,7 @@ static unsigned char *elements_grown(Vm *rt, KestValue *reach, Array *array,
     uint32_t hands = rt->hands;
     kest_ground_taken_by(rt->ground, array->made_in);
     unsigned char *fresh = in_hand(rt, elements_for(rt, reach, layout, holds));
-    kest_ground_taken_by(rt->ground, KEST_GROUND_INNERMOST);
+    kest_ground_taken_by(rt->ground, rt->makes_in);
     hands_off(rt, hands);
     if (fresh == NULL) {
         return NULL;
@@ -3471,7 +3489,7 @@ static bool room_for(Vm *rt, KestValue *reach, Store *store,
         live == NULL ? NULL
                      : take(rt, reach, kest_room(sizeof(uint32_t), capacity, 0),
                             KEST_GROUND_PLAIN);
-    kest_ground_taken_by(rt->ground, KEST_GROUND_INNERMOST);
+    kest_ground_taken_by(rt->ground, rt->makes_in);
     hands_off(rt, hands);
     if (elements == NULL || serials == NULL || live == NULL ||
         free_slots == NULL) {
@@ -3519,6 +3537,16 @@ typedef struct {
     // have the source offset the resolved form carried, which is `where`.
     const uint8_t *instruction;
     uint32_t where;
+    // How many blocks are open that give back what is made in them while what
+    // is handed over may still be somewhere, and in which slots that is so, by
+    // `kest_slot_bits`.
+    uint32_t blocks;
+    uint64_t kept_from;
+    // The same of what the function called may give back, and which that is and
+    // what it is handed, where one is.
+    uint64_t given_from;
+    const KestChunk *called;
+    const KestValue *handed;
 } Saying;
 
 // What a walk over a frame says when something in it is wrong, said the way
@@ -3693,6 +3721,68 @@ static void narrower_than_that(KestRuntime *runtime, const char *name,
     kest_diags_suggest(runtime->diags,
                        "every width wraps at its own end, and a host narrows "
                        "what it writes the way `u8(n)` does");
+}
+
+// Whether everything a function may put what it is handed into goes with a
+// block that is given back no later than `block`: what it puts into is what it
+// is handed itself, and never something further in or what a host kept, which
+// may be older.
+static bool goes_with_it(const KestRuntime *runtime, const Saying *saying,
+                         uint32_t block) {
+    const KestChunk *chunk = saying->called;
+    if (chunk == NULL || !chunk->puts_itself || chunk->reaches_kept) {
+        return false;
+    }
+    for (uint32_t s = 0; s < chunk->param_slots; s++) {
+        if ((chunk->puts_into & kest_slot_bits(s, 1)) != 0 &&
+            kest_ground_block_of(runtime->ground, saying->handed[s].object) <
+                block) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether what is handed over in a slot is gone before what it may be put into:
+// a block that is open around the function of the host's gives it back.
+static bool goes_too_soon(KestRuntime *runtime, const Saying *saying,
+                          const char *name, const void *what, uint32_t at) {
+    uint64_t slot = kest_slot_bits(at, 1);
+    if (saying->blocks == 0 ||
+        ((saying->kept_from | saying->given_from) & slot) == 0) {
+        return false;
+    }
+    uint32_t block = kest_ground_block_of(runtime->ground, what);
+    if (block == 0 || block > saying->blocks) {
+        return false;
+    }
+    KestSpan nowhere = {0, 0};
+    if (saying->at_a_crossing) {
+        crossing_failed(runtime, saying, "K0675",
+                        "`%s` answers in slot %u with what a `scratch` block "
+                        "around this call made and gives back",
+                        name, at);
+    } else if ((saying->kept_from & slot) != 0 &&
+               !goes_with_it(runtime, saying, block)) {
+        kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0675", nowhere,
+                       "`%s` puts away what it takes in slot %u, and a "
+                       "`scratch` block around this call made that and gives "
+                       "it back",
+                       name, at);
+    } else if ((saying->given_from & slot) != 0) {
+        kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0675", nowhere,
+                       "`%s` puts away something it makes and may give back "
+                       "what it takes in slot %u inside another, and a "
+                       "`scratch` block around this call made that and gives "
+                       "it back",
+                       name, at);
+    } else {
+        return false;
+    }
+    kest_diags_suggest(runtime->diags,
+                       "put a copy of it away, or call the host outside the "
+                       "block");
+    return true;
 }
 
 // What a host handed over in one argument, read by what the argument is rather
@@ -3879,6 +3969,9 @@ static bool handed_well(KestRuntime *runtime, const Saying *saying,
                                "the second is how many bytes the first is");
             return false;
         }
+        if (goes_too_soon(runtime, saying, name, frame[*at].text, *at)) {
+            return false;
+        }
         // Two slots: what it is made of, and how many bytes that is.
         *at += 2;
         return true;
@@ -4046,6 +4139,9 @@ static bool handed_well(KestRuntime *runtime, const Saying *saying,
                                "a handle carries what it is of; lend the type "
                                "the program asks for, which is what "
                                "`kest_borrow` was given the name of");
+            return false;
+        }
+        if (goes_too_soon(runtime, saying, name, frame[*at].object, *at)) {
             return false;
         }
         *at += 1;
@@ -5140,7 +5236,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 array->stride = layout->size;
                 array->of = layout->type;
                 array->bytes = bytes;
-                array->made_in = (uint8_t)rt->kept_count;
+                array->made_in = (uint8_t)rt->makes_in;
 
                 top -= (size_t)count * layout->slots;
                 for (uint16_t i = 0; i < count; i++) {
@@ -7885,7 +7981,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 int64_t which = (--top)->integer;
                 // The three questions in front of this call, asked in the one
                 // place a body the host's compiler compiled asks them too.
-                Saying calling = {false, frame, instruction, 0};
+                Saying calling = {.frame = frame, .instruction = instruction};
                 const KestChunk *callee = the_function(
                     vmp, &calling, module, frame->chunk, which,
                     module->called_as[as], argument_slots, coming_back);
@@ -8127,6 +8223,28 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #undef BINARY_I
 }
 
+// Lets go for the host of what the blocks from `first` on give back, and says
+// whether there was any of it.
+static bool held_too_long(KestRuntime *rt, uint32_t first) {
+    if (!rt->held_in_a_block) {
+        return false;
+    }
+    uint32_t left = 0;
+    bool older = false;
+    for (uint32_t i = 0; i < rt->held_count; i++) {
+        uint32_t block =
+            kest_ground_block_of(rt->ground, rt->held_by_host[i].object);
+        if (block < first) {
+            rt->held_by_host[left++] = rt->held_by_host[i];
+            older = older || block != 0;
+        }
+    }
+    bool any = left != rt->held_count;
+    rt->held_count = left;
+    rt->held_in_a_block = older;
+    return any;
+}
+
 // A run, and what it leaves behind when it stops. Everything a `scratch { }`
 // opened and did not close goes back where it was: a refusal, the fuel running
 // out, a host saying no and a machine that was cancelled all stop a body where
@@ -8163,11 +8281,15 @@ static bool execute(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         rt->frame_count = began;
         rt->hands = hands;
     }
+    if (rt->kept_count > held) {
+        (void)held_too_long(rt, held + 1u);
+    }
     while (rt->kept_count > held) {
         rt->kept_count--;
         kest_arena_rewind(rt->heap, rt->kept[rt->kept_count]);
         kest_ground_close(rt->ground);
     }
+    made_now(rt);
     return went;
 }
 
@@ -9224,10 +9346,10 @@ uint32_t kest_scratch_mark(KestRuntime *runtime) {
     if (!between_calls(runtime, "marked")) {
         return 0;
     }
-    // Anything lent is a header on the heap and a place in a list beside it,
-    // both of which a rewind would take. A host that ends its lends first has
-    // nothing here to lose; one that does not is told rather than finding out
-    // at the next read.
+    // Anything lent is a header on the heap, which a rewind would take, and a
+    // place in a list that would still point at it. A host that ends its lends
+    // first has nothing here to lose; one that does not is told rather than
+    // finding out at the next read.
     if (runtime->lent_count > 0) {
         KestSpan nowhere = {0, 0};
         kest_diags_in(runtime->diags, NULL);
@@ -9329,6 +9451,7 @@ bool kest_heap_reset(KestRuntime *runtime) {
     runtime->walk_at = runtime->walk_floor;
     runtime->most = 0;
     runtime->held_count = 0;
+    runtime->held_in_a_block = false;
     runtime->handed_count = 0;
     // Every one of those was on it, and so was the header of every lend.
     runtime->spare_lends = NULL;
@@ -9336,6 +9459,7 @@ bool kest_heap_reset(KestRuntime *runtime) {
     // And every mark, because a mark is a place on the heap that has gone.
     runtime->scratch_count = 0;
     runtime->kept_count = 0;
+    made_now(runtime);
     return true;
 }
 
@@ -10319,6 +10443,9 @@ bool kest_keeps(KestRuntime *runtime, KestValue kept) {
         runtime->held_room = bigger;
     }
     runtime->held_by_host[runtime->held_count++] = kept;
+    runtime->held_in_a_block =
+        runtime->held_in_a_block ||
+        kest_ground_block_of(runtime->ground, kept.object) != 0;
     return true;
 }
 
@@ -10500,6 +10627,13 @@ static KEST_IN_ONE_MODE bool called_in(KestRuntime *runtime, int32_t entry,
     // than of its type: a word is text or a handle, a tag is a tag, and every
     // other kind is a number in a slot, which is whatever the host put there.
     // Most arguments are numbers, and they cost the walk that says so.
+    //
+    // Inside a block it is asked beside that whether the function may leave
+    // what the block made where it outlasts the block: put away in something
+    // it is handed, or in what it gives back, where that is no block's.
+    uint32_t makes = chunk->puts_made == 0 ? runtime->makes_in : 0;
+    uint64_t kept_from = chunk->puts_handed == 0 ? 0 : chunk->puts_from;
+    uint64_t given_from = makes == 0 ? chunk->gives_from : 0;
     uint32_t at = 0;
     for (uint32_t which = 0; which < chunk->takes_count; which++) {
         const KestLaid *layout = &runtime->module->layouts[chunk->takes[which]];
@@ -10534,7 +10668,11 @@ static KEST_IN_ONE_MODE bool called_in(KestRuntime *runtime, int32_t entry,
             at += layout->slots;
             continue;
         }
-        Saying door = {false, NULL, NULL, 0};
+        Saying door = {.blocks = runtime->kept_count,
+                       .kept_from = kept_from,
+                       .given_from = given_from,
+                       .called = chunk,
+                       .handed = frame};
         if (!handed_well(runtime, &door, name, layout->type, frame, &at)) {
             return false;
         }
@@ -10572,12 +10710,20 @@ static KEST_IN_ONE_MODE bool called_in(KestRuntime *runtime, int32_t entry,
     // whatever the call in had answered, and said it had worked.
     KestValue *outer_floor = runtime->called_floor;
     const KestChunk *outer_called = runtime->called;
+    uint32_t outside = runtime->kept_outside;
+    uint32_t makes_outside = runtime->makes_outside;
     runtime->called_floor = floor;
     runtime->called = chunk;
+    runtime->kept_outside = runtime->kept_count;
+    runtime->makes_outside = makes;
+    made_now(runtime);
     bool went = execute(runtime, index, chunk->param_slots, &returned);
     if (runtime->stopped_at == NULL) {
         runtime->called_floor = outer_floor;
         runtime->called = outer_called;
+        runtime->kept_outside = outside;
+        runtime->makes_outside = makes_outside;
+        made_now(runtime);
     }
     if (!went) {
         return false;
@@ -11075,7 +11221,15 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
         if (!answers->by_the_type && pieces_fit(answers, base)) {
             return true;
         }
-        Saying answering = {true, frame, NULL, where};
+        // What an open block around this call made is not held to be of one by
+        // the body that asks: it may put it away with what it makes, unless
+        // that goes with a block as well.
+        bool apart = rt->makes_in == 0;
+        Saying answering = {.at_a_crossing = true,
+                            .frame = frame,
+                            .where = where,
+                            .blocks = apart ? rt->kept_outside : 0,
+                            .kept_from = UINT64_MAX};
         uint32_t gave = 0;
         if (!handed_well(rt, &answering, rt->module->externs[index].name,
                          answers->type, base, &gave)) {
@@ -11108,7 +11262,7 @@ bool kest_call_value(KestRuntime *rt, KestValue what, KestValue *base,
                     (mine == NULL ? 0u : mine->called & KEST_KEEPS_ALL);
     if (callee == NULL || (((callee->called ^ owed) & ~KEST_KEEPS_ALL) |
                            (owed & ~callee->called)) != 0) {
-        Saying asking = {false, NULL, NULL, where};
+        Saying asking = {.where = where};
         callee = the_function(rt, &asking, module, mine, which,
                               module->called_as[as], handed, coming_back);
         if (callee == NULL) {
@@ -11190,6 +11344,7 @@ bool kest_region_open(KestRuntime *rt, uint32_t where, int64_t *into) {
     }
     rt->kept[rt->kept_count] = kest_arena_mark(rt->heap);
     *into = (int64_t)rt->kept_count++;
+    made_now(rt);
     return true;
 }
 
@@ -11207,14 +11362,23 @@ bool kest_region_close(KestRuntime *rt, int64_t was, uint32_t where) {
                          "not");
         return false;
     }
-#else
-    (void)where;
 #endif
     if (was >= 0 && (uint64_t)was < rt->kept_count) {
+        bool held = held_too_long(rt, (uint32_t)was + 1u);
         kest_arena_rewind(rt->heap, rt->kept[was]);
         while (rt->kept_count > (uint32_t)was) {
             kest_ground_close(rt->ground);
             rt->kept_count--;
+        }
+        made_now(rt);
+        if (held) {
+            stopped_saying(rt, where, "K0675",
+                           "the host keeps something that this `scratch` block "
+                           "made and gives back");
+            kest_diags_suggest(rt->diags,
+                               "a host lets go of it before the block ends, or "
+                               "keeps a copy");
+            return false;
         }
     }
     return true;
@@ -11254,7 +11418,7 @@ bool kest_array_new(KestRuntime *rt, uint16_t layout, int64_t count,
     array->stride = what->size;
     array->of = what->type;
     array->bytes = bytes;
-    array->made_in = (uint8_t)rt->kept_count;
+    array->made_in = (uint8_t)rt->makes_in;
     bool nothing = true;
     for (uint16_t i = 0; i < what->slots && nothing; i++) {
         nothing = fill == NULL || fill[i].integer == 0;
@@ -11473,7 +11637,7 @@ bool kest_array_written(KestRuntime *rt, uint16_t layout, uint16_t count,
     array->stride = what->size;
     array->of = what->type;
     array->bytes = bytes;
-    array->made_in = (uint8_t)rt->kept_count;
+    array->made_in = (uint8_t)rt->makes_in;
     for (uint16_t i = 0; i < count; i++) {
         MOVED(moved_packed, what->size);
         pack(bytes + (size_t)i * what->size, what,
@@ -11644,7 +11808,7 @@ bool kest_store_new(KestRuntime *rt, uint16_t layout, int64_t room,
     store->stride = rt->module->layouts[layout].slots;
     store->of = rt->module->layouts[layout].type;
     store->holds = &rt->module->layouts[layout];
-    store->made_in = (uint8_t)rt->kept_count;
+    store->made_in = (uint8_t)rt->makes_in;
     // Made here rather than at the first `add`, which is the whole of what a
     // count buys: the growth is where the program asked for it.
     if (room > 0 && !room_for(rt, NULL, store, (uint32_t)room)) {

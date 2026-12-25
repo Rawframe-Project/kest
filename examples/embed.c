@@ -3213,6 +3213,247 @@ static bool lends_past_a_block(void) {
     return right;
 }
 
+// A function of the host's that calls the program again while it has a block
+// open, with a text and a list that the block made, in one of these ways.
+typedef enum {
+    MAKES_AND_PUTS,
+    PUTS_IT,
+    PUTS_IT_IN_THE_BLOCKS,
+    WRAPS_AND_PUTS,
+    READS_AN_ANSWER,
+    PUTS_AN_ANSWER,
+    KEEPS_A_WHILE,
+    KEEPS_TOO_LONG,
+    MAKES_AND_WRAPS,
+    PUTS_IT_WITH_THE_HOSTS,
+    WAYS,
+} Way;
+
+typedef struct {
+    KestValue names;
+    int32_t notes;
+    int32_t keeps;
+    int32_t wraps;
+    int32_t lays;
+    int32_t reads;
+    int32_t asks;
+    int32_t both;
+    int32_t shelves;
+    KestValue shelf;
+    KestValue made[2];
+    bool went;
+    int64_t read;
+} Again;
+
+static void calls_again(KestValue *frame, KestRuntime *runtime, void *context) {
+    Again *again = context;
+    Way way = (Way)frame[0].integer;
+    KestValue mine = frame[3];
+    again->made[0] = frame[1];
+    again->made[1] = frame[2];
+    KestValue in[3] = {again->names, frame[1], frame[2]};
+    switch (way) {
+    case MAKES_AND_PUTS:
+        again->went = kest_call(runtime, again->notes, in, 3);
+        break;
+    case PUTS_IT:
+        again->went = kest_call(runtime, again->keeps, in, 3);
+        break;
+    case PUTS_IT_IN_THE_BLOCKS:
+        in[0] = mine;
+        again->went = kest_call(runtime, again->keeps, in, 3);
+        break;
+    case WRAPS_AND_PUTS:
+        again->went = kest_call(runtime, again->wraps, again->made, 2);
+        in[1] = again->made[0];
+        again->went = again->went && kest_call(runtime, again->lays, in, 2);
+        break;
+    case READS_AN_ANSWER:
+        again->went = kest_call(runtime, again->reads, in, 1);
+        again->read = in[0].integer;
+        break;
+    case PUTS_AN_ANSWER:
+        again->went = kest_call(runtime, again->asks, in, 1);
+        break;
+    case KEEPS_A_WHILE:
+        again->went =
+            kest_keeps(runtime, frame[1]) && kest_lets_go(runtime, frame[1]);
+        break;
+    case KEEPS_TOO_LONG:
+        again->went = kest_keeps(runtime, frame[1]);
+        break;
+    case MAKES_AND_WRAPS:
+        again->went = kest_call(runtime, again->both, in, 3);
+        break;
+    case PUTS_IT_WITH_THE_HOSTS:
+        in[0] = mine;
+        again->went = kest_call(runtime, again->shelves, in, 1);
+        break;
+    case WAYS:
+        break;
+    }
+}
+
+static void gives_the_shelf(KestValue *frame, KestRuntime *runtime,
+                            void *context) {
+    (void)runtime;
+    frame[0] = ((Again *)context)->shelf;
+}
+
+static void answers_with_it(KestValue *frame, KestRuntime *runtime,
+                            void *context) {
+    (void)runtime;
+    Again *again = context;
+    frame[0] = again->made[0];
+    frame[1] = again->made[1];
+}
+
+// What a function makes that is called from a block goes with the block, unless
+// it puts something it made away: then all it makes stays, and it may not give
+// back what could hold something of the block's.
+static bool called_from_a_block(void) {
+    static const char program[] =
+        "module again\n"
+        "\n"
+        "extern fn Host.again(way: i32, what: text, mine: [text])\n"
+        "extern fn Host.it() -> text\n"
+        "extern fn Host.shelf() -> [[text]]\n"
+        "\n"
+        "fn begin() -> [text] {\n"
+        "    return array()\n"
+        "}\n"
+        "\n"
+        "fn notes(names: [text], what: text) {\n"
+        "    push(names, \"noted {what}\")\n"
+        "}\n"
+        "\n"
+        "fn keeps(names: [text], what: text) {\n"
+        "    push(names, what)\n"
+        "}\n"
+        "\n"
+        "fn wraps(what: text) -> [text] {\n"
+        "    return [what]\n"
+        "}\n"
+        "\n"
+        "fn lays(names: [text], from: [text]) {\n"
+        "    push(names, from[0])\n"
+        "}\n"
+        "\n"
+        "fn reads(names: [text]) -> i32 {\n"
+        "    return len(Host.it()) + len(names)\n"
+        "}\n"
+        "\n"
+        "fn asks(names: [text]) {\n"
+        "    push(names, Host.it())\n"
+        "    push(names, \"noted mine\")\n"
+        "}\n"
+        "\n"
+        "fn both(names: [text], what: text) -> [text] {\n"
+        "    push(names, \"noted {what}\")\n"
+        "    return [what]\n"
+        "}\n"
+        "\n"
+        "fn shelf() -> [[text]] {\n"
+        "    return array()\n"
+        "}\n"
+        "\n"
+        "fn shelves(own: [text]) {\n"
+        "    push(Host.shelf(), own)\n"
+        "}\n"
+        "\n"
+        "fn step(names: [text], way: i32) -> i32 {\n"
+        "    let mine = 0\n"
+        "    scratch {\n"
+        "        let own = [\"own {way}\"]\n"
+        "        Host.again(way, \"mine {way}\", own)\n"
+        "        mine = len(own)\n"
+        "        if own[mine - 1] != \"mine 2\" && own[mine - 1] != \"own "
+        "{way}\" {\n"
+        "            return -1\n"
+        "        }\n"
+        "    }\n"
+        "    scratch {\n"
+        "        let over = [\"over {way}\", \"it {way}\"]\n"
+        "        if len(over[0]) != 6 {\n"
+        "            return -2\n"
+        "        }\n"
+        "    }\n"
+        "    for name in names {\n"
+        "        if name != \"noted mine 0\" {\n"
+        "            return -3\n"
+        "        }\n"
+        "    }\n"
+        "    return len(names) * 10 + mine\n"
+        "}\n";
+    static const bool GOES[WAYS] = {
+        [MAKES_AND_PUTS] = true,  [PUTS_IT_IN_THE_BLOCKS] = true,
+        [READS_AN_ANSWER] = true, [KEEPS_A_WHILE] = true,
+        [KEEPS_TOO_LONG] = true,
+    };
+    const KestFile files[] = {{"again.kest", program, sizeof(program) - 1}};
+    Again again = {.notes = -1};
+    KestHost *host = kest_host_new();
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    KestRuntime *rt = NULL;
+    int32_t begin = -1;
+    int32_t shelf = -1;
+    int32_t step = -1;
+    KestValue frame[2] = {{0}};
+    bool right = host != NULL && build != NULL &&
+                 kest_host_bind(host, "Host.again", calls_again, &again) &&
+                 kest_host_bind(host, "Host.it", answers_with_it, &again) &&
+                 kest_host_bind(host, "Host.shelf", gives_the_shelf, &again) &&
+                 (rt = kest_start(build, host, NULL)) != NULL &&
+                 kest_entry(rt, "begin", &begin) &&
+                 kest_entry(rt, "step", &step) &&
+                 kest_entry(rt, "notes", &again.notes) &&
+                 kest_entry(rt, "keeps", &again.keeps) &&
+                 kest_entry(rt, "wraps", &again.wraps) &&
+                 kest_entry(rt, "lays", &again.lays) &&
+                 kest_entry(rt, "reads", &again.reads) &&
+                 kest_entry(rt, "asks", &again.asks) &&
+                 kest_entry(rt, "both", &again.both) &&
+                 kest_entry(rt, "shelves", &again.shelves) &&
+                 kest_entry(rt, "shelf", &shelf) &&
+                 kest_call(rt, shelf, &again.shelf, 1) &&
+                 kest_keeps(rt, again.shelf) && kest_call(rt, begin, frame, 1);
+    again.names = frame[0];
+    right = right && kest_keeps(rt, again.names);
+    int round = 0;
+    for (; right && round < WAYS * 10; round++) {
+        Way way = (Way)(round % WAYS);
+        int64_t names = round / WAYS + 1;
+        frame[0] = again.names;
+        frame[1].integer = way;
+        bool went = kest_call(rt, step, frame, 2);
+        KestSaid said = {0};
+        bool told = kest_said(rt, 0, &said);
+        right = went == (way != KEEPS_TOO_LONG) && again.went == GOES[way] &&
+                told == (!went || !again.went) &&
+                (!told || strcmp(said.code, "K0675") == 0) &&
+                (!went ||
+                 frame[0].integer ==
+                     names * 10 + (way == PUTS_IT_IN_THE_BLOCKS ? 2 : 1)) &&
+                (way != READS_AN_ANSWER || again.read == 6 + names);
+        if (!right) {
+            kest_report(rt, stderr, KEST_FORM_TEXT);
+        }
+        kest_report_to(rt, NULL, NULL, KEST_FORM_TEXT);
+    }
+    kest_runtime_free(rt);
+    kest_build_free(build);
+    kest_host_free(host);
+    if (!right) {
+        fprintf(stderr, "a call from inside a block, way %d, answered %lld\n",
+                (round - 1) % WAYS, (long long)frame[0].integer);
+        return false;
+    }
+    printf("what a call from inside a block put away outlasts it, and nothing "
+           "of the block's was put away: K0675\n");
+    return true;
+}
+
 // The bytes a machine is handed before it walks its heap on its own. A floor
 // under the least is `K0672` and no machine, and a low one walks more often
 // than the default and answers the same: when a walk happens is not something
@@ -11019,6 +11260,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!lends_past_a_block()) {
+        return 1;
+    }
+    if (!called_from_a_block()) {
         return 1;
     }
     if (!walk_floor()) {

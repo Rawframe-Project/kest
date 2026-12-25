@@ -176,7 +176,21 @@ typedef struct Plot {
     // than a number, which would cost a quarter of what a plot of the
     // narrowest places holds.
     uint64_t short_of[BITMAP_WORDS];
+    // Which open block gives each place back, counted from one, or nought. Not
+    // there before a block took one, and one wide thing has no list of its own.
+    uint8_t *by;
+    uint8_t by_wide;
 } Plot;
+
+// Everything of a plot, whose places are poisoned as they are given back.
+static void plot_free(Plot *plot) {
+    OPEN(plot->data, plot->bytes);
+    GROUND_FREE(plot->data);
+    if (plot->by != &plot->by_wide) {
+        free(plot->by);
+    }
+    free(plot);
+}
 
 static void say_kind(Plot *plot, uint32_t place, KestGroundKind kind) {
     uint64_t bit = (uint64_t)1 << (place % 64);
@@ -326,7 +340,7 @@ void kest_ground_plots(const KestGround *ground, KestGroundPlots *into) {
 KestGround *kest_ground_new(void) {
     KestGround *ground = calloc(1, sizeof(KestGround));
     if (ground != NULL) {
-        ground->taken_by = KEST_GROUND_INNERMOST;
+        ground->taken_by = 0;
     }
     return ground;
 }
@@ -340,9 +354,7 @@ void kest_ground_free(KestGround *ground) {
     Plot *plot = ground->plots;
     while (plot != NULL) {
         Plot *next = plot->next;
-        OPEN(plot->data, plot->bytes);
-        GROUND_FREE(plot->data);
-        free(plot);
+        plot_free(plot);
         plot = next;
     }
     for (uint32_t i = 0; i < ground->block_room; i++) {
@@ -579,11 +591,19 @@ static uint32_t free_place(const Plot *plot, uint32_t from) {
     return plot->places;
 }
 
-static bool remember(KestGround *ground, void *at) {
+static bool remember(KestGround *ground, Plot *plot, uint32_t place, void *at) {
     uint32_t by = ground->taken_by < ground->block_count ? ground->taken_by
                                                          : ground->block_count;
     if (by == 0) {
         return true;
+    }
+    if (plot->by == NULL) {
+        plot->by = plot->places == 1 ? &plot->by_wide : calloc(plot->places, 1);
+        if (plot->by == NULL) {
+            ground->refused = plot->places;
+            ground->refused_by_ceiling = false;
+            return false;
+        }
     }
     struct Block *block = &ground->blocks[by - 1];
     if (block->count == block->capacity) {
@@ -601,6 +621,7 @@ static bool remember(KestGround *ground, void *at) {
         block->capacity = bigger;
     }
     block->took[block->count++] = at;
+    plot->by[place] = (uint8_t)by;
     return true;
 }
 
@@ -610,6 +631,9 @@ static void give_back(KestGround *ground, Plot *plot, uint32_t place) {
         return;
     }
     plot->used[place / 64] &= ~bit;
+    if (plot->by != NULL) {
+        plot->by[place] = 0;
+    }
     POISON(plot->data + (size_t)place * plot->stride, plot->stride);
     plot->taken--;
     ground->used -= plot->stride;
@@ -765,7 +789,7 @@ static void *room_in_a_plot(KestGround *ground, size_t bytes,
         ground->taken += plot->stride;
         OPEN(plot->data, bytes);
         memset(plot->data, 0, bytes);
-        if (!remember(ground, plot->data)) {
+        if (!remember(ground, plot, 0, plot->data)) {
             give_back(ground, plot, 0);
             return NULL;
         }
@@ -834,7 +858,7 @@ static void *room_in_a_plot(KestGround *ground, size_t bytes,
     unsigned char *at = plot->data + (size_t)place * plot->stride;
     OPEN(at, bytes);
     cleared(at, bytes);
-    if (!remember(ground, at)) {
+    if (!remember(ground, plot, place, at)) {
         give_back(ground, plot, place);
         return NULL;
     }
@@ -1025,9 +1049,7 @@ void kest_ground_sweep(KestGround *ground) {
                 }
             }
             forget_plot(ground, plot);
-            OPEN(plot->data, plot->bytes);
-            GROUND_FREE(plot->data);
-            free(plot);
+            plot_free(plot);
             ground->counted.plots_freed++;
         } else {
             plot->hint = 0;
@@ -1051,9 +1073,7 @@ void kest_ground_empty(KestGround *ground) {
     while (plot != NULL) {
         Plot *next = plot->next;
         forget_plot(ground, plot);
-        OPEN(plot->data, plot->bytes);
-        GROUND_FREE(plot->data);
-        free(plot);
+        plot_free(plot);
         plot = next;
     }
     ground->plots = NULL;
@@ -1128,9 +1148,7 @@ void kest_ground_close(KestGround *ground) {
                     *link = plot->next;
                 }
                 forget_plot(ground, plot);
-                OPEN(plot->data, plot->bytes);
-                GROUND_FREE(plot->data);
-                free(plot);
+                plot_free(plot);
             }
         }
     }
@@ -1142,6 +1160,11 @@ void kest_ground_close(KestGround *ground) {
 
 void kest_ground_taken_by(KestGround *ground, uint32_t blocks) {
     ground->taken_by = blocks;
+}
+
+uint32_t kest_ground_block_of(const KestGround *ground, const void *at) {
+    const Plot *plot = plot_holding(ground, at);
+    return plot == NULL || plot->by == NULL ? 0 : plot->by[place_of(plot, at)];
 }
 
 uint32_t kest_ground_open_count(const KestGround *ground) {

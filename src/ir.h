@@ -479,6 +479,8 @@ typedef struct {
     uint64_t made;
     uint64_t handed;
     uint64_t back;
+    // Whose anything is that is in what it gives back, or is that.
+    uint64_t gives;
     uint64_t from;
     uint64_t into;
     uint64_t made_into;
