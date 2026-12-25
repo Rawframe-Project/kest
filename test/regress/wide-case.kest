@@ -1,0 +1,117 @@
+// Guards against a case that carries more than 64 slots being refused where it is taken apart: what it carries was laid out in room for that many.
+
+module test.regress.widecase
+
+import std.io
+
+struct Named {
+    name: text
+    run: [[u8; 10]; 9]
+    last: i64
+}
+
+enum Inner {
+    nothing
+    word(text, i32)
+}
+
+enum Big {
+    empty
+    run([[u8; 10]; 10])
+    named(Named, [i32])
+    inner([[i16; 10]; 7], Inner, text)
+    maybe([[u8; 13]; 5]?, i32)
+}
+
+fn told(b: Big) -> text {
+    match b {
+        empty {
+            return "empty"
+        }
+        run(v) {
+            return "run {v[0][0]} {v[9][9]}"
+        }
+        named(n, xs) {
+            return "{n.name} {n.run[8][9]} {n.last} {xs[1]}"
+        }
+        inner(v, i, t) {
+            match i {
+                nothing {
+                    return "{t} {v[6][9]}"
+                }
+                word(w, n) {
+                    return "{t} {w} {n}"
+                }
+            }
+        }
+        maybe(v, n) {
+            if let r = v {
+                return "there {r[4][12]} {n}"
+            }
+            return "not there {n}"
+        }
+    }
+}
+
+fn again(b: Big) -> Big {
+    match b {
+        run(v) {
+            return Big.run(v)
+        }
+        named(n, xs) {
+            return Big.named(n, xs)
+        }
+        inner(v, i, t) {
+            return Big.inner(v, i, t)
+        }
+        else {
+            return b
+        }
+    }
+}
+
+fn tens(n: u8) -> [[u8; 10]; 10] {
+    let row: [u8; 10] = [n, n, n, n, n, n, n, n, n, n]
+    return [row, row, row, row, row, row, row, row, row, row]
+}
+
+fn main() -> i32 {
+    let run = tens(7)
+    run[9][9] = 9
+    let threes: [u8; 10] = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+    let some: [[u8; 10]; 9] = [
+        threes,
+        threes,
+        threes,
+        threes,
+        threes,
+        threes,
+        threes,
+        threes,
+        threes
+    ]
+    let least: [i16; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, -5]
+    let more: [[i16; 10]; 7] = [least, least, least, least, least, least, least]
+    let sixes: [u8; 13] = [6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]
+    let five: [[u8; 13]; 5] = [sixes, sixes, sixes, sixes, sixes]
+    let there: [[u8; 13]; 5]? = five
+    let all = [
+        Big.empty,
+        Big.run(run),
+        Big.named(Named("ab", some, 5000000000), [1, 2]),
+        Big.inner(more, Inner.nothing, "x"),
+        Big.inner(more, Inner.word("yz", 4), "x"),
+        Big.maybe(there, 8),
+        Big.maybe(none, 8)
+    ]
+    let said = ""
+    for b in all {
+        said = "{said}{told(again(b))};"
+    }
+    io.print(said)
+    if said !=
+            "empty;run 7 9;ab 3 5000000000 2;x -5;x yz 4;there 6 8;not there 8;" {
+        return 1
+    }
+    return 0
+}

@@ -62,6 +62,16 @@ static const char *PROGRAM =
     "    Box(i32, i32)\n"
     "}\n"
     "\n"
+    "struct Trio {\n"
+    "    a: i32\n"
+    "    b: i32\n"
+    "    c: i32\n"
+    "}\n"
+    "\n"
+    "fn trios(n: i32) -> [Trio] {\n"
+    "    return [Trio(n, n, n)]\n"
+    "}\n"
+    "\n"
     "fn made(n: i32) -> Pair {\n"
     "    return Pair(n, n + 1)\n"
     "}\n"
@@ -698,6 +708,229 @@ typedef struct {
     uint16_t written;
     const char *code;
 } Case;
+
+// Bodies that hold a value read by what stands before it, a tag or the bytes
+// of a text, and a write beside it to be turned onto that.
+static const char *OVER =
+    "module over\n"
+    "\n"
+    "enum F {\n"
+    "    word(text)\n"
+    "    pair(i32, i32)\n"
+    "}\n"
+    "\n"
+    "enum X {\n"
+    "    only(F)\n"
+    "}\n"
+    "\n"
+    "fn said(e: F) -> i32 {\n"
+    "    match e {\n"
+    "        word(t) {\n"
+    "            return i32(t[0])\n"
+    "        }\n"
+    "        pair(a, b) {\n"
+    "            return a + b\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn tag(e: F, n: i32) -> i32 {\n"
+    "    let z = 1\n"
+    "    if n > 3 {\n"
+    "        z = 0\n"
+    "    }\n"
+    "    return said(e) + z\n"
+    "}\n"
+    "\n"
+    "fn bytes(t: text, n: i32) -> i32 {\n"
+    "    let z = 1\n"
+    "    if n > 3 {\n"
+    "        z = 0\n"
+    "    }\n"
+    "    return i32(t[0]) + z\n"
+    "}\n"
+    "\n"
+    "fn runs(run: [F; 2], n: i32, i: i32) -> i32 {\n"
+    "    let z = n\n"
+    "    z = 0\n"
+    "    return said(run[i]) + z\n"
+    "}\n"
+    "\n"
+    "fn cut(x: X, y: X, n: i32) -> i32 {\n"
+    "    let kept = x\n"
+    "    if n > 3 {\n"
+    "        kept = y\n"
+    "    }\n"
+    "    match kept {\n"
+    "        only(e) {\n"
+    "            return said(e) + n\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn made(e: F, n: i32) -> i32 {\n"
+    "    let kept = e\n"
+    "    let z = 1\n"
+    "    if n > 3 {\n"
+    "        z = 0\n"
+    "    } else {\n"
+    "        kept = F.word(\"ab\")\n"
+    "    }\n"
+    "    match kept {\n"
+    "        word(t) {\n"
+    "            return i32(t[0]) + z\n"
+    "        }\n"
+    "        pair(a, b) {\n"
+    "            return a + b + z\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "enum G {\n"
+    "    word(i32, text)\n"
+    "    pair(i32, i32, i32)\n"
+    "}\n"
+    "\n"
+    "enum Y {\n"
+    "    held(G)\n"
+    "    plain(i64)\n"
+    "}\n"
+    "\n"
+    "fn inner(e: Y, n: i32) -> i32 {\n"
+    "    let kept = e\n"
+    "    let z = 1\n"
+    "    if n > 3 {\n"
+    "        z = 0\n"
+    "    } else {\n"
+    "        kept = Y.held(G.word(1, \"ab\"))\n"
+    "    }\n"
+    "    match kept {\n"
+    "        held(g) {\n"
+    "            match g {\n"
+    "                word(k, t) {\n"
+    "                    return i32(t[0]) + k + z\n"
+    "                }\n"
+    "                pair(a, b, c) {\n"
+    "                    return a + b + c + z\n"
+    "                }\n"
+    "            }\n"
+    "        }\n"
+    "        plain(w) {\n"
+    "            return z\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "enum N1 {\n"
+    "    only(F)\n"
+    "}\n"
+    "\n"
+    "enum N2 {\n"
+    "    only(N1)\n"
+    "}\n"
+    "\n"
+    "enum N3 {\n"
+    "    only(N2)\n"
+    "}\n"
+    "\n"
+    "enum N4 {\n"
+    "    only(N3)\n"
+    "}\n"
+    "\n"
+    "enum N5 {\n"
+    "    only(N4)\n"
+    "}\n"
+    "\n"
+    "enum N6 {\n"
+    "    only(N5)\n"
+    "}\n"
+    "\n"
+    "enum N7 {\n"
+    "    only(N6)\n"
+    "}\n"
+    "\n"
+    "enum N8 {\n"
+    "    only(N7)\n"
+    "}\n"
+    "\n"
+    "fn s1(e: N1) -> i32 {\n"
+    "    match e {\n"
+    "        only(a) {\n"
+    "            return said(a)\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn s2(e: N2) -> i32 {\n"
+    "    match e {\n"
+    "        only(a) {\n"
+    "            return s1(a)\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn s3(e: N3) -> i32 {\n"
+    "    match e {\n"
+    "        only(a) {\n"
+    "            return s2(a)\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn s4(e: N4) -> i32 {\n"
+    "    match e {\n"
+    "        only(a) {\n"
+    "            return s3(a)\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn s5(e: N5) -> i32 {\n"
+    "    match e {\n"
+    "        only(a) {\n"
+    "            return s4(a)\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn s6(e: N6) -> i32 {\n"
+    "    match e {\n"
+    "        only(a) {\n"
+    "            return s5(a)\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn s7(e: N7) -> i32 {\n"
+    "    match e {\n"
+    "        only(a) {\n"
+    "            return s6(a)\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn deep(e: N8, n: i32) -> i32 {\n"
+    "    let kept = e\n"
+    "    let z = 1\n"
+    "    if n > 3 {\n"
+    "        z = 0\n"
+    "    } else {\n"
+    "        kept = N8.only(N7.only(N6.only(N5.only(N4.only(N3.only(N2.only(N1.only(F.word(\"ab\")))))))))\n"
+    "    }\n"
+    "    match kept {\n"
+    "        only(a) {\n"
+    "            return s7(a) + z\n"
+    "        }\n"
+    "    }\n"
+    "}\n"
+    "\n"
+    "fn main() -> i32 {\n"
+    "    let f = F.pair(7, 1000000)\n"
+    "    let all = tag(f, 5) + bytes(\"a\", 1) + runs([f, f], 1, 0)\n"
+    "    all += made(f, 1) + inner(Y.held(G.pair(1, 7, 1000000)), 1)\n"
+    "    all += deep(N8.only(N7.only(N6.only(N5.only(N4.only(N3.only(N2.only(N1.only(f)))))))), 1)\n"
+    "    return all + cut(X.only(F.word(\"a\")), X.only(f), 5) & 0\n"
+    "}\n";
 
 int main(int argc, char **argv) {
     const char *where = argc > 1 ? argv[1] : "refused.kest";
@@ -1816,11 +2049,11 @@ int main(int argc, char **argv) {
         uint16_t shape = layout_named(module, "refused.Shape");
         uint16_t words = layout_named(module, "refused.Said");
         uint16_t narrow = layout_named(module, "refused.Two");
-        uint16_t pair = layout_named(module, "refused.Pair");
+        uint16_t trio = layout_named(module, "refused.Trio");
         if (shaped == NULL || shaped->made_count != 1 || made_two == NULL ||
             made_two->made_count != 2 || shape == UINT16_MAX ||
             words == UINT16_MAX || narrow == UINT16_MAX ||
-            pair == UINT16_MAX || shaped->made[0].layout != shape) {
+            trio == UINT16_MAX || shaped->made[0].layout != shape) {
             printf("refuse: `shaped` and `said` do not say what they make\n");
             missed++;
         } else {
@@ -1838,7 +2071,7 @@ int main(int argc, char **argv) {
                  "where no `rotate` or run of constants as wide as one is"},
                 {"of a layout past the module's", was.at, UINT16_MAX,
                  "where no `rotate` or run of constants as wide as one is"},
-                {"of a struct", was.at, pair,
+                {"of a struct as wide", was.at, trio,
                  "where no `rotate` or run of constants as wide as one is"},
                 {"of a narrower enum", was.at, narrow,
                  "where no `rotate` or run of constants as wide as one is"},
@@ -2646,6 +2879,95 @@ int main(int argc, char **argv) {
         printf("refuse: the program as it was compiled is not held once "
                "every case was put back\n");
         missed++;
+    }
+    kest_build_free(build);
+    // A write turned onto what the slots after it are read by, on one way of
+    // two or in one row of a few. What they hold is still the value's that the
+    // tag or the bytes were written with, so nought there, which where two ways
+    // meet is a tag or the bytes of a text again, is not to be read with them.
+    out = fopen(where, "w");
+    if (out == NULL) {
+        fprintf(stderr, "refuse: cannot write %s\n", where);
+        return 2;
+    }
+    fputs(OVER, out);
+    fclose(out);
+    build = kest_build(where, KEST_BUILD_OPTIONS(.errors = stderr));
+    remove(where);
+    if (build == NULL || !refused_with(build, NULL)) {
+        printf("refuse: the bodies that write beside a tag are not held\n");
+        return 1;
+    }
+    static const struct {
+        const char *what;
+        const char *body;
+        struct {
+            const char *op;
+            // Which of the body's, which of its numbers, and what that becomes.
+            uint32_t which;
+            uint32_t number;
+            uint8_t is;
+        } writes[2];
+    } OVERS[] = {
+        {"nought over a tag on one way", "over.tag", {{"store.k", 1, 0, 0}}},
+        {"nought over the bytes of a text on one way",
+         "over.bytes",
+         {{"store.k", 1, 0, 0}}},
+        {"nought over the tag of one of two rows",
+         "over.runs",
+         {{"store.k", 0, 0, 0}}},
+        // Three slots of the four, so that the last is still the other's.
+        {"part of a value over a whole one",
+         "over.cut",
+         {{"load.n", 1, 1, 3}, {"store.n", 1, 1, 3}}},
+        // The other way makes the value where it is written, so that the tag
+        // says one case there and either of two here, until it is asked.
+        {"nought over the bytes a case carries, beside a value just made",
+         "over.made",
+         {{"store.k", 1, 0, 5}}},
+        {"nought over the tag of an enum in another",
+         "over.inner",
+         {{"store.k", 1, 0, 7}}},
+        {"nought over the tag nine deep", "over.deep", {{"store.k", 1, 0, 20}}},
+        {"nought over the length nine deep",
+         "over.deep",
+         {{"store.k", 1, 0, 22}}},
+    };
+    for (size_t i = 0; i < sizeof OVERS / sizeof OVERS[0]; i++) {
+        KestChunk *chunk = body_named(&build->module, OVERS[i].body);
+        uint8_t *put[2] = {NULL, NULL};
+        uint8_t was[2] = {0, 0};
+        for (size_t e = 0; e < 2 && OVERS[i].writes[e].op != NULL; e++) {
+            uint32_t left = OVERS[i].writes[e].which + 1;
+            for (uint32_t at = 0; chunk != NULL && at < chunk->code_count;
+                 at += kest_op_wide(chunk->code[at])) {
+                if (strcmp(kest_op_name(chunk->code[at]),
+                           OVERS[i].writes[e].op) == 0 &&
+                    --left == 0) {
+                    put[e] =
+                        chunk->code + at + 1 + 2 * OVERS[i].writes[e].number;
+                    was[e] = *put[e];
+                    *put[e] = OVERS[i].writes[e].is;
+                    break;
+                }
+            }
+            if (put[e] == NULL) {
+                printf("refuse: no `%s` in `%s`\n", OVERS[i].writes[e].op,
+                       OVERS[i].body);
+                missed++;
+            }
+        }
+        if (refused_with(build, "K0411")) {
+            refused++;
+        } else {
+            printf("refuse: %s was held\n", OVERS[i].what);
+            missed++;
+        }
+        for (size_t e = 0; e < 2; e++) {
+            if (put[e] != NULL) {
+                *put[e] = was[e];
+            }
+        }
     }
     kest_build_free(build);
     if (missed > 0) {

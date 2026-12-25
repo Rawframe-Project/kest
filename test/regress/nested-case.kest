@@ -1,0 +1,78 @@
+// Guards against an enum that carries text being refused where it is moved with its tag: put in a case of another enum, read from a fixed run by an index and written there by one.
+
+module test.regress.nestedcase
+
+import std.io
+
+enum Inner {
+    nothing
+    word(text, i32)
+    number(i64, i64)
+}
+
+enum Outer {
+    empty
+    held(Inner, i32)
+    named(text, Inner)
+}
+
+fn size(one: Inner) -> i32 {
+    match one {
+        nothing {
+            return 100
+        }
+        word(w, n) {
+            return len(w) + n
+        }
+        number(a, b) {
+            return i32(a + b)
+        }
+    }
+}
+
+fn put(one: Inner, n: i32) -> Outer {
+    if n > 5 {
+        return Outer.named("six", one)
+    }
+    return Outer.held(one, n)
+}
+
+fn taken(from: Outer) -> i32 {
+    match from {
+        empty {
+            return 0
+        }
+        held(one, n) {
+            return size(one) * 10 + n
+        }
+        named(w, one) {
+            return size(one) * 10 + len(w)
+        }
+    }
+}
+
+fn walked(run: [Inner; 3], at: i32, one: Inner) -> i32 {
+    run[at] = one
+    let all = 0
+    for held in run {
+        all = all * 2 + size(held)
+    }
+    return all + size(run[at])
+}
+
+fn main() -> i32 {
+    let run: [Inner; 3] = [
+        Inner.nothing,
+        Inner.word("ab", 5),
+        Inner.number(3, 4)
+    ]
+    let all = 0
+    for at in 0..3 {
+        let one = run[at]
+        let put = "{taken(put(one, at))} {taken(put(one, 6))} {walked(run, at, one)}"
+        io.print(put)
+        all += walked(run, 2 - at, one)
+    }
+    io.print("{all}")
+    return 0
+}
