@@ -62,6 +62,54 @@ enum Kept {
     words(text, [text])
 }
 
+// One that carries a text and no array, so that a slot of it is a text in one
+// case and a number in another.
+enum Said {
+    quiet
+    line(text)
+}
+
+fn saidOf(t: text, n: i32) -> Said {
+    return if n % 2 == 0 -> Said.line(t) else -> Said.quiet
+}
+
+fn addSaid(all: [Said], one: Said) {
+    push(all, one)
+}
+
+fn addEither(all: [Said], t: text, n: i32) {
+    let one = Said.quiet
+    if n % 2 == 0 {
+        one = Said.line(t)
+    }
+    push(all, one)
+}
+
+fn addLine(all: [Said], n: i32) {
+    let one = if n % 2 == 0 -> Said.line("made {n} and said") else -> Said.quiet
+    push(all, one)
+}
+
+fn setSaid(all: [Said], one: Said) no.alloc {
+    if len(all) > 0 {
+        all[0] = one
+    }
+}
+
+fn lastSaid(all: [Said], or: Said) -> Said no.alloc {
+    if len(all) > 0 {
+        return all[len(all) - 1]
+    }
+    return or
+}
+
+fn lineOf(one: Said, or: text) -> text no.alloc {
+    return match one {
+        line(t) -> t
+        quiet -> or
+    }
+}
+
 fn addCounts(ys: [i32], n: i32) {
     for i in 0..n {
         push(ys, i)
@@ -464,6 +512,16 @@ fn saidKept(k: Kept) -> i32 no.alloc {
     }
 }
 
+fn saidLines(all: [Said]) -> i32 no.alloc {
+    let sum = len(all)
+    for one in all {
+        for c in lineOf(one, "quiet") {
+            sum = (sum * 31 + i32(c)) % 1000003
+        }
+    }
+    return sum
+}
+
 fn churned(n: i32) -> i32 {
     let all = 0
     for k in 0..4 {
@@ -487,11 +545,12 @@ fn churned(n: i32) -> i32 {
 COUNTS, WORDS, ROWS, WORDROWS = "[i32]", "[text]", "[[i32]]", "[[text]]"
 DEEP = "[[[text]]]"
 NODES = "[Node]"
+SAIDS = "[Said]"
 STORE = "store<Listed>"
 TYPES = ["text", COUNTS, WORDS, ROWS, WORDROWS, "Listed", "Bag", "Kept",
-         STORE, DEEP, "Node", NODES]
+         STORE, DEEP, "Node", NODES, "Said", SAIDS]
 OF = {COUNTS: "i32", WORDS: "text", ROWS: COUNTS, WORDROWS: WORDS,
-      DEEP: WORDROWS, NODES: "Node"}
+      DEEP: WORDROWS, NODES: "Node", SAIDS: "Said"}
 
 
 KEPT = """
@@ -562,16 +621,102 @@ fn shelfListed(t: text, n: i32) {
 """
 
 
+# What a case of an enum made at random may carry, how each is said, and one to
+# start from.
+CARRIED = {"i32": ("%s", "n"), "text": ("len(%s)", '"c{n}"'),
+           WORDS: ("saidWords(%s)", '["c{n}"]'),
+           "Listed": ("saidWords(%s.names) + len(%s.name)", 'Listed("c", ["c{n}"])'),
+           "Said": ("saidLines([%s])", 'Said.line("c{n}")'),
+           "Kept": ("saidKept(%s)", "Kept.nothing")}
+ANY, ANYS, HOLDS = "Any", "[Any]", "Holds"
+OF[ANYS] = ANY
+
+
 class Program:
     def __init__(self, seed):
         self.pick = random.Random(seed)
+        # An enum of its own: what each of its cases carries.
+        self.cases = [[self.pick.choice(list(CARRIED))
+                       for _ in range(self.pick.choice([0, 1, 1, 2]))]
+                      for _ in range(self.pick.randint(2, 4))]
+        self.types = TYPES + [ANY, ANYS, HOLDS]
         self.hosted = seed % 4 == 0
         # Whether the host has been handed what it gives back.
         self.shelved = False
         self.named = 0
         self.lines = []
+        # What the two that put one of two into an array take beside it.
+        self.either = []
         # Its own functions: a name, what it takes and what it gives back.
         self.own = []
+
+    def any(self, names, deep):
+        """A value of its own enum, in one of its cases."""
+        which = self.pick.randrange(len(self.cases))
+        carries = self.cases[which]
+        if not carries:
+            return "Any.c%d" % which
+        return "Any.c%d(%s)" % (which, ", ".join(
+            CARRIED[kind][1] if deep >= 3 or kind == "i32"
+            else self.value(names, kind, deep + 1) for kind in carries))
+
+    def enum(self):
+        """Its own enum, what puts one into an array from everywhere that one
+        may be, and what says all that it holds."""
+        lines = ["enum Any {"]
+        for at, carries in enumerate(self.cases):
+            lines.append("    c%d%s" % (at, "(%s)" % ", ".join(carries)
+                                        if carries else ""))
+        lines += ["}", "", "struct Holds {", "    name: text", "    one: Any",
+                  "}", "", "fn putAny(all: [Any], one: Any) {",
+                  "    push(all, one)", "}", "",
+                  "fn putHeld(all: [Any], from: Holds) {",
+                  "    push(all, from.one)", "}", "",
+                  "fn putLast(all: [Any], from: [Any]) {",
+                  "    if len(from) > 0 {",
+                  "        push(all, from[len(from) - 1])", "    }", "}", "",
+                  "fn setAny(all: [Any], one: Any) no.alloc {",
+                  "    if len(all) > 0 {", "        all[0] = one", "    }",
+                  "}", "",
+                  "fn anyOf(all: [Any], or: Any) -> Any no.alloc {",
+                  "    return if len(all) > 0 -> all[0] else -> or", "}", ""]
+        # One of two of its cases, made there or of what it is handed.
+        for way in range(2):
+            two = [self.pick.randrange(len(self.cases)) for _ in range(2)]
+            takes, made = [], []
+            for which in two:
+                gives = []
+                for kind in self.cases[which]:
+                    if way == 0 or kind == "i32":
+                        gives.append(CARRIED[kind][1])
+                    else:
+                        gives.append("a%d" % len(takes))
+                        takes.append(kind)
+                made.append("Any.c%d%s" % (which, "(%s)" % ", ".join(gives)
+                                           if gives else ""))
+            self.either.append(takes)
+            lines += ["fn putEither%d(all: [Any], n: i32%s) {" %
+                      (way, "".join(", a%d: %s" % it
+                                    for it in enumerate(takes))),
+                      "    let one = if n %% 2 == 0 -> %s else -> %s" %
+                      tuple(made), "    push(all, one)", "}", ""]
+        lines += ["fn saidAny(one: Any) -> i32 {", "    let n = 1",
+                  "    let sum = 0", "    match one {"]
+        for at, carries in enumerate(self.cases):
+            names = ["a%d" % k for k in range(len(carries))]
+            lines.append("        c%d%s {" % (at, "(%s)" % ", ".join(names)
+                                              if names else ""))
+            for name, kind in zip(names, carries):
+                said = CARRIED[kind][0]
+                lines.append("            sum += " +
+                             said % ((name,) * said.count("%s")))
+            lines += ["            sum += %d" % at, "        }"]
+        lines += ["    }", "    return sum + n", "}", "",
+                  "fn saidAnys(all: [Any]) -> i32 {", "    let sum = len(all)",
+                  "    for one in all {",
+                  "        sum = (sum * 31 + saidAny(one)) % 1000003", "    }",
+                  "    return sum", "}", ""]
+        return "\n".join(lines) + "\n"
 
     def name(self, what):
         self.named += 1
@@ -648,6 +793,19 @@ class Program:
                 ways.append("Shelf.rows()")
             if kind == "text":
                 ways.append("wordOf(%s)" % self.value(names, WORDS, deep + 1))
+                ways.append("lineOf(%s, %s)" %
+                            (self.value(names, "Said", deep + 1),
+                             self.value(names, "text", deep + 1)))
+            if kind == ANY:
+                ways += [name + ".one" for name, its in names if its == HOLDS]
+                ways.append("anyOf(%s, %s)" % (self.value(names, ANYS, deep + 1),
+                                               self.value(names, ANY, deep + 1)))
+            if kind == "Said":
+                ways.append("saidOf(%s, %d)" %
+                            (self.value(names, "text", deep + 1), pick.randint(1, 2)))
+                ways.append("lastSaid(%s, %s)" %
+                            (self.value(names, SAIDS, deep + 1),
+                             self.value(names, "Said", deep + 1)))
             ways += [self.called(names, own, deep + 1) for own in self.own
                      if own[2] == kind]
         if ways and pick.random() < 0.6:
@@ -658,19 +816,30 @@ class Program:
                                 '"a longer one, made {n * %d} here"' % n])
         if kind == COUNTS:
             return "[%d, %d]" % (n, n + 1)
+        if kind == ANY:
+            return self.any(names, deep)
+        if kind == ANYS:
+            return "[%s]" % self.any(names, deep + 1)
+        if kind == HOLDS:
+            return "Holds(%s, %s)" % ('"h{n}"' if deep >= 3 else
+                                      self.value(names, "text", deep + 1),
+                                      self.any(names, deep + 1))
         if deep >= 3:
             # Something of each without another level of it.
             return {WORDS: '["w{n}"]', ROWS: "[[n, 1]]",
                     WORDROWS: '[["w{n}"]]', DEEP: '[[["w{n}"]]]', "Listed": 'Listed("l", ["w{n}"])',
                     "Node": 'nodeOf(["w{n}"])', NODES: '[nodeOf(["w{n}"])]',
                     "Bag": "Bag(n, [n])", "Kept": "Kept.nothing",
+                    "Said": 'Said.line("w{n}")', SAIDS: '[Said.line("w{n}")]',
                     STORE: 'storeOf(Listed("s", ["w{n}"]))'}[kind]
         if kind == WORDS:
             return "[%s, %s]" % (self.value(names, "text", deep + 1),
                                  self.value(names, "text", deep + 1))
         if kind == "Node":
             return "nodeOf(%s)" % self.value(names, WORDS, deep + 1)
-        if kind in (ROWS, WORDROWS, DEEP, NODES):
+        if kind == "Said":
+            return "Said.line(%s)" % self.value(names, "text", deep + 1)
+        if kind in (ROWS, WORDROWS, DEEP, NODES, SAIDS):
             return "[%s]" % self.value(names, OF[kind], deep + 1)
         if kind == "Listed":
             return "Listed(%s, %s)" % (self.value(names, "text", deep + 1),
@@ -710,7 +879,8 @@ class Program:
         """One that takes several things and does to them what `main` does."""
         pick = self.pick
         kinds = [pick.choice([WORDS, WORDS, COUNTS, WORDROWS, "Listed", "Kept",
-                              STORE, "text", DEEP, "Node"]) for _ in range(pick.randint(2, 4))]
+                              STORE, "text", DEEP, "Node", "Said",
+                              SAIDS, ANY, ANYS, HOLDS]) for _ in range(pick.randint(2, 4))]
         names = [(self.name("p"), kind) for kind in kinds]
         gives = pick.choice([None, None, WORDS, WORDROWS, "Listed", "text"])
         name = self.name("own")
@@ -773,6 +943,18 @@ class Program:
             lambda: "addNext(%s, %s)" % (v("Node"), v(WORDS)),
             lambda: "listedIn(%s)" % v("Listed"),
             lambda: "growKept(%s, %d)" % (v("Kept"), many),
+            lambda: "putAny(%s, %s)" % (v(ANYS), v(ANY)),
+            lambda: "putHeld(%s, %s)" % (v(ANYS), v(HOLDS)),
+            lambda: "putLast(%s, %s)" % (v(ANYS), v(ANYS)),
+            lambda: "setAny(%s, %s)" % (v(ANYS), v(ANY)),
+            lambda: "putEither0(%s, %d)" % (v(ANYS), many % 4),
+            lambda: "putEither1(%s, %d%s)" %
+            (v(ANYS), many % 4, "".join(", " + v(kind)
+                                        for kind in self.either[1])),
+            lambda: "addSaid(%s, %s)" % (v(SAIDS), v("Said")),
+            lambda: "addEither(%s, %s, %d)" % (v(SAIDS), v("text"), many % 4),
+            lambda: "addLine(%s, %d)" % (v(SAIDS), many),
+            lambda: "setSaid(%s, %s)" % (v(SAIDS), v("Said")),
             lambda: "addListed(%s, %s)" % (v(STORE), v("Listed")),
             lambda: "addMade(%s, %d)" % (v(STORE), many),
             lambda: "setListed(%s, %s)" % (v(STORE), v("Listed")),
@@ -782,11 +964,12 @@ class Program:
         pick = self.pick
         way = pick.random()
         if way < 0.22:
-            self.made(indent, names, pick.choice(TYPES))
+            self.made(indent, names, pick.choice(self.types))
         elif way < 0.44:
             self.say(indent, self.call(names))
         elif way < 0.54:
-            kind = pick.choice([COUNTS, WORDS, ROWS, WORDROWS, DEEP, NODES])
+            kind = pick.choice([COUNTS, WORDS, ROWS, WORDROWS, DEEP, NODES,
+                                SAIDS, ANYS])
             into = self.value(names, kind)
             what = "n" if kind == COUNTS else self.value(names, OF[kind])
             if pick.random() < 0.5:
@@ -853,6 +1036,7 @@ class Program:
 
     def text(self):
         """The program, with its blocks and with each made a plain one."""
+        own = self.enum()
         for _ in range(self.pick.randint(0, 4)):
             self.function()
         functions, self.lines = "\n".join(self.lines), []
@@ -860,7 +1044,7 @@ class Program:
         for kind in (COUNTS, WORDS):
             self.made(1, names, kind)
         for _ in range(self.pick.randint(1, 3)):
-            self.made(1, names, self.pick.choice(TYPES))
+            self.made(1, names, self.pick.choice(self.types))
         kept = list(names)
         if self.hosted:
             words = self.of(names, WORDS)[0]
@@ -877,7 +1061,9 @@ class Program:
                      "Bag": "{saidCounts(%s.ys)}", "Kept": "{saidKept(%s)}",
                      STORE: "{saidStore(%s)}",
                      DEEP: "{len(%s)}", "Node": "{saidNode(%s, 3)}",
-                     NODES: "{len(%s)}",
+                     NODES: "{len(%s)}", SAIDS: "{saidLines(%s)}",
+                     "Said": '{saidLines([%s])}', ANY: "{saidAny(%s)}",
+                     ANYS: "{saidAnys(%s)}", HOLDS: "{saidAny(%s.one)}",
                      ROWS: "{len(%s)}", WORDROWS: "{len(%s)}"}[kind] % name
                     for name, kind in kept]
             self.say(1, 'io.print("%s {n}")' % " ".join(said))
@@ -899,7 +1085,7 @@ class Program:
         for line in body.split("\n"):
             # A plain block, which gives nothing back.
             plain.append(line.replace("scratch {", "if n > 0 - 1 {"))
-        head = HEAD + (KEPT if self.hosted else "")
+        head = HEAD + own + (KEPT if self.hosted else "")
         return head + body, head + "\n".join(plain)
 
 
