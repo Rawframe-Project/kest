@@ -1,0 +1,20 @@
+// Refused with K0507. Guards against a function that puts something into one of two arguments, whichever it finds: either may be the older.
+
+module test.refused.gatheredeither
+
+fn fill(first: [text], second: [text], one: text, n: i32) {
+    let into = first
+    if n > 0 {
+        into = second
+    }
+    into[0] = one
+}
+
+fn main() -> i32 {
+    let names = ["Ada"]
+    scratch {
+        let found = ["made {len(names)}"]
+        fill(found, names, "made {len(names)} here", 1)
+    }
+    return len(names[0]) - 11
+}

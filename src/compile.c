@@ -7063,12 +7063,23 @@ static void waits_in_block(const KestBlock *block, uint32_t *tags,
     }
 }
 
-static void escaped(void *context, const KestIrBody *body, KestSpan where,
-                    const char *why, const char *advice) {
+static void escaped(void *context, const KestIrBody *body,
+                    const KestIrWrong *wrong) {
     Compiler *compiler = context;
-    kest_diags_in(compiler->program->diags, body->source);
-    refuse(compiler, where, "K0507", "%s", why);
-    kest_diags_suggest(compiler->program->diags, "%s", advice);
+    KestDiags *diags = compiler->program->diags;
+    kest_diags_in(diags, body->source);
+    refuse(compiler, wrong->where, "K0507", "%s", wrong->why);
+    kest_diags_suggest(diags, "%s", wrong->advice);
+    if (wrong->older.length > 0) {
+        kest_diags_note(diags, body->source, wrong->older,
+                        "this is, or holds, what was there before the block");
+    }
+    if (wrong->put_in != NULL) {
+        kest_diags_note(diags, wrong->put_in, wrong->put,
+                        wrong->makes ? "what the call makes is put into it here"
+                                     : "what the call is handed is put into it "
+                                       "here");
+    }
 }
 
 // The way into a body that resumes: what it resumes from says where it is
@@ -7526,10 +7537,13 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
     kest_ir_settle(ir, escaped, &compiler);
     // Nothing asks where no block is, and nothing was read.
     for (uint32_t i = 0; i < module->count; i++) {
+        KestChunk *one = module->functions[i];
         bool known = i < ir->puts_room && ir->puts[i].known;
-        module->functions[i]->puts_made = known ? ir->puts[i].made : UINT64_MAX;
-        module->functions[i]->puts_handed =
-            known ? ir->puts[i].handed : UINT64_MAX;
+        one->puts_made = known ? ir->puts[i].made : UINT64_MAX;
+        one->puts_handed = known ? ir->puts[i].handed : UINT64_MAX;
+        one->puts_from = known ? ir->puts[i].from : KEST_ANY_SLOT;
+        one->puts_into = known ? ir->puts[i].into : KEST_ANY_SLOT;
+        one->puts_made_into = known ? ir->puts[i].made_into : KEST_ANY_SLOT;
     }
 
     // Every element type a signature mentions gets a layout, whether or not a

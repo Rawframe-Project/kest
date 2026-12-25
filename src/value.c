@@ -4450,3 +4450,14 @@ double kest_fdlibm_sin(double value) {
 double kest_fdlibm_cos(double value) {
     return cosine_of(value);
 }
+
+uint64_t kest_slot_bits(uint32_t first, uint32_t count) {
+    uint64_t slots = 0;
+    for (uint32_t s = first; s < first + count; s++) {
+        slots |= (uint64_t)1 << (s < KEST_MOST_SLOTS ? s : KEST_MOST_SLOTS);
+        if (s >= KEST_MOST_SLOTS) {
+            break;
+        }
+    }
+    return slots;
+}

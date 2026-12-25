@@ -556,6 +556,12 @@ typedef struct {
     uint32_t last;
 } KestConstPlace;
 
+// Slots of the parameters, a bit each: the last is all that are past the
+// others.
+#define KEST_MOST_SLOTS 62u
+#define KEST_ANY_SLOT UINT64_MAX
+uint64_t kest_slot_bits(uint32_t first, uint32_t count);
+
 typedef struct {
     const char *name;
     // The same name as it was written, which is the name without what tells
@@ -712,6 +718,12 @@ typedef struct {
     // promises.
     uint64_t puts_made;
     uint64_t puts_handed;
+    // And whose, by the slots of its parameters (`kest_slot_bits`): out of
+    // which it takes what it was handed, into which it puts that, and into
+    // which it puts what it made.
+    uint64_t puts_from;
+    uint64_t puts_into;
+    uint64_t puts_made_into;
     bool no_host;
     bool deterministic;
     // The same body, compiled by the host's compiler out of the C this

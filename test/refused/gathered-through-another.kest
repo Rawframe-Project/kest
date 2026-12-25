@@ -1,0 +1,17 @@
+// Refused with K0507. Guards against a function that puts one argument into another and then something into it from there: `names` is written into through `rows`, which is the block's.
+
+module test.refused.gatheredthroughanother
+
+fn lay(rows: [[text]], names: [text], one: text) {
+    rows[0] = names
+    rows[0][0] = one
+}
+
+fn main() -> i32 {
+    let names = ["Ada"]
+    scratch {
+        let rows: [[text]] = [["made {len(names)}"]]
+        lay(rows, names, "made {len(names)} here")
+    }
+    return len(names[0]) - 11
+}

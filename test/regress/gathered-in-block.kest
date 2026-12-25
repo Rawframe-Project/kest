@@ -1,0 +1,132 @@
+// Guards against a call refused in a `scratch` block though it puts nothing into what is older than the block: which of its arguments a function puts things into is read off its body, and only those have to be the block's.
+module test.regress.gatheredinblock
+
+struct Hero {
+    name: text
+    hp: i32
+}
+
+struct World {
+    names: [text]
+    log: [text]
+    heroes: store<Hero>
+}
+
+enum Source {
+    nowhere
+    world(World)
+    names([text])
+}
+
+fn gather(world: World, into: [text]) {
+    for name in world.names {
+        push(into, name)
+    }
+}
+
+fn gatherHeroes(world: World, into: [text]) -> i32 {
+    let all = 0
+    for r in world.heroes {
+        if let hero = get(world.heroes, r) {
+            push(into, hero.name)
+            all += hero.hp
+        }
+    }
+    return all
+}
+
+fn gatherAll(world: World, into: [text], turn: i32) -> i32 {
+    gather(world, into)
+    push(into, "turn {turn}")
+    return gatherHeroes(world, into)
+}
+
+fn gatherFrom(source: Source, into: [text]) no.host {
+    match source {
+        world(w) {
+            gather(w, into)
+        }
+        names(all) {
+            for name in all {
+                push(into, name)
+            }
+        }
+        nowhere {
+        }
+    }
+}
+
+// What it is handed last goes into the older one: right where that is older
+// too.
+fn note(world: World, names: [text]) {
+    for name in names {
+        push(world.log, name)
+    }
+}
+
+fn swapped(turns: i32, to: [text], from: [text]) {
+    if turns > 0 {
+        swapped(turns - 1, from, to)
+        return
+    }
+    if len(to) > 0 && len(from) > 0 {
+        to[0] = from[0]
+    }
+}
+
+fn joined(all: [text]) -> text {
+    let said = ""
+    for one in all {
+        said = "{said}{one},"
+    }
+    return said
+}
+
+fn main() -> i32 {
+    let heroes: store<Hero> = store(2)
+    let _ = add(heroes, Hero("Cem", 3))
+    let _ = add(heroes, Hero("Deniz", 4))
+    let world = World(["Ada", "Bora"], [], heroes)
+    let failed = 0
+    scratch {
+        let found: [text] = array()
+        gather(world, found)
+        if joined(found) != "Ada,Bora," {
+            failed = 1
+        }
+    }
+    scratch {
+        let found = ["made {len(world.names)}"]
+        let hp = gatherAll(world, found, 7)
+        if hp != 7 || joined(found) != "made 2,Ada,Bora,turn 7,Cem,Deniz," {
+            failed = 2
+        }
+        scratch {
+            let inner = ["inner {hp}"]
+            gather(World(found, [], world.heroes), inner)
+            if len(inner) != 7 {
+                failed = 3
+            }
+        }
+    }
+    scratch {
+        let found = ["made {len(world.names)}"]
+        gatherFrom(Source.world(world), found)
+        gatherFrom(Source.names(world.names), found)
+        gatherFrom(Source.nowhere, found)
+        if joined(found) != "made 2,Ada,Bora,Ada,Bora," {
+            failed = 4
+        }
+    }
+    scratch {
+        note(world, world.names)
+    }
+    scratch {
+        let other = "zzz {failed} zzz {failed}"
+        if len(other) != 11 || joined(world.log) != "Ada,Bora," {
+            failed = 5
+        }
+    }
+    swapped(1, world.names, world.log)
+    return failed
+}

@@ -240,6 +240,27 @@ static const char *PROGRAM =
     "    return total + len(outer)\n"
     "}\n"
     "\n"
+    "enum Either {\n"
+    "    names([text])\n"
+    "    line(text)\n"
+    "}\n"
+    "\n"
+    "fn either(n: i32) -> i32 {\n"
+    "    let outer: [Either] = array()\n"
+    "    push(outer, Either.line(\"b\"))\n"
+    "    let total = 0\n"
+    "    scratch {\n"
+    "        let one = Either.line(\"a\")\n"
+    "        if n > 0 {\n"
+    "            one = Either.names([\"made {n}\"])\n"
+    "        }\n"
+    "        let inner: [Either] = array()\n"
+    "        push(inner, one)\n"
+    "        total = len(inner)\n"
+    "    }\n"
+    "    return total + len(outer)\n"
+    "}\n"
+    "\n"
     "fn stash(xs: [[i32]], x: [i32]) {\n"
     "    push(xs, x)\n"
     "    push(xs, x)\n"
@@ -1657,24 +1678,75 @@ int main(int argc, char **argv) {
             }
         }
     }
+    // And what a case carries, where the case is not known: a slot of `one`
+    // is an array in one and text in the other, and as deep in both. `either`
+    // pushes it into `inner`, and is rewritten to push it into `outer`.
+    {
+        KestChunk *chunk = body_named(&build->module, "refused.either");
+        uint32_t kept_at[2] = {0};
+        uint32_t made_count = 0;
+        uint32_t into = UINT32_MAX;
+        for (uint32_t i = 0; chunk != NULL && i < chunk->code_count;
+             i += kest_op_wide(chunk->code[i])) {
+            const char *name = kest_op_name(chunk->code[i]);
+            uint32_t next = i + kest_op_wide(chunk->code[i]);
+            if (next >= chunk->code_count) {
+                break;
+            }
+            const char *after = kest_op_name(chunk->code[next]);
+            if (strcmp(name, "make.array") == 0 && made_count < 2 &&
+                strcmp(after, "store") == 0) {
+                kept_at[made_count++] = chunk->code[next + 1];
+            } else if (made_count == 2 && strcmp(name, "load") == 0 &&
+                       chunk->code[i + 1] == kept_at[1] &&
+                       strcmp(after, "load.n") == 0) {
+                into = i;
+            }
+        }
+        if (into == UINT32_MAX) {
+            printf("refuse: `either` does not push into `inner` as it was "
+                   "written\n");
+            missed++;
+        } else {
+            chunk->code[into + 1] = (uint8_t)kept_at[0];
+            if (refused_saying(build, "K0411",
+                               "keeps what a block of working memory 1 deep "
+                               "made in something made 0 deep")) {
+                refused++;
+            } else {
+                printf("refuse: `either` keeping what a case carries in "
+                       "`outer` was held\n");
+                missed++;
+            }
+            chunk->code[into + 1] = (uint8_t)kept_at[1];
+        }
+    }
     // `stash` pushes what it is handed into what it is handed, which its
-    // callers are held to. A body that says it does not is refused itself.
+    // callers are held to: that it does, out of which of its arguments and
+    // into which. A body that says it does not is refused itself.
     for (uint32_t f = 0; f < build->module.count; f++) {
         KestChunk *chunk = build->module.functions[f];
         if (chunk->wrote == NULL || strcmp(chunk->wrote, "refused.stash") != 0) {
             continue;
         }
-        uint64_t puts = chunk->puts_handed;
-        chunk->puts_handed = 0;
-        if (puts != 0 && refused_saying(build, "K0411",
-                                        "puts into what it was handed")) {
-            refused++;
-        } else {
-            printf("refuse: `stash` saying that it puts nothing into what it "
-                   "is handed was held\n");
-            missed++;
+        uint64_t *says[3] = {&chunk->puts_handed, &chunk->puts_from,
+                             &chunk->puts_into};
+        for (uint32_t s = 0; s < 3; s++) {
+            uint64_t puts = *says[s];
+            *says[s] = 0;
+            if (puts != 0 && refused_saying(build, "K0411",
+                                            "puts into what it was handed")) {
+                refused++;
+            } else {
+                printf("refuse: `stash` saying that it puts nothing %s was "
+                       "held\n",
+                       s == 0   ? "into what it is handed"
+                       : s == 1 ? "out of `x` anywhere"
+                                : "into `xs`");
+                missed++;
+            }
+            *says[s] = puts;
         }
-        chunk->puts_handed = puts;
     }
     // What a body says it made where: a claim the walk holds the value to,
     // never one it believes. `shaped` makes one `Shape` and `said` two
