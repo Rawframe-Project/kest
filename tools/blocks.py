@@ -14,7 +14,10 @@ sanitizer refuses, or a refusal with a code that says the compiler is wrong.
 
 The programs have arrays, arrays in arrays, structs, enums and optionals that
 hold them, made in and out of blocks inside one another, and functions that
-grow them, fill them, put one into another and hand one back. What they hold
+grow them, fill them, put one into another and hand one back. Each program has
+up to four functions of its own beside those, with bodies like that of `main`,
+which take several things, of one type or not, and call those before them.
+What the things hold
 is said after every block, over memory other blocks have used since. Every
 fourth one asks the host for two arrays that it kept, itself and through a
 function, and runs in KEEPER, which is `tools/keeper.c`; the rest run in
@@ -353,6 +356,8 @@ class Program:
         self.shelved = False
         self.named = 0
         self.lines = []
+        # Its own functions: a name, what it takes and what it gives back.
+        self.own = []
 
     def name(self, what):
         self.named += 1
@@ -399,6 +404,8 @@ class Program:
                 ways.append("Shelf.rows()")
             if kind == "text":
                 ways.append("wordOf(%s)" % self.value(names, WORDS, deep + 1))
+            ways += [self.called(names, own, deep + 1) for own in self.own
+                     if own[2] == kind]
         if ways and pick.random() < 0.6:
             return pick.choice(ways)
         n = pick.randint(1, 9)
@@ -439,8 +446,36 @@ class Program:
                                               self.value(names, kind)))
         names.append((name, kind))
 
+    def called(self, names, own, deep=0):
+        return "%s(%s)" % (own[0], ", ".join(self.value(names, kind, deep)
+                                             for kind in own[1]))
+
+    def function(self):
+        """One that takes several things and does to them what `main` does."""
+        pick = self.pick
+        kinds = [pick.choice([WORDS, WORDS, COUNTS, WORDROWS, "Listed", "Kept",
+                              STORE, "text"]) for _ in range(pick.randint(2, 4))]
+        names = [(self.name("p"), kind) for kind in kinds]
+        gives = pick.choice([None, None, WORDS, WORDROWS, "Listed", "text"])
+        name = self.name("own")
+        above, self.lines = self.lines, []
+        self.say(0, "fn %s(%s)%s {" %
+                 (name, ", ".join("%s: %s" % it for it in names),
+                  " -> " + gives if gives else ""))
+        self.say(1, "let n = %d" % pick.randint(1, 5))
+        self.body(1, names, 1, 1, 3)
+        if gives:
+            self.say(1, "return " + self.value(names, gives))
+        self.say(0, "}")
+        self.say(0, "")
+        self.lines = above + self.lines
+        self.own.append((name, kinds, gives))
+
     def call(self, names):
         v = lambda kind: self.value(names, kind)
+        plain = [own for own in self.own if own[2] is None]
+        if plain and self.pick.random() < 0.5:
+            return self.called(names, self.pick.choice(plain))
         many = self.pick.choice([1, 3, 40, 200])
         hosted = [
             lambda: "shelfFill(%d)" % many,
@@ -543,6 +578,9 @@ class Program:
 
     def text(self):
         """The program, with its blocks and with each made a plain one."""
+        for _ in range(self.pick.randint(0, 4)):
+            self.function()
+        functions, self.lines = "\n".join(self.lines), []
         names = []
         for kind in (COUNTS, WORDS):
             self.made(1, names, kind)
@@ -572,8 +610,8 @@ class Program:
                     self.say(2, 'io.print("{%s(one)}")' %
                              ("saidCounts" if kind == ROWS else "saidWords"))
                     self.say(1, "}")
-        body = "fn main() -> i32 {\n    let n = 1\n%s\n    return 0\n}\n" % (
-            "\n".join(self.lines))
+        body = "%s\nfn main() -> i32 {\n    let n = 1\n%s\n    return 0\n}\n" % (
+            functions, "\n".join(self.lines))
         plain = []
         for line in body.split("\n"):
             # A plain block, which gives nothing back.
