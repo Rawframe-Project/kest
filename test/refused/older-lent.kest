@@ -1,0 +1,15 @@
+// Refused with K0507. Guards against a block's text put into an array that the host kept, which a function between the two hands back: what a call gave was taken to be new.
+module test.refused.olderlent
+
+extern fn World.names() -> [text]
+
+fn names() -> [text] {
+    return World.names()
+}
+
+fn main() -> i32 {
+    scratch {
+        names()[0] = "made {len(names())} here"
+    }
+    return 0
+}

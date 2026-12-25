@@ -305,9 +305,9 @@ typedef struct {
     // answer is that it goes on. Read only by the C backend, which writes
     // the arithmetic without the question; the machine asks it anyway.
     bool proved;
-    // Of a call: whether it may hand over an array or a store that the host
-    // kept, which is older than any block.
-    bool hands_kept;
+    // Of a call: whether what it enters may reach an array or a store that the
+    // host kept, which is older than any block and can hold what a block made.
+    bool reaches_kept;
     // Where a branch lands, as the operation it lands on. A body can hold
     // more operations than two bytes count, so this is not one of the three
     // above.
@@ -453,6 +453,29 @@ typedef struct {
     uint32_t proved;
 } KestIrFound;
 
+// Which arrays and stores that it was handed a function puts something the
+// machine keeps into, by the bits of their types: something it made itself, and
+// something it was handed. And which of them it may give back.
+typedef struct {
+    uint64_t made;
+    uint64_t handed;
+    uint64_t back;
+    bool known;
+} KestIrPuts;
+
+// A call that hands on what its caller was handed: what the callee puts into
+// those in `takes`, the caller does. With `gives`, some of what goes with them
+// the caller made.
+typedef struct {
+    uint32_t caller;
+    uint32_t callee;
+    uint32_t next;
+    bool gives;
+    uint64_t takes;
+} KestIrHandsOn;
+
+typedef struct KestIrWaiting KestIrWaiting;
+
 typedef struct {
     KestArena *arena;
     // Holds whole-program tables such as `gives_*` that must survive the
@@ -496,9 +519,22 @@ typedef struct {
     int64_t *gives_most;
     bool *gives_known;
     uint32_t function_count;
-    // What the types hold that a body with a block of working memory was asked
-    // about, for the bodies after it.
+    // Whether any body opens a block of working memory, and whether the host
+    // may hand over an array or a store it kept that could hold what one made.
+    bool scratches;
+    bool host_keeps;
+    // What the types hold that the bodies were asked about.
     KestInsides insides;
+    // What each function puts into what it was handed, the calls that hand
+    // something on, and the bodies whose answer waits for the first.
+    // `settled` once every body has been read.
+    KestIrPuts *puts;
+    uint32_t puts_room;
+    KestIrHandsOn *hands_on;
+    uint32_t hands_on_count;
+    uint32_t hands_on_room;
+    KestIrWaiting *waiting;
+    bool settled;
 } KestIrProgram;
 
 // A reading of a clock that may not be there, and nought when it is not.
@@ -576,12 +612,19 @@ void kest_ir_lands_here(KestIrBody *body, uint32_t branch);
 // walking a body reads it.
 const char *kest_ir_word(KestIrKind kind);
 
-// What a body does that a region cannot allow: something made inside one and
-// kept past it. Answers what is wrong and where, or NULL. The rule is that
-// shorter-lived memory does not reach longer-lived state, followed through
-// every value a body makes.
-const char *kest_ir_escapes(KestIrProgram *program, const KestIrBody *body,
-                            KestSpan *where);
+// What a body does that a block of working memory cannot allow: something made
+// inside one and put where it outlives it, followed through every value and
+// name of the body. Said to `refused` with where, what is wrong and what helps.
+// What it does with a call rests on what the callee does, which may not be
+// written yet; a body that is only right for that is kept, and asked again by
+// `kest_ir_settle` when all of them are.
+typedef void (*KestIrRefused)(void *context, const KestIrBody *body,
+                              KestSpan where, const char *why,
+                              const char *advice);
+void kest_ir_escapes(KestIrProgram *program, const KestIrBody *body,
+                     KestIrRefused refused, void *context);
+void kest_ir_settle(KestIrProgram *program, KestIrRefused refused,
+                    void *context);
 
 // Holds a body to what a body is: every value made once and read once, every
 // branch landing on an operation this body has, and every place

@@ -92,11 +92,7 @@ typedef struct {
     // handed, which nothing promises and every contract keeps. The graph is
     // the same graph for all four -- the calls a body makes are the calls a
     // body makes -- and what differs is what counts as reaching.
-    // And four for handing over an array or a store the host kept, which is
-    // found out of every body and nothing promises.
     int about;
-    // Whether the host is asked for anything that could hand one over.
-    bool host_keeps;
     // Whether what is being read is a generic declaration rather than a copy
     // of one. A declaration has no types until a copy gives it some, so what a
     // call in it reaches cannot be said -- but what its own body reaches can:
@@ -355,9 +351,9 @@ static void judge_through(Graph *graph, Function *function,
         function->allocates = true;
         return;
     }
-    if (graph->about == 2                        ? through->deterministic
-        : graph->about == 1 || graph->about == 4 ? through->no_host
-                                                 : through->no_alloc) {
+    if (graph->about == 2   ? through->deterministic
+        : graph->about == 1 ? through->no_host
+                            : through->no_alloc) {
         return;
     }
     if (function->site.length == 0) {
@@ -744,22 +740,6 @@ static bool trace(Graph *graph, uint32_t index, Path *path) {
     return false;
 }
 
-// Whether a function of the host's may hand over an array or a store that the
-// host kept: it gives one back, or it is handed something that holds them.
-static bool may_hand_kept(KestInsides *insides, const KestType *type) {
-    if (type->result != NULL &&
-        (kest_inside(insides, type->result).itself & KEST_INSIDE_HANDLE) != 0) {
-        return true;
-    }
-    for (uint32_t p = 0; p < type->param_count; p++) {
-        KestInside held = kest_inside(insides, type->params[p]);
-        if (((held.first | held.further) & KEST_INSIDE_HANDLE) != 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // `walked` is the graph an earlier promise built by walking every body, or
 // NULL for the first: the calls a body makes are the same whichever promise
 // is asked about, so the later two read its calls and its calls through a
@@ -769,7 +749,6 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
     Graph graph = {0};
     graph.program = program;
     graph.about = about;
-    KestInsides insides = {.arena = program->arena};
 
     for (uint32_t u = 0; u < units->count; u++) {
         for (uint32_t i = 0; i < units->items[u].unit.count; i++) {
@@ -839,7 +818,7 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
             }
             function->name = symbol->type->symbol;
             function->display = symbol->name;
-            function->promises = about >= 3   ? false
+            function->promises = about == 3   ? false
                                  : about == 2 ? decl->function.deterministic
                                  : about == 1 ? decl->function.no_host
                                               : decl->function.no_alloc;
@@ -849,13 +828,8 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
             // go on either way: a function the host provides is the host,
             // whatever it says about the heap. What it writes is the host's
             // too, and `no.host` has already said so.
-            bool keeps =
-                function->is_extern && may_hand_kept(&insides, symbol->type);
-            graph.host_keeps = graph.host_keeps || keeps;
-            function->allocates = about == 4
-                                      ? keeps
-                                      : function->is_extern && about != 3 &&
-                                            (about == 1 || !function->promises);
+            function->allocates = function->is_extern && about != 3 &&
+                                  (about == 1 || !function->promises);
             function->site = NO_SITE;
         }
     }
@@ -874,19 +848,14 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
         function->decl = instance->decl;
         function->name = instance->symbol;
         function->display = instance->symbol;
-        function->promises = about >= 3 ? false
+        function->promises = about == 3 ? false
                              : about == 2
                                  ? instance->decl->function.deterministic
                              : about == 1 ? instance->decl->function.no_host
                                           : instance->decl->function.no_alloc;
         function->is_extern = instance->decl->function.is_extern;
-        bool keeps =
-            function->is_extern && may_hand_kept(&insides, instance->type);
-        graph.host_keeps = graph.host_keeps || keeps;
-        function->allocates = about == 4
-                                  ? keeps
-                                  : function->is_extern && about != 3 &&
-                                        (about == 1 || !function->promises);
+        function->allocates = function->is_extern && about != 3 &&
+                              (about == 1 || !function->promises);
         function->site = NO_SITE;
         function->unit = 0;
         for (uint32_t u = 0; u < units->count; u++) {
@@ -1022,12 +991,7 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
             written->function.reaches_host = true;
         } else if (about == 2) {
             written->function.not_deterministic = true;
-        } else if (about == 4) {
-            written->function.hands_kept = true;
         }
-    }
-    if (about == 4) {
-        return true;
     }
 
     for (uint32_t i = 0; i < graph.count; i++) {
@@ -1221,11 +1185,6 @@ bool kest_check_contracts(KestProgram *program, const KestUnits *units) {
     const Graph *first = held ? &walked : NULL;
     bool crossing = prove_promise(program, units, 1, &other, first);
     bool outside = prove_promise(program, units, 2, &other, first);
-    // And which bodies may hand over what the host kept, where it may keep any.
-    program->host_keeps = walked.host_keeps;
-    if (walked.host_keeps && !prove_promise(program, units, 4, &other, first)) {
-        return false;
-    }
     // And what only a contract is held to, read off the same graph.
     return prove_promise(program, units, 3, &other, first) && outside &&
            crossing && held;

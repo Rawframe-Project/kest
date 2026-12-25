@@ -37,7 +37,8 @@ kest_check(passes fast ${Python3_EXECUTABLE} tools/passes.py $<TARGET_FILE:kest>
 # And that a block of working memory leaves nothing reached that it gave back,
 # where the build that closes it is one of those asked for.
 if(TARGET kest-debug)
-  kest_check(blocks fast ${Python3_EXECUTABLE} tools/blocks.py $<TARGET_FILE:kest-debug>)
+  kest_check(blocks fast ${Python3_EXECUTABLE} tools/blocks.py $<TARGET_FILE:kest-debug>
+             $<TARGET_FILE:keeper-debug>)
 endif()
 if(NOT MSVC)
   kest_check(passes-as-c gate ${Python3_EXECUTABLE} tools/passes.py $<TARGET_FILE:kest>

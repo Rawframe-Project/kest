@@ -1,0 +1,24 @@
+// Refused with K0507. Guards against a block's text put into an older array that a call put into a list the block made, both of them handed over in one case of an enum.
+module test.refused.oldercarried
+
+enum Pair {
+    both([[text]], [text])
+}
+
+fn put(pair: Pair) no.alloc {
+    match pair {
+        both(rows, names) {
+            rows[0] = names
+        }
+    }
+}
+
+fn main() -> i32 {
+    let names = ["first", "second"]
+    scratch {
+        let rows = [["third"]]
+        put(Pair.both(rows, names))
+        rows[0][0] = "made {len(names)} here"
+    }
+    return len(names[0]) - 5
+}

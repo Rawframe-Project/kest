@@ -1,4 +1,4 @@
-// Guards against an array from outside a `scratch` block left standing on memory the block gave back: grown in it through something the block made that holds the array, it was given the block's own memory to grow into.
+// Guards against an array from outside a `scratch` block left standing on memory the block gave back: grown in it through something the block made that holds the array, it was given the block's own memory to grow into. And against refusing what is right beside that: a block's own lists of lists, an older array grown where it stands or read by a call that keeps nothing, and a list the block gathers from an older one.
 module test.regress.olderinblock
 
 struct Named {
@@ -29,6 +29,22 @@ fn growKept(k: Kept) {
             grow(ys)
         }
         nothing {
+        }
+    }
+}
+
+fn copied(names: [text]) -> [text] {
+    let all: [text] = array()
+    for name in names {
+        push(all, name)
+    }
+    return all
+}
+
+fn gather(all: store<Named>, into: [text]) {
+    for r in all {
+        if let one = get(all, r) {
+            push(into, one.name)
         }
     }
 }
@@ -92,6 +108,23 @@ fn main() -> i32 {
         }
     }
     let right = true
+    scratch {
+        let rows = [["a"]]
+        rows[0][0] = "made {len(ys)}"
+        let held = Named("kept", [len(ys)])
+        push(held.ys, 7)
+        let names: [text] = array()
+        gather(things, names)
+        push(names, rows[0][0])
+        push(copied(names), "made {len(names)}")
+        push(ys, 7)
+        right = len(names) == 41 &&
+            names[40] == "made 7001" &&
+            len(held.ys) == 2
+    }
+    if !right || !whole(ys, 7002) {
+        return 5
+    }
     scratch {
         let inner = [7]
         scratch {

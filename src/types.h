@@ -565,9 +565,8 @@ typedef struct {
     // how many copies are `unsaid`.
     uint32_t heard;
     uint32_t unsaid;
-    // Whether the host is asked for anything that could hand over an array or
-    // a store it kept.
-    bool host_keeps;
+    // Whether anything in it opens a block of working memory.
+    bool scratches;
 } KestProgram;
 
 // A generic function with its type names bound. The symbol is what the copy
@@ -1215,10 +1214,11 @@ typedef struct {
     // any depth.
     uint8_t first;
     uint8_t further;
-    // Whether it holds more than one of them itself.
-    bool several;
-    // Whether an array or a store in it could hold one of its own type.
-    bool turns;
+    // Which arrays and stores those are, a bit for each type: the ones it holds
+    // itself, and the ones inside them. Two types may share a bit, so a bit in
+    // common says that they may be one type and none says that they are not.
+    uint64_t itself_types;
+    uint64_t within_types;
 } KestInside;
 
 // The answers for the types that were asked about. Each is worked out once,
@@ -1226,7 +1226,11 @@ typedef struct {
 // many ways there are through them.
 typedef struct KestInsideOne KestInsideOne;
 typedef struct {
+    // Where the answers are, and room to work one out in, which is given back.
+    // `starved` once there was no room, and every answer after is anything.
     KestArena *arena;
+    KestArena *work;
+    bool starved;
     KestInsideOne *items;
     uint32_t count;
     uint32_t room;
@@ -1237,6 +1241,9 @@ typedef struct {
 // What a value of `type` holds. Anything, where there is no type or no room to
 // find out.
 KestInside kest_inside(KestInsides *insides, const KestType *type);
+
+// The bit that an array or a store, which `tag` says, of `element` goes by.
+uint64_t kest_inside_bit(KestTypeTag tag, const KestType *element);
 
 // The spelling used in diagnostics: `i32`, `[Player]`, `ref<Npc>?`.
 const char *kest_type_name(KestArena *arena, const KestType *type);

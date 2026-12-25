@@ -2,7 +2,7 @@
 """Random programs of blocks of working memory, held to answering what they
 answer without the blocks.
 
-    python3 tools/blocks.py PROGRAM [COUNT] [SEED]
+    python3 tools/blocks.py PROGRAM KEEPER [COUNT] [SEED]
     python3 tools/blocks.py --write DIRECTORY FIRST COUNT
 
 A block gives back what it made when it ends, and it is a mistake to let any
@@ -15,7 +15,10 @@ sanitizer refuses, or a refusal with a code that says the compiler is wrong.
 The programs have arrays, arrays in arrays, structs, enums and optionals that
 hold them, made in and out of blocks inside one another, and functions that
 grow them, fill them, put one into another and hand one back. What they hold
-is said after every block, over memory other blocks have used since.
+is said after every block, over memory other blocks have used since. Every
+fourth one asks the host for two arrays that it kept, itself and through a
+function, and runs in KEEPER, which is `tools/keeper.c`; the rest run in
+PROGRAM, the command line.
 """
 
 import os
@@ -64,6 +67,13 @@ fn addWord(ts: [text], t: text) {
 fn setWord(ts: [text], t: text) no.alloc {
     if len(ts) > 0 {
         ts[0] = t
+    }
+}
+
+fn setFrom(ts: [text], l: Listed, ys: [i32]) no.alloc {
+    if len(ts) > 0 && len(ys) > 0 {
+        ts[0] = l.name
+        ys[0] = len(l.names)
     }
 }
 
@@ -237,9 +247,43 @@ TYPES = ["text", COUNTS, WORDS, ROWS, WORDROWS, "Listed", "Bag", "Kept",
 OF = {COUNTS: "i32", WORDS: "text", ROWS: COUNTS, WORDROWS: WORDS}
 
 
+KEPT = """
+extern fn Shelf.keep(ts: [text], all: [[text]])
+
+extern fn Shelf.words() -> [text]
+
+extern fn Shelf.rows() -> [[text]]
+
+fn shelfWords() -> [text] {
+    return Shelf.words()
+}
+
+fn shelfFirst(or: [text]) -> [text] {
+    for ts in Shelf.rows() {
+        return ts
+    }
+    return or
+}
+
+fn shelfFill(n: i32) {
+    for ts in Shelf.rows() {
+        addWords(ts, n)
+    }
+}
+
+fn shelfSet(t: text) {
+    setWord(Shelf.words(), t)
+}
+
+"""
+
+
 class Program:
     def __init__(self, seed):
         self.pick = random.Random(seed)
+        self.hosted = seed % 4 == 0
+        # Whether the host has been handed what it gives back.
+        self.shelved = False
         self.named = 0
         self.lines = []
 
@@ -273,6 +317,12 @@ class Program:
                 ways.append("wordsIn(%s, %s)" %
                             (self.value(names, STORE, deep + 1),
                              self.value(names, WORDS, deep + 1)))
+            if self.shelved and kind == WORDS:
+                ways.append("Shelf.words()")
+                ways.append("shelfWords()")
+                ways.append("shelfFirst(%s)" % self.value(names, WORDS, deep + 1))
+            if self.shelved and kind == WORDROWS:
+                ways.append("Shelf.rows()")
             if kind == "text":
                 ways.append("wordOf(%s)" % self.value(names, WORDS, deep + 1))
         if ways and pick.random() < 0.6:
@@ -318,7 +368,12 @@ class Program:
     def call(self, names):
         v = lambda kind: self.value(names, kind)
         many = self.pick.choice([1, 3, 40, 200])
-        return self.pick.choice([
+        hosted = [
+            lambda: "shelfFill(%d)" % many,
+            lambda: "shelfSet(%s)" % v("text"),
+        ] if self.shelved else []
+        return self.pick.choice(hosted + [
+            lambda: "setFrom(%s, %s, %s)" % (v(WORDS), v("Listed"), v(COUNTS)),
             lambda: "addCounts(%s, %d)" % (v(COUNTS), many),
             lambda: "addWords(%s, %d)" % (v(WORDS), many),
             lambda: "addWord(%s, %s)" % (v(WORDS), v("text")),
@@ -416,6 +471,11 @@ class Program:
         for _ in range(self.pick.randint(1, 3)):
             self.made(1, names, self.pick.choice(TYPES))
         kept = list(names)
+        if self.hosted:
+            words = self.of(names, WORDS)[0]
+            self.say(1, "Shelf.keep(%s, [copied(%s)])" % (words, words))
+            self.shelved = True
+            kept += [("Shelf.words()", WORDS), ("Shelf.rows()", WORDROWS)]
         for _ in range(self.pick.randint(1, 3)):
             self.say(1, "scratch {")
             self.body(2, list(names), 1, 1)
@@ -440,14 +500,15 @@ class Program:
         for line in body.split("\n"):
             # A plain block, which gives nothing back.
             plain.append(line.replace("scratch {", "if n > 0 - 1 {"))
-        return HEAD + body, HEAD + "\n".join(plain)
+        head = HEAD + (KEPT if self.hosted else "")
+        return head + body, head + "\n".join(plain)
 
 
-def asked(program, text, scratch, name):
+def asked(command, text, scratch, name):
     path = os.path.join(scratch, name + ".kest")
     with open(path, "w", encoding="utf-8", newline="\n") as file:
         file.write(text)
-    done = subprocess.run([program, "run", path], capture_output=True,
+    done = subprocess.run(command + [path], capture_output=True,
                           text=True, timeout=120, encoding="utf-8",
                           errors="replace")
     os.remove(path)
@@ -460,14 +521,16 @@ def codes(done):
                    if line.startswith("error[")})
 
 
-def one(program, seed, scratch):
-    """What came of one program: right, refused, skipped, or a fault."""
-    with_blocks, without = Program(seed).text()
-    want = asked(program, without, scratch, "plain%d" % seed)
+def one(program, keeper, seed, scratch):
+    """What came of one program: right, refused, or a fault."""
+    made = Program(seed)
+    with_blocks, without = made.text()
+    command = [keeper] if made.hosted else [program, "run"]
+    want = asked(command, without, scratch, "plain%d" % seed)
     if want.returncode != 0:
-        # Not a program: what is wrong with it is not about blocks.
-        return seed, "skipped", " ".join(codes(want)) or want.stderr[-300:]
-    got = asked(program, with_blocks, scratch, "blocks%d" % seed)
+        said = " ".join(codes(want)) or want.stderr[-300:]
+        return seed, "fault", "without its blocks: " + said
+    got = asked(command, with_blocks, scratch, "blocks%d" % seed)
     if got.returncode == 0 and got.stdout == want.stdout:
         return seed, "right", ""
     if codes(got) == ["K0507"]:
@@ -488,22 +551,21 @@ def main():
                 file.write(Program(seed).text()[0])
         return 0
     program = os.path.abspath(sys.argv[1])
-    count = int(sys.argv[2]) if len(sys.argv) > 2 else 600
-    first = int(sys.argv[3]) if len(sys.argv) > 3 else 1
-    came = {"right": 0, "refused": 0, "skipped": 0, "fault": 0}
+    keeper = os.path.abspath(sys.argv[2])
+    count = int(sys.argv[3]) if len(sys.argv) > 3 else 600
+    first = int(sys.argv[4]) if len(sys.argv) > 4 else 1
+    came = {"right": 0, "refused": 0, "fault": 0}
     with tempfile.TemporaryDirectory() as scratch:
         with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
             for seed, what, said in pool.map(
-                    lambda s: one(program, s, scratch),
+                    lambda s: one(program, keeper, s, scratch),
                     range(first, first + count)):
                 came[what] += 1
-                if what == "fault" or (what == "skipped" and
-                                       os.environ.get("SKIPS")):
-                    print("blocks: program %d: %s: %s" % (seed, what, said))
+                if what == "fault":
+                    print("blocks: program %d: %s" % (seed, said))
     print("%d programs from %d: %d answer what they do without their blocks, "
-          "%d are refused with K0507, %d are no programs, %d are wrong" %
-          (count, first, came["right"], came["refused"], came["skipped"],
-           came["fault"]))
+          "%d are refused with K0507, %d are wrong" %
+          (count, first, came["right"], came["refused"], came["fault"]))
     return 1 if came["fault"] or came["right"] == 0 else 0
 
 

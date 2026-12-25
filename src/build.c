@@ -218,11 +218,13 @@ static KEST_IN_ONE_MODE bool emit_it(KestBuild *build) {
     // and what they held at their widest is what the build cost.
     KestIrProgram ir;
     KestArena *bodies = kest_arena_new_under(build->arena);
-    KestArena *kept = bodies != NULL && build->c_writer != NULL
-                          ? kest_arena_new_under(build->arena)
-                          : NULL;
+    // What is told of every body after the last: to the C, and of what a block
+    // of working memory may not let out.
+    bool keeps = build->c_writer != NULL || build->program->scratches;
+    KestArena *kept =
+        bodies != NULL && keeps ? kest_arena_new_under(build->arena) : NULL;
     KestLower *writes =
-        bodies == NULL || (build->c_writer != NULL && kept == NULL)
+        bodies == NULL || (keeps && kept == NULL)
             ? NULL
             : kest_lower_new(build->program, &build->module, bodies);
     if (writes == NULL) {
