@@ -40,6 +40,12 @@ struct Listed {
     names: [text]
 }
 
+// One that holds others like it, which may hold it: a tree with a way up.
+struct Node {
+    names: [text]
+    next: [Node]
+}
+
 struct Bag {
     n: i32
     ys: [i32]
@@ -319,6 +325,52 @@ fn setDeep(all: [[[text]]], ts: [text], t: text) {
     }
 }
 
+// Rings, of as many as they are handed and through what those hold.
+fn tie(a: Node, b: Node) {
+    push(a.next, b)
+    push(b.next, a)
+}
+
+fn ring(a: Node, b: Node, c: Node) {
+    push(a.next, b)
+    push(b.next, c)
+    push(c.next, a)
+}
+
+fn nodeOf(ts: [text]) -> Node {
+    return Node(ts, array())
+}
+
+fn nextOf(a: Node, n: i32) -> Node no.alloc {
+    let at = a
+    for i in 0..n {
+        if len(at.next) > 0 {
+            at = at.next[len(at.next) - 1]
+        }
+    }
+    return at
+}
+
+fn setNext(a: Node, t: text) no.alloc {
+    for b in a.next {
+        setWord(b.names, t)
+    }
+}
+
+fn addNext(a: Node, ts: [text]) {
+    push(nextOf(a, 2).next, Node(ts, [a]))
+}
+
+fn saidNode(a: Node, deep: i32) -> i32 no.alloc {
+    let all = saidWords(a.names) + len(a.next)
+    if deep > 0 {
+        for b in a.next {
+            all = (all * 31 + saidNode(b, deep - 1)) % 1000003
+        }
+    }
+    return all
+}
+
 fn keptOf(l: Listed, ts: [text], n: i32) -> Kept {
     if n % 2 == 0 {
         return Kept.words(l.name, l.names)
@@ -391,11 +443,12 @@ fn churned(n: i32) -> i32 {
 # index or walked.
 COUNTS, WORDS, ROWS, WORDROWS = "[i32]", "[text]", "[[i32]]", "[[text]]"
 DEEP = "[[[text]]]"
+NODES = "[Node]"
 STORE = "store<Listed>"
 TYPES = ["text", COUNTS, WORDS, ROWS, WORDROWS, "Listed", "Bag", "Kept",
-         STORE, DEEP]
+         STORE, DEEP, "Node", NODES]
 OF = {COUNTS: "i32", WORDS: "text", ROWS: COUNTS, WORDROWS: WORDS,
-      DEEP: WORDROWS}
+      DEEP: WORDROWS, NODES: "Node"}
 
 
 KEPT = """
@@ -458,6 +511,8 @@ class Program:
             for name, its in names:
                 if its == "Listed" and kind in (WORDS, "text"):
                     ways.append(name + (".names" if kind == WORDS else ".name"))
+                if its == "Node" and kind in (WORDS, NODES):
+                    ways.append(name + (".names" if kind == WORDS else ".next"))
                 if its == "Bag" and kind == COUNTS:
                     ways.append(name + ".ys")
             if kind == COUNTS:
@@ -492,6 +547,9 @@ class Program:
                 ways.append("rowsOver(%s, %s, %d)" %
                             (self.value(names, STORE, deep + 1),
                              self.value(names, WORDS, deep + 1), pick.randint(0, 2)))
+            if kind == "Node":
+                ways.append("nextOf(%s, %d)" %
+                            (self.value(names, "Node", deep + 1), pick.randint(1, 3)))
             if kind == "Kept":
                 ways.append("keptOf(%s, %s, %d)" %
                             (self.value(names, "Listed", deep + 1),
@@ -522,12 +580,15 @@ class Program:
             # Something of each without another level of it.
             return {WORDS: '["w{n}"]', ROWS: "[[n, 1]]",
                     WORDROWS: '[["w{n}"]]', DEEP: '[[["w{n}"]]]', "Listed": 'Listed("l", ["w{n}"])',
+                    "Node": 'nodeOf(["w{n}"])', NODES: '[nodeOf(["w{n}"])]',
                     "Bag": "Bag(n, [n])", "Kept": "Kept.nothing",
                     STORE: 'storeOf(Listed("s", ["w{n}"]))'}[kind]
         if kind == WORDS:
             return "[%s, %s]" % (self.value(names, "text", deep + 1),
                                  self.value(names, "text", deep + 1))
-        if kind in (ROWS, WORDROWS, DEEP):
+        if kind == "Node":
+            return "nodeOf(%s)" % self.value(names, WORDS, deep + 1)
+        if kind in (ROWS, WORDROWS, DEEP, NODES):
             return "[%s]" % self.value(names, OF[kind], deep + 1)
         if kind == "Listed":
             return "Listed(%s, %s)" % (self.value(names, "text", deep + 1),
@@ -567,7 +628,7 @@ class Program:
         """One that takes several things and does to them what `main` does."""
         pick = self.pick
         kinds = [pick.choice([WORDS, WORDS, COUNTS, WORDROWS, "Listed", "Kept",
-                              STORE, "text", DEEP]) for _ in range(pick.randint(2, 4))]
+                              STORE, "text", DEEP, "Node"]) for _ in range(pick.randint(2, 4))]
         names = [(self.name("p"), kind) for kind in kinds]
         gives = pick.choice([None, None, WORDS, WORDROWS, "Listed", "text"])
         name = self.name("own")
@@ -614,6 +675,10 @@ class Program:
             lambda: "wordRows(%s, %d)" % (v(WORDROWS), many),
             lambda: "setWordRows(%s, %s)" % (v(WORDROWS), v("text")),
             lambda: "setDeep(%s, %s, %s)" % (v(DEEP), v(WORDS), v("text")),
+            lambda: "tie(%s, %s)" % (v("Node"), v("Node")),
+            lambda: "ring(%s)" % self.handed(names, ["Node"] * 3),
+            lambda: "setNext(%s, %s)" % (v("Node"), v("text")),
+            lambda: "addNext(%s, %s)" % (v("Node"), v(WORDS)),
             lambda: "listedIn(%s)" % v("Listed"),
             lambda: "growKept(%s, %d)" % (v("Kept"), many),
             lambda: "addListed(%s, %s)" % (v(STORE), v("Listed")),
@@ -629,7 +694,7 @@ class Program:
         elif way < 0.44:
             self.say(indent, self.call(names))
         elif way < 0.54:
-            kind = pick.choice([COUNTS, WORDS, ROWS, WORDROWS, DEEP])
+            kind = pick.choice([COUNTS, WORDS, ROWS, WORDROWS, DEEP, NODES])
             into = self.value(names, kind)
             what = "n" if kind == COUNTS else self.value(names, OF[kind])
             if pick.random() < 0.5:
@@ -658,7 +723,7 @@ class Program:
             self.body(indent + 1, names + [(one, OF[kind])], blocks, deep + 1, 2)
             self.say(indent, "}")
         elif way < 0.88:
-            kind = pick.choice([ROWS, WORDROWS, WORDS, DEEP])
+            kind = pick.choice([ROWS, WORDROWS, WORDS, DEEP, NODES])
             one = self.name("last")
             self.say(indent, "if let %s = pop(%s) {" % (one,
                                                         self.value(names, kind)))
@@ -719,7 +784,8 @@ class Program:
                      WORDS: "{saidWords(%s)}", "Listed": "{saidWords(%s.names)}",
                      "Bag": "{saidCounts(%s.ys)}", "Kept": "{saidKept(%s)}",
                      STORE: "{saidStore(%s)}",
-                     DEEP: "{len(%s)}",
+                     DEEP: "{len(%s)}", "Node": "{saidNode(%s, 3)}",
+                     NODES: "{len(%s)}",
                      ROWS: "{len(%s)}", WORDROWS: "{len(%s)}"}[kind] % name
                     for name, kind in kept]
             self.say(1, 'io.print("%s {n}")' % " ".join(said))

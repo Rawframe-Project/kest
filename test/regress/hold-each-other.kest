@@ -1,0 +1,63 @@
+// Guards against a compiler that never ends where arrays hold one another, in a
+// program with a `scratch` block: what is inside what goes round there, in a
+// pair, in a ring of three, and where one function ties them for another.
+
+struct Node {
+    up: [Node]
+    kids: [Node]
+}
+
+fn bare() -> Node {
+    return Node(array(), array())
+}
+
+fn tie(parent: Node, child: Node) {
+    push(parent.kids, child)
+    push(child.up, parent)
+}
+
+fn ring(a: Node, b: Node, c: Node) {
+    push(a.kids, b)
+    push(b.kids, c)
+    push(c.kids, a)
+}
+
+fn family(a: Node, b: Node, c: Node) {
+    tie(a, b)
+    ring(a, b, c)
+    tie(b, c)
+}
+
+fn reach(all: [Node], deep: i32) -> i32 no.alloc {
+    if deep == 0 {
+        return len(all)
+    }
+    let n = 0
+    for one in all {
+        n += reach(one.kids, deep - 1)
+    }
+    return n
+}
+
+fn inBlock() -> i32 {
+    scratch {
+        let a: [Node] = array()
+        let b: [Node] = array()
+        let c: [Node] = array()
+        push(a, Node(b, b))
+        push(b, Node(c, c))
+        push(c, Node(a, a))
+        return reach(a, 5)
+    }
+}
+
+fn main() -> i32 {
+    let a: [Node] = array()
+    let b: [Node] = array()
+    push(a, Node(b, b))
+    push(b, Node(a, a))
+    let x = bare()
+    let y = bare()
+    family(x, y, bare())
+    return reach(a, 3) + inBlock() + reach(x.kids, 1) - 6
+}

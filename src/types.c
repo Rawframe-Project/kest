@@ -2541,6 +2541,18 @@ KestInside kest_inside(KestInsides *insides, const KestType *type) {
     return insides->starved ? HOLDS_ANYTHING : insides->items[at].inside;
 }
 
+bool kest_been_round(KestRound *round, uint32_t at) {
+    if (round->until != 0 && at == round->mark) {
+        return true;
+    }
+    if (round->steps++ == round->until) {
+        round->mark = at;
+        round->steps = 1;
+        round->until = round->until == 0 ? 1 : round->until * 2;
+    }
+    return false;
+}
+
 const char *kest_type_written(const KestType *type) {
     if (type == NULL || type->name == NULL) {
         return NULL;
