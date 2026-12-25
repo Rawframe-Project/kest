@@ -281,6 +281,58 @@ fn wordsIn(s: store<Listed>, or: [text]) -> [text] no.alloc {
     return or
 }
 
+// New lists of things that were there before, and of one that is newer or not.
+fn rowsWith(s: store<Listed>, or: [text]) -> [[text]] {
+    let all = [or]
+    for r in s {
+        if let l = get(s, r) {
+            push(all, l.names)
+        }
+    }
+    return all
+}
+
+fn rowsOver(s: store<Listed>, or: [text], n: i32) -> [[text]] {
+    let all = [or]
+    for i in 0..n {
+        all = rowsWith(s, all[len(all) - 1])
+    }
+    return all
+}
+
+// And what is two and three in.
+fn wordsDeep(all: [[[text]]], or: [text]) -> [text] no.alloc {
+    if len(all) > 0 && len(all[0]) > 0 {
+        return all[0][0]
+    }
+    return or
+}
+
+fn rowsDeep(all: [[[text]]], or: [text]) -> [[text]] {
+    return [wordsDeep(all, or), or]
+}
+
+fn setDeep(all: [[[text]]], ts: [text], t: text) {
+    if len(all) > 0 && len(all[0]) > 0 {
+        setWord(all[0][0], t)
+        all[0][0] = ts
+    }
+}
+
+fn keptOf(l: Listed, ts: [text], n: i32) -> Kept {
+    if n % 2 == 0 {
+        return Kept.words(l.name, l.names)
+    }
+    return Kept.words("kept", ts)
+}
+
+fn listedOf(all: [[text]], l: Listed) -> Listed no.alloc {
+    if len(all) > 0 {
+        return Listed(l.name, all[len(all) - 1])
+    }
+    return l
+}
+
 fn saidCounts(ys: [i32]) -> i32 no.alloc {
     let all = len(ys)
     for y in ys {
@@ -338,10 +390,12 @@ fn churned(n: i32) -> i32 {
 # Which types there are, and whether a value of one can be asked for by an
 # index or walked.
 COUNTS, WORDS, ROWS, WORDROWS = "[i32]", "[text]", "[[i32]]", "[[text]]"
+DEEP = "[[[text]]]"
 STORE = "store<Listed>"
 TYPES = ["text", COUNTS, WORDS, ROWS, WORDROWS, "Listed", "Bag", "Kept",
-         STORE]
-OF = {COUNTS: "i32", WORDS: "text", ROWS: COUNTS, WORDROWS: WORDS}
+         STORE, DEEP]
+OF = {COUNTS: "i32", WORDS: "text", ROWS: COUNTS, WORDROWS: WORDS,
+      DEEP: WORDROWS}
 
 
 KEPT = """
@@ -426,6 +480,26 @@ class Program:
                 ways.append("thisWay(%s, %s, %d)" %
                             (self.value(names, WORDS, deep + 1),
                              self.value(names, WORDS, deep + 1), pick.randint(0, 2)))
+            if kind in (WORDS, WORDROWS):
+                ways.append("%s(%s, %s)" %
+                            ("wordsDeep" if kind == WORDS else "rowsDeep",
+                             self.value(names, DEEP, deep + 1),
+                             self.value(names, WORDS, deep + 1)))
+            if kind == WORDROWS:
+                ways.append("rowsWith(%s, %s)" %
+                            (self.value(names, STORE, deep + 1),
+                             self.value(names, WORDS, deep + 1)))
+                ways.append("rowsOver(%s, %s, %d)" %
+                            (self.value(names, STORE, deep + 1),
+                             self.value(names, WORDS, deep + 1), pick.randint(0, 2)))
+            if kind == "Kept":
+                ways.append("keptOf(%s, %s, %d)" %
+                            (self.value(names, "Listed", deep + 1),
+                             self.value(names, WORDS, deep + 1), pick.randint(1, 2)))
+            if kind == "Listed":
+                ways.append("listedOf(%s, %s)" %
+                            (self.value(names, WORDROWS, deep + 1),
+                             self.value(names, "Listed", deep + 1)))
             if self.shelved and kind == WORDS:
                 ways.append("Shelf.words()")
                 ways.append("shelfWords()")
@@ -447,13 +521,13 @@ class Program:
         if deep >= 3:
             # Something of each without another level of it.
             return {WORDS: '["w{n}"]', ROWS: "[[n, 1]]",
-                    WORDROWS: '[["w{n}"]]', "Listed": 'Listed("l", ["w{n}"])',
+                    WORDROWS: '[["w{n}"]]', DEEP: '[[["w{n}"]]]', "Listed": 'Listed("l", ["w{n}"])',
                     "Bag": "Bag(n, [n])", "Kept": "Kept.nothing",
                     STORE: 'storeOf(Listed("s", ["w{n}"]))'}[kind]
         if kind == WORDS:
             return "[%s, %s]" % (self.value(names, "text", deep + 1),
                                  self.value(names, "text", deep + 1))
-        if kind in (ROWS, WORDROWS):
+        if kind in (ROWS, WORDROWS, DEEP):
             return "[%s]" % self.value(names, OF[kind], deep + 1)
         if kind == "Listed":
             return "Listed(%s, %s)" % (self.value(names, "text", deep + 1),
@@ -493,7 +567,7 @@ class Program:
         """One that takes several things and does to them what `main` does."""
         pick = self.pick
         kinds = [pick.choice([WORDS, WORDS, COUNTS, WORDROWS, "Listed", "Kept",
-                              STORE, "text"]) for _ in range(pick.randint(2, 4))]
+                              STORE, "text", DEEP]) for _ in range(pick.randint(2, 4))]
         names = [(self.name("p"), kind) for kind in kinds]
         gives = pick.choice([None, None, WORDS, WORDROWS, "Listed", "text"])
         name = self.name("own")
@@ -539,6 +613,7 @@ class Program:
             lambda: "growRows(%s, %d)" % (v(ROWS), many),
             lambda: "wordRows(%s, %d)" % (v(WORDROWS), many),
             lambda: "setWordRows(%s, %s)" % (v(WORDROWS), v("text")),
+            lambda: "setDeep(%s, %s, %s)" % (v(DEEP), v(WORDS), v("text")),
             lambda: "listedIn(%s)" % v("Listed"),
             lambda: "growKept(%s, %d)" % (v("Kept"), many),
             lambda: "addListed(%s, %s)" % (v(STORE), v("Listed")),
@@ -554,7 +629,7 @@ class Program:
         elif way < 0.44:
             self.say(indent, self.call(names))
         elif way < 0.54:
-            kind = pick.choice([COUNTS, WORDS, ROWS, WORDROWS])
+            kind = pick.choice([COUNTS, WORDS, ROWS, WORDROWS, DEEP])
             into = self.value(names, kind)
             what = "n" if kind == COUNTS else self.value(names, OF[kind])
             if pick.random() < 0.5:
@@ -577,13 +652,13 @@ class Program:
             self.say(indent, "}")
             self.say(indent, "n += churned(%d)" % pick.choice([3, 30]))
         elif way < 0.82:
-            kind = pick.choice([ROWS, WORDROWS])
+            kind = pick.choice([ROWS, WORDROWS, DEEP])
             one = self.name("one")
             self.say(indent, "for %s in %s {" % (one, self.value(names, kind)))
             self.body(indent + 1, names + [(one, OF[kind])], blocks, deep + 1, 2)
             self.say(indent, "}")
         elif way < 0.88:
-            kind = pick.choice([ROWS, WORDROWS, WORDS])
+            kind = pick.choice([ROWS, WORDROWS, WORDS, DEEP])
             one = self.name("last")
             self.say(indent, "if let %s = pop(%s) {" % (one,
                                                         self.value(names, kind)))
@@ -644,6 +719,7 @@ class Program:
                      WORDS: "{saidWords(%s)}", "Listed": "{saidWords(%s.names)}",
                      "Bag": "{saidCounts(%s.ys)}", "Kept": "{saidKept(%s)}",
                      STORE: "{saidStore(%s)}",
+                     DEEP: "{len(%s)}",
                      ROWS: "{len(%s)}", WORDROWS: "{len(%s)}"}[kind] % name
                     for name, kind in kept]
             self.say(1, 'io.print("%s {n}")' % " ".join(said))
@@ -652,6 +728,12 @@ class Program:
                     self.say(1, "for one in %s {" % name)
                     self.say(2, 'io.print("{%s(one)}")' %
                              ("saidCounts" if kind == ROWS else "saidWords"))
+                    self.say(1, "}")
+                if kind == DEEP:
+                    self.say(1, "for all in %s {" % name)
+                    self.say(2, "for one in all {")
+                    self.say(3, 'io.print("{saidWords(one)}")')
+                    self.say(2, "}")
                     self.say(1, "}")
         body = "%s\nfn main() -> i32 {\n    let n = 1\n%s\n    return 0\n}\n" % (
             functions, "\n".join(self.lines))

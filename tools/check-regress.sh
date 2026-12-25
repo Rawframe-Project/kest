@@ -6,7 +6,8 @@
 # lowering's fusions, without the IR rewrites, and compiled to C with them and
 # without. Every run has to answer 0 and write what the release build wrote.
 # Each one in
-# `test/refused` says on its first line which code it is refused with, and
+# `test/refused` says on its first line which code it is refused with, and in
+# how many places where that is more than one way to one mistake, and
 # both builds have to refuse it with that code first, and the release build
 # in the same words and at the same place without the fusions and without the
 # rewrites. The comment at the top of each file names the defect it guards.
@@ -113,7 +114,8 @@ refused=0
 at=0
 for file in test/refused/*.kest; do
     ours "$file" || continue
-    code=$(sed -n '1s|^// Refused with \(K[0-9]\{4\}\)\..*|\1|p' "$file")
+    code=$(sed -n '1s|^// Refused with \(K[0-9]\{4\}\)[. ].*|\1|p' "$file")
+    places=$(sed -n '1s|^// Refused with K[0-9]* in \([0-9]*\) places\..*|\1|p' "$file")
     if [ -z "$code" ]; then
         complain "$file" "does not say on its first line which code refuses it"
         continue
@@ -126,6 +128,9 @@ for file in test/refused/*.kest; do
             complain "$file" "ran under $binary instead of being refused"
         elif [ "${first#error\["$code"\]}" = "$first" ]; then
             complain "$file" "was refused under $binary with '$first', not $code"
+        elif [ -n "$places" ] &&
+            [ "$(grep -c "^error\[$code\]" "$scratch/refused")" -ne "$places" ]; then
+            complain "$file" "was refused under $binary in $(grep -c "^error\[$code\]" "$scratch/refused") places, not $places"
         fi
     done
     # And said the same, word and place, without the lowering's fusions and

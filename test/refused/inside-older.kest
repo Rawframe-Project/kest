@@ -1,0 +1,247 @@
+// Refused with K0507 in 16 places. Guards against an older array that a block writes into where it was inside something: a function gives back a new list with it in it, or reads it from two in, and neither its age nor whose it is may be lost on the way. Each function below is one way there.
+
+module test.refused.insideolder
+
+struct Hero {
+    names: [text]
+}
+
+struct Page {
+    title: i32
+    rows: [[text]]
+}
+
+enum Found {
+    nothing
+    rows([[text]])
+}
+
+// A new list of `mine`, which a block made, and of what is in the world.
+fn rowsOf(world: store<Hero>, mine: [text]) -> [[text]] {
+    let rows = [mine]
+    for r in world {
+        if let hero = get(world, r) {
+            push(rows, hero.names)
+        }
+    }
+    return rows
+}
+
+fn setRows(rows: [[text]], said: text) {
+    for names in rows {
+        names[0] = said
+    }
+}
+
+fn plain(world: store<Hero>, n: i32) {
+    scratch {
+        setRows(rowsOf(world, ["mine {n}"]), "made {n} here")
+    }
+}
+
+fn rowsAgain(world: store<Hero>, mine: [text]) -> [[text]] {
+    return rowsOf(world, mine)
+}
+
+fn again(world: store<Hero>, n: i32) {
+    scratch {
+        setRows(rowsAgain(world, ["mine {n}"]), "made {n} here")
+    }
+}
+
+fn found(world: store<Hero>, mine: [text]) -> Found {
+    return Found.rows(rowsOf(world, mine))
+}
+
+fn setFound(found: Found, said: text) {
+    match found {
+        rows(all) {
+            setRows(all, said)
+        }
+        nothing {
+        }
+    }
+}
+
+fn inEnum(world: store<Hero>, n: i32) {
+    scratch {
+        setFound(found(world, ["mine {n}"]), "made {n} here")
+    }
+}
+
+fn maybe(world: store<Hero>, mine: [text]) -> [[text]]? {
+    return rowsOf(world, mine)
+}
+
+fn setMaybe(rows: [[text]]?, said: text) {
+    if let all = rows {
+        setRows(all, said)
+    }
+}
+
+fn inOptional(world: store<Hero>, n: i32) {
+    scratch {
+        setMaybe(maybe(world, ["mine {n}"]), "made {n} here")
+    }
+}
+
+fn paged(world: store<Hero>, mine: [text]) -> Page {
+    return Page(1, rowsOf(world, mine))
+}
+
+fn setPage(page: Page, said: text) {
+    setRows(page.rows, said)
+}
+
+fn inField(world: store<Hero>, n: i32) {
+    scratch {
+        setPage(paged(world, ["mine {n}"]), "made {n} here")
+    }
+}
+
+fn inStore(world: store<Hero>, n: i32) {
+    scratch {
+        let all: store<Hero> = store(1)
+        for one in rowsOf(world, ["mine {n}"]) {
+            let _ = add(all, Hero(one))
+        }
+        setRows(rowsOf(all, ["mine {n}"]), "made {n} here")
+    }
+}
+
+fn give(into: [[text]], rows: [[text]]) {
+    for one in rows {
+        push(into, one)
+    }
+}
+
+fn givenOn(world: store<Hero>, n: i32) {
+    scratch {
+        let into = [["mine {n}"]]
+        give(into, rowsOf(world, into[0]))
+        setRows(into, "made {n} here")
+    }
+}
+
+fn inLoop(world: store<Hero>, n: i32) {
+    scratch {
+        let all = [["mine {n}"]]
+        for i in 0..3 {
+            setRows(all, "made {i} here")
+            all = rowsOf(world, all[0])
+        }
+    }
+}
+
+// The same, where the block is in a caller, which knows what the function says.
+fn setAll(world: store<Hero>, mine: [text], said: text) {
+    setRows(rowsOf(world, mine), said)
+}
+
+fn byCaller(world: store<Hero>, n: i32) {
+    scratch {
+        setAll(world, ["mine {n}"], "made {n} here")
+    }
+}
+
+fn setAllFound(world: store<Hero>, mine: [text], said: text) {
+    setFound(found(world, mine), said)
+}
+
+fn byCallerInEnum(world: store<Hero>, n: i32) {
+    scratch {
+        setAllFound(world, ["mine {n}"], "made {n} here")
+    }
+}
+
+fn setAllMaybe(world: store<Hero>, mine: [text], said: text) {
+    setMaybe(maybe(world, mine), said)
+}
+
+fn byCallerInOptional(world: store<Hero>, n: i32) {
+    scratch {
+        setAllMaybe(world, ["mine {n}"], "made {n} here")
+    }
+}
+
+fn setAllPaged(world: store<Hero>, mine: [text], said: text) {
+    setPage(paged(world, mine), said)
+}
+
+fn byCallerInField(world: store<Hero>, n: i32) {
+    scratch {
+        setAllPaged(world, ["mine {n}"], "made {n} here")
+    }
+}
+
+// And read out from two in.
+fn firstOf(all: [[[text]]]) -> [text] {
+    return all[0][0]
+}
+
+fn firstPure(all: [[[text]]]) -> [text] no.alloc {
+    return all[0][0]
+}
+
+fn heroOf(all: [store<Hero>]) -> [text] {
+    for r in all[0] {
+        if let hero = get(all[0], r) {
+            return hero.names
+        }
+    }
+    return ["none"]
+}
+
+fn setRow(names: [text], said: text) {
+    names[0] = said
+}
+
+fn twoIn(names: [text], n: i32) {
+    scratch {
+        setRow(firstOf([[names]]), "made {n} here")
+    }
+}
+
+fn twoInByIndex(names: [text], n: i32) {
+    scratch {
+        firstOf([[names]])[0] = "made {n} here"
+    }
+}
+
+fn twoInPure(names: [text], n: i32) {
+    scratch {
+        setRow(firstPure([[names]]), "made {n} here")
+    }
+}
+
+fn twoInOfStore(names: [text], n: i32) {
+    scratch {
+        let all: store<Hero> = store(1)
+        let _ = add(all, Hero(names))
+        setRow(heroOf([all]), "made {n} here")
+    }
+}
+
+fn main() -> i32 {
+    let names = ["Ada"]
+    let world: store<Hero> = store(1)
+    let _ = add(world, Hero(names))
+    let n = len(names)
+    plain(world, n)
+    again(world, n)
+    inEnum(world, n)
+    inOptional(world, n)
+    inField(world, n)
+    inStore(world, n)
+    givenOn(world, n)
+    inLoop(world, n)
+    byCaller(world, n)
+    byCallerInEnum(world, n)
+    byCallerInOptional(world, n)
+    byCallerInField(world, n)
+    twoIn(names, n)
+    twoInByIndex(names, n)
+    twoInPure(names, n)
+    twoInOfStore(names, n)
+    return len(names[0]) - 11
+}
