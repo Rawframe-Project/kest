@@ -2,6 +2,25 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.22.0](https://github.com/Rawframe-Project/kest/compare/v0.21.0...v0.22.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **checker:** a call through a value that may be one of several functions is judged by its type and not by the first of them, so a `scratch` block that hands such a call what it made is refused with `K0507` where the host hands over arrays it kept. 0.21.0 took it. Nor does such a value say `fails`: `try f(w)` through one is refused with `K0373`, and `f(w)` on a line of its own is taken, where 0.21.0 did the opposite of each.
+* **promises:** a `scratch` block that writes what it made into something a call gave back is refused with `K0507` where that may hold an array or a store from before the block. 0.21.0 took it.
+
+### Added
+
+* **promises:** judge a call in a block by argument ([#581](https://github.com/Rawframe-Project/kest/issues/581)) ([dc41440](https://github.com/Rawframe-Project/kest/commit/dc4144088162ad11f640a2a4b236961c72b5345a)), refs [#578](https://github.com/Rawframe-Project/kest/issues/578)
+
+
+### Fixed
+
+* **checker:** name no function for a value that may be one of several ([#590](https://github.com/Rawframe-Project/kest/issues/590)) ([0f8fa87](https://github.com/Rawframe-Project/kest/commit/0f8fa875248938b3af33bb103719b72936f208c4)), refs [#589](https://github.com/Rawframe-Project/kest/issues/589)
+* **promises:** end a walk through what holds what in a ring ([#588](https://github.com/Rawframe-Project/kest/issues/588)) ([c757bd3](https://github.com/Rawframe-Project/kest/commit/c757bd3bce6446a228cba85b1d00a188aaaefd2d)), refs [#586](https://github.com/Rawframe-Project/kest/issues/586)
+* **promises:** take what is inside a parameter to be as old as it ([#584](https://github.com/Rawframe-Project/kest/issues/584)) ([228ceea](https://github.com/Rawframe-Project/kest/commit/228ceea0d1afe08f49bb56835d47d253c47f147c)), refs [#583](https://github.com/Rawframe-Project/kest/issues/583)
+
 ## [0.21.0](https://github.com/Rawframe-Project/kest/compare/v0.20.0...v0.21.0) (2026-12-25)
 
 **Take this release if a program of yours uses `scratch`, or if you compile Kest that somebody else wrote.** A `scratch` block could leave an older array on memory that the block had given back, and a long file could hold the compiler for seconds.
