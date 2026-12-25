@@ -2,6 +2,66 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.21.0](https://github.com/Rawframe-Project/kest/compare/v0.20.0...v0.21.0) (2026-12-25)
+
+**Take this release if a program of yours uses `scratch`, or if you compile Kest that somebody else wrote.** A `scratch` block could leave an older array on memory that the block had given back, and a long file could hold the compiler for seconds.
+
+### Security
+
+- **A `scratch` block no longer leaves anything on memory it gave back** ([#574](https://github.com/Rawframe-Project/kest/pull/574), [#571](https://github.com/Rawframe-Project/kest/issues/571)). In 0.17.0 through 0.20.0 this printed another value's text:
+
+  ```kest
+  let names: [text] = ["first", "second"]
+  scratch {
+      let all = [names]
+      all[0][0] = "made {n} here"
+  }
+  // ... another block makes some text ...
+  io.print(names[0])     // printed "other 0 199"
+  ```
+
+  A program is touched where a block reaches an older array or store through something it made itself: a list, a struct, an enum or an optional that holds the older one. It could be grown there, or be given what the block made. Such a program answers rightly now, or is refused with `K0507`.
+- **Compiling takes the time of the file's length** ([#558](https://github.com/Rawframe-Project/kest/pull/558)). Several stages went over everything before them for each line, so ten times the lines took a hundred times as long, and a server could hold a player's machine with a file it sends. 10,000 lines of `x = y` and `y = x` in one function took 19 thousand million instructions of the processor, and take 202 million. What is still a walk through a list is counted as work, so a ceiling on work bounds the time of it. Programs compile to the code they did.
+
+### Breaking
+
+- **A block refuses some programs it took** ([#574](https://github.com/Rawframe-Project/kest/pull/574)). Two shapes do that:
+  - *What is read back out of a list the block made may not leave the block,* also where it was there before. Take it from where it was: `best = world.names[at]`, and not `best = found[at]`.
+  - *A call that puts something into a container may not be handed an older one of that type beside the block's,* though it only reads the older one. `gather(world.names, found)` is refused, and so is `gather(world, found)` where `world` has a `[text]`. Write its lines in the block itself:
+
+    ```kest
+    scratch {
+        let found: [text] = array()
+        for name in world.names {
+            push(found, name)
+        }
+    }
+    ```
+
+  The edition stays 2026. A mend of a promise that let a program read memory given back holds in every edition, since under an old one the hole would have to stay open.
+- **The profile is `kest-det 13`** ([#572](https://github.com/Rawframe-Project/kest/pull/572)), for the answer put right below.
+
+### Fixed
+
+- **A run in an array's element is read after its index is worked out** ([#572](https://github.com/Rawframe-Project/kest/pull/572), [#570](https://github.com/Rawframe-Project/kest/issues/570)). In `xs[2].run[f(...)]`, where `f` was handed `xs` inside an enum, an optional or a struct and grew it, the read went to the place the array had left, and gave an old value. `xs[2].grid[j][f(xs)]` was read before `f` ran. Some right programs of this kind were refused with `K0411`.
+- **A promise is held under `try` by `kest check` too** ([#572](https://github.com/Rawframe-Project/kest/pull/572)): a call under `try` that allocates, in a body that promises `no.alloc`, was said only by a build.
+- **`kest check` and the editor say every error a build says** ([#577](https://github.com/Rawframe-Project/kest/pull/577), [#576](https://github.com/Rawframe-Project/kest/issues/576)). A block that lets something out (`K0507`) and a body past a limit (`K0502`) were said only by `run` and `build`. It takes 1 to 3 milliseconds more on a file of a thousand lines.
+
+### Changed
+
+- **More right programs with `scratch` are taken** ([#574](https://github.com/Rawframe-Project/kest/pull/574)). An older array may be grown in a block, and stands when the block ends. A call is judged by what its body does, and no longer by whether it promises `no.alloc`. Of 3,000 random programs of blocks in blocks 968 run rightly, where 364 did.
+- **Ordinary programs compile faster** ([#558](https://github.com/Rawframe-Project/kest/pull/558)). 100,000 lines take 29% fewer instructions, and one generic function used at 3,200 types 75% fewer.
+- **What may have been meant by a wrong name** is said for the first 64 of them in a build. Every wrong name is still reported.
+
+### What to do when taking it
+
+- **Run `kest check` on every program with a `scratch` block.** What is refused says what to write instead.
+- **Look at replays and saves, and write `kest-det 13`** in every `kest.project` that names a profile. Only a program that reads a run in an array's element by an index that changes the array answers otherwise.
+- **Leave room in a ceiling on work.** The count is a little higher, and `kest check` counts the compiling too.
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+
+The ABI version is 5, the JSON schema 4 and the edition 2026, all as in 0.20.0.
+
 ## [0.20.0](https://github.com/Rawframe-Project/kest/compare/v0.19.0...v0.20.0) (2026-12-24)
 
 **Take this release.** Two kinds of program could answer wrongly in every release before it, on every platform, without a word: one that assigns a parameter, and one where a name in a function is a constant's, a module's or another function's too.
