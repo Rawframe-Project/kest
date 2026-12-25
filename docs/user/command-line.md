@@ -18,7 +18,7 @@ These read the files named and everything they import. The first file settles wh
 
 | Command | What it does |
 | --- | --- |
-| `check <file>...` | resolves everything and reports every error and warning at once. Prints what the first file declares, and one line per imported module. `--cost` adds what the compiler proved about each function |
+| `check <file>...` | compiles every body and runs none, and reports every error and warning at once. Prints what the first file declares, and one line per imported module. `--cost` adds what the compiler proved about each function |
 | `run <file>...` | compiles and runs `main`; the exit status is what `main` answered |
 | `call <file> <fn> [argument]...` | calls one function and prints what it gives. Arguments are read as literals (`min 3 7` is the `i32` one, `min 3.5 7.5` the `f32` one); a name with a dot is a function of an imported module, written as `check` prints it |
 | `tick <file> [n]` | calls `onEvents(events: [i32])` once with `n` events and `onEvent(event: i32)` `n` times, whichever the file defines, and reports the crossings and what the heap did. `4,5,6` instead of a count lends those events. `--reset` throws the heap away between events |

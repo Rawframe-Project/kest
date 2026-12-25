@@ -3344,9 +3344,8 @@ static int run(const char *command, const char *executable, char **paths,
     if (build->units.count > 0 && build->diags.error_count == 0) {
         const KestSource *root = &build->units.items[0].source;
         if (checking) {
-            if (kest_build_check(build) && !json) {
-                // The file that was named, which `check` knows without
-                // having compiled anything. A listing it had no room to work
+            if (kest_build_check_bodies(build) && !json) {
+                // The file that was named. A listing it had no room to work
                 // out is not written half-way and is not written wrongly: it
                 // is a run that ran out, said where every other one is said.
                 listed(build, LISTING_PROGRAM);
@@ -3953,10 +3952,10 @@ static int run(const char *command, const char *executable, char **paths,
         // else here is written under it, so it is the one thing a reader needs
         // to go from a name in the file to a name in this.
         if (checking) {
-            // Read from the file rather than from the module: `check` does not
-            // compile, so the module this build would make has no name yet,
-            // and the name is the file's own -- the whole of what its `module`
-            // line says, which is what every name in it lives under.
+            // Read from the file rather than from the module, which is not
+            // there where something is wrong. The name is the file's own -- the
+            // whole of what its `module` line says, which is what every name in
+            // it lives under.
             const char *alias =
                 build->units.count > 0 ? build->units.items[0].module : NULL;
             fputs(",\"module\":", stdout);

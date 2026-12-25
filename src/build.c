@@ -338,7 +338,7 @@ static KEST_IN_ONE_MODE bool emit_it(KestBuild *build) {
     // And the trees, which nothing reads once every copy has been compiled and
     // the promise has been held against what was emitted. What it cost is
     // already counted, where each file was read.
-    if (build->units.trees != NULL) {
+    if (build->units.trees != NULL && !build->keeps_trees) {
         kest_arena_returned(build->arena, kest_arena_held(build->units.trees));
         kest_arena_free(build->units.trees);
         build->units.trees = NULL;
@@ -348,6 +348,11 @@ static KEST_IN_ONE_MODE bool emit_it(KestBuild *build) {
 
 bool kest_build_emit(KestBuild *build) {
     return in_one_mode(emit_it, build);
+}
+
+bool kest_build_check_bodies(KestBuild *build) {
+    build->keeps_trees = true;
+    return kest_build_emit(build);
 }
 
 // The options a host hands over, and the structs a host and the library

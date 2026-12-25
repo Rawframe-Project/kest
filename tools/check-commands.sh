@@ -8705,6 +8705,10 @@ kest, root = sys.argv[1], os.path.abspath(sys.argv[2])
 main = os.path.join(root, "main.kest")
 thing = os.path.join(root, "pack", "thing.kest")
 mended = "module pack.thing\n\nfn n() -> i32 {\n    return 1\n}\n"
+# What is found only while a body is compiled.
+leaving = open(main).read().replace(
+    "    return", "    let name = \"\"\n    scratch {\n"
+    "        name = \"{thing.n()}\"\n    }\n    return len(name) +")
 
 
 def opened(path, text):
@@ -8721,6 +8725,9 @@ messages = [
     {"jsonrpc": "2.0", "method": "textDocument/didChange",
      "params": {"textDocument": {"uri": "file://" + main, "version": 2},
                 "contentChanges": [{"text": open(main).read()}]}},
+    {"jsonrpc": "2.0", "method": "textDocument/didChange",
+     "params": {"textDocument": {"uri": "file://" + main, "version": 3},
+                "contentChanges": [{"text": leaving}]}},
 ]
 body = b""
 for one in messages:
@@ -8741,6 +8748,9 @@ while True:
         published.append((said["params"]["uri"],
                           said["params"]["diagnostics"]))
 wrong = []
+last_main = [d for u, d in published if u.endswith("/main.kest")][-1:]
+if not last_main or [d.get("code") for d in last_main[0]] != ["K0507"]:
+    wrong.append("a block that lets something out was not shown")
 first_main = [d for u, d in published if u.endswith("/main.kest")][:1]
 if not first_main or not any(
         "`pack.thing` does not build" in d["message"] and
@@ -9995,7 +10005,7 @@ for leaving in \
     # shellcheck disable=SC2059
     printf "$written_out\nfn main() -> i32 {\n    return 0\n}\n" \
         > "$scratch"/keeping/keeping.kest
-    left=$("$kest" emit "$scratch"/keeping/keeping.kest 2>&1 </dev/null)
+    left=$("$kest" check "$scratch"/keeping/keeping.kest 2>&1 </dev/null)
     case "$left" in
     *"error[K0507]"*"$wanted_out"*) ;;
     *)
