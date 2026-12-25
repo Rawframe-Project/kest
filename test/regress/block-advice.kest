@@ -1,0 +1,119 @@
+// Guards against advice in K0507 that does not work: each function does what one of them says instead of what the comment beside it has, which is refused, and has to be taken and right.
+module test.regress.blockadvice
+
+struct Hero {
+    name: text
+    hp: i32
+}
+
+struct World {
+    log: [text]
+    names: [text]
+    heroes: [Hero]
+}
+
+fn namesInto(into: [text], heroes: [Hero]) {
+    for hero in heroes {
+        push(into, hero.name)
+    }
+}
+
+fn say(log: [text], n: i32) {
+    push(log, "turn {n}")
+}
+
+// Copy out a number, and not `said = line`.
+fn copied(n: i32) -> i32 {
+    let long = 0
+    scratch {
+        let line = "hero {n} arrives"
+        long = len(line)
+    }
+    return long
+}
+
+// Make the thing outside the block, and not in it.
+fn outside(n: i32) -> text {
+    let line = "hero {n} arrives"
+    let long = 0
+    scratch {
+        long = len("{line} again")
+    }
+    return if long > len(line) -> line else -> ""
+}
+
+// Write its lines in the block itself, and not `gather(world, found)`.
+fn inTheBlock(world: World) -> i32 {
+    let many = 0
+    scratch {
+        let found: [text] = array()
+        push(found, "made {len(world.names)}")
+        for name in world.names {
+            push(found, name)
+        }
+        many = len(found)
+    }
+    return many
+}
+
+// Or hand it no older array of a type it puts things into, and not `world`.
+fn noOlder(world: World) -> i32 {
+    let many = 0
+    scratch {
+        let found = ["made {len(world.names)}"]
+        namesInto(found, world.heroes)
+        many = len(found)
+    }
+    return many
+}
+
+// Make the call outside the block, and not in it.
+fn callOutside(world: World) -> i32 {
+    let long = 0
+    scratch {
+        long = len("turn {len(world.log)}")
+    }
+    say(world.log, long)
+    return len(world.log)
+}
+
+// Take it from where it was before the block put it there, and not
+// `best = found[at]`.
+fn fromBefore(world: World) -> text {
+    let best = ""
+    scratch {
+        let found: [text] = array()
+        for name in world.names {
+            push(found, name)
+        }
+        let at = 0
+        for i in 0..len(found) {
+            if len(found[i]) > len(found[at]) {
+                at = i
+            }
+        }
+        best = world.names[at]
+    }
+    return best
+}
+
+fn main() -> i32 {
+    let world = World(["start"], ["Ada", "Bora"], [Hero("Cem", 3)])
+    if copied(7) != 14 || outside(7) != "hero 7 arrives" {
+        return 1
+    }
+    if inTheBlock(world) != 3 || noOlder(world) != 2 {
+        return 2
+    }
+    if callOutside(world) != 2 || world.log[1] != "turn 6" {
+        return 3
+    }
+    let best = fromBefore(world)
+    scratch {
+        let other = "zzzz {len(best)} zzzz"
+        if len(other) != 11 {
+            return 4
+        }
+    }
+    return if best == "Bora" -> 0 else -> 5
+}

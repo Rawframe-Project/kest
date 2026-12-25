@@ -318,7 +318,7 @@ static void build_again(Server *server) {
     free(over);
     if (server->build != NULL) {
         kest_build_index_names(server->build, true);
-        kest_build_check(server->build);
+        kest_build_check_bodies(server->build);
         server->built = copy_of(file->path, strlen(file->path));
     }
 }

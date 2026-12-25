@@ -1424,12 +1424,17 @@ struct KestIrWaiting {
     uint32_t reads;
 };
 
+// What to write instead. `test/regress/block-advice.kest` does what each says,
+// so that one that does not work is found.
 #define ADVICE_KEPT                                                            \
     "what a `scratch { }` block makes is gone when it ends: copy out a "       \
     "number, or make the thing outside the block"
 #define ADVICE_CALL                                                            \
-    "make the call outside the block, or hand it only what it reads: no "      \
-    "older array or store that it could put this into"
+    "write its lines in the block itself, or hand it no older array or store " \
+    "of a type it puts things into"
+#define ADVICE_MADE                                                            \
+    "make the call outside the block: what it makes and puts there would be "  \
+    "gone when the block ends"
 
 // The first thing a body does that a block cannot allow, or NULL. `calls` says
 // whether it is a call that what the callee does would answer otherwise.
@@ -1502,6 +1507,7 @@ static const char *escapes(const Ages *ages, KestSpan *where,
         for (unsigned k = 0; k < HOLDS_KINDS; k++) {
             if (outlived((uint8_t)open,
                          older(made.first[k], made.further[k]))) {
+                *advice = ADVICE_MADE;
                 return "this hands something that outlives the block to a "
                        "call that may put what it makes in it";
             }
@@ -1515,6 +1521,7 @@ static const char *escapes(const Ages *ages, KestSpan *where,
         if (op->reaches_kept &&
             ((op->imm[2] == 0 && puts.made != 0) ||
              (puts.handed != 0 && youngest_handed(ages, op) > 1))) {
+            *advice = ADVICE_MADE;
             return "this calls something that may put what the block made "
                    "into what the host kept";
         }
