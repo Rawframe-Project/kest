@@ -209,13 +209,13 @@ FAMILY = {
  # a machine and calls it needs.
  "kest_build":"running","kest_build_from":"running","kest_build_free":"running",
  "kest_build_options":"running","kest_start_options":"running",
- "kest_build_report":"running",
+ "kest_build_report":"running","kest_build_report_to":"running",
  "kest_build_extern":"running","kest_build_capability":"running",
  "kest_extern_takes":"running","kest_extern_layout":"running","kest_extern_gives":"running",
  "kest_host_new":"running","kest_host_free":"running","kest_host_bind":"running",
  "kest_host_open":"running","kest_host_opened":"running",
  "kest_host_find":"running","kest_start":"running","kest_runtime_free":"running",
- "kest_entry":"running","kest_call":"running","kest_report":"running",
+ "kest_entry":"running","kest_call":"running","kest_report":"running","kest_report_to":"running","kest_said":"running",
  "kest_needs":"running","kest_bound":"running","kest_needs_of":"running",
  "kest_bound_of":"running","kest_needs_from":"running","kest_bound_from":"running",
  "kest_allowed":"running",
@@ -1913,10 +1913,9 @@ for name in sorted(holding):
 # makes somebody write, and two of those are not one thing said twice.
 SAME_BODY = {}
 
-# And the four that are one shape with other names in them, each with what the
+# And those that are one shape with other names in them, each with what the
 # other name is for. A shape is weaker evidence than a body, so it is read only
-# of bodies over sixty characters, and these four are what is left above that
-# line.
+# of bodies over sixty characters, and these are what is left above that line.
 SAME_SHAPE = {
     frozenset(("kest_entry_name", "kest_entry_wrote")):
         "an accessor's own bounds: a host walking "
@@ -1924,6 +1923,10 @@ SAME_SHAPE = {
         "that is not there",
     frozenset(("kest_build_read_bytes", "kest_build_read_mark")):
         "the same, for the two things a host asks about a file it read",
+    frozenset(("kest_report", "kest_build_report")):
+        "what a machine said and what a build said, each through its own "
+        "`report_out`: a file that is not there leaves what was said to be "
+        "asked for again, and a function that is not there lets it go",
     frozenset(("math_ceil", "math_floor", "math_sqrt")):
         "the library's three crossings, each taking one number and handing "
         "it to a different function of the C library: the three `std.math` "

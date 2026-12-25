@@ -160,7 +160,19 @@ The heap is the ceiling a host watching a frame budget sets. Crossing it fails a
 
 A fault is not a rollback. The program's state is whatever the fault left: a body that wrote half the world before faulting leaves half the world written. The machine is not spoiled, and the next call runs on that state. A host holding a world through a failure picks one of three answers on purpose: throw the machine away and start again, restore a save taken before the call, or carry on knowing what it carries on with. No `defer` runs during a fault, so state the host paired through two doors (open, close) may be left open, and the host closes it when a call answers `false`.
 
-A machine keeps the last sixteen diagnostics nobody has read (`KEST_MOST_UNREAD`) and counts the rest. A host that writes the report into a file of its own, such as one `tmpfile` reused for the life of the host, reads it back without touching a terminal.
+A machine keeps the last sixteen diagnostics nobody has read (`KEST_MOST_UNREAD`) and counts the rest.
+
+A game that shows what went wrong itself, and wants no file for it, takes the report through a function of its own. `kest_report_to` hands it the same text a piece at a time, `kest_build_report_to` does that for a build, and `KestBuildOptions` has `write` and `own` for what a build that failed says. A script that is refused in every frame says the same in every frame, so ask what it was first, which allocates nothing, and write only what is new:
+
+```c
+KestSaid said;
+if (!kest_call(vm, entry, frame, slots) && kest_said(vm, 0, &said)) {
+    bool fresh = !seen(said.code, said.file, said.line);
+    kest_report_to(vm, fresh ? to_console : NULL, console, KEST_FORM_TEXT);
+}
+```
+
+With `write` as `NULL` what was said is let go unwritten.
 
 ## Budgets, cancelling and threads
 

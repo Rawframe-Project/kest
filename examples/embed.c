@@ -622,12 +622,23 @@ static void engine_name(KestValue *frame, KestRuntime *runtime, void *context) {
 // and nobody has been told yet is read the same way, out of a file nobody
 // keeps: a host that made a refusal happen on purpose reads the code back and
 // leaves nothing behind for the next thing that reports.
-// The one file this host reads what it was told in, and the one place that
-// reading is written. A report goes to a `FILE *`, so reading one means having
-// somewhere to put it -- and a host that made a file every time it asked would
-// make one a frame. This host makes one, winds it back and writes over what was
-// there, which is what a host reading every frame wants.
-static FILE *heard = NULL;
+// Where this host reads what it was told: the room it has, and how much was
+// said whether it fitted or not.
+typedef struct {
+    char *out;
+    size_t room;
+    size_t said;
+} Told;
+
+static void told_here(void *own, const char *bytes, size_t length) {
+    Told *told = own;
+    for (size_t i = 0; i < length; i++, told->said++) {
+        if (told->said + 1 < told->room) {
+            told->out[told->said] = bytes[i];
+            told->out[told->said + 1] = '\0';
+        }
+    }
+}
 
 // What was said, into the caller's own bytes, and how many bytes there were --
 // which is what it needed and not what fitted, the way `snprintf` answers and
@@ -640,27 +651,14 @@ static FILE *heard = NULL;
 static size_t what_was_said(KestRuntime *runtime, KestBuild *build,
                             KestForm form, char *out, size_t room) {
     out[0] = '\0';
-    if (heard == NULL) {
-        heard = tmpfile();
-        if (heard == NULL) {
-            return 0;
-        }
-    }
-    rewind(heard);
+    Told told = {out, room, 0};
     if (runtime != NULL) {
-        kest_report(runtime, heard, form);
+        kest_report_to(runtime, told_here, &told, form);
     } else {
-        kest_build_report(build, heard, form);
+        kest_build_report_to(build, told_here, &told, form);
     }
-    // Where this report ends, because what is after it is the last one: the
-    // file is wound back rather than emptied, so a shorter report leaves the
-    // tail of a longer one behind it.
-    long end = ftell(heard);
-    rewind(heard);
-    size_t said = end < 0 ? 0 : (size_t)end;
-    size_t want = said > room - 1 ? room - 1 : said;
-    size_t got = want == 0 ? 0 : fread(out, 1, want, heard);
-    out[got] = '\0';
+    size_t said = told.said;
+    size_t got = strlen(out);
     if (said > got) {
         // Said here rather than left to the reading above, which would go
         // looking for words that are in the report and not in these bytes,
@@ -2792,15 +2790,16 @@ static bool sized_options(void) {
     _Alignas(
         KestBuildOptions) unsigned char wider[sizeof(KestBuildOptions) + 8];
     FILE *told = tmpfile();
-    KestBuildOptions known = {sizeof wider, "lib/", told, KEST_FORM_TEXT, 0, 0};
+    KestBuildOptions known = {sizeof wider, "lib/", told, KEST_FORM_TEXT, 0, 0,
+                              NULL,         NULL};
     memset(wider, 0, sizeof wider);
     memcpy(wider, &known, sizeof known);
     const KestBuildOptions *handed = (const KestBuildOptions *)(void *)wider;
     KestBuild *read_wider = kest_build_from(files, 1, handed);
     wider[sizeof(KestBuildOptions)] = 1;
     KestBuild *asks_more = kest_build_from(files, 1, handed);
-    KestBuildOptions short_of_it = {sizeof(size_t), "lib/", told,
-                                    KEST_FORM_TEXT, 0,      0};
+    KestBuildOptions short_of_it = {
+        sizeof(size_t), "lib/", told, KEST_FORM_TEXT, 0, 0, NULL, NULL};
     KestBuild *too_short = kest_build_from(files, 1, &short_of_it);
     char said[512] = {0};
     if (told != NULL) {
@@ -2826,8 +2825,8 @@ static bool sized_options(void) {
     static _Alignas(
         KestBuildOptions) unsigned char beyond[sizeof(KestBuildOptions) + 8192];
     FILE *far_told = tmpfile();
-    KestBuildOptions farther = {sizeof beyond,  "lib/", far_told,
-                                KEST_FORM_TEXT, 0,      0};
+    KestBuildOptions farther = {
+        sizeof beyond, "lib/", far_told, KEST_FORM_TEXT, 0, 0, NULL, NULL};
     memcpy(beyond, &farther, sizeof farther);
     KestBuild *too_far =
         kest_build_from(files, 1, (const KestBuildOptions *)(void *)beyond);
@@ -2882,6 +2881,161 @@ static bool sized_options(void) {
     printf("options of a size this library does not know: K0669 where "
            "something past what it reads was set, and read where nothing "
            "was\n");
+    return true;
+}
+
+// A host that is handed what is said, and what it does while it is.
+typedef struct {
+    Told told;
+    uint32_t pieces;
+    bool cut;
+    // A machine it calls, frees and reports on from inside, once.
+    KestRuntime *machine;
+    int32_t entry;
+    bool freed;
+} Listening;
+
+static void listens(void *own, const char *bytes, size_t length) {
+    Listening *to = own;
+    told_here(&to->told, bytes, length);
+    to->pieces++;
+    // Every name here is of `e` with an accent, which begins with 0xC3.
+    to->cut =
+        to->cut || length == 0 || (unsigned char)bytes[length - 1] == 0xC3;
+    KestRuntime *machine = to->machine;
+    to->machine = NULL;
+    if (machine != NULL) {
+        KestValue frame[1] = {{.integer = 5}};
+        kest_call(machine, to->entry, frame, 1);
+        kest_report_to(machine, listens, own, KEST_FORM_TEXT);
+        to->freed = kest_runtime_free(machine);
+    }
+}
+
+// And one that asks, from inside what a held program says, for it to go.
+typedef struct {
+    Told told;
+    KestHeld *held;
+    uint32_t stood;
+} Meddling;
+
+static void meddles(void *own, const char *bytes, size_t length) {
+    Meddling *to = own;
+    told_here(&to->told, bytes, length);
+    char said[128] = "";
+    if (to->held != NULL && !kest_held_free(to->held) &&
+        !kest_held_reload(to->held, NULL, said, sizeof said) &&
+        strstr(said, "from inside a call or a reload") != NULL) {
+        to->stood++;
+    }
+}
+
+static bool said_is(KestRuntime *rt, uint32_t which, const char *code,
+                    uint32_t line) {
+    KestSaid said;
+    return kest_said(rt, which, &said) && strcmp(said.code, code) == 0 &&
+           said.message != NULL && said.line == line &&
+           (said.file != NULL) == (line != 0);
+}
+
+// What is said, handed over without a file: the same as through one byte for
+// byte, however long, and in pieces that cut no character.
+static bool said_to_a_host(void) {
+    static const char right[] = "module said\n"
+                                "\n"
+                                "fn at(i: i32) -> i32 {\n"
+                                "    let all = [1, 2]\n"
+                                "    return all[i]\n"
+                                "}\n";
+    static const char wrong[] = "fn at() -> i32 {\n    return nope\n}\n";
+    char path[1600] = "n";
+    for (size_t i = 1; i + 2 < sizeof path - 8; i += 2) {
+        memcpy(path + i, "\xC3\xA9", 3);
+    }
+    strcat(path, ".kest");
+    const KestFile good[] = {{path, right, sizeof right - 1}};
+    const KestFile bad[] = {{path, wrong, sizeof wrong - 1}};
+    KestBuild *build = kest_build_from(
+        good, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    KestRuntime *rt = build == NULL ? NULL : kest_start(build, NULL, NULL);
+    int32_t at = -1;
+    if (rt == NULL || !kest_entry(rt, "at", &at)) {
+        fprintf(stderr, "the program that says something did not start\n");
+        return false;
+    }
+    bool same = true;
+    static char filed[16384];
+    static char heard[16384];
+    for (uint32_t way = 0; way < 4; way++) {
+        KestForm form = way % 2 == 0 ? KEST_FORM_TEXT : KEST_FORM_JSON;
+        Listening to = {.told = {heard, sizeof heard, 0}};
+        FILE *file = tmpfile();
+        if (file == NULL) {
+            fprintf(stderr, "this host has nowhere to read a report back\n");
+            return false;
+        }
+        if (way < 2) {
+            KestValue frame[1] = {{.integer = 7}};
+            kest_call(rt, at, frame, 1);
+            kest_report(rt, file, form);
+            frame[0].integer = 7;
+            kest_call(rt, at, frame, 1);
+            kest_report_to(rt, listens, &to, form);
+        } else {
+            kest_build_from(bad, 1,
+                            KEST_BUILD_OPTIONS(.library = "lib/",
+                                               .errors = file, .form = form));
+            kest_build_from(bad, 1,
+                            KEST_BUILD_OPTIONS(.library = "lib/", .form = form,
+                                               .write = listens, .own = &to));
+        }
+        rewind(file);
+        size_t length = fread(filed, 1, sizeof filed, file);
+        fclose(file);
+        same = same && length > 1600 && length == to.told.said &&
+               memcmp(filed, heard, length) == 0 && to.pieces > 3 && !to.cut;
+    }
+    if (!same) {
+        fprintf(stderr, "a report handed over is not the one in a file\n");
+        return false;
+    }
+    // By its code and its place, without a report; and let go unwritten.
+    KestValue frame[1] = {{.integer = 7}};
+    kest_call(rt, at, frame, 1);
+    KestSaid none;
+    bool known = said_is(rt, 0, "K0604", 5) && !kest_said(rt, 1, &none) &&
+                 none.code == NULL;
+    kest_report_to(rt, NULL, NULL, KEST_FORM_TEXT);
+    known = known && !kest_said(rt, 0, &none);
+    // And what is said while a report is handed over waits for the next.
+    frame[0].integer = 7;
+    kest_call(rt, at, frame, 1);
+    Listening inside = {
+        .told = {heard, sizeof heard, 0}, .machine = rt, .entry = at};
+    kest_report_to(rt, listens, &inside, KEST_FORM_JSON);
+    known = known && !inside.freed && strstr(heard, "K0613") == NULL &&
+            said_is(rt, 0, "K0604", 5) && said_is(rt, 1, "K0613", 0) &&
+            !kest_said(rt, 2, &none);
+    // Where there is no room left to keep it, it is counted there.
+    kest_report_to(rt, NULL, NULL, KEST_FORM_TEXT);
+    for (uint32_t i = 0; i < KEST_MOST_UNREAD; i++) {
+        frame[0].integer = 7;
+        kest_call(rt, at, frame, 1);
+    }
+    inside.machine = rt;
+    kest_report_to(rt, listens, &inside, KEST_FORM_TEXT);
+    inside.told = (Told){heard, sizeof heard, 0};
+    kest_report_to(rt, listens, &inside, KEST_FORM_TEXT);
+    known = known && strncmp(heard, "and 2 more since", 16) == 0;
+    frame[0].integer = 7;
+    kest_call(rt, at, frame, 1);
+    known = known && said_is(rt, 0, "K0604", 5);
+    if (!known || !kest_runtime_free(rt) || !kest_build_free(build)) {
+        fprintf(stderr, "what a machine said was not to be asked by its code "
+                        "and its place\n");
+        return false;
+    }
+    printf("what was said was handed over in pieces, the same as in a file\n");
     return true;
 }
 
@@ -3576,26 +3730,24 @@ static bool held_across_a_reload(void) {
 
     // Values said to be there and given no address, which were copied from
     // nothing and stopped the host.
-    FILE *heard_none = tmpfile();
+    char told[2048] = "";
+    Meddling heard_none = {{told, sizeof told, 0}, NULL, 0};
     KestHeld *unhanded =
         host == NULL ? NULL
                      : kest_held_new("examples/held.kest", host,
-                                     KEST_BUILD_OPTIONS(.errors = heard_none));
-    bool refused_none = unhanded != NULL &&
-                        !kest_held_begin(unhanded, "begin", NULL, 1) &&
-                        kest_held_begin(unhanded, "begin", &many, 1) &&
-                        !kest_held_call(unhanded, "step", NULL, 2, NULL);
-    char told[512] = {0};
-    if (heard_none != NULL) {
-        rewind(heard_none);
-        size_t got = fread(told, 1, sizeof(told) - 1, heard_none);
-        told[got] = '\0';
-        fclose(heard_none);
-    }
+                                     KEST_BUILD_OPTIONS(.write = meddles,
+                                                        .own = &heard_none));
+    heard_none.held = unhanded;
+    bool refused_none =
+        unhanded != NULL && !kest_held_begin(unhanded, "begin", NULL, 1) &&
+        kest_held_begin(unhanded, "begin", &many, 1) &&
+        !kest_held_call(unhanded, "step", NULL, 2, NULL) &&
+        !kest_held_reload(unhanded, "examples/gone.kest", NULL, 0);
     kest_held_free(unhanded);
     if (!refused_none || strstr(told, "K0636") == NULL ||
         strstr(told, "`begin` was handed 1 value and no address") == NULL ||
-        strstr(told, "`step` was handed 2 values and no address") == NULL) {
+        strstr(told, "`step` was handed 2 values and no address") == NULL ||
+        strstr(told, "examples/gone.kest") == NULL || heard_none.stood < 3) {
         fprintf(stderr, "a held door handed no values was not refused: %s\n",
                 told);
         return false;
@@ -3632,6 +3784,78 @@ static bool wrote_world(const char *path, const char *step, bool bytes,
             step, bytes ? "u8" : "i32", bytes ? "u8" : "i32",
             bytes ? "u8(w.turns[0])" : "w.turns[0]", reads);
     return fclose(file) == 0;
+}
+
+// A host's function that a door of a held program calls: it asks for that
+// program to go and to be loaded again, and calls another door of it, which
+// takes more than the first.
+typedef struct {
+    KestHeld *held;
+    bool stood;
+} Within;
+
+static void asked_within(KestValue *frame, KestRuntime *runtime,
+                         void *context) {
+    (void)runtime;
+    Within *within = context;
+    KestValue row[64];
+    for (int i = 0; i < 64; i++) {
+        row[i] = (KestValue){.integer = i};
+    }
+    char said[128] = "";
+    KestValue sum = {0};
+    within->stood = !kest_held_free(within->held) &&
+                    !kest_held_reload(within->held, NULL, said, sizeof said) &&
+                    strstr(said, "from inside a call or a reload") != NULL &&
+                    kest_held_call(within->held, "summed", row, 64, &sum);
+    frame[0].integer = sum.integer + frame[0].integer;
+}
+
+static bool held_from_inside(void) {
+    const char *room = getenv("TMPDIR");
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/held-inside.kest",
+             room != NULL && room[0] != '\0' ? room : ".");
+    FILE *file = fopen(path, "wb");
+    if (file != NULL) {
+        fputs("module inside\n\nextern fn Host.within(n: i32) -> i32\n\n"
+              "struct World {\n    turns: [i32]\n}\n\n"
+              "fn begin(from: i32) -> World {\n"
+              "    return World(array(1, from))\n}\n\n"
+              "fn asks(w: World, n: i32) -> i32 {\n"
+              "    return Host.within(n) * 10 + w.turns[0]\n}\n\n"
+              "fn summed(w: World, row: [i32; 64]) -> i32 {\n"
+              "    let all = 0\n    for one in row {\n        all += one\n"
+              "    }\n    return all\n}\n",
+              file);
+        fclose(file);
+    }
+    Within within = {NULL, false};
+    KestHost *host = kest_host_new();
+    KestValue from = {.integer = 3};
+    KestValue handed = {.integer = 4};
+    KestValue got = {0};
+    bool right =
+        host != NULL &&
+        kest_host_bind(host, "Host.within", asked_within, &within) &&
+        (within.held = kest_held_new(
+             path, host, KEST_BUILD_OPTIONS(.errors = stderr))) != NULL &&
+        kest_held_begin(within.held, "begin", &from, 1) &&
+        kest_held_call(within.held, "asks", &handed, 1, &got) && within.stood &&
+        got.integer == (2016 + 4) * 10 + 3;
+    right = kest_held_free(within.held) && right;
+    kest_host_free(host);
+    remove(path);
+    if (!right) {
+        fprintf(stderr,
+                "a held program called from inside its own call answered "
+                "%lld\n",
+                (long long)got.integer);
+        return false;
+    }
+    printf("a held program stood while it was called from inside its own "
+           "call\n");
+    return true;
 }
 
 // Every stage a reload says it stopped at, each of which no check reached:
@@ -10583,6 +10807,9 @@ int main(int argc, char **argv) {
     if (!sized_options()) {
         return 1;
     }
+    if (!said_to_a_host()) {
+        return 1;
+    }
     if (!walk_floor()) {
         return 1;
     }
@@ -10602,6 +10829,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!held_past_its_text()) {
+        return 1;
+    }
+    if (!held_from_inside()) {
         return 1;
     }
     if (!reload_refused_where_it_said()) {
