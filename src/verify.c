@@ -1560,18 +1560,23 @@ static const char *made_case(Kinds *w, uint32_t which) {
         cases = case_bit(value);
         exact = exact_case(value);
     }
-    // As deep as the deepest thing in it the heap made: the top byte of a
-    // number is part of the number.
-    uint32_t made = 0;
-    for (uint32_t s = 0; s < slots; s++) {
-        Kind one = resolved(w->v, w->now, region, base + s);
-        uint32_t deep = made_on_the_heap(HOLDS_OF(one)) ? DEPTH_OF(one) : 0u;
-        made = deep > made ? deep : made;
+    // Each slot is as deep as what was put in it: the top byte of a number is
+    // part of the number.
+    for (uint32_t at = 0; at < slots; at++) {
+        Kind raw = w->now[base + at];
+        Kind one = resolved(w->v, w->now, region, base + at);
+        uint32_t deep = made_on_the_heap(HOLDS_OF(raw)) ? DEPTH_OF(raw) : 0u;
+        if (made_on_the_heap(HOLDS_OF(one)) && DEPTH_OF(one) > deep) {
+            deep = DEPTH_OF(one);
+        }
+        w->laid[at] = deeper_of(w->laid[at], deep);
+    }
+    if (HOLDS_OF(w->laid[0]) == HOLDS_TAG) {
+        w->laid[0] = tag_as(w->laid[0], cases, exact);
     }
     w->depth -= slots;
-    push_laid_at(w, which, made);
-    if (HOLDS_OF(w->now[base]) == HOLDS_TAG) {
-        w->now[base] = tag_as(w->now[base], cases, exact);
+    for (uint32_t at = 0; at < slots; at++) {
+        push(w, w->laid[at]);
     }
     return NULL;
 }
@@ -3505,10 +3510,16 @@ static bool fold_into(Verifying *v, Kept *kept, uint32_t place,
             if (was == is) {
                 continue;
             }
-            if (HOLDS_OF(was) == HOLDS_PAYLOAD) {
+            // The same slot of the same enum on both is that slot still,
+            // however deep each was made.
+            bool one = HOLDS_OF(was) == HOLDS_PAYLOAD &&
+                       HOLDS_OF(is) == HOLDS_PAYLOAD &&
+                       LAID_OF(was) == LAID_OF(is) &&
+                       BELOW_DEPTH(was) == BELOW_DEPTH(is);
+            if (!one && HOLDS_OF(was) == HOLDS_PAYLOAD) {
                 was = resolved(v, kept->whole, region, s);
             }
-            if (was != is && HOLDS_OF(is) == HOLDS_PAYLOAD) {
+            if (!one && was != is && HOLDS_OF(is) == HOLDS_PAYLOAD) {
                 is = resolved(v, now, region, s);
             }
             Kind both = joined(v, was, is);

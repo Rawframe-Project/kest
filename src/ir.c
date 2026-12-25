@@ -547,6 +547,9 @@ typedef struct {
     // Whether what is read out of an array or a store is taken to be old, which
     // is asked to tell what is wrong for being read there.
     bool reads_old;
+    // Whether something rests on what a function gives back that has not been
+    // read, so that it may be anything that was handed over.
+    bool unsure;
     uint32_t things;
     uint32_t slots;
     uint32_t depths;
@@ -809,19 +812,22 @@ static KestIrRef written_into(const KestIrBody *body, const KestIrOp *op,
     }
 }
 
+static bool is_read(const KestIrProgram *program, const KestIrOp *op) {
+    return op->kind == KEST_IR_CALL && op->imm[0] < program->puts_room &&
+           program->puts[op->imm[0]].known;
+}
+
 // What a function is known to put into what it was handed. One that nothing is
 // known of, or that is called through a value, may put in anything, and
 // anything it makes unless it promises `no.alloc`.
 static KestIrPuts puts_of(const KestIrProgram *program, const KestIrOp *op) {
     bool makes = op->kind == KEST_IR_CALL_HOST || op->imm[2] == 0;
-    if (op->kind == KEST_IR_CALL && program->settled &&
-        op->imm[0] < program->puts_room && program->puts[op->imm[0]].known) {
+    if (program->settled && is_read(program, op)) {
         return program->puts[op->imm[0]];
     }
     // What it gives back is known as soon as its own body is read.
     uint64_t back = UINT64_MAX;
-    if (op->kind == KEST_IR_CALL && op->imm[0] < program->puts_room &&
-        program->puts[op->imm[0]].known) {
+    if (is_read(program, op) && !program->doubts) {
         back = program->puts[op->imm[0]].back;
     }
     return (KestIrPuts){makes ? UINT64_MAX : 0, UINT64_MAX, back, false};
@@ -950,6 +956,10 @@ static void call_flows(Ages *ages, const KestIrOp *op, uint32_t depth) {
         // Given back as it is, or as something out of it.
         KestInside held = value_holds(ages, ref);
         unsigned within = held.first | held.further;
+        if (op->kind == KEST_IR_CALL && !is_read(ages->program, op) &&
+            (back & (held.itself_types | held.within_types)) != 0) {
+            ages->unsure = true;
+        }
         passes(ages, ref, op->dest,
                (given.itself & held.itself & ~HOLDS_HANDLE) |
                    handle_if(back & held.itself_types));
@@ -1176,27 +1186,6 @@ static void name_deep(Ages *ages, const KestIrPlace *place,
     }
 }
 
-// What is inside the arrays and stores of a class is no deeper than the oldest
-// of them, as a name is: something deeper is said where it is put there.
-static void classes_deep(Ages *ages) {
-    uint8_t *most = ages->most + ages->classes;
-    for (uint32_t t = 0; t < ages->depths; t++) {
-        if (ages->class_of[t] != KEST_IR_NONE) {
-            uint32_t class = root_of(ages->part_of, ages->class_of[t]);
-            most[class] = older(most[class], ages->old[t]);
-        }
-    }
-    for (uint32_t c = 0; c < ages->class_count; c++) {
-        if (ages->part_of[c] == c && ages->inner[c] != KEST_IR_NONE) {
-            uint32_t in = root_of(ages->part_of, ages->inner[c]);
-            most[in] = older(most[in], ages->old[ages->classes + c]);
-        }
-    }
-    for (uint32_t c = 0; c < ages->class_count; c++) {
-        most[c] = younger(most[c], 1);
-    }
-}
-
 static void carried_again(Ages *ages) {
     memset(ages->young, 0, sizeof *ages->young * ages->depths);
     memset(ages->young + ages->classes, 0,
@@ -1298,11 +1287,8 @@ static bool aged(Ages *ages, KestIrProgram *program, const KestIrBody *body) {
     }
     carried(ages, false, work, waits);
     carried(ages, true, work, waits);
-    // Again, now that it is known what each array and store may take.
-    classes_deep(ages);
     ages->work = work;
     ages->waits = waits;
-    carried_again(ages);
     return !ages->insides->starved;
 }
 
@@ -1328,13 +1314,19 @@ static Contents contents_of(const Ages *ages, KestIrRef ref, bool deep) {
     memcpy(all.first, ages->young[ages->classes + class], HOLDS_KINDS);
     all.old = old_in(ages, ref, ages->classes + class);
     // As far in as a type is written, and once round where it holds itself.
+    // What is in one is no newer than it: something newer is said where it is
+    // put there. So what is further in is no newer than the newest array or
+    // store on the way to it.
+    uint8_t most = older(ages->young[ref][HANDLES], all.first[HANDLES]);
     for (uint32_t in = ages->inner[class]; deep && in != KEST_IR_NONE;) {
         in = root_of(ages->part_of, in);
         for (unsigned k = 0; k < HOLDS_KINDS; k++) {
             all.further[k] =
-                younger(all.further[k], ages->young[ages->classes + in][k]);
+                younger(all.further[k],
+                        older(most, ages->young[ages->classes + in][k]));
         }
         all.old = older(all.old, ages->old[ages->classes + in]);
+        most = older(most, ages->young[ages->classes + in][HANDLES]);
         uint32_t next = ages->inner[in];
         if (next == KEST_IR_NONE || root_of(ages->part_of, next) == in) {
             break;
@@ -1422,6 +1414,14 @@ static bool outlived(uint8_t young, uint8_t old) {
 struct KestIrWaiting {
     KestIrBody body;
     KestIrWaiting *next;
+    // What is asked of it: what it puts where, which rests on what a function
+    // read later gives back, and whether a block in it lets something out.
+    bool sums;
+    bool blocks;
+    // What it handed on when it was last read, and how often it was.
+    uint32_t first_hand;
+    uint32_t hands;
+    uint32_t reads;
 };
 
 #define ADVICE_KEPT                                                            \
@@ -1535,7 +1535,8 @@ static void *kept_copy(KestArena *arena, const void *from, size_t size,
     return made;
 }
 
-static bool kept_waiting(KestIrProgram *program, const KestIrBody *body) {
+static bool kept_waiting(KestIrProgram *program, const KestIrBody *body,
+                         bool sums, bool blocks) {
     KestArena *arena = program->kept;
     KestIrWaiting *one = KEST_ARENA_ARRAY(arena, KestIrWaiting, 1);
     if (one == NULL) {
@@ -1554,6 +1555,11 @@ static bool kept_waiting(KestIrProgram *program, const KestIrBody *body) {
         one->body.values == NULL || one->body.places == NULL) {
         return false;
     }
+    one->sums = sums;
+    one->blocks = blocks;
+    one->first_hand = 0;
+    one->hands = 0;
+    one->reads = 0;
     one->next = program->waiting;
     program->waiting = one;
     return true;
@@ -1728,17 +1734,25 @@ void kest_ir_escapes(KestIrProgram *program, const KestIrBody *body,
             program->out_of_memory = true;
             return;
         }
-        program->puts[body->function].known = true;
+        // Not known to itself while it is read: what it gives back, where it
+        // calls itself, may be anything it hands over.
+        program->puts[body->function].known = !puts;
     }
     if (!blocks && !puts) {
         return;
     }
     Ages ages;
-    if (!aged(&ages, program, body) || (puts && !summed(&ages))) {
+    if (!aged(&ages, program, body)) {
         program->out_of_memory = true;
         return;
     }
-    if (!blocks) {
+    bool sums = puts && ages.unsure;
+    if ((puts && !sums && !summed(&ages)) ||
+        (sums && !kept_waiting(program, body, true, blocks))) {
+        program->out_of_memory = true;
+        return;
+    }
+    if (!blocks || sums) {
         return;
     }
     KestSpan where = body->declared;
@@ -1762,7 +1776,7 @@ void kest_ir_escapes(KestIrProgram *program, const KestIrBody *body,
                      "or make it outside the block";
         }
         refused(context, body, where, why, advice);
-    } else if (!kept_waiting(program, body)) {
+    } else if (!kept_waiting(program, body, false, true)) {
         program->out_of_memory = true;
     }
 }
@@ -1784,6 +1798,9 @@ static bool handed_on(KestIrProgram *program, KestArena *arena) {
     }
     for (uint32_t h = 0; h < program->hands_on_count; h++) {
         KestIrHandsOn *one = &program->hands_on[h];
+        if (one->caller == KEST_IR_NONE) {
+            continue;
+        }
         KestIrPuts *caller = &program->puts[one->caller];
         if (one->callee >= room || !program->puts[one->callee].known) {
             caller->made |= one->takes;
@@ -1819,26 +1836,162 @@ static bool handed_on(KestIrProgram *program, KestArena *arena) {
     return true;
 }
 
+// How often one body is read before what it calls is taken to give back
+// anything. Nothing written to be read calls round so many ways; a program made
+// to would have each of its bodies read once for each of the others.
+#define MOST_READS 8u
+
+// Reads one of those that wait again, and says whether it gives back more than
+// it was known to.
+static bool summed_again(KestIrProgram *program, KestIrWaiting *one,
+                         bool *more) {
+    KestIrPuts *puts = &program->puts[one->body.function];
+    uint64_t before = puts->back;
+    for (uint32_t h = 0; h < one->hands; h++) {
+        program->hands_on[one->first_hand + h].caller = KEST_IR_NONE;
+    }
+    one->first_hand = program->hands_on_count;
+    program->doubts = ++one->reads == MOST_READS;
+    KestMark mark = kest_arena_mark(program->arena);
+    Ages ages;
+    bool read = aged(&ages, program, &one->body) && summed(&ages);
+    kest_arena_rewind(program->arena, mark);
+    program->doubts = false;
+    one->hands = program->hands_on_count - one->first_hand;
+    puts->back |= before;
+    *more = puts->back != before;
+    return read;
+}
+
+// Those that wait for what one another give back, read until none gives back
+// more: each is taken to give back nothing it was handed at first, and what is
+// true of every way to go round is what is left. The called come before those
+// that call them, so that one that does not go round is read once.
+static bool read_together(KestIrProgram *program, KestIrWaiting **all,
+                          uint32_t count) {
+    KestArena *arena = program->arena;
+    uint32_t room = program->puts_room;
+    uint32_t calls = 0;
+    for (uint32_t w = 0; w < count; w++) {
+        for (uint32_t i = 0; i < all[w]->body.op_count; i++) {
+            calls += all[w]->body.ops[i].kind == KEST_IR_CALL;
+        }
+    }
+    uint32_t *by = KEST_ARENA_ARRAY(arena, uint32_t, room + 1u);
+    uint32_t *first = KEST_ARENA_ARRAY(arena, uint32_t, count);
+    uint32_t *next = KEST_ARENA_ARRAY(arena, uint32_t, calls + 1u);
+    uint32_t *caller = KEST_ARENA_ARRAY(arena, uint32_t, calls + 1u);
+    uint32_t *order = KEST_ARENA_ARRAY(arena, uint32_t, count);
+    uint32_t *path = KEST_ARENA_ARRAY(arena, uint32_t, count);
+    uint32_t *at = KEST_ARENA_ARRAY(arena, uint32_t, count);
+    bool *waits = KEST_ARENA_ARRAY(arena, bool, count);
+    if (by == NULL || first == NULL || next == NULL || caller == NULL ||
+        order == NULL || path == NULL || at == NULL || waits == NULL) {
+        return false;
+    }
+    memset(by, 0xFF, sizeof *by * room);
+    for (uint32_t w = 0; w < count; w++) {
+        by[all[w]->body.function] = w;
+        program->puts[all[w]->body.function] = (KestIrPuts){0, 0, 0, true};
+        first[w] = KEST_IR_NONE;
+        at[w] = 0;
+        waits[w] = false;
+    }
+    uint32_t links = 0;
+    uint32_t ordered = 0;
+    for (uint32_t w = 0; w < count; w++) {
+        uint32_t deep = 0;
+        if (!waits[w]) {
+            waits[w] = true;
+            path[deep++] = w;
+        }
+        while (deep > 0) {
+            uint32_t of = path[deep - 1u];
+            const KestIrBody *body = &all[of]->body;
+            if (at[of] == body->op_count) {
+                order[ordered++] = of;
+                deep--;
+                continue;
+            }
+            const KestIrOp *op = &body->ops[at[of]++];
+            uint32_t callee = op->kind == KEST_IR_CALL && op->imm[0] < room
+                                  ? by[op->imm[0]]
+                                  : KEST_IR_NONE;
+            if (callee == KEST_IR_NONE) {
+                continue;
+            }
+            caller[links] = of;
+            next[links] = first[callee];
+            first[callee] = links++;
+            if (!waits[callee]) {
+                waits[callee] = true;
+                path[deep++] = callee;
+            }
+        }
+    }
+    // The first in is the first out, and none is in it twice.
+    uint32_t head = 0;
+    uint32_t queued = count;
+    while (queued > 0) {
+        uint32_t of = order[head];
+        head = head + 1u == count ? 0 : head + 1u;
+        queued--;
+        waits[of] = false;
+        bool more = false;
+        if (!summed_again(program, all[of], &more)) {
+            return false;
+        }
+        for (uint32_t l = more ? first[of] : KEST_IR_NONE; l != KEST_IR_NONE;
+             l = next[l]) {
+            if (!waits[caller[l]] && all[caller[l]]->reads < MOST_READS) {
+                waits[caller[l]] = true;
+                order[(head + queued++) % count] = caller[l];
+            }
+        }
+    }
+    return true;
+}
+
 void kest_ir_settle(KestIrProgram *program, KestIrRefused refused,
                     void *context) {
-    if (program->puts_room > 0 && !handed_on(program, program->arena)) {
-        program->out_of_memory = true;
-        return;
-    }
-    program->settled = true;
     // The last kept is the first in the list, and a program is read from its
     // beginning.
     KestIrWaiting *order = NULL;
+    uint32_t count = 0;
     while (program->waiting != NULL) {
         KestIrWaiting *next = program->waiting->next;
         program->waiting->next = order;
         order = program->waiting;
+        count += order->sums;
         program->waiting = next;
     }
+    KestMark before = kest_arena_mark(program->arena);
+    if (count > 0) {
+        KestIrWaiting **all =
+            KEST_ARENA_ARRAY(program->arena, KestIrWaiting *, count);
+        uint32_t w = 0;
+        for (KestIrWaiting *one = order; all != NULL && one != NULL;
+             one = one->next) {
+            if (one->sums) {
+                all[w++] = one;
+            }
+        }
+        if (all == NULL || !read_together(program, all, count)) {
+            program->out_of_memory = true;
+            return;
+        }
+    }
+    if (program->puts_room > 0 && !handed_on(program, program->arena)) {
+        program->out_of_memory = true;
+        return;
+    }
+    kest_arena_rewind(program->arena, before);
+    program->settled = true;
     for (; order != NULL && !program->out_of_memory; order = order->next) {
-        KestMark before = kest_arena_mark(program->arena);
-        kest_ir_escapes(program, &order->body, refused, context);
-        kest_arena_rewind(program->arena, before);
+        if (order->blocks) {
+            kest_ir_escapes(program, &order->body, refused, context);
+            kest_arena_rewind(program->arena, before);
+        }
     }
 }
 

@@ -112,6 +112,19 @@ fn main() -> i32 {
         }
     }
     let right = true
+    let kept = [1]
+    scratch {
+        match Kept.some("made {len(ys)}", ys) {
+            some(_, older) {
+                kept = older
+            }
+            nothing {
+            }
+        }
+    }
+    if !whole(kept, 7001) {
+        return 6
+    }
     scratch {
         let rows = [["a"]]
         rows[0][0] = "made {len(ys)}"

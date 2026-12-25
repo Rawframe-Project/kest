@@ -508,7 +508,7 @@ static uint16_t type_slots(const KestType *type) {
     return type == NULL || type->slots == 0 ? 1 : type->slots;
 }
 
-// A slot with no name, for what `for` needs to keep between iterations.
+// Tells the body that some of its slots are taken for something from here on.
 static void slots_named(Compiler *compiler, uint32_t slot, uint32_t slots) {
     if (compiler->body != NULL && !compiler->past_a_limit &&
         slot + slots <= UINT16_MAX) {
@@ -516,6 +516,7 @@ static void slots_named(Compiler *compiler, uint32_t slot, uint32_t slots) {
     }
 }
 
+// A slot with no name, for what `for` needs to keep between iterations.
 static uint16_t reserve_slot(Compiler *compiler, uint16_t size) {
     uint32_t slot = compiler->next_slot;
     compiler->next_slot += size;

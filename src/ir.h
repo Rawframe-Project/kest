@@ -535,6 +535,9 @@ typedef struct {
     uint32_t hands_on_room;
     KestIrWaiting *waiting;
     bool settled;
+    // Whether what a function gives back is taken to be anything it is handed,
+    // however much of it is known.
+    bool doubts;
 } KestIrProgram;
 
 // A reading of a clock that may not be there, and nought when it is not.

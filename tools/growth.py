@@ -132,6 +132,12 @@ SHAPES = {
             "fn f%d(ts: [text]) {\n    ts[0] = \"m{len(ts)}\"\n}\n\n"
             "fn main() -> i32 {\n    scratch {\n        let ts = [\"a\"]\n"
             "        f0(ts)\n    }\n    return 0\n}\n" % n),
+    "functions that give back": lambda n: "module growth\n\n" + "".join(
+        "fn f%d(ts: [text]) -> [text] {\n    f%d(ts)[0] = \"m{len(ts)}\"\n"
+        "    return f%d(ts)\n}\n\n" % (i, (i + 1) % n, i * 7 % n)
+        for i in range(n)) + (
+            "fn main() -> i32 {\n    scratch {\n        let _ = f0([\"a\"])\n"
+            "    }\n    return 0\n}\n"),
     "lists of its own": lambda n: listed(
         "struct Node {\n", "    a%d: [Node]", "\n}\n")(n) + (
             "\nfn f(n: Node) -> i32 no.alloc {\n    return len(n.a1)\n}\n"

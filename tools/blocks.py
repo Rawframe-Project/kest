@@ -105,6 +105,73 @@ fn setWordRows(all: [[text]], t: text) no.alloc {
     }
 }
 
+fn moveWord(to: [text], from: [text]) no.alloc {
+    if len(to) > 0 && len(from) > 0 {
+        to[0] = from[0]
+    }
+}
+
+fn moveInRows(all: [[text]], from: [text]) no.alloc {
+    for ts in all {
+        moveWord(ts, from)
+    }
+}
+
+// Those that call themselves, or one another: what each gives back or puts
+// where is what the others do.
+fn sameAgain(ts: [text], n: i32) -> [text] no.alloc {
+    if n > 0 {
+        return sameAgain(ts, n - 1)
+    }
+    return ts
+}
+
+fn fillAgain(ts: [text], n: i32) -> [text] {
+    if n > 0 {
+        setWord(fillAgain(ts, n - 1), "again {n} times over")
+    }
+    return ts
+}
+
+fn copyAgain(ts: [text], n: i32) -> [text] {
+    if n > 0 {
+        let all = copyAgain(ts, n - 1)
+        push(all, "again {n} times over")
+        return all
+    }
+    return copied(ts)
+}
+
+fn swapAgain(a: [text], b: [text], n: i32) no.alloc {
+    if n > 0 {
+        swapAgain(b, a, n - 1)
+        return
+    }
+    moveWord(a, b)
+}
+
+fn thisWay(a: [text], b: [text], n: i32) -> [text] no.alloc {
+    if n > 0 {
+        return thatWay(b, a, n - 1)
+    }
+    return a
+}
+
+fn thatWay(a: [text], b: [text], n: i32) -> [text] no.alloc {
+    return thisWay(b, a, n)
+}
+
+fn pingWord(ts: [text], n: i32) {
+    if n > 0 {
+        setWord(pongWord(ts, n - 1), "ping {n} and pong")
+    }
+}
+
+fn pongWord(ts: [text], n: i32) -> [text] {
+    pingWord(ts, n)
+    return ts
+}
+
 fn listedIn(l: Listed) no.alloc {
     setWord(l.names, l.name)
 }
@@ -317,6 +384,13 @@ class Program:
                 ways.append("wordsIn(%s, %s)" %
                             (self.value(names, STORE, deep + 1),
                              self.value(names, WORDS, deep + 1)))
+            if kind == WORDS:
+                ways.append("%s(%s, %d)" %
+                            (pick.choice(["sameAgain", "copyAgain", "fillAgain"]),
+                             self.value(names, WORDS, deep + 1), pick.randint(0, 2)))
+                ways.append("thisWay(%s, %s, %d)" %
+                            (self.value(names, WORDS, deep + 1),
+                             self.value(names, WORDS, deep + 1), pick.randint(0, 2)))
             if self.shelved and kind == WORDS:
                 ways.append("Shelf.words()")
                 ways.append("shelfWords()")
@@ -374,6 +448,10 @@ class Program:
         ] if self.shelved else []
         return self.pick.choice(hosted + [
             lambda: "setFrom(%s, %s, %s)" % (v(WORDS), v("Listed"), v(COUNTS)),
+            lambda: "moveWord(%s, %s)" % (v(WORDS), v(WORDS)),
+            lambda: "moveInRows(%s, %s)" % (v(WORDROWS), v(WORDS)),
+            lambda: "swapAgain(%s, %s, %d)" % (v(WORDS), v(WORDS), len(names) % 3),
+            lambda: "pingWord(%s, %d)" % (v(WORDS), many % 5),
             lambda: "addCounts(%s, %d)" % (v(COUNTS), many),
             lambda: "addWords(%s, %d)" % (v(WORDS), many),
             lambda: "addWord(%s, %s)" % (v(WORDS), v("text")),
@@ -527,11 +605,14 @@ def one(program, keeper, seed, scratch):
     with_blocks, without = made.text()
     command = [keeper] if made.hosted else [program, "run"]
     want = asked(command, without, scratch, "plain%d" % seed)
-    if want.returncode != 0:
+    # One that takes away from what it walks over stops there, and has to stop
+    # there with its blocks too.
+    if want.returncode != 0 and codes(want) != ["K0604"]:
         said = " ".join(codes(want)) or want.stderr[-300:]
         return seed, "fault", "without its blocks: " + said
     got = asked(command, with_blocks, scratch, "blocks%d" % seed)
-    if got.returncode == 0 and got.stdout == want.stdout:
+    if (got.returncode, codes(got), got.stdout) == (
+            want.returncode, codes(want), want.stdout):
         return seed, "right", ""
     if codes(got) == ["K0507"]:
         return seed, "refused", ""
