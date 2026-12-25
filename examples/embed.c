@@ -3039,6 +3039,94 @@ static bool said_to_a_host(void) {
     return true;
 }
 
+// A function of the host's that says why it failed, and takes a report before
+// the machine has read it.
+static void fails_and_asks(KestValue *frame, KestRuntime *runtime,
+                           void *context) {
+    (void)frame;
+    kest_native_failed(runtime, "the door is shut");
+    kest_heap_reset(runtime);
+    kest_report(runtime, context, KEST_FORM_TEXT);
+    kest_heap_reset(runtime);
+}
+
+// What a machine keeps of its own while it runs is not given back with the
+// words of a report: the list of its open blocks, which a refusal inside one
+// goes through, what it counts, and why the host said that it failed.
+static bool keeps_past_a_report(void) {
+    static const char program[] = "module past\n"
+                                  "\n"
+                                  "extern fn Host.open()\n"
+                                  "\n"
+                                  "fn at(i: i32) -> i32 {\n"
+                                  "    scratch {\n"
+                                  "        let all = [1, 2]\n"
+                                  "        scratch {\n"
+                                  "            return all[i]\n"
+                                  "        }\n"
+                                  "    }\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn goes(i: i32) -> i32 {\n"
+                                  "    return at(i)\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn asks() {\n"
+                                  "    Host.open()\n"
+                                  "}\n";
+    const KestFile files[] = {{"past.kest", program, sizeof(program) - 1}};
+    FILE *told = tmpfile();
+    KestHost *host = kest_host_new();
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    KestRuntime *rt = NULL;
+    int32_t goes = -1;
+    int32_t at = -1;
+    int32_t asks = -1;
+    if (told == NULL || host == NULL || build == NULL ||
+        !kest_host_bind(host, "Host.open", fails_and_asks, told) ||
+        (rt = kest_start(build, host, NULL)) == NULL ||
+        !kest_entry(rt, "goes", &goes) || !kest_entry(rt, "at", &at) ||
+        !kest_entry(rt, "asks", &asks) || !kest_count(rt, true)) {
+        fprintf(stderr, "the program that opens blocks did not start\n");
+        return false;
+    }
+    int64_t sum = 0;
+    for (int round = 0; round < 20; round++) {
+        for (int i = 0; i < 4; i++) {
+            KestValue frame[1] = {{.integer = i == 0 ? 1 : 7}};
+            if (kest_call(rt, goes, frame, 1)) {
+                sum += frame[0].integer;
+            }
+            if (i == 1) {
+                kest_report(rt, told, KEST_FORM_TEXT);
+            }
+        }
+    }
+    bool right = sum == 40 && kest_counted_entry(rt, at) == 80;
+    kest_report(rt, told, KEST_FORM_TEXT);
+    long before = ftell(told);
+    KestValue frame[1] = {{0}};
+    right = right && !kest_call(rt, asks, frame, 1);
+    kest_report(rt, told, KEST_FORM_TEXT);
+    fseek(told, before, SEEK_SET);
+    char said[2048] = "";
+    said[fread(said, 1, sizeof(said) - 1, told)] = '\0';
+    fclose(told);
+    right = right && strstr(said, "the door is shut") != NULL;
+    kest_runtime_free(rt);
+    kest_build_free(build);
+    kest_host_free(host);
+    if (!right) {
+        fprintf(stderr,
+                "a report took what the machine still needed: %lld and `%s`\n",
+                (long long)sum, said);
+        return false;
+    }
+    printf("blocks, counts and a host's own words outlast a report\n");
+    return true;
+}
+
 // The bytes a machine is handed before it walks its heap on its own. A floor
 // under the least is `K0672` and no machine, and a low one walks more often
 // than the default and answers the same: when a walk happens is not something
@@ -10808,6 +10896,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!said_to_a_host()) {
+        return 1;
+    }
+    if (!keeps_past_a_report()) {
         return 1;
     }
     if (!walk_floor()) {

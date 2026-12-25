@@ -1091,6 +1091,7 @@ struct KestRuntime {
     // NULL when the last crossing worked, which is every crossing that does
     // not call `kest_native_failed`.
     const char *native_failed;
+    char *failed_words;
     // The frames live in the arena rather than on the host's stack, so the
     // depth limit is Kest's own number and not whatever the host allows.
     Frame *frames;
@@ -1252,8 +1253,8 @@ struct KestRuntime {
     // answer: a `scratch { }` block marks the heap and puts it back. They are
     // kept apart from the host's because the host's are refused while a
     // program is running, which is exactly when these are open.
-    // Taken from this machine's own room the first time a program opens one,
-    // so a program with no `scratch { }` in it pays nothing for the door.
+    // Room of its own, taken the first time a program opens one: this machine's
+    // is given back with the words of a report.
     KestMark *kept;
     uint32_t kept_count;
     uint32_t kept_room;
@@ -1296,11 +1297,12 @@ struct KestRuntime {
     // what a lend names.
     uint8_t *said_layout;
     // Where this machine's own room stood when it had been built, and when
-    // what it said was last read. What a host has been told is the host's,
-    // and the words it was told go back to the machine that wrote them: a
-    // program refused every frame says the same sentence every frame, and a
-    // machine that kept all of them would hold a frame's words for as long as
-    // it ran.
+    // what it said was last read. Only what it says is taken from there after
+    // that: whatever else a machine takes while it runs has room of its own.
+    // What a host has been told is the host's, and the words it was told go
+    // back to the machine that wrote them: a program refused every frame says
+    // the same sentence every frame, and a machine that kept all of them would
+    // hold a frame's words for as long as it ran.
     KestMark after_said;
     // And whether a host has been told what an index that is no function is.
     // The number in it is how many functions the program has, which does not
@@ -8608,6 +8610,9 @@ bool kest_runtime_free(KestRuntime *runtime) {
     free(runtime->held_by_host);
     free(runtime->handed);
     free(runtime->texts);
+    free(runtime->kept);
+    free(runtime->entered);
+    free(runtime->failed_words);
     kest_arena_free(runtime->heap);
     // Released, because a build freed on another thread has to see everything
     // this machine did to the program before it counts itself off.
@@ -8661,17 +8666,20 @@ void kest_native_failed(KestRuntime *runtime, const char *why) {
     if (runtime == NULL) {
         return;
     }
-    // Copied onto the machine's own arena rather than kept: the host's string
-    // may be on its stack, and what reads this is the refusal after the call
-    // has returned. A host with nothing to say still fails, and says so.
+    // Copied rather than kept: the host's string may be on its stack, and what
+    // reads this is the refusal after the call has returned, with a report
+    // taken in between or not. A host with nothing to say still fails, and says
+    // so.
     const char *said = why == NULL ? "" : why;
     size_t length = strlen(said);
-    char *kept = kest_arena_alloc(runtime->own, length + 1, 1);
+    char *kept = malloc(length + 1);
     if (kept == NULL) {
         runtime->native_failed = "the host could not say why";
         return;
     }
     memcpy(kept, said, length + 1);
+    free(runtime->failed_words);
+    runtime->failed_words = kept;
     runtime->native_failed = kept;
 }
 
@@ -9026,6 +9034,7 @@ bool kest_count(KestRuntime *runtime, bool on) {
         return false;
     }
     if (!on) {
+        free(runtime->entered);
         runtime->entered = NULL;
         runtime->entered_room = 0;
         return true;
@@ -9034,8 +9043,7 @@ bool kest_count(KestRuntime *runtime, bool on) {
         return true;
     }
     uint32_t bodies = runtime->module == NULL ? 0 : runtime->module->count;
-    uint64_t *entered =
-        KEST_ARENA_ARRAY(runtime->own, uint64_t, bodies == 0 ? 1 : bodies);
+    uint64_t *entered = calloc(bodies == 0 ? 1 : bodies, sizeof(uint64_t));
     if (entered == NULL) {
         return false;
     }
@@ -11159,13 +11167,10 @@ bool kest_region_open(KestRuntime *rt, uint32_t where, int64_t *into) {
     }
     if (rt->kept_count == rt->kept_room && rt->kept_room < MAX_KEPT) {
         uint32_t room = rt->kept_room == 0 ? 8 : rt->kept_room * 2;
-        KestMark *grown = KEST_ARENA_ARRAY(rt->own, KestMark, room);
+        KestMark *grown = realloc(rt->kept, (size_t)room * sizeof(KestMark));
         if (grown == NULL) {
             no_room_at(rt, where_from(rt), where_asked(rt, where), rt);
             return false;
-        }
-        for (uint32_t i = 0; i < rt->kept_count; i++) {
-            grown[i] = rt->kept[i];
         }
         rt->kept = grown;
         rt->kept_room = room;
