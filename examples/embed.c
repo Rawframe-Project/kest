@@ -3985,25 +3985,46 @@ static void asked_within(KestValue *frame, KestRuntime *runtime,
     frame[0].integer = sum.integer + frame[0].integer;
 }
 
+// And one that `save` calls, which calls a door nobody called before.
+static void saves_within(KestValue *frame, KestRuntime *runtime,
+                         void *context) {
+    (void)frame;
+    (void)runtime;
+    Within *within = context;
+    within->stood = kest_held_call(within->held, "late", NULL, 0, NULL);
+}
+
+static void wrote_inside(const char *path, bool late) {
+    FILE *file = fopen(path, "wb");
+    if (file == NULL) {
+        return;
+    }
+    fprintf(file,
+            "module inside\n\nextern fn Host.within(n: i32) -> i32\n"
+            "extern fn Host.saves()\n\n"
+            "struct World {\n    turns: [i32]\n}\n\n"
+            "fn begin(from: i32) -> World {\n"
+            "    return World(array(1, from))\n}\n\n"
+            "fn asks(w: World, n: i32) -> i32 {\n"
+            "    return Host.within(n) * 10 + w.turns[0]\n}\n\n"
+            "fn summed(w: World, row: [i32; 64]) -> i32 {\n"
+            "    let all = 0\n    for one in row {\n        all += one\n"
+            "    }\n    return all\n}\n\n"
+            "%s"
+            "fn save(w: World) -> [u8] {\n    Host.saves()\n"
+            "    return [u8(w.turns[0])]\n}\n\n"
+            "fn restore(saved: [u8]) -> World {\n"
+            "    return World(array(1, i32(saved[0])))\n}\n",
+            late ? "fn late(w: World) -> i32 {\n    return 5\n}\n\n" : "");
+    fclose(file);
+}
+
 static bool held_from_inside(void) {
     const char *room = getenv("TMPDIR");
     char path[1024];
     snprintf(path, sizeof(path), "%s/held-inside.kest",
              room != NULL && room[0] != '\0' ? room : ".");
-    FILE *file = fopen(path, "wb");
-    if (file != NULL) {
-        fputs("module inside\n\nextern fn Host.within(n: i32) -> i32\n\n"
-              "struct World {\n    turns: [i32]\n}\n\n"
-              "fn begin(from: i32) -> World {\n"
-              "    return World(array(1, from))\n}\n\n"
-              "fn asks(w: World, n: i32) -> i32 {\n"
-              "    return Host.within(n) * 10 + w.turns[0]\n}\n\n"
-              "fn summed(w: World, row: [i32; 64]) -> i32 {\n"
-              "    let all = 0\n    for one in row {\n        all += one\n"
-              "    }\n    return all\n}\n",
-              file);
-        fclose(file);
-    }
+    wrote_inside(path, true);
     Within within = {NULL, false};
     KestHost *host = kest_host_new();
     KestValue from = {.integer = 3};
@@ -4012,19 +4033,29 @@ static bool held_from_inside(void) {
     bool right =
         host != NULL &&
         kest_host_bind(host, "Host.within", asked_within, &within) &&
+        kest_host_bind(host, "Host.saves", saves_within, &within) &&
         (within.held = kest_held_new(
              path, host, KEST_BUILD_OPTIONS(.errors = stderr))) != NULL &&
         kest_held_begin(within.held, "begin", &from, 1) &&
         kest_held_call(within.held, "asks", &handed, 1, &got) && within.stood &&
         got.integer == (2016 + 4) * 10 + 3;
+    // A door first called while the program is saved is held to the new one
+    // as every other is.
+    char said[128] = "";
+    wrote_inside(path, false);
+    right = right && !kest_held_reload(within.held, NULL, said, sizeof said) &&
+            within.stood &&
+            strcmp(said, "refused: the new program has no `late`") == 0 &&
+            kest_held_call(within.held, "late", NULL, 0, &got) &&
+            got.integer == 5;
     right = kest_held_free(within.held) && right;
     kest_host_free(host);
     remove(path);
     if (!right) {
         fprintf(stderr,
                 "a held program called from inside its own call answered "
-                "%lld\n",
-                (long long)got.integer);
+                "%lld, and a reload said `%s`\n",
+                (long long)got.integer, said);
         return false;
     }
     printf("a held program stood while it was called from inside its own "
