@@ -500,6 +500,9 @@ typedef enum {
     FLOWS,
     // The other is read out of an array or a store the one holds.
     READ_OUT,
+    // What is inside it goes along, into others: as new as it and as what went
+    // in, and as old as it where it was there before.
+    GOES_ACROSS,
 } FlowKind;
 
 typedef struct {
@@ -553,6 +556,8 @@ typedef struct {
     // For each thing, whose of the slots the body was handed it is or came out
     // of, and which flow said so.
     uint64_t *whose;
+    // And of what is inside those of each class, the arrays and stores alone.
+    uint64_t *whose_arrays;
     uint32_t *said_by;
     uint32_t things;
     uint32_t slots;
@@ -862,22 +867,23 @@ static unsigned taken_by(KestInside held, uint64_t into) {
            ((held.within_types & into) != 0 ? held.further : 0u);
 }
 
-// What is inside those of one class goes inside those of another too, of
-// `kinds`; `deep` where it may be from further in.
+// What is inside a value goes inside those of a class too, of `kinds`; `deep`
+// where it may be from further in.
 static void goes_across(Ages *ages, uint32_t from, bool deep, uint32_t into,
                         unsigned kinds) {
+    uint32_t class = class_of(ages, from);
     if (kinds == 0) {
         return;
     }
-    uint32_t in = deep ? inside_all(ages, from) : inside_class(ages, from);
+    uint32_t in = deep ? inside_all(ages, class) : inside_class(ages, class);
     if (ages->classing && (kinds & HOLDS_HANDLE) != 0) {
         one_class(ages, inside_class(ages, into), in);
     }
-    flow_into(ages, ages->classes + root_of(ages->part_of, from),
-              ages->classes + into, FLOWS, KEST_IR_NONE, kinds);
+    flow_into(ages, from, ages->classes + into, GOES_ACROSS,
+              ages->classes + root_of(ages->part_of, class), kinds);
     if (deep) {
-        flow_into(ages, ages->classes + in, ages->classes + into, FLOWS,
-                  KEST_IR_NONE, kinds);
+        flow_into(ages, from, ages->classes + into, GOES_ACROSS,
+                  ages->classes + in, kinds);
     }
 }
 
@@ -902,7 +908,7 @@ static void call_fills(Ages *ages, const KestIrOp *op, uint32_t class,
                  handle_if(held.itself_types & takes)) &
                     kinds);
         if (within != 0) {
-            goes_across(ages, class_of(ages, ref), held.further != 0, class,
+            goes_across(ages, ref, held.further != 0, class,
                         ((within & ~HOLDS_HANDLE) |
                          handle_if(held.within_types & takes)) &
                             kinds);
@@ -993,10 +999,13 @@ static void call_flows(Ages *ages, const KestIrOp *op, uint32_t depth) {
         }
         unsigned out = (given.itself & within & ~HOLDS_HANDLE) |
                        handle_if(back & held.within_types);
-        if (held.further != 0 && (out & HOLDS_HANDLE) != 0) {
-            (void)inside_all(ages, class_of(ages, ref));
-        }
         reads(ages, ref, op->dest, out);
+        // And from further in than right inside it.
+        if (held.further != 0 && (out & HOLDS_HANDLE) != 0) {
+            uint32_t in = inside_all(ages, class_of(ages, ref));
+            flow_into(ages, ref, op->dest, READ_OUT, ages->classes + in,
+                      held.further & HOLDS_HANDLE);
+        }
     }
     if (kept) {
         made_at(ages, 0, op->dest, given.itself & HOLDS_HANDLE);
@@ -1118,7 +1127,7 @@ static uint8_t old_in(const Ages *ages, uint32_t of, uint32_t in) {
 // Whether a flow changes where it goes to. What is read out of an array or a
 // store is taken to be as new as it, which is how the verifier takes it.
 static bool flowed(Ages *ages, const Flow *flow, bool second) {
-    bool out = flow->kind == READ_OUT;
+    bool out = flow->kind != FLOWS;
     if (second) {
         uint8_t *held = &ages->old[flow->to];
         uint8_t now = older(*held, out ? old_in(ages, flow->from, flow->in)
@@ -1131,8 +1140,11 @@ static bool flowed(Ages *ages, const Flow *flow, bool second) {
     for (unsigned k = 0; k < HOLDS_KINDS; k++) {
         uint8_t *held = &ages->young[flow->to][k];
         uint8_t from = ages->young[flow->from][out ? HANDLES : k];
-        if (out && ages->reads_old) {
+        if (flow->kind == READ_OUT && ages->reads_old) {
             from = 0;
+        }
+        if (flow->kind == GOES_ACROSS) {
+            from = older(from, ages->young[flow->in][k]);
         }
         uint8_t now = older(younger(*held, from), ages->most[flow->to]);
         if ((flow->kinds & 1u << k) != 0 && now != *held) {
@@ -1810,8 +1822,10 @@ static uint64_t whose_slot(const Ages *ages, KestIrRef ref, uint32_t slot) {
 static uint64_t whose_flows(const Ages *ages, const Flow *flow) {
     const KestIrBody *body = ages->body;
     uint64_t whose = ages->whose[flow->from];
-    if (flow->kind == READ_OUT) {
-        return whose | ages->whose[flow->in];
+    if (flow->kind != FLOWS) {
+        return whose |
+               (flow->kinds == HOLDS_HANDLE ? ages->whose_arrays[flow->in]
+                                            : ages->whose[flow->in]);
     }
     if (flow->from >= ages->slots || flow->to < ages->slots ||
         flow->to >= ages->depths || body->values[flow->from].slots < 2 ||
@@ -1848,8 +1862,15 @@ static bool owned(Ages *ages, uint32_t at, const Flow *flow, uint8_t *grew) {
     uint32_t to = flow->to;
     uint64_t more = whose_flows(ages, flow);
     uint64_t held = ages->whose[to];
+    bool arrays = false;
+    if (to >= ages->classes && (flow->kinds & HOLDS_HANDLE) != 0) {
+        uint64_t of = ages->whose[flow->from] |
+                      (flow->kind == FLOWS ? 0 : ages->whose_arrays[flow->in]);
+        arrays = (ages->whose_arrays[to] | of) != ages->whose_arrays[to];
+        ages->whose_arrays[to] |= of;
+    }
     if (more == 0 || (held | more) == held) {
-        return false;
+        return arrays;
     }
     bool of_all = to >= ages->classes;
     bool single = false;
@@ -1899,11 +1920,14 @@ static bool owners(Ages *ages) {
     const KestIrBody *body = ages->body;
     KestArena *arena = ages->arena;
     ages->whose = KEST_ARENA_ARRAY(arena, uint64_t, ages->things);
+    ages->whose_arrays = KEST_ARENA_ARRAY(arena, uint64_t, ages->things);
     ages->said_by = KEST_ARENA_ARRAY(arena, uint32_t, ages->things);
     uint8_t *grew = KEST_ARENA_ARRAY(arena, uint8_t, ages->things);
-    if (ages->whose == NULL || ages->said_by == NULL || grew == NULL) {
+    if (ages->whose == NULL || ages->whose_arrays == NULL ||
+        ages->said_by == NULL || grew == NULL) {
         return false;
     }
+    memset(ages->whose_arrays, 0, sizeof *ages->whose_arrays * ages->things);
     memset(ages->whose, 0, sizeof *ages->whose * ages->things);
     memset(ages->said_by, 0xFF, sizeof *ages->said_by * ages->things);
     memset(grew, 0, ages->things);
@@ -1958,13 +1982,15 @@ static bool owners(Ages *ages) {
     return true;
 }
 
-// Whose a value is and what is inside it, at any depth.
-static uint64_t whose_all(const Ages *ages, KestIrRef ref) {
+// Whose a value is and what is inside it, at any depth: everything, or the
+// arrays and stores alone.
+static uint64_t whose_all(const Ages *ages, KestIrRef ref, bool arrays) {
+    const uint64_t *inside = arrays ? ages->whose_arrays : ages->whose;
     uint64_t whose = ages->whose[ref];
     uint32_t in = ages->class_of[ref];
     while (in != KEST_IR_NONE) {
         in = root_of(ages->part_of, in);
-        whose |= ages->whose[ages->classes + in];
+        whose |= inside[ages->classes + in];
         uint32_t next = ages->inner[in];
         in = next == KEST_IR_NONE || root_of(ages->part_of, next) == in
                  ? KEST_IR_NONE
@@ -1990,8 +2016,12 @@ static KestIrHanded handing_on(const Ages *ages, KestIrRef ref,
     if (held.further != 0 && contents_of(ages, ref, true).old == 0) {
         one.takes |= held.within_types;
     }
-    one.from = whose_all(ages, ref);
-    one.into = one.takes == 0 ? 0 : whose_old(one.from);
+    one.from = whose_all(ages, ref, false);
+    // What is written into is itself, or an array or a store inside it.
+    one.into = one.takes == 0
+                   ? 0
+                   : whose_old(held.further != 0 ? whose_all(ages, ref, true)
+                                                 : ages->whose[ref]);
     one.made = youngest(ages, ref, held.itself) > 0;
     return one;
 }
@@ -2050,7 +2080,7 @@ static bool summed(Ages *ages) {
             }
             mine.handed |= in;
             mine.into |= whose;
-            mine.from |= whose_all(ages, ref);
+            mine.from |= whose_all(ages, ref, false);
             bool made = youngest(ages, ref, kinds) > 0;
             if (made) {
                 mine.made |= in;
@@ -2058,13 +2088,13 @@ static bool summed(Ages *ages) {
             }
             put_at(program, &mine,
                    (KestIrPutAt){.types = in,
-                                 .from = whose_all(ages, ref),
+                                 .from = whose_all(ages, ref, false),
                                  .into = whose,
                                  .made = made,
                                  .source = body->source,
                                  .span = op->span});
             if ((kinds & HOLDS_HANDLE) != 0) {
-                mine.laid |= whose_all(ages, ref);
+                mine.laid |= whose_all(ages, ref, true);
             }
         }
         KestIrRef given = arg_of(body, op, 0);
