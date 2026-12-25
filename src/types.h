@@ -1242,6 +1242,21 @@ typedef struct {
 // find out.
 KestInside kest_inside(KestInsides *insides, const KestType *type);
 
+// Where a walk from something to what is inside it has been. Two arrays may
+// hold one another, and so may any number of them in a ring, so such a walk
+// ends where it is back at `mark`. That is moved on to where the walk stands
+// after one step, two more, four more and so on, so a ring is gone round a few
+// times at the most, and none of it has to be written down.
+typedef struct {
+    uint32_t mark;
+    uint32_t steps;
+    uint32_t until;
+} KestRound;
+
+// Whether a walk that comes to `at` has been round, begun with a `KestRound` of
+// noughts.
+bool kest_been_round(KestRound *round, uint32_t at);
+
 // The bit that an array or a store, which `tag` says, of `element` goes by.
 uint64_t kest_inside_bit(KestTypeTag tag, const KestType *element);
 

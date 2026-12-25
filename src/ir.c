@@ -1351,13 +1351,18 @@ static Contents contents_of(const Ages *ages, KestIrRef ref, bool deep) {
     class = root_of(ages->part_of, class);
     memcpy(all.first, ages->young[ages->classes + class], HOLDS_KINDS);
     all.old = old_in(ages, ref, ages->classes + class);
-    // As far in as a type is written, and once round where it holds itself.
+    // As far in as a type is written, and round where it holds itself.
     // What is in one is no newer than it: something newer is said where it is
     // put there. So what is further in is no newer than the newest array or
     // store on the way to it.
     uint8_t most = older(ages->young[ref][HANDLES], all.first[HANDLES]);
-    for (uint32_t in = ages->inner[class]; deep && in != KEST_IR_NONE;) {
+    KestRound round = {0};
+    for (uint32_t in = ages->inner[class]; deep && in != KEST_IR_NONE;
+         in = ages->inner[in]) {
         in = root_of(ages->part_of, in);
+        if (kest_been_round(&round, in)) {
+            break;
+        }
         for (unsigned k = 0; k < HOLDS_KINDS; k++) {
             all.further[k] =
                 younger(all.further[k],
@@ -1365,11 +1370,6 @@ static Contents contents_of(const Ages *ages, KestIrRef ref, bool deep) {
         }
         all.old = older(all.old, ages->old[ages->classes + in]);
         most = older(most, ages->young[ages->classes + in][HANDLES]);
-        uint32_t next = ages->inner[in];
-        if (next == KEST_IR_NONE || root_of(ages->part_of, next) == in) {
-            break;
-        }
-        in = next;
     }
     return all;
 }
@@ -1987,14 +1987,14 @@ static bool owners(Ages *ages) {
 static uint64_t whose_all(const Ages *ages, KestIrRef ref, bool arrays) {
     const uint64_t *inside = arrays ? ages->whose_arrays : ages->whose;
     uint64_t whose = ages->whose[ref];
-    uint32_t in = ages->class_of[ref];
-    while (in != KEST_IR_NONE) {
+    KestRound round = {0};
+    for (uint32_t in = ages->class_of[ref]; in != KEST_IR_NONE;
+         in = ages->inner[in]) {
         in = root_of(ages->part_of, in);
+        if (kest_been_round(&round, in)) {
+            break;
+        }
         whose |= inside[ages->classes + in];
-        uint32_t next = ages->inner[in];
-        in = next == KEST_IR_NONE || root_of(ages->part_of, next) == in
-                 ? KEST_IR_NONE
-                 : next;
     }
     return whose;
 }
