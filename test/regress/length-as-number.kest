@@ -1,0 +1,62 @@
+// Guards against a number read as the length of a text because the two are kept as one constant: put into an array or a store from outside, in a program with a `scratch` block, it was held to be text going there, and the program refused with K0411.
+module test.regress.lengthasnumber
+
+struct Hero {
+    name: text
+    hp: i32
+}
+
+fn scored(points: [i32], name: text) -> i32 {
+    let same = if name == "kept" -> 1 else -> 0
+    points[0] = 4
+    push(points, 4)
+    return same
+}
+
+fn healed(heroes: store<Hero>, name: text, points: [i32]) -> i32 {
+    let same = if name == "kept" -> 1 else -> 0
+    for r in heroes {
+        if let hero = get(heroes, r) {
+            hero.hp = 4
+            let _ = set(heroes, r, hero)
+            points[0] += hero.hp
+        }
+    }
+    return same
+}
+
+fn counted(points: [i32], n: i32) {
+    scratch {
+        let line = "{n} points"
+        push(points, len(line))
+        points[0] = len(line)
+    }
+}
+
+fn named(heroes: [Hero], n: i32) {
+    scratch {
+        let line = "{n} points"
+        push(heroes, Hero("kept", len(line)))
+        heroes[0].hp = len(line)
+        heroes[0] = Hero("kept", len(line) + 4)
+    }
+}
+
+fn main() -> i32 {
+    let points = [0]
+    let heroes: store<Hero> = store(1)
+    let _ = add(heroes, Hero("Ada", 1))
+    if scored(points, "kept") != 1 || points[0] != 4 || points[1] != 4 {
+        return 1
+    }
+    if healed(heroes, "kept", points) != 1 || points[0] != 8 {
+        return 2
+    }
+    counted(points, 7)
+    if points[0] != 8 || points[2] != 8 {
+        return 3
+    }
+    let all = [Hero("Bora", 2)]
+    named(all, 7)
+    return if all[0].hp == 12 && all[1].hp == 8 -> 0 else -> 4
+}

@@ -1598,7 +1598,6 @@ static void push_made(Kinds *w, Kind kind) {
 static unsigned heap_kinds(Kinds *w, Kind has) {
     switch (HOLDS_OF(has)) {
     case HOLDS_TEXT:
-    case HOLDS_LENGTH:
         return KEST_INSIDE_TEXT;
     case HOLDS_ARRAY:
     case HOLDS_STORE:
@@ -1611,6 +1610,9 @@ static unsigned heap_kinds(Kinds *w, Kind has) {
     }
     case HOLDS_ANY:
         return HELD_KINDS;
+    // A length is a number, and may be one that is no text's: what the heap
+    // hands out is in the slot before it.
+    case HOLDS_LENGTH:
     case HOLDS_JUNK:
     case HOLDS_ZERO:
     case HOLDS_NUMBER:
