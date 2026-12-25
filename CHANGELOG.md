@@ -4,22 +4,71 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.22.0](https://github.com/Rawframe-Project/kest/compare/v0.21.0...v0.22.0) (2026-12-25)
 
+**Take this release if you run 0.21.0 with a program that uses `scratch`, or with Kest that somebody else wrote.** 0.21.0 takes some programs that read memory given back, which 0.20.0 refuses, and never ends on some others, which 0.20.0 compiles.
 
-### ⚠ BREAKING CHANGES
+### Security
 
-* **checker:** a call through a value that may be one of several functions is judged by its type and not by the first of them, so a `scratch` block that hands such a call what it made is refused with `K0507` where the host hands over arrays it kept. 0.21.0 took it. Nor does such a value say `fails`: `try f(w)` through one is refused with `K0373`, and `f(w)` on a line of its own is taken, where 0.21.0 did the opposite of each.
-* **promises:** a `scratch` block that writes what it made into something a call gave back is refused with `K0507` where that may hold an array or a store from before the block. 0.21.0 took it.
+- **A `scratch` block can no longer write into an older array through what a call gave back** ([#584](https://github.com/Rawframe-Project/kest/pull/584), [#583](https://github.com/Rawframe-Project/kest/issues/583)). **0.21.0 alone has this.** After `step`, a name in the world was a text on memory that the block had given back:
 
-### Added
+  ```kest
+  fn step(world: store<Hero>, n: i32) {
+      scratch {
+          setRows(rowsOf(world, ["mine {n}"]), "made {n} here")
+      }
+  }
+  ```
 
-* **promises:** judge a call in a block by argument ([#581](https://github.com/Rawframe-Project/kest/issues/581)) ([dc41440](https://github.com/Rawframe-Project/kest/commit/dc4144088162ad11f640a2a4b236961c72b5345a)), refs [#578](https://github.com/Rawframe-Project/kest/issues/578)
+  `rowsOf` gives back a new list of `mine` and of arrays out of the world, and `setRows` writes a text into each. A program may be touched where all of these hold:
+  - a function gives back an array out of something that it was handed, by itself or in something new;
+  - it is called in a `scratch` block, or in a function that such a block calls, with something from before the block;
+  - what it gave back is written into, there or by another call.
 
+  A program without `scratch` was never touched.
+
+- **A call through one of two functions is no longer judged as a call of the first** ([#590](https://github.com/Rawframe-Project/kest/pull/590), [#589](https://github.com/Rawframe-Project/kest/issues/589)). In a program whose host hands over arrays that it kept, a block could put what it made into one of those. 0.21.0 refuses that where a function does it by itself, and took it here. 0.20.0 and earlier take it wherever it is done:
+
+  ```kest
+  let f = if c -> quiet else -> put      // `put` writes into what the host kept
+  f("made {n} here")
+  ```
+
+  The same for functions in a list. A host that hands over no array with text or arrays in it is not touched.
+
+### Breaking
+
+- **A block that writes what it made into something a call gave back is refused** with `K0507`, where that may hold an array or a store from before the block. 0.20.0 refused it too. That takes in some programs that did no wrong. Write into the older thing outside the block, or copy into the block what the call is to work on.
+
+- **A call through a value that may be one of several functions is judged by the type,** as one through a parameter is: `let f = if c -> saveA else -> saveB`, or a function out of a list.
+  - Where a block hands such a call what it made, and the host hands over arrays it kept, that is refused with `K0507`. Write out both calls, or say `no.host` in the type.
+  - The type does not say `fails`. `try f(w)` is refused with `K0373`: write `if !f(w) { return false }`. And `f(w)` on a line of its own is no longer refused with `K0370`, so look at what it gives.
 
 ### Fixed
 
-* **checker:** name no function for a value that may be one of several ([#590](https://github.com/Rawframe-Project/kest/issues/590)) ([0f8fa87](https://github.com/Rawframe-Project/kest/commit/0f8fa875248938b3af33bb103719b72936f208c4)), refs [#589](https://github.com/Rawframe-Project/kest/issues/589)
-* **promises:** end a walk through what holds what in a ring ([#588](https://github.com/Rawframe-Project/kest/issues/588)) ([c757bd3](https://github.com/Rawframe-Project/kest/commit/c757bd3bce6446a228cba85b1d00a188aaaefd2d)), refs [#586](https://github.com/Rawframe-Project/kest/issues/586)
-* **promises:** take what is inside a parameter to be as old as it ([#584](https://github.com/Rawframe-Project/kest/issues/584)) ([228ceea](https://github.com/Rawframe-Project/kest/commit/228ceea0d1afe08f49bb56835d47d253c47f147c)), refs [#583](https://github.com/Rawframe-Project/kest/issues/583)
+- **The compiler ends where arrays hold one another** ([#588](https://github.com/Rawframe-Project/kest/pull/588), [#586](https://github.com/Rawframe-Project/kest/issues/586)). 0.21.0 alone has this too: on some programs with a `scratch` block in which two values hold one another, a tree with a way back up, `kest check` never ended, and a bound on the compiler's work did not end it.
+
+### Changed
+
+- **A promise that the second of two functions breaks is said at the line,** with `K0402`. It came out as a fault of the compiler.
+- **A call in a block is judged by argument** ([#581](https://github.com/Rawframe-Project/kest/pull/581), [#578](https://github.com/Rawframe-Project/kest/issues/578)). 0.21.0 refused this, since the world has an older `[text]`:
+
+  ```kest
+  scratch {
+      let found: [text] = array()
+      gather(world, found)      // for name in world.names { push(into, name) }
+  }
+  ```
+
+  Which of its arguments a function puts things into is read off its body and those of the functions it calls, and only those have to be the block's.
+- **`K0507` shows two more places for a call:** the older argument, and the line of the function that puts something into it.
+
+**How it was found.** The verifier is to prove over the bytecode, by itself, what the compiler proves over the source. The one that does ([#575](https://github.com/Rawframe-Project/kest/issues/575)) is written and comes with a later release. Run beside the compiler of 0.21.0 it disagreed with it on the first of these, and what was looked at then showed the other two. The random programs of blocks have the shapes of all three now. On this release the two judges agree on 24,000 of them, each working alone.
+
+### What to do when taking it
+
+- **Run `kest check` on every program with a `scratch` block.**
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+
+The profile is `kest-det 13`, the ABI version 5, the JSON schema 4 and the edition 2026, all as in 0.21.0.
 
 ## [0.21.0](https://github.com/Rawframe-Project/kest/compare/v0.20.0...v0.21.0) (2026-12-25)
 
