@@ -3236,7 +3236,9 @@ left_behind() {
     while IFS= read -r file; do
         [ -n "$file" ] || continue
         here=${file#./}
-        if git check-ignore -q "$here" 2>/dev/null; then
+        # Or a line of it, in a tree that is no repository.
+        if git check-ignore -q "$here" 2>/dev/null ||
+            grep -qxF -e "$here" .gitignore; then
             continue
         fi
         case "
