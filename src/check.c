@@ -6961,6 +6961,7 @@ static void check_stmt(Checker *checker, KestStmt *stmt) {
         break;
 
     case KEST_STMT_SCRATCH:
+        checker->program->scratches = true;
         checker->scratch_depth++;
         check_block(checker, &stmt->block);
         checker->scratch_depth--;

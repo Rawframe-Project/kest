@@ -64,7 +64,7 @@ A host must never keep a pointer into what a handle holds: an array that grows m
 
 **`kest_heap_reset`** throws the whole heap away between calls. Every handle the host holds is then dead, until the machine makes something new in the same place, at which point the old handle reads the new data. That is safe only for a host that keeps nothing across the reset.
 
-**`kest_scratch_mark` and `kest_scratch_rewind`** do the same for part of the heap: a host marks before calling a query that makes text or arrays, copies out what it wants (a number, or text with `kest_gave_text` into its own buffer), and rewinds. Anything the program made after the mark is gone, including anything a step pushed into the world, so a mark goes around a query, never around a step that keeps something. Eight marks may be open at once, and a rewind to an outer mark closes the inner ones.
+**`kest_scratch_mark` and `kest_scratch_rewind`** do the same for part of the heap: a host marks before calling a query that makes text or arrays, copies out what it wants (a number, or text with `kest_gave_text` into its own buffer), and rewinds. Anything the program made after the mark is gone, including any text or array a step put into the world, so a mark goes around a query, never around a step that keeps something. Eight marks may be open at once, and a rewind to an outer mark closes the inner ones.
 
 ```c
 uint32_t mark = kest_scratch_mark(runtime);

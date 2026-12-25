@@ -508,6 +508,14 @@ static uint16_t type_slots(const KestType *type) {
     return type == NULL || type->slots == 0 ? 1 : type->slots;
 }
 
+// Tells the body that some of its slots are taken for something from here on.
+static void slots_named(Compiler *compiler, uint32_t slot, uint32_t slots) {
+    if (compiler->body != NULL && !compiler->past_a_limit &&
+        slot + slots <= UINT16_MAX) {
+        kest_ir_slots_named(compiler->ir, compiler->body, slot, slots);
+    }
+}
+
 // A slot with no name, for what `for` needs to keep between iterations.
 static uint16_t reserve_slot(Compiler *compiler, uint16_t size) {
     uint32_t slot = compiler->next_slot;
@@ -515,6 +523,7 @@ static uint16_t reserve_slot(Compiler *compiler, uint16_t size) {
     if (compiler->next_slot > compiler->slot_high_water) {
         compiler->slot_high_water = compiler->next_slot;
     }
+    slots_named(compiler, slot, size);
     // Cut to what an instruction holds only in a body `hold_slots` refuses,
     // which never runs.
     return (uint16_t)slot;
@@ -550,10 +559,12 @@ static void hold_slots(Compiler *compiler, KestSpan span) {
                        "`[T]` holds that many on the heap and is a handle");
 }
 
+static uint16_t value_slots(const KestType *type);
+
 // A name for slots that are already somewhere, which is what a match arm
 // gives what the case it answered was carrying.
 static void bind_local(Compiler *compiler, KestSpan span, uint16_t slot,
-                       uint16_t size) {
+                       const KestType *type) {
     if (compiler->local_count == MAX_LOCALS) {
         refuse_limit(compiler, span, "a function holds at most %d names",
                      MAX_LOCALS);
@@ -574,7 +585,8 @@ static void bind_local(Compiler *compiler, KestSpan span, uint16_t slot,
     }
     compiler->local_count++;
     local->slot = slot;
-    local->size = size;
+    local->type = type;
+    local->size = value_slots(type);
     local->depth = compiler->depth;
 }
 
@@ -646,6 +658,7 @@ static uint16_t declare_local(Compiler *compiler, KestSpan span,
     local->size = type_slots(type);
     local->depth = compiler->depth;
 
+    slots_named(compiler, compiler->next_slot, local->size);
     compiler->next_slot += local->size;
     if (compiler->next_slot > compiler->slot_high_water) {
         compiler->slot_high_water = compiler->next_slot;
@@ -1001,8 +1014,6 @@ static void close_regions(Compiler *compiler, uint16_t from, bool leaving,
 static void compile_expr(Compiler *compiler, const KestExpr *expr);
 static void compile_block(Compiler *compiler, const KestBlock *block);
 static void run_deferred(Compiler *compiler, uint16_t from, KestSpan span);
-static void bind_local(Compiler *compiler, KestSpan span, uint16_t slot,
-                       uint16_t size);
 static uint16_t reserve_slot(Compiler *compiler, uint16_t size);
 
 // A set is the bits it has names for, and nothing else: its text names those,
@@ -3102,6 +3113,44 @@ static uint32_t copy_for_known(Compiler *compiler, uint32_t index,
     return compiler->origin_count + compiler->copy_count - 1u;
 }
 
+// Whether a function of the program may reach an array or a store that the host
+// kept and that could hold what a block made.
+static bool reaches_kept(const Compiler *compiler, uint32_t function) {
+    if (!compiler->ir->host_keeps) {
+        return false;
+    }
+    if (function >= compiler->origin_count &&
+        function - compiler->origin_count < compiler->copy_count) {
+        function = compiler->copies[function - compiler->origin_count].of;
+    }
+    return function >= compiler->origin_count ||
+           compiler->origins[function].decl == NULL ||
+           compiler->origins[function].decl->function.reaches_host;
+}
+
+// Whether the host is asked for anything that may hand one over: something with
+// one in it, or something handed that one could be put into.
+static bool host_keeps(const KestProgram *program, KestIrProgram *ir) {
+    for (uint32_t i = 0; i < program->global_count; i++) {
+        const KestType *type = program->globals[i].type;
+        if (type == NULL || type->tag != KEST_T_FN || !type->is_foreign) {
+            continue;
+        }
+        KestInside gives = {0};
+        if (type->result != NULL) {
+            gives = kest_inside(&ir->insides, type->result);
+        }
+        bool keeps = (gives.first | gives.further) != 0;
+        for (uint32_t p = 0; p < type->param_count && !keeps; p++) {
+            keeps = kest_inside(&ir->insides, type->params[p]).further != 0;
+        }
+        if (keeps) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void compile_value_call(Compiler *compiler, const KestExpr *expr) {
     uint16_t through = 0;
     for (uint32_t i = 0; i < expr->call.arg_count; i++) {
@@ -3118,6 +3167,7 @@ static void compile_value_call(Compiler *compiler, const KestExpr *expr) {
                               callee->result_slots, expr->span);
         ir_carries(compiler, at, (uint16_t)(known - 1u), through,
                    callee->no_alloc ? 1 : 0);
+        ir_at(compiler, at)->reaches_kept = reaches_kept(compiler, known - 1u);
         return;
     }
     compile_expr(compiler, expr->call.callee);
@@ -3140,6 +3190,8 @@ static void compile_value_call(Compiler *compiler, const KestExpr *expr) {
     // shape here is reading it off the type.
     ir_carries(compiler, at, through, coming_back,
                shape != NULL && shape->no_alloc ? 1 : 0);
+    ir_at(compiler, at)->reaches_kept =
+        compiler->ir->host_keeps && (shape == NULL || !shape->no_host);
 }
 
 // A function that takes a block is written into every place it is called,
@@ -3410,11 +3462,7 @@ static void compile_expansion(Compiler *compiler, const KestExpr *expr) {
             continue;
         }
         bind_local(compiler, decl->function.params[i]->name, slots[i],
-                   value_slots(callee->params[i]));
-        if (compiler->local_count > 0) {
-            compiler->locals[compiler->local_count - 1].type =
-                callee->params[i];
-        }
+                   callee->params[i]);
     }
     hold_contracts(compiler, decl, false);
     compile_block(compiler, &decl->function.body);
@@ -3497,11 +3545,7 @@ static void compile_block_call(Compiler *compiler, const KestExpr *expr,
                     bound->bound_count);
     for (uint32_t i = 0;
          i < lambda->param_count && i < 16 && i < block->param_count; i++) {
-        bind_local(compiler, lambda->params[i], slots[i],
-                   value_slots(block->params[i]));
-        if (compiler->local_count > 0) {
-            compiler->locals[compiler->local_count - 1].type = block->params[i];
-        }
+        bind_local(compiler, lambda->params[i], slots[i], block->params[i]);
     }
     bool gives = block->result != NULL && block->result->tag != KEST_T_VOID;
     if (lambda->value != NULL) {
@@ -3729,6 +3773,8 @@ static void compile_call(Compiler *compiler, const KestExpr *expr) {
                    (uint16_t)copy_for_known(compiler, (uint32_t)index, expr),
                    (uint16_t)argument_slots,
                    callee->type != NULL && callee->type->no_alloc ? 1 : 0);
+        ir_at(compiler, at)->reaches_kept =
+            reaches_kept(compiler, (uint32_t)index);
         return;
     }
 
@@ -4596,7 +4642,7 @@ static void compile_match(Compiler *compiler, const KestExpr *expr) {
                  b++) {
                 bind_local(compiler, part->bindings[b],
                            (uint16_t)(subject[p] + variant->offsets[b]),
-                           value_slots(variant->payload[b]));
+                           variant->payload[b]);
             }
         }
         if (arm->value != NULL) {
@@ -5354,7 +5400,8 @@ static void compile_count(Compiler *compiler, const KestStmt *stmt) {
         stack_pop(compiler, 1);
         store_slots(compiler, counter, 1, NULL, stmt->span);
     } else {
-        bind_local(compiler, stmt->each->name, index_slot, 1);
+        bind_local(compiler, stmt->each->name, index_slot,
+                   whole_type(compiler));
     }
 
     compile_block(compiler, &stmt->each->body);
@@ -6082,16 +6129,10 @@ static void compile_fields_walk(Compiler *compiler, const KestStmt *stmt) {
             uint16_t at = reserve_slot(compiler, width);
             stack_pop(compiler, width);
             store_slots(compiler, at, width, text, stmt->span);
-            bind_local(compiler, each->index, at, width);
-            if (compiler->local_count > names) {
-                compiler->locals[compiler->local_count - 1].type = text;
-            }
+            bind_local(compiler, each->index, at, text);
         }
         bind_local(compiler, each->name, (uint16_t)(base + member->offset),
-                   value_slots(member->type));
-        if (compiler->local_count > 0) {
-            compiler->locals[compiler->local_count - 1].type = member->type;
-        }
+                   member->type);
         loop->continue_count = 0;
         compile_block(compiler, &each->body.items[m]->block);
         land_continues(compiler, loop);
@@ -6433,7 +6474,8 @@ static void compile_for(Compiler *compiler, const KestStmt *stmt) {
                 store_slots(compiler, named, 1, whole_type(compiler),
                             stmt->span);
             } else {
-                bind_local(compiler, stmt->each->index, index_slot, 1);
+                bind_local(compiler, stmt->each->index, index_slot,
+                           whole_type(compiler));
             }
         }
 
@@ -6536,7 +6578,8 @@ static void compile_for(Compiler *compiler, const KestStmt *stmt) {
             stack_pop(compiler, 1);
             store_slots(compiler, named, 1, whole_type(compiler), stmt->span);
         } else {
-            bind_local(compiler, stmt->each->index, index_slot, 1);
+            bind_local(compiler, stmt->each->index, index_slot,
+                       whole_type(compiler));
         }
     }
 
@@ -7020,6 +7063,14 @@ static void waits_in_block(const KestBlock *block, uint32_t *tags,
     }
 }
 
+static void escaped(void *context, const KestIrBody *body, KestSpan where,
+                    const char *why, const char *advice) {
+    Compiler *compiler = context;
+    kest_diags_in(compiler->program->diags, body->source);
+    refuse(compiler, where, "K0507", "%s", why);
+    kest_diags_suggest(compiler->program->diags, "%s", advice);
+}
+
 // The way into a body that resumes: what it resumes from says where it is
 // waiting, and each case a `wait` names is a branch to the line after that
 // `wait`. Any other case starts at the top.
@@ -7109,16 +7160,7 @@ static bool close_body(Compiler *compiler, const KestDecl *decl,
     // What a working-memory block keeps, followed over the whole body rather
     // than watched while it was written: the block is what says a value is
     // shorter-lived, and what it reaches is a question about the body.
-    KestSpan escaped = declared;
-    const char *keeps =
-        kest_ir_escapes(compiler->body, compiler->ir->arena, &escaped);
-    if (keeps != NULL) {
-        refuse(compiler, escaped, "K0507", "%s", keeps);
-        kest_diags_suggest(compiler->program->diags,
-                           "what a `scratch { }` block makes is gone when it "
-                           "ends: copy out a number, or make the thing outside "
-                           "the block");
-    }
+    kest_ir_escapes(compiler->ir, compiler->body, escaped, compiler);
     if (compiler->compiling != NULL && !compiler->ir->out_of_memory) {
         compiler->compiling->keeps_runs = keeps_runs(compiler);
     }
@@ -7345,6 +7387,8 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
     if (!kest_ir_program_functions(ir, module->count)) {
         return false;
     }
+    ir->scratches = program->scratches;
+    ir->host_keeps = program->scratches && host_keeps(program, ir);
     // What each was written from, for a call that wants one written again.
     compiler.origin_count = module->count;
     compiler.origins =
@@ -7477,6 +7521,16 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
         }
     }
     ir->copies += kest_ir_ticked(ir->now, ir->now_context) - copying;
+
+    // Every body is read, so what each does with what it is handed is known.
+    kest_ir_settle(ir, escaped, &compiler);
+    // Nothing asks where no block is, and nothing was read.
+    for (uint32_t i = 0; i < module->count; i++) {
+        bool known = i < ir->puts_room && ir->puts[i].known;
+        module->functions[i]->puts_made = known ? ir->puts[i].made : UINT64_MAX;
+        module->functions[i]->puts_handed =
+            known ? ir->puts[i].handed : UINT64_MAX;
+    }
 
     // Every element type a signature mentions gets a layout, whether or not a
     // body ever reached one. What a host can be handed is what the program

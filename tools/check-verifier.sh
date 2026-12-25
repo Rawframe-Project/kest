@@ -1634,8 +1634,8 @@ int main(int argc, char **argv) {
             const char *saying[2] = {
                 "keeps what a block of working memory 1 deep made in "
                 "something made 0 deep",
-                "hands a call what a block of working memory 1 deep made "
-                "beside something made 0 deep",
+                "hands a call something made 0 deep that could keep what a "
+                "block of working memory 1 deep made",
             };
             uint32_t sites[2] = {into, handing};
             for (uint32_t s = 0; s < 2; s++) {
@@ -1656,6 +1656,25 @@ int main(int argc, char **argv) {
                 memcpy(&chunk->code[sites[s]], was, 5);
             }
         }
+    }
+    // `stash` pushes what it is handed into what it is handed, which its
+    // callers are held to. A body that says it does not is refused itself.
+    for (uint32_t f = 0; f < build->module.count; f++) {
+        KestChunk *chunk = build->module.functions[f];
+        if (chunk->wrote == NULL || strcmp(chunk->wrote, "refused.stash") != 0) {
+            continue;
+        }
+        uint64_t puts = chunk->puts_handed;
+        chunk->puts_handed = 0;
+        if (puts != 0 && refused_saying(build, "K0411",
+                                        "puts into what it was handed")) {
+            refused++;
+        } else {
+            printf("refuse: `stash` saying that it puts nothing into what it "
+                   "is handed was held\n");
+            missed++;
+        }
+        chunk->puts_handed = puts;
     }
     // What a body says it made where: a claim the walk holds the value to,
     // never one it believes. `shaped` makes one `Shape` and `said` two

@@ -1,0 +1,17 @@
+// Refused with K0507. Guards against a block's text left in an older array by a function that calls itself and writes into what its own call gives back: what it gives back was not known while it was read, and was taken to be new.
+module test.refused.olderagain
+
+fn fill(names: [text], n: i32) -> [text] {
+    if n > 0 {
+        fill(names, n - 1)[0] = "made {n} here"
+    }
+    return names
+}
+
+fn main() -> i32 {
+    let names = ["first", "second"]
+    scratch {
+        let _ = fill(names, 2)
+    }
+    return len(names[0]) - 5
+}

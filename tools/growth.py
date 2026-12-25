@@ -119,6 +119,31 @@ SHAPES = {
         "\nfn main() -> i32 {\n    let e = E.a1\n    match e {\n" + "".join(
             "        a%d { return %d }\n" % (i, i) for i in range(n)) +
         "    }\n}\n"),
+    "blocks": lines("scratch {\n        let a%d = [\"x{x}\"]\n"
+                    "        a%d[0] = \"y{x}\"\n    }"),
+    "in a block": lambda n: (
+        "module growth\n\nfn main() -> i32 {\n    let ts = [\"a\"]\n"
+        "    let n = 1\n    scratch {\n" + "".join(
+            "        let a%d = [ts]\n        push(a%d, [\"b{n}\"])\n" % (i, i)
+            for i in range(n)) + "    }\n    return n\n}\n"),
+    "functions that put": lambda n: "module growth\n\n" + "".join(
+        "fn f%d(ts: [text]) {\n    f%d(ts)\n}\n\n" % (i, i + 1)
+        for i in range(n)) + (
+            "fn f%d(ts: [text]) {\n    ts[0] = \"m{len(ts)}\"\n}\n\n"
+            "fn main() -> i32 {\n    scratch {\n        let ts = [\"a\"]\n"
+            "        f0(ts)\n    }\n    return 0\n}\n" % n),
+    "functions that give back": lambda n: "module growth\n\n" + "".join(
+        "fn f%d(ts: [text]) -> [text] {\n    f%d(ts)[0] = \"m{len(ts)}\"\n"
+        "    return f%d(ts)\n}\n\n" % (i, (i + 1) % n, i * 7 % n)
+        for i in range(n)) + (
+            "fn main() -> i32 {\n    scratch {\n        let _ = f0([\"a\"])\n"
+            "    }\n    return 0\n}\n"),
+    "lists of its own": lambda n: listed(
+        "struct Node {\n", "    a%d: [Node]", "\n}\n")(n) + (
+            "\nfn f(n: Node) -> i32 no.alloc {\n    return len(n.a1)\n}\n"
+            "\nfn main() -> i32 {\n    let all: [Node] = array()\n"
+            "    let n = 1\n    scratch {\n        for one in all {\n"
+            "            n += f(one)\n        }\n    }\n    return n\n}\n"),
     "constants": lambda n: listed("", "const C%d: i32 = 2", "\n")(n) + (
         "\nstruct S {\n" + "".join(
             "    a%d: [i32; C%d]\n" % (i, i) for i in range(n))) + MAIN[1:],

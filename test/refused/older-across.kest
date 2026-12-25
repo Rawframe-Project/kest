@@ -1,0 +1,14 @@
+// Refused with K0507. Guards against a block's text that a call takes out of the block's array and puts into an older one in a list the block made: the two arrays were asked about as one, which was as old as the older.
+module test.refused.olderacross
+
+fn across(rows: [[text]], from: [text]) no.alloc {
+    rows[0][0] = from[0]
+}
+
+fn main() -> i32 {
+    let names = ["first", "second"]
+    scratch {
+        across([names], ["made {len(names)} here"])
+    }
+    return len(names[0]) - 5
+}

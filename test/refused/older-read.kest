@@ -1,0 +1,15 @@
+// Refused with K0507. Guards against letting out what was read from a list the block made, which the proof over the bytecode takes to be the block's: refused with what helps, and not as a fault of the compiler.
+module test.refused.olderread
+
+fn main() -> i32 {
+    let names = ["first", "second"]
+    let best = ""
+    scratch {
+        let found: [text] = array()
+        for name in names {
+            push(found, name)
+        }
+        best = found[0]
+    }
+    return len(best) - 5
+}

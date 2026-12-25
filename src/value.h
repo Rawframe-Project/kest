@@ -705,6 +705,13 @@ typedef struct {
     // it. What lets a walk that calls it be proved inside its array. Set by
     // the compiler when the body is finished.
     bool keeps_runs;
+    // Which arrays and stores that it was handed it may put a piece of text,
+    // an array, a store or something that holds one into, by the bits of
+    // `kest_inside_bit`: one that it made, and one that it was handed too. Set
+    // by the compiler when every body is written, and proved like the
+    // promises.
+    uint64_t puts_made;
+    uint64_t puts_handed;
     bool no_host;
     bool deterministic;
     // The same body, compiled by the host's compiler out of the C this
@@ -1356,6 +1363,7 @@ bool kest_module_disassemble_json(const KestModule *module,
     F(uint32_t, asked)                                                         \
     F(uint16_t, stride)                                                        \
     F(bool, borrowed)                                                          \
+    F(uint8_t, made_in)                                                        \
     F(unsigned char *, bytes)                                                  \
     F(const void *, of)
 #define KEST_CALL_FIELDS(F)                                                    \

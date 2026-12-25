@@ -1,0 +1,162 @@
+// Guards against an array from outside a `scratch` block left standing on memory the block gave back: grown in it through something the block made that holds the array, it was given the block's own memory to grow into. And against refusing what is right beside that: a block's own lists of lists, an older array grown where it stands or read by a call that keeps nothing, and a list the block gathers from an older one.
+module test.regress.olderinblock
+
+struct Named {
+    name: text
+    ys: [i32]
+}
+
+enum Kept {
+    nothing
+    some(text, [i32])
+}
+
+fn grow(ys: [i32]) {
+    for i in 0..1000 {
+        push(ys, 7)
+    }
+}
+
+fn growAll(all: [[i32]]) {
+    for ys in all {
+        grow(ys)
+    }
+}
+
+fn growKept(k: Kept) {
+    match k {
+        some(name, ys) {
+            grow(ys)
+        }
+        nothing {
+        }
+    }
+}
+
+fn copied(names: [text]) -> [text] {
+    let all: [text] = array()
+    for name in names {
+        push(all, name)
+    }
+    return all
+}
+
+fn keepIn(all: [[i32]], ys: [i32]) no.alloc {
+    all[0] = ys
+}
+
+fn gather(all: store<Named>, into: [text]) {
+    for r in all {
+        if let one = get(all, r) {
+            push(into, one.name)
+        }
+    }
+}
+
+// Whatever a block gave back is used again here.
+fn used() -> i32 {
+    let all = 0
+    for k in 0..8 {
+        scratch {
+            let other: [i32] = array()
+            for i in 0..3000 {
+                push(other, 123456)
+            }
+            all += len(other)
+        }
+    }
+    return all
+}
+
+fn whole(ys: [i32], many: i32) -> bool {
+    if used() != 24000 || len(ys) != many {
+        return false
+    }
+    for y in ys {
+        if y != 7 {
+            return false
+        }
+    }
+    return true
+}
+
+fn main() -> i32 {
+    let ys = [7]
+    let things: store<Named> = store()
+    scratch {
+        growAll([ys])
+    }
+    if !whole(ys, 1001) {
+        return 1
+    }
+    scratch {
+        let held = Named("{len(ys)}", ys)
+        for i in 0..5000 {
+            push(held.ys, 7)
+        }
+        growKept(Kept.some("{len(ys)}", ys))
+        for one in [things] {
+            for i in 0..40 {
+                let _ = add(one, Named("kept", ys))
+            }
+        }
+    }
+    if !whole(ys, 7001) || len(things) != 40 {
+        return 2
+    }
+    for r in things {
+        if let one = get(things, r) {
+            if one.name != "kept" || len(one.ys) != 7001 {
+                return 4
+            }
+        }
+    }
+    let right = true
+    let kept = [1]
+    scratch {
+        match Kept.some("made {len(ys)}", ys) {
+            some(_, older) {
+                kept = older
+            }
+            nothing {
+            }
+        }
+    }
+    if !whole(kept, 7001) {
+        return 6
+    }
+    scratch {
+        let rows = [["a"]]
+        rows[0][0] = "made {len(ys)}"
+        let held = Named("kept", [len(ys)])
+        push(held.ys, 7)
+        let names: [text] = array()
+        gather(things, names)
+        push(names, rows[0][0])
+        push(copied(names), "made {len(names)}")
+        push(ys, 7)
+        match Kept.some("kept", ys) {
+            some(_, older) {
+                keepIn([older], older)
+            }
+            nothing {
+            }
+        }
+        right = len(names) == 41 &&
+            names[40] == "made 7001" &&
+            len(held.ys) == 2
+    }
+    if !right || !whole(ys, 7002) {
+        return 5
+    }
+    scratch {
+        let inner = [7]
+        scratch {
+            for i in 0..5000 {
+                push(inner, 7)
+            }
+        }
+        right = whole(inner, 5001)
+    }
+    return if right -> 0 else -> 3
+}

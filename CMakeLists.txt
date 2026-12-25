@@ -266,6 +266,7 @@ if(KEST_CHECKED)
   kest_checked_executable(embed-debug examples "${kest_host_warn}" examples/embed.c)
   kest_checked_executable(engine-debug examples "${kest_host_warn}" examples/engine.c)
   kest_checked_executable(fuzz-debug tools "${kest_host_warn}" tools/fuzz.c)
+  kest_checked_executable(keeper-debug tools "${kest_host_warn}" tools/keeper.c)
   target_include_directories(fuzz-debug PRIVATE ${PROJECT_SOURCE_DIR}/src)
   target_compile_definitions(fuzz-debug PRIVATE
                              KEST_TREE="${PROJECT_SOURCE_DIR}/")

@@ -154,7 +154,9 @@ round 1: 1 alive
 round 2: 0 alive
 ```
 
-What is made inside may not outlive the block, and the compiler proves it: giving it back from the function, storing it in a name declared outside, or putting it into an array or store from outside is an error (`K0507`). Growing anything older than the block is also an error, so inside a block a call that is handed something older can only be made if it promises `no.alloc`. Copying out is fine: a number is a number afterwards, and `text.fitting(out, piece)` copies bytes into a buffer from outside.
+What is made inside may not outlive the block, and the compiler proves it: giving it back from the function, storing it in a name declared outside, or putting it into an array or store from outside is an error (`K0507`). Copying out is fine: a number is a number afterwards, and `text.fitting(out, piece)` copies bytes into a buffer from outside. So is growing an array from outside the block: it grows in the memory it was made in.
+
+A call is judged by what its body does. One that puts what it makes, or what the block made, into an array or a store that is older is refused, and one that only reads what is older, or puts it into a list the block made, is taken: a block may gather names from the world into a list of its own. That is asked by type: a function that is handed a struct with an older `[text]` in it, and puts something into a `[text]`, could have put it into that one, so hand it the parts it reads and not the whole. What is read back out of the block's list counts as the block's, whatever it was before, so what has to outlive the block is taken from the world itself. A call through a function value has no body to read, so it is taken to put whatever it is handed, and whatever it makes unless it promises `no.alloc`, into anything it is handed that could hold it.
 
 A host may be handed what the block made, so `io.print` works inside one, but a host that keeps it past the call keeps a pointer into memory that is about to be reused. Every way out of a block puts the heap back, including a fault or a budget running out. Blocks nest up to eight deep in one body.
 

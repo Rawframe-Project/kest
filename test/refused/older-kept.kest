@@ -1,0 +1,11 @@
+// Refused with K0507. Guards against a block's text put into an array that is older than the block and stands in one the block made: the whole of what the block made was taken to be the block's.
+module test.refused.olderkept
+
+fn main() -> i32 {
+    let names = ["first", "second"]
+    scratch {
+        let all = [names]
+        all[0][0] = "made {len(names)} here"
+    }
+    return len(names[0]) - 5
+}

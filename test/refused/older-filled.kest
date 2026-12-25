@@ -1,0 +1,20 @@
+// Refused with K0507. Guards against text that a call makes in a block put into an array of the block around it, which stands when that block has closed.
+module test.refused.olderfilled
+
+fn fill(names: [text]) {
+    names[0] = "made {len(names)} here"
+}
+
+fn main() -> i32 {
+    let names = ["first", "second"]
+    scratch {
+        let inner = ["first"]
+        scratch {
+            fill(inner)
+        }
+        if len(inner[0]) != 5 {
+            return 1
+        }
+    }
+    return len(names[0]) - 5
+}

@@ -1476,6 +1476,8 @@ LEFT_OUT = {
     ("KestChunk", "keeps_runs"): "what the compiler proved about the body to "
                                  "prove walks in its callers, which is in "
                                  "the code those callers were compiled to",
+    ("KestChunk", "puts_made"): "read off the body, whose code is folded",
+    ("KestChunk", "puts_handed"): "the same",
     ("KestChunk", "source"): "where a chunk was written, which is not what runs",
     ("KestChunk", "declared"): "the same, for the declaration it came from",
     ("KestChunk", "origins"): "where each instruction was written",

@@ -1,0 +1,654 @@
+#!/usr/bin/env python3
+"""Random programs of blocks of working memory, held to answering what they
+answer without the blocks.
+
+    python3 tools/blocks.py PROGRAM KEEPER [COUNT] [SEED]
+    python3 tools/blocks.py --write DIRECTORY FIRST COUNT
+
+A block gives back what it made when it ends, and it is a mistake to let any
+of it be reached after that. So a program that runs says what the same one
+says with each `scratch` taken off its block, or it is refused where it is
+compiled with `K0507`, which is right as long as the block may have kept
+something. Anything else is a fault: another answer, a stop, a read the
+sanitizer refuses, or a refusal with a code that says the compiler is wrong.
+
+The programs have arrays, arrays in arrays, structs, enums and optionals that
+hold them, made in and out of blocks inside one another, and functions that
+grow them, fill them, put one into another and hand one back. What they hold
+is said after every block, over memory other blocks have used since. Every
+fourth one asks the host for two arrays that it kept, itself and through a
+function, and runs in KEEPER, which is `tools/keeper.c`; the rest run in
+PROGRAM, the command line.
+"""
+
+import os
+import random
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+HEAD = """module blocks
+
+import std.io
+
+struct Listed {
+    name: text
+    names: [text]
+}
+
+struct Bag {
+    n: i32
+    ys: [i32]
+}
+
+enum Kept {
+    nothing
+    counts([i32], i32)
+    words(text, [text])
+}
+
+fn addCounts(ys: [i32], n: i32) {
+    for i in 0..n {
+        push(ys, i)
+    }
+}
+
+fn addWords(ts: [text], n: i32) {
+    for i in 0..n {
+        push(ts, "word {i} of {n}")
+    }
+}
+
+fn addWord(ts: [text], t: text) {
+    push(ts, t)
+}
+
+fn setWord(ts: [text], t: text) no.alloc {
+    if len(ts) > 0 {
+        ts[0] = t
+    }
+}
+
+fn setFrom(ts: [text], l: Listed, ys: [i32]) no.alloc {
+    if len(ts) > 0 && len(ys) > 0 {
+        ts[0] = l.name
+        ys[0] = len(l.names)
+    }
+}
+
+fn addRow(all: [[i32]], ys: [i32]) {
+    push(all, ys)
+}
+
+fn setRow(all: [[i32]], ys: [i32]) no.alloc {
+    if len(all) > 0 {
+        all[0] = ys
+    }
+}
+
+fn growRows(all: [[i32]], n: i32) {
+    for ys in all {
+        addCounts(ys, n)
+    }
+}
+
+fn wordRows(all: [[text]], n: i32) {
+    for ts in all {
+        addWords(ts, n)
+    }
+}
+
+fn setWordRows(all: [[text]], t: text) no.alloc {
+    for ts in all {
+        setWord(ts, t)
+    }
+}
+
+fn moveWord(to: [text], from: [text]) no.alloc {
+    if len(to) > 0 && len(from) > 0 {
+        to[0] = from[0]
+    }
+}
+
+fn moveInRows(all: [[text]], from: [text]) no.alloc {
+    for ts in all {
+        moveWord(ts, from)
+    }
+}
+
+// Those that call themselves, or one another: what each gives back or puts
+// where is what the others do.
+fn sameAgain(ts: [text], n: i32) -> [text] no.alloc {
+    if n > 0 {
+        return sameAgain(ts, n - 1)
+    }
+    return ts
+}
+
+fn fillAgain(ts: [text], n: i32) -> [text] {
+    if n > 0 {
+        setWord(fillAgain(ts, n - 1), "again {n} times over")
+    }
+    return ts
+}
+
+fn copyAgain(ts: [text], n: i32) -> [text] {
+    if n > 0 {
+        let all = copyAgain(ts, n - 1)
+        push(all, "again {n} times over")
+        return all
+    }
+    return copied(ts)
+}
+
+fn swapAgain(a: [text], b: [text], n: i32) no.alloc {
+    if n > 0 {
+        swapAgain(b, a, n - 1)
+        return
+    }
+    moveWord(a, b)
+}
+
+fn thisWay(a: [text], b: [text], n: i32) -> [text] no.alloc {
+    if n > 0 {
+        return thatWay(b, a, n - 1)
+    }
+    return a
+}
+
+fn thatWay(a: [text], b: [text], n: i32) -> [text] no.alloc {
+    return thisWay(b, a, n)
+}
+
+fn pingWord(ts: [text], n: i32) {
+    if n > 0 {
+        setWord(pongWord(ts, n - 1), "ping {n} and pong")
+    }
+}
+
+fn pongWord(ts: [text], n: i32) -> [text] {
+    pingWord(ts, n)
+    return ts
+}
+
+fn listedIn(l: Listed) no.alloc {
+    setWord(l.names, l.name)
+}
+
+fn growKept(k: Kept, n: i32) {
+    match k {
+        counts(ys, m) {
+            addCounts(ys, n + m)
+        }
+        words(t, ts) {
+            addWord(ts, t)
+        }
+        nothing {
+        }
+    }
+}
+
+fn sameCounts(ys: [i32]) -> [i32] no.alloc {
+    return ys
+}
+
+fn sameWords(ts: [text]) -> [text] no.alloc {
+    return ts
+}
+
+fn namesOf(l: Listed) -> [text] no.alloc {
+    return l.names
+}
+
+fn countsOf(b: Bag) -> [i32] no.alloc {
+    return b.ys
+}
+
+fn wordOf(ts: [text]) -> text no.alloc {
+    if len(ts) > 0 {
+        return ts[len(ts) - 1]
+    }
+    return "none"
+}
+
+fn copied(ts: [text]) -> [text] {
+    let into: [text] = array()
+    for t in ts {
+        push(into, t)
+    }
+    return into
+}
+
+fn storeOf(l: Listed) -> store<Listed> {
+    let s: store<Listed> = store(1)
+    let _ = add(s, l)
+    return s
+}
+
+fn addListed(s: store<Listed>, l: Listed) {
+    for i in 0..3 {
+        let _ = add(s, l)
+    }
+}
+
+fn addMade(s: store<Listed>, n: i32) {
+    let _ = add(s, Listed("made {n}", ["in {n}"]))
+}
+
+fn setListed(s: store<Listed>, l: Listed) no.alloc {
+    for r in s {
+        let _ = set(s, r, l)
+    }
+}
+
+fn wordsIn(s: store<Listed>, or: [text]) -> [text] no.alloc {
+    for r in s {
+        if let l = get(s, r) {
+            return l.names
+        }
+    }
+    return or
+}
+
+fn saidCounts(ys: [i32]) -> i32 no.alloc {
+    let all = len(ys)
+    for y in ys {
+        all = (all * 31 + y) % 1000003
+    }
+    return all
+}
+
+fn saidWords(ts: [text]) -> i32 no.alloc {
+    let all = len(ts)
+    for t in ts {
+        for c in t {
+            all = (all * 31 + i32(c)) % 1000003
+        }
+    }
+    return all
+}
+
+fn saidStore(s: store<Listed>) -> i32 no.alloc {
+    let all = len(s)
+    for r in s {
+        if let l = get(s, r) {
+            all = (all * 31 + saidWords(l.names) + len(l.name)) % 1000003
+        }
+    }
+    return all
+}
+
+fn saidKept(k: Kept) -> i32 no.alloc {
+    return match k {
+        counts(ys, m) -> saidCounts(ys) + m
+        words(t, ts) -> saidWords(ts) + len(t)
+        nothing -> 0
+    }
+}
+
+fn churned(n: i32) -> i32 {
+    let all = 0
+    for k in 0..4 {
+        scratch {
+            let words: [text] = array()
+            let counts: [i32] = array()
+            for i in 0..n {
+                push(words, "other {i} {k}")
+                push(counts, 777)
+            }
+            all += len(words) + len(counts)
+        }
+    }
+    return all
+}
+
+"""
+
+# Which types there are, and whether a value of one can be asked for by an
+# index or walked.
+COUNTS, WORDS, ROWS, WORDROWS = "[i32]", "[text]", "[[i32]]", "[[text]]"
+STORE = "store<Listed>"
+TYPES = ["text", COUNTS, WORDS, ROWS, WORDROWS, "Listed", "Bag", "Kept",
+         STORE]
+OF = {COUNTS: "i32", WORDS: "text", ROWS: COUNTS, WORDROWS: WORDS}
+
+
+KEPT = """
+extern fn Shelf.keep(ts: [text], all: [[text]])
+
+extern fn Shelf.words() -> [text]
+
+extern fn Shelf.rows() -> [[text]]
+
+fn shelfWords() -> [text] {
+    return Shelf.words()
+}
+
+fn shelfFirst(or: [text]) -> [text] {
+    for ts in Shelf.rows() {
+        return ts
+    }
+    return or
+}
+
+fn shelfFill(n: i32) {
+    for ts in Shelf.rows() {
+        addWords(ts, n)
+    }
+}
+
+fn shelfSet(t: text) {
+    setWord(Shelf.words(), t)
+}
+
+"""
+
+
+class Program:
+    def __init__(self, seed):
+        self.pick = random.Random(seed)
+        self.hosted = seed % 4 == 0
+        # Whether the host has been handed what it gives back.
+        self.shelved = False
+        self.named = 0
+        self.lines = []
+
+    def name(self, what):
+        self.named += 1
+        return "%s%d" % (what, self.named)
+
+    def of(self, names, kind):
+        return [name for name, its in names if its == kind]
+
+    def value(self, names, kind, deep=0):
+        """An expression of a type, most often one that is there already."""
+        pick = self.pick
+        here = self.of(names, kind)
+        if here and pick.random() < (0.55 if deep == 0 else 0.75):
+            return pick.choice(here)
+        ways = []
+        if deep < 2:
+            for name, its in names:
+                if its == "Listed" and kind in (WORDS, "text"):
+                    ways.append(name + (".names" if kind == WORDS else ".name"))
+                if its == "Bag" and kind == COUNTS:
+                    ways.append(name + ".ys")
+            if kind == COUNTS:
+                ways.append("sameCounts(%s)" % self.value(names, COUNTS, deep + 1))
+                ways.append("countsOf(%s)" % self.value(names, "Bag", deep + 1))
+            if kind == WORDS:
+                ways.append("sameWords(%s)" % self.value(names, WORDS, deep + 1))
+                ways.append("namesOf(%s)" % self.value(names, "Listed", deep + 1))
+                ways.append("copied(%s)" % self.value(names, WORDS, deep + 1))
+                ways.append("wordsIn(%s, %s)" %
+                            (self.value(names, STORE, deep + 1),
+                             self.value(names, WORDS, deep + 1)))
+            if kind == WORDS:
+                ways.append("%s(%s, %d)" %
+                            (pick.choice(["sameAgain", "copyAgain", "fillAgain"]),
+                             self.value(names, WORDS, deep + 1), pick.randint(0, 2)))
+                ways.append("thisWay(%s, %s, %d)" %
+                            (self.value(names, WORDS, deep + 1),
+                             self.value(names, WORDS, deep + 1), pick.randint(0, 2)))
+            if self.shelved and kind == WORDS:
+                ways.append("Shelf.words()")
+                ways.append("shelfWords()")
+                ways.append("shelfFirst(%s)" % self.value(names, WORDS, deep + 1))
+            if self.shelved and kind == WORDROWS:
+                ways.append("Shelf.rows()")
+            if kind == "text":
+                ways.append("wordOf(%s)" % self.value(names, WORDS, deep + 1))
+        if ways and pick.random() < 0.6:
+            return pick.choice(ways)
+        n = pick.randint(1, 9)
+        if kind == "text":
+            return pick.choice(['"kept"', '"made {n + %d} here"' % n,
+                                '"a longer one, made {n * %d} here"' % n])
+        if kind == COUNTS:
+            return "[%d, %d]" % (n, n + 1)
+        if deep >= 3:
+            # Something of each without another level of it.
+            return {WORDS: '["w{n}"]', ROWS: "[[n, 1]]",
+                    WORDROWS: '[["w{n}"]]', "Listed": 'Listed("l", ["w{n}"])',
+                    "Bag": "Bag(n, [n])", "Kept": "Kept.nothing",
+                    STORE: 'storeOf(Listed("s", ["w{n}"]))'}[kind]
+        if kind == WORDS:
+            return "[%s, %s]" % (self.value(names, "text", deep + 1),
+                                 self.value(names, "text", deep + 1))
+        if kind in (ROWS, WORDROWS):
+            return "[%s]" % self.value(names, OF[kind], deep + 1)
+        if kind == "Listed":
+            return "Listed(%s, %s)" % (self.value(names, "text", deep + 1),
+                                       self.value(names, WORDS, deep + 1))
+        if kind == STORE:
+            return "storeOf(%s)" % self.value(names, "Listed", deep + 1)
+        if kind == "Bag":
+            return "Bag(%d, %s)" % (n, self.value(names, COUNTS, deep + 1))
+        if pick.random() < 0.5:
+            return "Kept.counts(%s, %d)" % (self.value(names, COUNTS, deep + 1), n)
+        return "Kept.words(%s, %s)" % (self.value(names, "text", deep + 1),
+                                       self.value(names, WORDS, deep + 1))
+
+    def say(self, indent, line):
+        self.lines.append("    " * indent + line)
+
+    def made(self, indent, names, kind):
+        name = self.name("v")
+        self.say(indent, "let %s: %s = %s" % (name, kind,
+                                              self.value(names, kind)))
+        names.append((name, kind))
+
+    def call(self, names):
+        v = lambda kind: self.value(names, kind)
+        many = self.pick.choice([1, 3, 40, 200])
+        hosted = [
+            lambda: "shelfFill(%d)" % many,
+            lambda: "shelfSet(%s)" % v("text"),
+        ] if self.shelved else []
+        return self.pick.choice(hosted + [
+            lambda: "setFrom(%s, %s, %s)" % (v(WORDS), v("Listed"), v(COUNTS)),
+            lambda: "moveWord(%s, %s)" % (v(WORDS), v(WORDS)),
+            lambda: "moveInRows(%s, %s)" % (v(WORDROWS), v(WORDS)),
+            lambda: "swapAgain(%s, %s, %d)" % (v(WORDS), v(WORDS), len(names) % 3),
+            lambda: "pingWord(%s, %d)" % (v(WORDS), many % 5),
+            lambda: "addCounts(%s, %d)" % (v(COUNTS), many),
+            lambda: "addWords(%s, %d)" % (v(WORDS), many),
+            lambda: "addWord(%s, %s)" % (v(WORDS), v("text")),
+            lambda: "setWord(%s, %s)" % (v(WORDS), v("text")),
+            lambda: "addRow(%s, %s)" % (v(ROWS), v(COUNTS)),
+            lambda: "setRow(%s, %s)" % (v(ROWS), v(COUNTS)),
+            lambda: "growRows(%s, %d)" % (v(ROWS), many),
+            lambda: "wordRows(%s, %d)" % (v(WORDROWS), many),
+            lambda: "setWordRows(%s, %s)" % (v(WORDROWS), v("text")),
+            lambda: "listedIn(%s)" % v("Listed"),
+            lambda: "growKept(%s, %d)" % (v("Kept"), many),
+            lambda: "addListed(%s, %s)" % (v(STORE), v("Listed")),
+            lambda: "addMade(%s, %d)" % (v(STORE), many),
+            lambda: "setListed(%s, %s)" % (v(STORE), v("Listed")),
+        ])()
+
+    def statement(self, indent, names, blocks, deep):
+        pick = self.pick
+        way = pick.random()
+        if way < 0.22:
+            self.made(indent, names, pick.choice(TYPES))
+        elif way < 0.44:
+            self.say(indent, self.call(names))
+        elif way < 0.54:
+            kind = pick.choice([COUNTS, WORDS, ROWS, WORDROWS])
+            into = self.value(names, kind)
+            what = "n" if kind == COUNTS else self.value(names, OF[kind])
+            if pick.random() < 0.5:
+                self.say(indent, "push(%s, %s)" % (into, what))
+            elif self.of(names, kind):
+                into = pick.choice(self.of(names, kind))
+                self.say(indent, "if len(%s) > 0 {" % into)
+                self.say(indent + 1, "%s[0] = %s" % (into, what))
+                self.say(indent, "}")
+        elif way < 0.64:
+            # A name set again, to something as old as it or not.
+            if names:
+                name, kind = pick.choice(names)
+                self.say(indent, "%s = %s" % (name, self.value(names, kind)))
+        elif deep >= 3:
+            self.say(indent, "n += 1")
+        elif way < 0.74 and blocks < 3:
+            self.say(indent, "scratch {")
+            self.body(indent + 1, list(names), blocks + 1, deep + 1)
+            self.say(indent, "}")
+            self.say(indent, "n += churned(%d)" % pick.choice([3, 30]))
+        elif way < 0.82:
+            kind = pick.choice([ROWS, WORDROWS])
+            one = self.name("one")
+            self.say(indent, "for %s in %s {" % (one, self.value(names, kind)))
+            self.body(indent + 1, names + [(one, OF[kind])], blocks, deep + 1, 2)
+            self.say(indent, "}")
+        elif way < 0.88:
+            kind = pick.choice([ROWS, WORDROWS, WORDS])
+            one = self.name("last")
+            self.say(indent, "if let %s = pop(%s) {" % (one,
+                                                        self.value(names, kind)))
+            self.body(indent + 1, names + [(one, OF[kind])], blocks, deep + 1, 2)
+            self.say(indent, "}")
+        elif way < 0.93:
+            ys, ts, t, m = (self.name(what)
+                            for what in ("ys", "ts", "t", "m"))
+            self.say(indent, "match %s {" % self.value(names, "Kept"))
+            self.say(indent + 1, "counts(%s, %s) {" % (ys, m))
+            self.body(indent + 2, names + [(ys, COUNTS)], blocks, deep + 1, 1)
+            self.say(indent + 2, "n += %s" % m)
+            self.say(indent + 1, "}")
+            self.say(indent + 1, "words(%s, %s) {" % (t, ts))
+            self.body(indent + 2, names + [(t, "text"), (ts, WORDS)], blocks,
+                      deep + 1, 1)
+            self.say(indent + 1, "}")
+            self.say(indent + 1, "nothing {")
+            self.say(indent + 1, "}")
+            self.say(indent, "}")
+        elif way < 0.97:
+            turn = self.name("i")
+            self.say(indent, "for %s in 0..2 {" % turn)
+            self.body(indent + 1, list(names), blocks, deep + 1, 3)
+            self.say(indent + 1, "n += %s" % turn)
+            self.say(indent, "}")
+        else:
+            self.say(indent, "if n %% %d == 0 {" % pick.randint(1, 3))
+            self.body(indent + 1, list(names), blocks, deep + 1, 2)
+            self.say(indent, "}")
+
+    def body(self, indent, names, blocks, deep, most=4):
+        for _ in range(self.pick.randint(1, most)):
+            self.statement(indent, names, blocks, deep)
+
+    def text(self):
+        """The program, with its blocks and with each made a plain one."""
+        names = []
+        for kind in (COUNTS, WORDS):
+            self.made(1, names, kind)
+        for _ in range(self.pick.randint(1, 3)):
+            self.made(1, names, self.pick.choice(TYPES))
+        kept = list(names)
+        if self.hosted:
+            words = self.of(names, WORDS)[0]
+            self.say(1, "Shelf.keep(%s, [copied(%s)])" % (words, words))
+            self.shelved = True
+            kept += [("Shelf.words()", WORDS), ("Shelf.rows()", WORDROWS)]
+        for _ in range(self.pick.randint(1, 3)):
+            self.say(1, "scratch {")
+            self.body(2, list(names), 1, 1)
+            self.say(1, "}")
+            self.say(1, "n += churned(30)")
+            said = [{"text": "{%s}", COUNTS: "{saidCounts(%s)}",
+                     WORDS: "{saidWords(%s)}", "Listed": "{saidWords(%s.names)}",
+                     "Bag": "{saidCounts(%s.ys)}", "Kept": "{saidKept(%s)}",
+                     STORE: "{saidStore(%s)}",
+                     ROWS: "{len(%s)}", WORDROWS: "{len(%s)}"}[kind] % name
+                    for name, kind in kept]
+            self.say(1, 'io.print("%s {n}")' % " ".join(said))
+            for name, kind in kept:
+                if kind in (ROWS, WORDROWS):
+                    self.say(1, "for one in %s {" % name)
+                    self.say(2, 'io.print("{%s(one)}")' %
+                             ("saidCounts" if kind == ROWS else "saidWords"))
+                    self.say(1, "}")
+        body = "fn main() -> i32 {\n    let n = 1\n%s\n    return 0\n}\n" % (
+            "\n".join(self.lines))
+        plain = []
+        for line in body.split("\n"):
+            # A plain block, which gives nothing back.
+            plain.append(line.replace("scratch {", "if n > 0 - 1 {"))
+        head = HEAD + (KEPT if self.hosted else "")
+        return head + body, head + "\n".join(plain)
+
+
+def asked(command, text, scratch, name):
+    path = os.path.join(scratch, name + ".kest")
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
+        file.write(text)
+    done = subprocess.run(command + [path], capture_output=True,
+                          text=True, timeout=120, encoding="utf-8",
+                          errors="replace")
+    os.remove(path)
+    return done
+
+
+def codes(done):
+    return sorted({line.split("[")[1].split("]")[0]
+                   for line in done.stderr.split("\n")
+                   if line.startswith("error[")})
+
+
+def one(program, keeper, seed, scratch):
+    """What came of one program: right, refused, or a fault."""
+    made = Program(seed)
+    with_blocks, without = made.text()
+    command = [keeper] if made.hosted else [program, "run"]
+    want = asked(command, without, scratch, "plain%d" % seed)
+    # One that takes away from what it walks over stops there, and has to stop
+    # there with its blocks too.
+    if want.returncode != 0 and codes(want) != ["K0604"]:
+        said = " ".join(codes(want)) or want.stderr[-300:]
+        return seed, "fault", "without its blocks: " + said
+    got = asked(command, with_blocks, scratch, "blocks%d" % seed)
+    if (got.returncode, codes(got), got.stdout) == (
+            want.returncode, codes(want), want.stdout):
+        return seed, "right", ""
+    if codes(got) == ["K0507"]:
+        return seed, "refused", ""
+    said = " ".join(codes(got))
+    for line in got.stderr.split("\n"):
+        if "ERROR: " in line or "runtime error" in line:
+            said = line.split("ERROR: ")[-1].split(" on address")[0]
+    return seed, "fault", said or "answers otherwise"
+
+
+def main():
+    if sys.argv[1] == "--write":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        for seed in range(int(sys.argv[3]), int(sys.argv[3]) + int(sys.argv[4])):
+            path = os.path.join(sys.argv[2], "blocks-%d.kest" % seed)
+            with open(path, "w", encoding="utf-8", newline="\n") as file:
+                file.write(Program(seed).text()[0])
+        return 0
+    program = os.path.abspath(sys.argv[1])
+    keeper = os.path.abspath(sys.argv[2])
+    count = int(sys.argv[3]) if len(sys.argv) > 3 else 600
+    first = int(sys.argv[4]) if len(sys.argv) > 4 else 1
+    came = {"right": 0, "refused": 0, "fault": 0}
+    with tempfile.TemporaryDirectory() as scratch:
+        with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
+            for seed, what, said in pool.map(
+                    lambda s: one(program, keeper, s, scratch),
+                    range(first, first + count)):
+                came[what] += 1
+                if what == "fault":
+                    print("blocks: program %d: %s" % (seed, said))
+    print("%d programs from %d: %d answer what they do without their blocks, "
+          "%d are refused with K0507, %d are wrong" %
+          (count, first, came["right"], came["refused"], came["fault"]))
+    return 1 if came["fault"] or came["right"] == 0 else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

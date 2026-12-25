@@ -159,6 +159,8 @@ void kest_ir_program_init(KestIrProgram *program, KestArena *arena,
     program->kept = kept;
     program->written = written;
     program->backend = backend;
+    program->insides.arena = kept;
+    program->insides.work = arena;
 }
 
 KestIrBody *kest_ir_body_begin(KestIrProgram *program) {
@@ -245,6 +247,33 @@ bool kest_ir_body_end(KestIrProgram *program) {
     return went;
 }
 
+void kest_ir_slots_named(KestIrProgram *program, KestIrBody *body,
+                         uint32_t slot, uint32_t slots) {
+    if (body->named_by_slot || slots == 0) {
+        return;
+    }
+    if (slot + slots > body->named_room) {
+        uint32_t room = body->named_room == 0 ? 64 : body->named_room;
+        while (room < slot + slots) {
+            room *= 2;
+        }
+        uint32_t *named = KEST_ARENA_ARRAY(program->arena, uint32_t, room);
+        if (named == NULL) {
+            program->out_of_memory = true;
+            return;
+        }
+        memset(named, 0, sizeof *named * room);
+        if (body->named_room > 0) {
+            memcpy(named, body->named, sizeof *named * body->named_room);
+        }
+        body->named = named;
+        body->named_room = room;
+    }
+    for (uint32_t s = 0; s < slots; s++) {
+        body->named[slot + s] = ++body->named_count;
+    }
+}
+
 uint32_t kest_ir_place_add(KestIrProgram *program, KestIrBody *body,
                            const KestIrPlace *place) {
     if (body->place_count == body->place_capacity) {
@@ -258,7 +287,22 @@ uint32_t kest_ir_place_add(KestIrProgram *program, KestIrBody *body,
         body->places = places;
         body->place_capacity = capacity;
     }
-    body->places[body->place_count] = *place;
+    KestIrPlace *added = &body->places[body->place_count];
+    *added = *place;
+    if (place->kind == KEST_IR_PLACE_SLOT || place->kind == KEST_IR_PLACE_RUN) {
+        uint32_t wide = place->slots;
+        if (place->kind == KEST_IR_PLACE_RUN && place->count > 0) {
+            wide += (uint32_t)(place->count - 1) * place->stride;
+        }
+        uint32_t last = place->slot + (wide == 0 ? 0 : wide - 1u);
+        if (last >= body->named_room || body->named[place->slot] == 0 ||
+            body->named[last] - body->named[place->slot] !=
+                last - place->slot) {
+            body->named_by_slot = true;
+        } else {
+            added->named = body->named[place->slot] - 1u;
+        }
+    }
     return body->place_count++;
 }
 
@@ -383,14 +427,6 @@ void kest_ir_lands_here(KestIrBody *body, uint32_t branch) {
 // What a body has to be for a backend to read it without asking anything else.
 // Said as a sentence rather than an index, because what a reader does with the
 // answer is print it, and a number would send them back here.
-// Whether a value of this type can hold anything the machine keeps. A number
-// made inside a working-memory block is a number afterwards; a piece of text
-// made there is a place that is not there any more.
-static bool can_hold(const KestType *type) {
-    const KestType *what = NULL;
-    return kest_type_holds_own(type, &what);
-}
-
 // Whether what an operation leaves is made out of what it read rather than out
 // of the heap. A cut of a piece of text is the piece it was cut from; an
 // element read out of an array is the array's; a value out of its parts is its
@@ -429,293 +465,1534 @@ static bool passes_through(uint16_t kind) {
     }
 }
 
-// Whether a call handed a value of this type could make it bigger: an array or
-// a store, or a shape holding one anywhere inside it. Text cannot grow -- a
-// piece of text is its bytes and how many, and a call is handed a copy of both
-// -- and neither can a number.
-static bool can_grow(const KestType *type, uint32_t depth) {
-    if (type == NULL || depth > 8) {
-        return type != NULL;
+// What a block of working memory makes is gone when it ends, so nothing it
+// made may be put into anything older than it. How old a thing is, is how many
+// blocks were open where it was made, the body itself among them, and nought
+// for what was there before the body.
+//
+// Two numbers follow every value and every name. `young` is the deepest block
+// that what it holds itself may have been made in, one number for each kind of
+// thing, since a struct may hold a new piece of text beside an old array; and
+// `old` the shallowest an array or a store it holds itself may have been, since
+// one name may hold either of two. What is inside an array
+// or a store is asked of its class: two that may be one array are of one, and
+// so are what is inside of two that are. A class has the same two numbers, of
+// everything that was put into any of it. What is inside one that was there
+// before is as old.
+//
+// They are what the operations say of each other and not of when: each says
+// what flows where, and the numbers are carried along until none changes, so
+// that a loop's next turn is in them. How deep comes first, since what is
+// inside one is asked by whether a block made it. A slot that serves one name
+// after another is another thing for each.
+
+#define HOLDS_TEXT KEST_INSIDE_TEXT
+#define HOLDS_HANDLE KEST_INSIDE_HANDLE
+#define HOLDS_KINDS KEST_INSIDE_KINDS
+
+// How many blocks one inside another are told apart. A body has at most eight,
+// and is the first itself.
+#define MOST_OPEN 16u
+#define NO_HANDLE UINT8_MAX
+
+typedef enum {
+    // What is true of one is true of the other.
+    FLOWS,
+    // The other is read out of an array or a store the one holds.
+    READ_OUT,
+} FlowKind;
+
+typedef struct {
+    uint32_t from;
+    uint32_t to;
+    // Of what is read out: the class of what it is read out of.
+    uint32_t in;
+    // The next out of `from`, and the next out of `in`.
+    uint32_t next_from;
+    uint32_t next_in;
+    uint8_t kind;
+    // Which kinds of thing go along.
+    uint8_t kinds;
+} Flow;
+
+typedef struct {
+    KestIrProgram *program;
+    const KestIrBody *body;
+    KestArena *arena;
+    KestInsides *insides;
+    Flow *flows;
+    uint32_t count;
+    uint32_t room;
+    // For each thing, a value, a name's slot, a depth or a class: its numbers,
+    // the flows out of it and those read out of it; and how deep a name is
+    // itself, which is as deep as what is kept in it may be. Something
+    // deeper is said where it is put there, and not of every other line that
+    // reads the name.
+    uint8_t (*young)[HOLDS_KINDS];
+    uint8_t *old;
+    uint8_t *most;
+    uint32_t *out;
+    uint32_t *waiting;
+    // For each slot of a name, the last of those that are one thing with it.
+    uint32_t *joined;
+    // The class of each value and slot that has one, and for each class the one
+    // it has become part of, or itself, and the class of what is inside.
+    // `classing` while they are found, which is before anything flows.
+    uint32_t *class_of;
+    uint32_t *part_of;
+    uint32_t *inner;
+    uint32_t class_count;
+    uint32_t class_room;
+    bool classing;
+    // Whether what is read out of an array or a store is taken to be old, which
+    // is asked to tell what is wrong for being read there.
+    bool reads_old;
+    // Whether something rests on what a function gives back that has not been
+    // read, so that it may be anything that was handed over.
+    bool unsure;
+    uint32_t things;
+    uint32_t slots;
+    uint32_t depths;
+    uint32_t classes;
+    // Room to carry them again.
+    uint32_t *work;
+    bool *waits;
+    bool starved;
+} Ages;
+
+static KestInside holds(const Ages *ages, const KestType *type) {
+    return kest_inside(ages->insides, type);
+}
+
+static KestInside value_holds(const Ages *ages, KestIrRef ref) {
+    return holds(ages,
+                 ref == KEST_IR_NONE ? NULL : ages->body->values[ref].type);
+}
+
+// Which kinds of thing a value holds itself.
+static unsigned itself(const Ages *ages, KestIrRef ref) {
+    return value_holds(ages, ref).itself;
+}
+
+// The last of those that `up` says are one with this one, which is what they
+// go by.
+static uint32_t root_of(uint32_t *up, uint32_t at) {
+    while (up[at] != at) {
+        up[at] = up[up[at]];
+        at = up[at];
     }
-    switch (type->tag) {
-    case KEST_T_ARRAY:
-    case KEST_T_STORE:
-        return true;
-    case KEST_T_STRUCT:
-        for (uint32_t i = 0; i < type->member_count; i++) {
-            if (can_grow(type->members[i].type, depth + 1)) {
-                return true;
-            }
+    return at;
+}
+
+static uint32_t new_class(Ages *ages) {
+    if (ages->class_count == ages->class_room) {
+        uint32_t room = ages->class_room == 0 ? 64 : ages->class_room * 2;
+        uint32_t *part_of = KEST_ARENA_ARRAY(ages->arena, uint32_t, room);
+        uint32_t *inner = KEST_ARENA_ARRAY(ages->arena, uint32_t, room);
+        if (part_of == NULL || inner == NULL) {
+            ages->starved = true;
+            return 0;
         }
-        return false;
-    case KEST_T_ENUM:
-        for (uint32_t c = 0; c < type->case_count; c++) {
-            for (uint32_t p = 0; p < type->cases[c].payload_count; p++) {
-                if (can_grow(type->cases[c].payload[p], depth + 1)) {
-                    return true;
-                }
-            }
+        if (ages->class_count > 0) {
+            memcpy(part_of, ages->part_of, sizeof *part_of * ages->class_count);
+            memcpy(inner, ages->inner, sizeof *inner * ages->class_count);
         }
-        return false;
-    case KEST_T_OPTIONAL:
-    case KEST_T_FIXED:
-        return can_grow(type->element, depth + 1);
-    default:
-        return false;
+        ages->part_of = part_of;
+        ages->inner = inner;
+        ages->class_room = room;
+    }
+    uint32_t class = ages->class_count++;
+    ages->part_of[class] = class;
+    ages->inner[class] = KEST_IR_NONE;
+    return class;
+}
+
+// Two classes that may hold one array are one, and what is inside them too.
+static void one_class(Ages *ages, uint32_t a, uint32_t b) {
+    while (!ages->starved) {
+        a = root_of(ages->part_of, a);
+        b = root_of(ages->part_of, b);
+        if (a == b) {
+            return;
+        }
+        uint32_t in_a = ages->inner[a];
+        uint32_t in_b = ages->inner[b];
+        ages->part_of[b] = a;
+        if (in_a == KEST_IR_NONE || in_b == KEST_IR_NONE) {
+            ages->inner[a] = in_a == KEST_IR_NONE ? in_b : in_a;
+            return;
+        }
+        a = in_a;
+        b = in_b;
     }
 }
 
-// Whether something can be written into a value of this type that holds what
-// the machine keeps. A run of bytes cannot: copying a piece of text into one
-// copies the bytes, and what the block made is gone with the block. A run of
-// text can, and so can a store of a shape with text in it, and so can a
-// reference to one. This is what tells a keep from a copy.
-static bool can_keep(const KestType *type) {
-    if (type == NULL) {
-        return false;
+// The class of the arrays and stores a value or a slot holds itself.
+static uint32_t class_of(Ages *ages, uint32_t thing) {
+    if (ages->class_of[thing] == KEST_IR_NONE) {
+        ages->class_of[thing] = new_class(ages);
     }
-    switch (type->tag) {
-    case KEST_T_ARRAY:
-    case KEST_T_STORE:
-    case KEST_T_REF:
-    case KEST_T_OPTIONAL:
-        return can_hold(type->element) || can_keep(type->element);
-    case KEST_T_STRUCT:
-        for (uint32_t i = 0; i < type->member_count; i++) {
-            if (can_keep(type->members[i].type)) {
-                return true;
-            }
+    return ages->starved ? 0 : root_of(ages->part_of, ages->class_of[thing]);
+}
+
+// The class of those that are inside the arrays and stores of one.
+static uint32_t inside_class(Ages *ages, uint32_t class) {
+    if (ages->starved) {
+        return 0;
+    }
+    class = root_of(ages->part_of, class);
+    if (ages->inner[class] == KEST_IR_NONE) {
+        uint32_t made = new_class(ages);
+        if (ages->starved) {
+            return 0;
         }
-        return false;
-    case KEST_T_ENUM:
-        for (uint32_t c = 0; c < type->case_count; c++) {
-            for (uint32_t p = 0; p < type->cases[c].payload_count; p++) {
-                if (can_keep(type->cases[c].payload[p])) {
-                    return true;
-                }
-            }
+        ages->inner[class] = made;
+    }
+    return root_of(ages->part_of, ages->inner[class]);
+}
+
+// And of all that are inside, at any depth, which are one from then on.
+static uint32_t inside_all(Ages *ages, uint32_t class) {
+    uint32_t in = inside_class(ages, class);
+    one_class(ages, in, inside_class(ages, in));
+    return ages->starved ? 0 : root_of(ages->part_of, in);
+}
+
+static void flow_into(Ages *ages, uint32_t from, uint32_t to, FlowKind kind,
+                      uint32_t in, unsigned kinds) {
+    if (kinds == 0 || from == to || ages->classing || ages->starved) {
+        return;
+    }
+    if (ages->count == ages->room) {
+        uint32_t room = ages->room == 0 ? 256 : ages->room * 2;
+        Flow *grown = room < ages->room
+                          ? NULL
+                          : KEST_ARENA_ARRAY(ages->arena, Flow, room);
+        if (grown == NULL) {
+            ages->starved = true;
+            return;
         }
-        return false;
-    case KEST_T_FIXED:
-        return can_hold(type->element) || can_keep(type->element);
-    default:
-        return false;
+        if (ages->count > 0) {
+            memcpy(grown, ages->flows, sizeof *grown * ages->count);
+        }
+        ages->flows = grown;
+        ages->room = room;
+    }
+    uint32_t at = ages->count++;
+    Flow *flow = &ages->flows[at];
+    *flow = (Flow){
+        from,          to, in, ages->out[from], KEST_IR_NONE, (uint8_t)kind,
+        (uint8_t)kinds};
+    ages->out[from] = at;
+    if (in != KEST_IR_NONE) {
+        flow->next_in = ages->waiting[in];
+        ages->waiting[in] = at;
     }
 }
 
-static bool value_kept(const bool *made, const KestIrBody *body,
-                       const KestIrOp *op, uint16_t which) {
+// What something made `depth` blocks deep says of the kinds it holds.
+static void made_at(Ages *ages, uint32_t depth, uint32_t to, unsigned kinds) {
+    if (to != KEST_IR_NONE) {
+        flow_into(ages, ages->depths + depth, to, FLOWS, KEST_IR_NONE, kinds);
+    }
+}
+
+// The kinds in `kinds` of one value or slot are another's too.
+static void passes(Ages *ages, uint32_t from, uint32_t to, unsigned kinds) {
+    if (kinds == 0 || from == KEST_IR_NONE || to == KEST_IR_NONE) {
+        return;
+    }
+    if (ages->classing && (kinds & HOLDS_HANDLE) != 0) {
+        one_class(ages, class_of(ages, from), class_of(ages, to));
+    }
+    flow_into(ages, from, to, FLOWS, KEST_IR_NONE, kinds);
+}
+
+// They are what is read out of the arrays and stores of one.
+static void reads(Ages *ages, uint32_t from, uint32_t to, unsigned kinds) {
+    if (kinds == 0 || from == KEST_IR_NONE || to == KEST_IR_NONE) {
+        return;
+    }
+    uint32_t class = class_of(ages, from);
+    if (ages->classing && (kinds & HOLDS_HANDLE) != 0) {
+        one_class(ages, class_of(ages, to), inside_class(ages, class));
+    }
+    flow_into(ages, from, to, READ_OUT, ages->classes + class, kinds);
+}
+
+// They go inside those of a class.
+static void goes_in(Ages *ages, uint32_t from, uint32_t class, unsigned kinds) {
+    if (kinds == 0 || from == KEST_IR_NONE) {
+        return;
+    }
+    if (ages->classing && (kinds & HOLDS_HANDLE) != 0) {
+        one_class(ages, inside_class(ages, class), class_of(ages, from));
+    }
+    flow_into(ages, from, ages->classes + class, FLOWS, KEST_IR_NONE, kinds);
+}
+
+// More slots than this moved at once are one thing, and so are those of a run
+// that is read by a number worked out while running: what an operation says is
+// then a few things however wide what it moves is.
+#define MOST_APART 16u
+
+// The slots a place in the frame is, `*many` of them from the one answered.
+static uint32_t slots_of(const Ages *ages, const KestIrPlace *place,
+                         uint32_t *many) {
+    uint32_t first = ages->body->named_by_slot ? place->slot : place->named;
+    *many = place->slots;
+    if (place->kind == KEST_IR_PLACE_RUN && place->count > 0) {
+        *many += (uint32_t)(place->count - 1) * place->stride;
+    }
+    if (first >= ages->depths - ages->slots ||
+        *many > ages->depths - ages->slots - first) {
+        *many = 0;
+    }
+    return first;
+}
+
+static void join_slots(Ages *ages, const KestIrPlace *place) {
+    uint32_t many = 0;
+    uint32_t first = slots_of(ages, place, &many);
+    if (many == 0 || (place->kind != KEST_IR_PLACE_RUN && many <= MOST_APART)) {
+        return;
+    }
+    uint32_t last = first + many - 1u;
+    for (uint32_t s = root_of(ages->joined, first); s < last;
+         s = root_of(ages->joined, s + 1u)) {
+        ages->joined[s] = s + 1u;
+    }
+}
+
+// A value goes into the slots of a place in the frame, or comes out of them.
+static void slot_flows(Ages *ages, const KestIrPlace *place, uint32_t value,
+                       bool in, unsigned kinds) {
+    uint32_t many = 0;
+    uint32_t first = slots_of(ages, place, &many);
+    for (uint32_t s = first; s < first + many; s++) {
+        s = root_of(ages->joined, s);
+        uint32_t thing = ages->slots + s;
+        passes(ages, in ? value : thing, in ? thing : value, kinds);
+    }
+}
+
+static KestIrRef arg_of(const KestIrBody *body, const KestIrOp *op,
+                        uint32_t which) {
     if (which >= op->arg_count) {
-        return false;
+        return KEST_IR_NONE;
     }
     KestIrRef ref = body->args[op->first_arg + which];
-    return ref < body->value_count && made[ref];
+    return ref < body->value_count ? ref : KEST_IR_NONE;
 }
 
-// Whether an operation on a container asks the heap for more room. `fit` and
-// `set` write into what is already there and are what a `scratch { }` block
-// does to a thing that outlives it; `push`, `room` and `add` ask for more.
-static bool grows_the_heap(KestIrKind kind) {
-    switch (kind) {
+// Whether a place is slots of the frame, which are the first two kinds.
+static bool in_the_frame(const KestIrPlace *place) {
+    return place != NULL && place->kind <= KEST_IR_PLACE_RUN;
+}
+
+// The array or store an operation writes into, and which of what it reads goes
+// in, from `*from` on. An address is as old as what it points into.
+static KestIrRef written_into(const KestIrBody *body, const KestIrOp *op,
+                              const KestIrPlace *place, uint32_t *from) {
+    switch ((KestIrKind)op->kind) {
+    case KEST_IR_PUT:
+        *from = op->arg_count == 0 ? 0 : op->arg_count - 1u;
+        return place == NULL || in_the_frame(place) ||
+                       place->base >= body->value_count
+                   ? KEST_IR_NONE
+                   : place->base;
     case KEST_IR_APPEND:
-    case KEST_IR_APPEND_TEXT:
-    case KEST_IR_ROOM:
+    case KEST_IR_FIT:
     case KEST_IR_STORE_ADD:
-        return true;
+    case KEST_IR_STORE_SET:
+        *from = 1;
+        return arg_of(body, op, 0);
     default:
+        return KEST_IR_NONE;
+    }
+}
+
+static bool is_read(const KestIrProgram *program, const KestIrOp *op) {
+    return op->kind == KEST_IR_CALL && op->imm[0] < program->puts_room &&
+           program->puts[op->imm[0]].known;
+}
+
+// What a function is known to put into what it was handed. One that nothing is
+// known of, or that is called through a value, may put in anything, and
+// anything it makes unless it promises `no.alloc`.
+static KestIrPuts puts_of(const KestIrProgram *program, const KestIrOp *op) {
+    bool makes = op->kind == KEST_IR_CALL_HOST || op->imm[2] == 0;
+    if (program->settled && is_read(program, op)) {
+        return program->puts[op->imm[0]];
+    }
+    // What it gives back is known as soon as its own body is read.
+    uint64_t back = UINT64_MAX;
+    if (is_read(program, op) && !program->doubts) {
+        back = program->puts[op->imm[0]].back;
+    }
+    return (KestIrPuts){makes ? UINT64_MAX : 0, UINT64_MAX, back, false};
+}
+
+static unsigned handle_if(uint64_t types) {
+    return types != 0 ? HOLDS_HANDLE : 0;
+}
+
+// Which kinds the arrays and stores of the types in `into` take, of those that
+// something holds.
+static unsigned taken_by(KestInside held, uint64_t into) {
+    return ((held.itself_types & into) != 0 ? held.first : 0u) |
+           ((held.within_types & into) != 0 ? held.further : 0u);
+}
+
+// What is inside those of one class goes inside those of another too, of
+// `kinds`; `deep` where it may be from further in.
+static void goes_across(Ages *ages, uint32_t from, bool deep, uint32_t into,
+                        unsigned kinds) {
+    if (kinds == 0) {
+        return;
+    }
+    uint32_t in = deep ? inside_all(ages, from) : inside_class(ages, from);
+    if (ages->classing && (kinds & HOLDS_HANDLE) != 0) {
+        one_class(ages, inside_class(ages, into), in);
+    }
+    flow_into(ages, ages->classes + root_of(ages->part_of, from),
+              ages->classes + into, FLOWS, KEST_IR_NONE, kinds);
+    if (deep) {
+        flow_into(ages, ages->classes + in, ages->classes + into, FLOWS,
+                  KEST_IR_NONE, kinds);
+    }
+}
+
+// What a call may put into arrays and stores of one class: any of what it is
+// handed that `takes` of them, of `kinds`, and what it makes, of `makes`.
+static void call_fills(Ages *ages, const KestIrOp *op, uint32_t class,
+                       uint64_t takes, unsigned kinds, unsigned makes,
+                       uint32_t depth, bool kept) {
+    const KestIrBody *body = ages->body;
+    for (uint32_t a = 0; a < op->arg_count; a++) {
+        KestIrRef ref = arg_of(body, op, a);
+        if (ref == KEST_IR_NONE || kinds == 0) {
+            continue;
+        }
+        KestInside held = value_holds(ages, ref);
+        unsigned within = held.first | held.further;
+        goes_in(ages, ref, class,
+                ((held.itself & ~HOLDS_HANDLE) |
+                 handle_if(held.itself_types & takes)) &
+                    kinds);
+        if (within != 0) {
+            goes_across(ages, class_of(ages, ref), held.further != 0, class,
+                        ((within & ~HOLDS_HANDLE) |
+                         handle_if(held.within_types & takes)) &
+                            kinds);
+        }
+    }
+    uint32_t into = ages->classes + class;
+    made_at(ages, depth, into, makes);
+    if (kept) {
+        made_at(ages, 0, into, (kinds | makes) & HOLDS_HANDLE);
+    }
+    if ((makes & HOLDS_HANDLE) != 0) {
+        // And those it makes hold what it makes.
+        uint32_t in = inside_all(ages, class);
+        made_at(ages, depth, ages->classes + in, KEST_INSIDE_ALL);
+    }
+}
+
+// What a call may do with what it is handed: put it into anything it is handed
+// that takes it, as far as its body is known to, and give it back, or
+// something new that holds it. A kind says what may go where, and for arrays
+// and stores the type does.
+static void call_flows(Ages *ages, const KestIrOp *op, uint32_t depth) {
+    const KestIrBody *body = ages->body;
+    KestIrPuts puts = puts_of(ages->program, op);
+    bool host = op->kind == KEST_IR_CALL_HOST;
+    bool makes = host || op->imm[2] == 0;
+    bool kept = host || op->reaches_kept;
+    uint64_t into = puts.handed | (makes ? puts.made : 0);
+    // Those it may write into are of one class, whichever it writes into.
+    uint32_t written = KEST_IR_NONE;
+    unsigned taken = 0;
+    unsigned filled = 0;
+    uint64_t taken_types = 0;
+    for (uint32_t a = 0; a < op->arg_count; a++) {
+        KestIrRef ref = arg_of(body, op, a);
+        KestInside held = value_holds(ages, ref);
+        unsigned takes = taken_by(held, into);
+        if (ref == KEST_IR_NONE || takes == 0) {
+            continue;
+        }
+        taken |= taken_by(held, puts.handed);
+        filled |= taken_by(held, puts.made);
+        taken_types |= held.within_types;
+        uint32_t mine = class_of(ages, ref);
+        if ((held.itself_types & into) != 0 && held.first != 0) {
+            written = written == KEST_IR_NONE ? mine : written;
+            one_class(ages, written, mine);
+        }
+        if ((held.within_types & into) != 0 && held.further != 0) {
+            uint32_t in = inside_all(ages, mine);
+            written = written == KEST_IR_NONE ? in : written;
+            one_class(ages, written, in);
+        }
+        if (ages->starved) {
+            return;
+        }
+        written = root_of(ages->part_of, written);
+    }
+    if (written != KEST_IR_NONE) {
+        call_fills(ages, op, written, taken_types, taken, filled, depth, kept);
+    }
+    if (op->dest == KEST_IR_NONE || ages->starved) {
+        return;
+    }
+    KestInside given = value_holds(ages, op->dest);
+    uint64_t back = given.itself_types & puts.back;
+    for (uint32_t a = 0; a < op->arg_count; a++) {
+        KestIrRef ref = arg_of(body, op, a);
+        if (ref == KEST_IR_NONE) {
+            continue;
+        }
+        // Given back as it is, or as something out of it.
+        KestInside held = value_holds(ages, ref);
+        unsigned within = held.first | held.further;
+        if (op->kind == KEST_IR_CALL && !is_read(ages->program, op) &&
+            (back & (held.itself_types | held.within_types)) != 0) {
+            ages->unsure = true;
+        }
+        passes(ages, ref, op->dest,
+               (given.itself & held.itself & ~HOLDS_HANDLE) |
+                   handle_if(back & held.itself_types));
+        if (within == 0) {
+            continue;
+        }
+        unsigned out = (given.itself & within & ~HOLDS_HANDLE) |
+                       handle_if(back & held.within_types);
+        if (held.further != 0 && (out & HOLDS_HANDLE) != 0) {
+            (void)inside_all(ages, class_of(ages, ref));
+        }
+        reads(ages, ref, op->dest, out);
+    }
+    if (kept) {
+        made_at(ages, 0, op->dest, given.itself & HOLDS_HANDLE);
+    }
+    if (!makes) {
+        return;
+    }
+    made_at(ages, depth, op->dest, given.itself);
+    if ((given.first | given.further) != 0) {
+        // Or in something new.
+        uint32_t made = class_of(ages, op->dest);
+        call_fills(ages, op, made, given.within_types, given.first, given.first,
+                   depth, kept);
+        if (given.further != 0) {
+            call_fills(ages, op, inside_all(ages, made), given.within_types,
+                       given.further, given.further, depth, kept);
+        }
+    }
+}
+
+// The three calls are beside each other in the list.
+static bool calls_out(uint16_t kind) {
+    return kind >= KEST_IR_CALL && kind <= KEST_IR_CALL_HOST;
+}
+
+static void op_flows(Ages *ages, const KestIrOp *op, uint32_t depth) {
+    const KestIrBody *body = ages->body;
+    const KestIrPlace *place =
+        op->place == KEST_IR_NO_PLACE ? NULL : &body->places[op->place];
+    if (calls_out(op->kind)) {
+        call_flows(ages, op, depth);
+        return;
+    }
+    if (op->kind == KEST_IR_PUT && in_the_frame(place)) {
+        KestIrRef value = arg_of(body, op, op->arg_count - 1u);
+        if (value != KEST_IR_NONE) {
+            slot_flows(ages, place, value, true, itself(ages, value));
+        }
+        return;
+    }
+    // An array written out is made and filled at once.
+    uint32_t from = 0;
+    KestIrRef into = written_into(body, op, place, &from);
+    if (op->kind == KEST_IR_ARRAY || op->kind == KEST_IR_ARRAY_NEW) {
+        into = op->dest;
+    }
+    if (into != KEST_IR_NONE) {
+        for (uint32_t a = from; a < op->arg_count; a++) {
+            KestIrRef ref = arg_of(body, op, a);
+            if (ref != KEST_IR_NONE && itself(ages, ref) != 0) {
+                goes_in(ages, ref, class_of(ages, into), itself(ages, ref));
+            }
+        }
+    }
+    if (op->dest == KEST_IR_NONE) {
+        return;
+    }
+    if (op->kind == KEST_IR_ADDR) {
+        if (place != NULL && place->base < body->value_count) {
+            passes(ages, place->base, op->dest, HOLDS_HANDLE);
+        }
+        return;
+    }
+    unsigned kinds = itself(ages, op->dest);
+    if (op->kind == KEST_IR_LOAD && place != NULL) {
+        if (in_the_frame(place)) {
+            slot_flows(ages, place, op->dest, false, kinds);
+        } else if (place->base < body->value_count) {
+            reads(ages, place->base, op->dest, kinds);
+        }
+        return;
+    }
+    if (op->kind == KEST_IR_POP_LAST || op->kind == KEST_IR_TAKE ||
+        op->kind == KEST_IR_STORE_GET) {
+        reads(ages, arg_of(body, op, 0), op->dest, kinds);
+        return;
+    }
+    if (passes_through(op->kind)) {
+        for (uint32_t a = 0; a < op->arg_count; a++) {
+            KestIrRef ref = arg_of(body, op, a);
+            passes(ages, ref, op->dest, kinds & itself(ages, ref));
+        }
+        return;
+    }
+    made_at(ages, depth, op->dest, kinds);
+}
+
+static uint8_t younger(uint8_t a, uint8_t b) {
+    return a > b ? a : b;
+}
+
+static uint8_t older(uint8_t a, uint8_t b) {
+    return a < b ? a : b;
+}
+
+// The number of the arrays and stores among what a thing holds.
+#define HANDLES 1u
+_Static_assert(HOLDS_HANDLE == 1u << HANDLES, "the kinds are bits in order");
+
+// The deepest of what a thing holds, of some kinds.
+static uint8_t youngest(const Ages *ages, uint32_t of, unsigned kinds) {
+    uint8_t young = 0;
+    for (unsigned k = 0; k < HOLDS_KINDS; k++) {
+        if ((kinds & 1u << k) != 0) {
+            young = younger(young, ages->young[of][k]);
+        }
+    }
+    return young;
+}
+
+// How old the oldest array or store is inside those that `of` holds, which are
+// of the class `in`.
+static uint8_t old_in(const Ages *ages, uint32_t of, uint32_t in) {
+    return ages->young[of][HANDLES] == 0 ? 0
+                                         : older(ages->old[of], ages->old[in]);
+}
+
+// Whether a flow changes where it goes to. What is read out of an array or a
+// store is taken to be as new as it, which is how the verifier takes it.
+static bool flowed(Ages *ages, const Flow *flow, bool second) {
+    bool out = flow->kind == READ_OUT;
+    if (second) {
+        uint8_t *held = &ages->old[flow->to];
+        uint8_t now = older(*held, out ? old_in(ages, flow->from, flow->in)
+                                       : ages->old[flow->from]);
+        bool more = (flow->kinds & HOLDS_HANDLE) != 0 && now != *held;
+        *held = more ? now : *held;
+        return more;
+    }
+    bool more = false;
+    for (unsigned k = 0; k < HOLDS_KINDS; k++) {
+        uint8_t *held = &ages->young[flow->to][k];
+        uint8_t from = ages->young[flow->from][out ? HANDLES : k];
+        if (out && ages->reads_old) {
+            from = 0;
+        }
+        uint8_t now = older(younger(*held, from), ages->most[flow->to]);
+        if ((flow->kinds & 1u << k) != 0 && now != *held) {
+            *held = now;
+            more = true;
+        }
+    }
+    return more;
+}
+
+// Carries one of the two numbers along until none changes, the second when the
+// first is known. Each thing changes at most once for each block that is open,
+// so what this costs is what flows there are.
+static void carried(Ages *ages, bool second, uint32_t *work, bool *waits) {
+    uint32_t count = 0;
+    for (uint32_t t = 0; t < ages->things; t++) {
+        work[count++] = t;
+        waits[t] = true;
+    }
+    while (count > 0) {
+        uint32_t of = work[--count];
+        waits[of] = false;
+        for (uint32_t list = 0; list < 2; list++) {
+            uint32_t at = list == 0 ? ages->out[of] : ages->waiting[of];
+            while (at != KEST_IR_NONE) {
+                const Flow *flow = &ages->flows[at];
+                at = list == 0 ? flow->next_from : flow->next_in;
+                if (flowed(ages, flow, second) && !waits[flow->to]) {
+                    waits[flow->to] = true;
+                    work[count++] = flow->to;
+                }
+            }
+        }
+    }
+}
+
+// Whether a value may be an array or a store that was there before, or hold
+// one, where nothing is said to flow into it.
+static bool may_be_old(const Ages *ages, KestIrRef ref) {
+    const KestIrBody *body = ages->body;
+    uint32_t by = body->values[ref].made_by;
+    if (by > 0 && by <= body->op_count) {
+        uint16_t kind = body->ops[by - 1u].kind;
+        if (kind == KEST_IR_CONST || kind == KEST_IR_TRUE ||
+            kind == KEST_IR_FALSE) {
+            return false;
+        }
+    }
+    return (itself(ages, ref) & HOLDS_HANDLE) != 0;
+}
+
+// How deep a slot of the frame is: `inside` says from which slot on each
+// block's own names are.
+static uint32_t slot_deep(const uint16_t *inside, uint32_t depth,
+                          uint32_t slot) {
+    uint32_t of = 1;
+    while (of < depth && slot >= inside[of]) {
+        of++;
+    }
+    return of;
+}
+
+// A name is as deep as the block it was written in.
+static void name_deep(Ages *ages, const KestIrPlace *place,
+                      const uint16_t *inside, uint32_t depth) {
+    if (!in_the_frame(place)) {
+        return;
+    }
+    uint32_t deep = slot_deep(inside, depth, place->slot);
+    uint32_t many = 0;
+    uint32_t first = slots_of(ages, place, &many);
+    for (uint32_t s = first; s < first + many; s++) {
+        s = root_of(ages->joined, s);
+        uint8_t *most = &ages->most[ages->slots + s];
+        *most =
+            *most == UINT8_MAX ? (uint8_t)deep : younger(*most, (uint8_t)deep);
+    }
+}
+
+static void carried_again(Ages *ages) {
+    memset(ages->young, 0, sizeof *ages->young * ages->depths);
+    memset(ages->young + ages->classes, 0,
+           sizeof *ages->young * ages->class_count);
+    carried(ages, false, ages->work, ages->waits);
+}
+
+// Says of every operation what flows where, or, the first time, which arrays
+// and stores may be one.
+static void body_flows(Ages *ages, bool classing) {
+    const KestIrBody *body = ages->body;
+    uint32_t depth = 1;
+    uint16_t inside[MOST_OPEN];
+    ages->classing = classing;
+    for (uint32_t i = 0; i < body->op_count && !ages->starved; i++) {
+        const KestIrOp *op = &body->ops[i];
+        if (op->kind == KEST_IR_REGION_OPEN) {
+            if (depth < MOST_OPEN) {
+                inside[depth++] = op->imm[1];
+            }
+        } else if (op->kind == KEST_IR_REGION_CLOSE) {
+            depth -= op->imm[2] == 0 && depth > 1;
+        } else {
+            op_flows(ages, op, depth);
+            if (!classing && op->kind == KEST_IR_PUT &&
+                op->place != KEST_IR_NO_PLACE) {
+                name_deep(ages, &body->places[op->place], inside, depth);
+            }
+        }
+    }
+}
+
+static bool aged(Ages *ages, KestIrProgram *program, const KestIrBody *body) {
+    KestArena *arena = program->arena;
+    *ages = (Ages){.program = program,
+                   .body = body,
+                   .arena = arena,
+                   .insides = &program->insides};
+    uint32_t names = body->named_by_slot ? body->slot_count : body->named_count;
+    ages->slots = body->value_count;
+    ages->depths = ages->slots + names;
+    ages->classes = ages->depths + MOST_OPEN + 1;
+    ages->joined = KEST_ARENA_ARRAY(arena, uint32_t, names + 1u);
+    ages->class_of = KEST_ARENA_ARRAY(arena, uint32_t, ages->depths + 1u);
+    if (ages->joined == NULL || ages->class_of == NULL) {
         return false;
     }
+    memset(ages->class_of, 0xFF, sizeof *ages->class_of * ages->depths);
+    for (uint32_t s = 0; s < names; s++) {
+        ages->joined[s] = s;
+    }
+    for (uint32_t i = 0; i < body->op_count; i++) {
+        uint32_t place = body->ops[i].place;
+        if (place != KEST_IR_NO_PLACE && in_the_frame(&body->places[place])) {
+            join_slots(ages, &body->places[place]);
+        }
+    }
+    body_flows(ages, true);
+    ages->things = ages->classes + ages->class_count;
+    ages->young =
+        kest_arena_alloc(arena, sizeof *ages->young * ages->things, 1);
+    ages->most = KEST_ARENA_ARRAY(arena, uint8_t, ages->things);
+    ages->old = KEST_ARENA_ARRAY(arena, uint8_t, ages->things);
+    ages->out = KEST_ARENA_ARRAY(arena, uint32_t, ages->things);
+    ages->waiting = KEST_ARENA_ARRAY(arena, uint32_t, ages->things);
+    uint32_t *work = KEST_ARENA_ARRAY(arena, uint32_t, ages->things);
+    bool *waits = KEST_ARENA_ARRAY(arena, bool, ages->things);
+    if (ages->starved || ages->young == NULL || ages->most == NULL ||
+        ages->old == NULL || ages->out == NULL || ages->waiting == NULL ||
+        work == NULL || waits == NULL) {
+        return false;
+    }
+    memset(ages->young, 0, sizeof *ages->young * ages->things);
+    memset(ages->most, UINT8_MAX, ages->things);
+    memset(ages->old, NO_HANDLE, ages->things);
+    memset(ages->out, 0xFF, sizeof *ages->out * ages->things);
+    memset(ages->waiting, 0xFF, sizeof *ages->waiting * ages->things);
+    for (uint32_t s = 0; s < body->param_slots && s < names; s++) {
+        ages->old[ages->slots + root_of(ages->joined, s)] = 0;
+    }
+    for (uint32_t d = 0; d <= MOST_OPEN; d++) {
+        memset(ages->young[ages->depths + d], (int)d, HOLDS_KINDS);
+        ages->old[ages->depths + d] = (uint8_t)d;
+    }
+    body_flows(ages, false);
+    if (ages->starved) {
+        return false;
+    }
+    // A value or a name that nothing says anything of may be anything that was
+    // there before.
+    memset(waits, 0, sizeof *waits * ages->things);
+    for (uint32_t f = 0; f < ages->count; f++) {
+        waits[ages->flows[f].to] = true;
+    }
+    for (uint32_t t = 0; t < ages->depths; t++) {
+        if (!waits[t] && (t >= ages->slots || may_be_old(ages, t))) {
+            ages->old[t] = 0;
+        }
+    }
+    carried(ages, false, work, waits);
+    carried(ages, true, work, waits);
+    ages->work = work;
+    ages->waits = waits;
+    return !ages->insides->starved;
 }
 
-const char *kest_ir_escapes(const KestIrBody *body, KestArena *arena,
-                            KestSpan *where) {
-    bool *made = KEST_ARENA_ARRAY(
-        arena, bool, body->value_count == 0 ? 1 : body->value_count);
-    bool *kept = KEST_ARENA_ARRAY(arena, bool,
-                                  body->slot_count == 0 ? 1 : body->slot_count);
-    uint16_t inside[16];
-    uint32_t open = 0;
-    if (made == NULL || kept == NULL) {
-        return "there was no room to follow what a block keeps";
+// What is inside those that a value holds, at any depth: how new the newest of
+// each kind is and how old the oldest array or store.
+typedef struct {
+    uint8_t first[HOLDS_KINDS];
+    uint8_t further[HOLDS_KINDS];
+    uint8_t old;
+} Contents;
+
+static Contents contents_of(const Ages *ages, KestIrRef ref, bool deep) {
+    Contents all;
+    memset(&all, 0, sizeof all);
+    all.old = NO_HANDLE;
+    uint32_t class = ages->class_of[ref];
+    if (class == KEST_IR_NONE) {
+        // Nothing was put in or read out here.
+        all.old = 0;
+        return all;
     }
+    class = root_of(ages->part_of, class);
+    memcpy(all.first, ages->young[ages->classes + class], HOLDS_KINDS);
+    all.old = old_in(ages, ref, ages->classes + class);
+    // As far in as a type is written, and once round where it holds itself.
+    // What is in one is no newer than it: something newer is said where it is
+    // put there. So what is further in is no newer than the newest array or
+    // store on the way to it.
+    uint8_t most = older(ages->young[ref][HANDLES], all.first[HANDLES]);
+    for (uint32_t in = ages->inner[class]; deep && in != KEST_IR_NONE;) {
+        in = root_of(ages->part_of, in);
+        for (unsigned k = 0; k < HOLDS_KINDS; k++) {
+            all.further[k] =
+                younger(all.further[k],
+                        older(most, ages->young[ages->classes + in][k]));
+        }
+        all.old = older(all.old, ages->old[ages->classes + in]);
+        most = older(most, ages->young[ages->classes + in][HANDLES]);
+        uint32_t next = ages->inner[in];
+        if (next == KEST_IR_NONE || root_of(ages->part_of, next) == in) {
+            break;
+        }
+        in = next;
+    }
+    return all;
+}
+
+// What a call is handed, by kind: how new the newest of it is, `inner` by what
+// is known to be inside what holds it; and, of the arrays and stores of the
+// types in `into`, how old the oldest is that takes the kind or leads to one
+// that does, `further` by what is known to be inside.
+typedef struct {
+    uint8_t young[HOLDS_KINDS];
+    uint8_t inner[HOLDS_KINDS];
+    uint8_t first[HOLDS_KINDS];
+    uint8_t further[HOLDS_KINDS];
+} Handed;
+
+static Handed handed(const Ages *ages, const KestIrOp *op, uint64_t into) {
+    Handed all;
+    memset(&all, 0, sizeof all);
+    memset(all.first, NO_HANDLE, sizeof all.first);
+    memset(all.further, NO_HANDLE, sizeof all.further);
+    uint64_t taken = 0;
+    for (uint32_t a = 0; a < op->arg_count; a++) {
+        taken |= value_holds(ages, arg_of(ages->body, op, a)).within_types;
+    }
+    for (uint32_t a = 0; a < op->arg_count; a++) {
+        KestIrRef ref = arg_of(ages->body, op, a);
+        if (ref == KEST_IR_NONE) {
+            continue;
+        }
+        KestInside held = value_holds(ages, ref);
+        Contents in = contents_of(ages, ref, held.further != 0);
+        for (unsigned k = 0; k < HOLDS_KINDS; k++) {
+            unsigned bit = 1u << k;
+            bool typed = bit != HOLDS_HANDLE;
+            uint8_t young = ages->young[ref][HANDLES];
+            if ((held.itself & bit) != 0 &&
+                (typed || (held.itself_types & taken) != 0)) {
+                all.young[k] = younger(all.young[k], ages->young[ref][k]);
+                all.inner[k] = younger(all.inner[k], ages->young[ref][k]);
+            }
+            // What is in one of them is no newer than it, nor than anything
+            // of its kind that was put into any of its class.
+            if (((held.first | held.further) & bit) != 0 &&
+                (typed || (held.within_types & taken) != 0)) {
+                all.young[k] = younger(all.young[k], young);
+                uint8_t inner =
+                    younger((held.first & bit) != 0 ? in.first[k] : 0,
+                            (held.further & bit) != 0 ? in.further[k] : 0);
+                all.inner[k] = younger(all.inner[k], older(young, inner));
+            }
+            if ((taken_by(held, into) & bit) != 0) {
+                all.first[k] = older(all.first[k], ages->old[ref]);
+            }
+            if ((held.further & bit) != 0 && (held.within_types & into) != 0) {
+                all.further[k] = older(all.further[k], in.old);
+            }
+        }
+    }
+    return all;
+}
+
+// The deepest of anything a call is handed.
+static uint8_t youngest_handed(const Ages *ages, const KestIrOp *op) {
+    uint8_t young = 0;
+    for (uint32_t a = 0; a < op->arg_count; a++) {
+        KestIrRef ref = arg_of(ages->body, op, a);
+        if (ref != KEST_IR_NONE) {
+            young = younger(young, youngest(ages, ref, itself(ages, ref)));
+        }
+    }
+    return young;
+}
+
+// Whether something made `young` deep outlives none that is `old`. What the
+// body makes outside its blocks may go into what it was handed.
+static bool outlived(uint8_t young, uint8_t old) {
+    return young > (old == 0 ? 1 : old);
+}
+
+struct KestIrWaiting {
+    KestIrBody body;
+    KestIrWaiting *next;
+    // What is asked of it: what it puts where, which rests on what a function
+    // read later gives back, and whether a block in it lets something out.
+    bool sums;
+    bool blocks;
+    // What it handed on when it was last read, and how often it was.
+    uint32_t first_hand;
+    uint32_t hands;
+    uint32_t reads;
+};
+
+#define ADVICE_KEPT                                                            \
+    "what a `scratch { }` block makes is gone when it ends: copy out a "       \
+    "number, or make the thing outside the block"
+#define ADVICE_CALL                                                            \
+    "make the call outside the block, or hand it only what it reads: no "      \
+    "older array or store that it could put this into"
+
+// The first thing a body does that a block cannot allow, or NULL. `calls` says
+// whether it is a call that what the callee does would answer otherwise.
+static const char *escapes(const Ages *ages, KestSpan *where,
+                           const char **advice, bool *calls) {
+    const KestIrBody *body = ages->body;
+    uint16_t inside[MOST_OPEN];
+    uint32_t open = 1;
+    *advice = ADVICE_KEPT;
+    *calls = false;
     for (uint32_t i = 0; i < body->op_count; i++) {
         const KestIrOp *op = &body->ops[i];
         *where = op->span;
         if (op->kind == KEST_IR_REGION_OPEN) {
-            if (open < sizeof(inside) / sizeof(inside[0])) {
-                inside[open] = op->imm[1];
+            if (open < MOST_OPEN) {
+                inside[open++] = op->imm[1];
             }
-            open++;
             continue;
         }
         if (op->kind == KEST_IR_REGION_CLOSE) {
             // A way out of the block rather than the end of it: the heap goes
             // back here and the block is still what a value made inside it
             // belongs to, so this one is not what stops the counting.
-            if (op->imm[2] != 0) {
-                continue;
-            }
-            if (open > 0) {
-                open--;
-                uint16_t from = open < sizeof(inside) / sizeof(inside[0])
-                                    ? inside[open]
-                                    : 0;
-                for (uint16_t slot = from; slot < body->slot_count; slot++) {
-                    kept[slot] = false;
-                }
-            }
+            open -= op->imm[2] == 0 && open > 1;
             continue;
         }
-        if (open == 0) {
+        if (open == 1) {
             continue;
         }
-        uint16_t nearest = inside[(open - 1) < 16 ? open - 1 : 15];
         const KestIrPlace *place =
             op->place == KEST_IR_NO_PLACE ? NULL : &body->places[op->place];
-
-        // What a value is made of: something the block made, or something made
-        // out of one. A comparison of two pieces of text is a truth and not a
-        // piece of text, which is why the type is asked rather than the
-        // operation.
-        bool reads_one = false;
-        for (uint16_t a = 0; a < op->arg_count; a++) {
-            reads_one = reads_one || value_kept(made, body, op, a);
+        if (op->kind == KEST_IR_PUT && in_the_frame(place)) {
+            KestIrRef value = arg_of(body, op, op->arg_count - 1u);
+            if (value != KEST_IR_NONE &&
+                youngest(ages, value, itself(ages, value)) >
+                    slot_deep(inside, open, place->slot)) {
+                return "this keeps what the block made in a name the block "
+                       "does not own";
+            }
+            continue;
         }
-        if (place != NULL && op->kind == KEST_IR_LOAD) {
-            if (place->kind == KEST_IR_PLACE_SLOT) {
-                for (uint16_t s = 0; s < place->slots; s++) {
-                    uint32_t at = (uint32_t)place->slot + s;
-                    reads_one =
-                        reads_one || (at < body->slot_count && kept[at]);
-                }
-            } else if (place->base < body->value_count) {
-                reads_one = reads_one || made[place->base];
-            }
-        }
-        if (op->dest != KEST_IR_NONE && can_hold(body->values[op->dest].type) &&
-            (reads_one || !passes_through(op->kind))) {
-            made[op->dest] = true;
-        }
-
-        switch ((KestIrKind)op->kind) {
-        case KEST_IR_PUT: {
-            if (!value_kept(made, body, op, (uint16_t)(op->arg_count - 1))) {
-                break;
-            }
-            if (place == NULL) {
-                break;
-            }
-            if (place->kind == KEST_IR_PLACE_SLOT) {
-                if (place->slot < nearest) {
-                    return "this keeps what the block made in a name the "
-                           "block does not own";
-                }
-                for (uint16_t s = 0; s < place->slots; s++) {
-                    uint32_t at = (uint32_t)place->slot + s;
-                    if (at < body->slot_count) {
-                        kept[at] = true;
-                    }
-                }
-                break;
-            }
-            if (place->base >= body->value_count || !made[place->base]) {
+        uint32_t from = 0;
+        KestIrRef into = written_into(body, op, place, &from);
+        for (uint32_t a = from; into != KEST_IR_NONE && a < op->arg_count;
+             a++) {
+            KestIrRef ref = arg_of(body, op, a);
+            if (ref != KEST_IR_NONE &&
+                outlived(youngest(ages, ref, itself(ages, ref)),
+                         ages->old[into])) {
                 return "this puts what the block made into something that "
                        "outlives it";
             }
-            break;
         }
-        // Everything a container is written through. The thing written into is
-        // the first of what they read, and what goes in is the rest: a block's
-        // own array may hold the block's own text, and nothing else may.
-        case KEST_IR_APPEND:
-        case KEST_IR_FIT:
-        case KEST_IR_APPEND_TEXT:
-        case KEST_IR_FIT_TEXT:
-        case KEST_IR_ROOM:
-        case KEST_IR_STORE_ADD:
-        case KEST_IR_STORE_SET: {
-            bool into = value_kept(made, body, op, 0);
-            // And growing one that is older than the block. The heap goes
-            // back where it was when the block ends, and a container that
-            // outlives the block would go back with it -- not the bytes it
-            // was given inside, which nobody could reach anyway, but the ones
-            // it already had, because a bump arena hands out what is next and
-            // what is next is above the mark. A world grown inside a block
-            // was emptied by the end of it, and nothing said so. So this is
-            // refused where it is written: `fit` and `set` write into room a
-            // thing already has and are what a block does, and `push`, `room`
-            // and `add` ask for more and are not.
-            if (!into && grows_the_heap((KestIrKind)op->kind)) {
-                return "this grows something that outlives the block, and "
-                       "what a block takes it gives back";
-            }
-            for (uint16_t a = 1; a < op->arg_count; a++) {
-                if (value_kept(made, body, op, a) && !into) {
-                    return "this puts what the block made into something that "
-                           "outlives it";
-                }
-            }
-            break;
+        KestIrRef first = arg_of(body, op, 0);
+        if (op->kind == KEST_IR_GIVE && first != KEST_IR_NONE &&
+            youngest(ages, first, itself(ages, first)) > 1) {
+            return "this gives back what the block made, and the block puts "
+                   "it away";
         }
-        case KEST_IR_GIVE:
-            if (value_kept(made, body, op, 0)) {
-                return "this gives back what the block made, and the block "
-                       "puts it away";
-            }
-            break;
-        // A call that is handed what the block made and something older to put
-        // it in. What a called body does with what it is given is its own, so
-        // this is the one shape that cannot be followed and is refused
-        // instead. A crossing into the host is not one of these: the host
-        // keeps a block's rule itself.
-        case KEST_IR_CALL:
-        case KEST_IR_CALL_VALUE: {
-            // A call inside a block, handed something older than the block
-            // that can grow, and promising nothing about the heap. What it
-            // grew would be grown in the block's memory and given back when
-            // the block ends, which is the same thing refused when the
-            // growth is written here -- and a call is the one shape that
-            // cannot be followed, so it is refused rather than followed. A
-            // callee that promises `no.alloc` cannot grow anything, which is
-            // what leaves a lookup inside a block a thing a program may still
-            // write.
-            if (open > 0 && op->imm[2] == 0) {
-                for (uint16_t a = 0; a < op->arg_count; a++) {
-                    KestIrRef ref = body->args[op->first_arg + a];
-                    if (ref >= body->value_count || made[ref]) {
-                        continue;
-                    }
-                    if (can_grow(body->values[ref].type, 0)) {
-                        return "this hands something that outlives the block "
-                               "to a call that may grow it, and what a block "
-                               "grows it gives back";
-                    }
-                }
-            }
-            bool any = false;
-            for (uint16_t a = 0; a < op->arg_count; a++) {
-                any = any || value_kept(made, body, op, a);
-            }
-            if (!any) {
-                break;
-            }
-            for (uint16_t a = 0; a < op->arg_count; a++) {
-                KestIrRef ref = body->args[op->first_arg + a];
-                if (ref >= body->value_count || made[ref]) {
-                    continue;
-                }
-                if (can_keep(body->values[ref].type)) {
-                    return "this hands what the block made to something that "
-                           "outlives it and could keep it";
-                }
-            }
-            break;
+        // A crossing into the host is not one of these: the host keeps a
+        // block's rule itself.
+        if (op->kind != KEST_IR_CALL && op->kind != KEST_IR_CALL_VALUE) {
+            continue;
         }
-        default:
-            break;
+        *advice = ADVICE_CALL;
+        *calls = op->kind == KEST_IR_CALL;
+        KestIrPuts puts = puts_of(ages->program, op);
+        Handed made = handed(ages, op, puts.made);
+        Handed gone = handed(ages, op, puts.handed);
+        for (unsigned k = 0; k < HOLDS_KINDS; k++) {
+            if (outlived((uint8_t)open,
+                         older(made.first[k], made.further[k]))) {
+                return "this hands something that outlives the block to a "
+                       "call that may put what it makes in it";
+            }
+            if (outlived(gone.young[k], gone.first[k]) ||
+                outlived(gone.inner[k], gone.further[k])) {
+                return "this hands what the block made to something that "
+                       "outlives it and could keep it";
+            }
         }
+        // What the host kept is not among what the call is handed.
+        if (op->reaches_kept &&
+            ((op->imm[2] == 0 && puts.made != 0) ||
+             (puts.handed != 0 && youngest_handed(ages, op) > 1))) {
+            return "this calls something that may put what the block made "
+                   "into what the host kept";
+        }
+        *advice = ADVICE_KEPT;
+        *calls = false;
     }
     return NULL;
+}
+
+// The arrays a body is in, kept past it.
+static void *kept_copy(KestArena *arena, const void *from, size_t size,
+                       uint32_t count, size_t align) {
+    void *made =
+        kest_arena_alloc(arena, size * (count == 0 ? 1u : count), align);
+    if (made != NULL && count > 0) {
+        memcpy(made, from, size * count);
+    }
+    return made;
+}
+
+static bool kept_waiting(KestIrProgram *program, const KestIrBody *body,
+                         bool sums, bool blocks) {
+    KestArena *arena = program->kept;
+    KestIrWaiting *one = KEST_ARENA_ARRAY(arena, KestIrWaiting, 1);
+    if (one == NULL) {
+        return false;
+    }
+    one->body = *body;
+    one->body.ops = kept_copy(arena, body->ops, sizeof *body->ops,
+                              body->op_count, _Alignof(KestIrOp));
+    one->body.args = kept_copy(arena, body->args, sizeof *body->args,
+                               body->arg_count, _Alignof(KestIrRef));
+    one->body.values = kept_copy(arena, body->values, sizeof *body->values,
+                                 body->value_count, _Alignof(KestIrValue));
+    one->body.places = kept_copy(arena, body->places, sizeof *body->places,
+                                 body->place_count, _Alignof(KestIrPlace));
+    if (one->body.ops == NULL || one->body.args == NULL ||
+        one->body.values == NULL || one->body.places == NULL) {
+        return false;
+    }
+    one->sums = sums;
+    one->blocks = blocks;
+    one->first_hand = 0;
+    one->hands = 0;
+    one->reads = 0;
+    one->next = program->waiting;
+    program->waiting = one;
+    return true;
+}
+
+static bool hands_on(KestIrProgram *program, KestIrHandsOn one) {
+    if (program->hands_on_count == program->hands_on_room) {
+        uint32_t room =
+            program->hands_on_room == 0 ? 64 : program->hands_on_room * 2;
+        KestIrHandsOn *grown =
+            KEST_ARENA_ARRAY(program->kept, KestIrHandsOn, room);
+        if (grown == NULL) {
+            return false;
+        }
+        if (program->hands_on_count > 0) {
+            memcpy(grown, program->hands_on,
+                   sizeof *grown * program->hands_on_count);
+        }
+        program->hands_on = grown;
+        program->hands_on_room = room;
+    }
+    program->hands_on[program->hands_on_count++] = one;
+    return true;
+}
+
+// What a body puts into what it was handed, and the calls that do it for it.
+static bool summed(const Ages *ages) {
+    KestIrProgram *program = ages->program;
+    const KestIrBody *body = ages->body;
+    KestIrPuts mine = {0, 0, 0, true};
+    for (uint32_t i = 0; i < body->op_count; i++) {
+        const KestIrOp *op = &body->ops[i];
+        const KestIrPlace *place =
+            op->place == KEST_IR_NO_PLACE ? NULL : &body->places[op->place];
+        uint32_t from = 0;
+        KestIrRef into = written_into(body, op, place, &from);
+        for (uint32_t a = from; into != KEST_IR_NONE && a < op->arg_count;
+             a++) {
+            KestIrRef ref = arg_of(body, op, a);
+            if (ref == KEST_IR_NONE || ages->old[into] != 0) {
+                continue;
+            }
+            uint64_t in = value_holds(ages, into).itself_types;
+            if (value_holds(ages, ref).itself != 0) {
+                mine.handed |= in;
+                mine.made |=
+                    youngest(ages, ref, itself(ages, ref)) > 0 ? in : 0;
+            }
+        }
+        KestIrRef given = arg_of(body, op, 0);
+        if (op->kind == KEST_IR_GIVE && given != KEST_IR_NONE &&
+            ages->old[given] == 0) {
+            mine.back |= value_holds(ages, given).itself_types;
+        }
+        if (!calls_out(op->kind)) {
+            continue;
+        }
+        uint64_t takes = 0;
+        for (uint32_t a = 0; a < op->arg_count; a++) {
+            KestIrRef ref = arg_of(body, op, a);
+            KestInside held = value_holds(ages, ref);
+            if (ref != KEST_IR_NONE && held.first != 0 && ages->old[ref] == 0) {
+                takes |= held.itself_types;
+            }
+            if (ref != KEST_IR_NONE && held.further != 0 &&
+                contents_of(ages, ref, true).old == 0) {
+                takes |= held.within_types;
+            }
+        }
+        // What the host kept is there before the body too, and no argument.
+        bool gives = false;
+        if (op->reaches_kept) {
+            takes = UINT64_MAX;
+            gives = youngest_handed(ages, op) > 0;
+        }
+        if (takes == 0) {
+            continue;
+        }
+        Handed all = handed(ages, op, takes);
+        for (unsigned k = 0; k < HOLDS_KINDS; k++) {
+            gives = gives || (older(all.first[k], all.further[k]) == 0 &&
+                              all.young[k] > 0);
+        }
+        if (op->kind != KEST_IR_CALL) {
+            KestIrPuts puts = puts_of(program, op);
+            mine.handed |= puts.handed & takes;
+            mine.made |= (puts.made | (gives ? puts.handed : 0)) & takes;
+        } else if (!hands_on(program,
+                             (KestIrHandsOn){body->function, op->imm[0],
+                                             KEST_IR_NONE, gives, takes})) {
+            return false;
+        }
+    }
+    program->puts[body->function] = mine;
+    return true;
+}
+
+static bool puts_room(KestIrProgram *program, uint32_t function) {
+    if (function < program->puts_room) {
+        return true;
+    }
+    uint32_t room = program->puts_room == 0 ? 64 : program->puts_room;
+    while (room <= function) {
+        room *= 2;
+    }
+    KestIrPuts *grown = KEST_ARENA_ARRAY(program->kept, KestIrPuts, room);
+    if (grown == NULL) {
+        return false;
+    }
+    memset(grown, 0, sizeof *grown * room);
+    if (program->puts_room > 0) {
+        memcpy(grown, program->puts, sizeof *grown * program->puts_room);
+    }
+    program->puts = grown;
+    program->puts_room = room;
+    return true;
+}
+
+// Whether a body does anything the walk over it would find: puts something the
+// machine keeps into an array or a store, or calls.
+static bool may_put(KestIrProgram *program, const KestIrBody *body) {
+    for (uint32_t i = 0; i < body->op_count; i++) {
+        const KestIrOp *op = &body->ops[i];
+        const KestIrPlace *place =
+            op->place == KEST_IR_NO_PLACE ? NULL : &body->places[op->place];
+        // One that gives back what it was handed is asked for that.
+        if (op->kind == KEST_IR_GIVE && op->arg_count > 0) {
+            KestIrRef given = arg_of(body, op, 0);
+            if (given != KEST_IR_NONE &&
+                (kest_inside(&program->insides, body->values[given].type)
+                     .itself &
+                 HOLDS_HANDLE) != 0) {
+                return true;
+            }
+        }
+        if (op->reaches_kept) {
+            return true;
+        }
+        uint32_t from = 0;
+        bool puts = written_into(body, op, place, &from) != KEST_IR_NONE;
+        bool calls = calls_out(op->kind);
+        for (uint32_t a = from; (puts || calls) && a < op->arg_count; a++) {
+            KestIrRef ref = arg_of(body, op, a);
+            KestInside held = kest_inside(
+                &program->insides,
+                ref == KEST_IR_NONE ? NULL : body->values[ref].type);
+            if (puts ? held.itself != 0 : (held.first | held.further) != 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void kest_ir_escapes(KestIrProgram *program, const KestIrBody *body,
+                     KestIrRefused refused, void *context) {
+    if (!program->scratches) {
+        return;
+    }
+    bool blocks = false;
+    for (uint32_t i = 0; i < body->op_count && !blocks; i++) {
+        blocks = body->ops[i].kind == KEST_IR_REGION_OPEN;
+    }
+    bool puts = !program->settled && body->function != KEST_IR_NONE;
+    if (puts) {
+        if (!puts_room(program, body->function)) {
+            program->out_of_memory = true;
+            return;
+        }
+        puts = may_put(program, body);
+        if (program->insides.starved) {
+            program->out_of_memory = true;
+            return;
+        }
+        // Not known to itself while it is read: what it gives back, where it
+        // calls itself, may be anything it hands over.
+        program->puts[body->function].known = !puts;
+    }
+    if (!blocks && !puts) {
+        return;
+    }
+    Ages ages;
+    if (!aged(&ages, program, body)) {
+        program->out_of_memory = true;
+        return;
+    }
+    bool sums = puts && ages.unsure;
+    if ((puts && !sums && !summed(&ages)) ||
+        (sums && !kept_waiting(program, body, true, blocks))) {
+        program->out_of_memory = true;
+        return;
+    }
+    if (!blocks || sums) {
+        return;
+    }
+    KestSpan where = body->declared;
+    const char *advice = NULL;
+    bool calls = false;
+    const char *why = escapes(&ages, &where, &advice, &calls);
+    if (why == NULL) {
+        return;
+    }
+    if (program->settled) {
+        // One that is only wrong for where it was read is told so.
+        KestSpan other = where;
+        const char *instead = NULL;
+        ages.reads_old = true;
+        carried_again(&ages);
+        const char *still = escapes(&ages, &other, &instead, &calls);
+        if (still == NULL || other.offset != where.offset) {
+            why = "this lets out what was read from an array or a store the "
+                  "block made, which counts as the block's";
+            advice = "take it from where it was before the block put it there, "
+                     "or make it outside the block";
+        }
+        refused(context, body, where, why, advice);
+    } else if (!kept_waiting(program, body, false, true)) {
+        program->out_of_memory = true;
+    }
+}
+
+// Carries what the callees put in up to those that hand them something on.
+static bool handed_on(KestIrProgram *program, KestArena *arena) {
+    uint32_t room = program->puts_room;
+    uint32_t *first = KEST_ARENA_ARRAY(arena, uint32_t, room + 1u);
+    uint32_t *work = KEST_ARENA_ARRAY(arena, uint32_t, room + 1u);
+    bool *waits = KEST_ARENA_ARRAY(arena, bool, room + 1u);
+    if (first == NULL || work == NULL || waits == NULL) {
+        return false;
+    }
+    uint32_t count = 0;
+    for (uint32_t f = 0; f < room; f++) {
+        first[f] = KEST_IR_NONE;
+        waits[f] = true;
+        work[count++] = f;
+    }
+    for (uint32_t h = 0; h < program->hands_on_count; h++) {
+        KestIrHandsOn *one = &program->hands_on[h];
+        if (one->caller == KEST_IR_NONE) {
+            continue;
+        }
+        KestIrPuts *caller = &program->puts[one->caller];
+        if (one->callee >= room || !program->puts[one->callee].known) {
+            caller->made |= one->takes;
+            caller->handed |= one->takes;
+            continue;
+        }
+        one->next = first[one->callee];
+        first[one->callee] = h;
+    }
+    while (count > 0) {
+        uint32_t of = work[--count];
+        waits[of] = false;
+        const KestIrPuts puts = program->puts[of];
+        for (uint32_t h = first[of]; h != KEST_IR_NONE;
+             h = program->hands_on[h].next) {
+            const KestIrHandsOn *one = &program->hands_on[h];
+            KestIrPuts *caller = &program->puts[one->caller];
+            uint64_t made =
+                caller->made |
+                ((puts.made | (one->gives ? puts.handed : 0)) & one->takes);
+            uint64_t gone = caller->handed | (puts.handed & one->takes);
+            if (made == caller->made && gone == caller->handed) {
+                continue;
+            }
+            caller->made = made;
+            caller->handed = gone;
+            if (!waits[one->caller]) {
+                waits[one->caller] = true;
+                work[count++] = one->caller;
+            }
+        }
+    }
+    return true;
+}
+
+// How often one body is read before what it calls is taken to give back
+// anything. Nothing written to be read calls round so many ways; a program made
+// to would have each of its bodies read once for each of the others.
+#define MOST_READS 8u
+
+// Reads one of those that wait again, and says whether it gives back more than
+// it was known to.
+static bool summed_again(KestIrProgram *program, KestIrWaiting *one,
+                         bool *more) {
+    KestIrPuts *puts = &program->puts[one->body.function];
+    uint64_t before = puts->back;
+    for (uint32_t h = 0; h < one->hands; h++) {
+        program->hands_on[one->first_hand + h].caller = KEST_IR_NONE;
+    }
+    one->first_hand = program->hands_on_count;
+    program->doubts = ++one->reads == MOST_READS;
+    KestMark mark = kest_arena_mark(program->arena);
+    Ages ages;
+    bool read = aged(&ages, program, &one->body) && summed(&ages);
+    kest_arena_rewind(program->arena, mark);
+    program->doubts = false;
+    one->hands = program->hands_on_count - one->first_hand;
+    puts->back |= before;
+    *more = puts->back != before;
+    return read;
+}
+
+// Those that wait for what one another give back, read until none gives back
+// more: each is taken to give back nothing it was handed at first, and what is
+// true of every way to go round is what is left. The called come before those
+// that call them, so that one that does not go round is read once.
+static bool read_together(KestIrProgram *program, KestIrWaiting **all,
+                          uint32_t count) {
+    KestArena *arena = program->arena;
+    uint32_t room = program->puts_room;
+    uint32_t calls = 0;
+    for (uint32_t w = 0; w < count; w++) {
+        for (uint32_t i = 0; i < all[w]->body.op_count; i++) {
+            calls += all[w]->body.ops[i].kind == KEST_IR_CALL;
+        }
+    }
+    uint32_t *by = KEST_ARENA_ARRAY(arena, uint32_t, room + 1u);
+    uint32_t *first = KEST_ARENA_ARRAY(arena, uint32_t, count);
+    uint32_t *next = KEST_ARENA_ARRAY(arena, uint32_t, calls + 1u);
+    uint32_t *caller = KEST_ARENA_ARRAY(arena, uint32_t, calls + 1u);
+    uint32_t *order = KEST_ARENA_ARRAY(arena, uint32_t, count);
+    uint32_t *path = KEST_ARENA_ARRAY(arena, uint32_t, count);
+    uint32_t *at = KEST_ARENA_ARRAY(arena, uint32_t, count);
+    bool *waits = KEST_ARENA_ARRAY(arena, bool, count);
+    if (by == NULL || first == NULL || next == NULL || caller == NULL ||
+        order == NULL || path == NULL || at == NULL || waits == NULL) {
+        return false;
+    }
+    memset(by, 0xFF, sizeof *by * room);
+    for (uint32_t w = 0; w < count; w++) {
+        by[all[w]->body.function] = w;
+        program->puts[all[w]->body.function] = (KestIrPuts){0, 0, 0, true};
+        first[w] = KEST_IR_NONE;
+        at[w] = 0;
+        waits[w] = false;
+    }
+    uint32_t links = 0;
+    uint32_t ordered = 0;
+    for (uint32_t w = 0; w < count; w++) {
+        uint32_t deep = 0;
+        if (!waits[w]) {
+            waits[w] = true;
+            path[deep++] = w;
+        }
+        while (deep > 0) {
+            uint32_t of = path[deep - 1u];
+            const KestIrBody *body = &all[of]->body;
+            if (at[of] == body->op_count) {
+                order[ordered++] = of;
+                deep--;
+                continue;
+            }
+            const KestIrOp *op = &body->ops[at[of]++];
+            uint32_t callee = op->kind == KEST_IR_CALL && op->imm[0] < room
+                                  ? by[op->imm[0]]
+                                  : KEST_IR_NONE;
+            if (callee == KEST_IR_NONE) {
+                continue;
+            }
+            caller[links] = of;
+            next[links] = first[callee];
+            first[callee] = links++;
+            if (!waits[callee]) {
+                waits[callee] = true;
+                path[deep++] = callee;
+            }
+        }
+    }
+    // The first in is the first out, and none is in it twice.
+    uint32_t head = 0;
+    uint32_t queued = count;
+    while (queued > 0) {
+        uint32_t of = order[head];
+        head = head + 1u == count ? 0 : head + 1u;
+        queued--;
+        waits[of] = false;
+        bool more = false;
+        if (!summed_again(program, all[of], &more)) {
+            return false;
+        }
+        for (uint32_t l = more ? first[of] : KEST_IR_NONE; l != KEST_IR_NONE;
+             l = next[l]) {
+            if (!waits[caller[l]] && all[caller[l]]->reads < MOST_READS) {
+                waits[caller[l]] = true;
+                order[(head + queued++) % count] = caller[l];
+            }
+        }
+    }
+    return true;
+}
+
+void kest_ir_settle(KestIrProgram *program, KestIrRefused refused,
+                    void *context) {
+    // The last kept is the first in the list, and a program is read from its
+    // beginning.
+    KestIrWaiting *order = NULL;
+    uint32_t count = 0;
+    while (program->waiting != NULL) {
+        KestIrWaiting *next = program->waiting->next;
+        program->waiting->next = order;
+        order = program->waiting;
+        count += order->sums;
+        program->waiting = next;
+    }
+    KestMark before = kest_arena_mark(program->arena);
+    if (count > 0) {
+        KestIrWaiting **all =
+            KEST_ARENA_ARRAY(program->arena, KestIrWaiting *, count);
+        uint32_t w = 0;
+        for (KestIrWaiting *one = order; all != NULL && one != NULL;
+             one = one->next) {
+            if (one->sums) {
+                all[w++] = one;
+            }
+        }
+        if (all == NULL || !read_together(program, all, count)) {
+            program->out_of_memory = true;
+            return;
+        }
+    }
+    if (program->puts_room > 0 && !handed_on(program, program->arena)) {
+        program->out_of_memory = true;
+        return;
+    }
+    kest_arena_rewind(program->arena, before);
+    program->settled = true;
+    for (; order != NULL && !program->out_of_memory; order = order->next) {
+        if (order->blocks) {
+            kest_ir_escapes(program, &order->body, refused, context);
+            kest_arena_rewind(program->arena, before);
+        }
+    }
 }
 
 uint64_t kest_ir_ticked(uint64_t (*now)(void *), void *context) {
@@ -1179,7 +2456,10 @@ static bool take_the_copy(KestIrProgram *program, KestIrBody *body, Copies *of,
     if (from.slots == 0 || from.slots != into.slots || from.type != into.type) {
         return false;
     }
-    if (can_hold(from.type) || can_hold(into.type)) {
+    const KestType *own = NULL;
+    if (from.type == NULL || into.type == NULL ||
+        kest_type_holds_own(from.type, &own) ||
+        kest_type_holds_own(into.type, &own)) {
         return false;
     }
     if (slots_overlap(&from, &into)) {
