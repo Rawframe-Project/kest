@@ -3127,6 +3127,92 @@ static bool keeps_past_a_report(void) {
     return true;
 }
 
+// Two functions of the host's that lend while the program has a block open:
+// one gives what it lent, and one ends it before it returns.
+typedef struct {
+    int32_t cells[4];
+    KestValue lent;
+} Lending;
+
+static void lends_a_view(KestValue *frame, KestRuntime *runtime,
+                         void *context) {
+    Lending *lending = context;
+    lending->lent = kest_borrow(runtime, lending->cells, 4, "Cell",
+                                sizeof lending->cells[0]);
+    frame[0] = lending->lent;
+}
+
+static void lends_and_ends(KestValue *frame, KestRuntime *runtime,
+                           void *context) {
+    (void)context;
+    int32_t cells[2] = {(int32_t)frame[0].integer, 0};
+    KestValue lent = kest_borrow(runtime, cells, 2, "Cell", sizeof cells[0]);
+    frame[0].integer = kest_lend_ends(runtime, lent) ? 1 : 0;
+}
+
+// A lend lasts until the host ends it. One made while a block of the program's
+// is open is still there to be ended when the block has closed, and one that is
+// over leaves nothing behind that the next one is written over.
+static bool lends_past_a_block(void) {
+    static const char program[] = "module lending\n"
+                                  "\n"
+                                  "struct Cell {\n"
+                                  "    v: i32\n"
+                                  "}\n"
+                                  "\n"
+                                  "extern fn Host.view() -> [Cell]\n"
+                                  "extern fn Host.once(n: i32) -> i32\n"
+                                  "\n"
+                                  "fn viewed() -> i32 {\n"
+                                  "    let all = 0\n"
+                                  "    scratch {\n"
+                                  "        let cells = Host.view()\n"
+                                  "        all = cells[1].v\n"
+                                  "    }\n"
+                                  "    return all\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn ended() -> i32 {\n"
+                                  "    let all = 0\n"
+                                  "    scratch {\n"
+                                  "        all = Host.once(1)\n"
+                                  "    }\n"
+                                  "    let mine = [Cell(2), Cell(3)]\n"
+                                  "    all += Host.once(1)\n"
+                                  "    return all * 10 + mine[1].v\n"
+                                  "}\n";
+    const KestFile files[] = {{"lending.kest", program, sizeof(program) - 1}};
+    Lending lending = {{4, 5, 6, 7}, {0}};
+    KestHost *host = kest_host_new();
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    KestRuntime *rt = NULL;
+    int32_t viewed = -1;
+    int32_t ended = -1;
+    bool right = host != NULL && build != NULL &&
+                 kest_host_bind(host, "Host.view", lends_a_view, &lending) &&
+                 kest_host_bind(host, "Host.once", lends_and_ends, NULL) &&
+                 (rt = kest_start(build, host, NULL)) != NULL &&
+                 kest_entry(rt, "viewed", &viewed) &&
+                 kest_entry(rt, "ended", &ended);
+    for (int round = 0; right && round < 20; round++) {
+        KestValue frame[1] = {{0}};
+        right = kest_call(rt, viewed, frame, 1) && frame[0].integer == 5 &&
+                kest_lend_ends(rt, lending.lent) &&
+                kest_call(rt, ended, frame, 1) && frame[0].integer == 23;
+    }
+    if (!right) {
+        kest_report(rt, stderr, KEST_FORM_TEXT);
+        fprintf(stderr, "a lend made in a block did not outlast it\n");
+    } else {
+        printf("a lend made in a block of the program's was ended after it\n");
+    }
+    kest_runtime_free(rt);
+    kest_build_free(build);
+    kest_host_free(host);
+    return right;
+}
+
 // The bytes a machine is handed before it walks its heap on its own. A floor
 // under the least is `K0672` and no machine, and a low one walks more often
 // than the default and answers the same: when a walk happens is not something
@@ -10899,6 +10985,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!keeps_past_a_report()) {
+        return 1;
+    }
+    if (!lends_past_a_block()) {
         return 1;
     }
     if (!walk_floor()) {
