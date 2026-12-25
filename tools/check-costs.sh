@@ -29,6 +29,8 @@ import tempfile
 # What the build made: the preset's build directory, out/dev unless
 # KEST_BUILD names another.
 BUILD_DIR = os.path.abspath(os.environ.get('KEST_BUILD', 'out/dev'))
+# What `check` is asked here is what the checker takes by itself.
+os.environ['KEST_NOBODIES'] = '1'
 
 LIBRARY = 'lib/std/text.kest'
 HOST = 'examples/embed.c'

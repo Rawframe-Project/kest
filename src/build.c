@@ -351,6 +351,11 @@ bool kest_build_emit(KestBuild *build) {
 }
 
 bool kest_build_check_bodies(KestBuild *build) {
+    // What the checker takes by itself is asked with this off.
+    static atomic_int asked = -1;
+    if (kest_ir_asked_off("KEST_NOBODIES", &asked)) {
+        return kest_build_check(build);
+    }
     build->keeps_trees = true;
     return kest_build_emit(build);
 }

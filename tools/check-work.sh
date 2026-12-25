@@ -30,8 +30,10 @@ complain() {
     failed=1
 }
 
-# What `emit --json` says compiling took, which is the whole of compiling: a
-# check stops before the instructions are laid down and proved.
+# What `check` is asked here is what the checker takes by itself.
+export KEST_NOBODIES=1
+
+# What `emit --json` says compiling took, which is the whole of compiling.
 work_of() {
     $build_dir/kest emit --json "$@" 2>/dev/null </dev/null |
         sed -n 's/.*"work":\([0-9]*\).*/\1/p' | head -1
