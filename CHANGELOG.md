@@ -2,16 +2,71 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
-## [0.23.1](https://github.com/Rawframe-Project/kest/compare/v0.23.0...v0.23.1) (2026-12-25)
+## [0.23.1](https://github.com/Rawframe-Project/kest/compare/v0.23.0...v0.23.1) (2026-12-26)
 
+**Take this release, whatever version you are on, if you run programs or mods that somebody else wrote:** in every release before it a script can read and write memory that a `scratch` block has given back. If you took 0.22.0 or 0.23.0, some right programs with `scratch` were refused besides, and are taken again.
+
+### Security
+
+- **What a call makes, puts away and gives back is one array** ([#616](https://github.com/Rawframe-Project/kest/pull/616), [#615](https://github.com/Rawframe-Project/kest/issues/615)). Every release from 0.0.1 to 0.23.0 takes this, and has to refuse it:
+
+  ```kest
+  fn addRow(all: [[[text]]]) -> [[text]] {
+      let row: [[text]] = array()
+      push(all, row)
+      return row
+  }
+
+  fn step(names: [text], n: i32) {
+      scratch {
+          let all: [[[text]]] = array()
+          let row = addRow(all)
+          push(row, names)
+          let again = all[0][0]       // this is `names`
+          again[0] = "made {n} here"  // refused with K0507 now
+      }
+  }
+  ```
+
+  After the block `names[0]` is memory that the next block writes over. It takes a function that gives back what it put away, called in a `scratch` block, and an array older than the block that is put into that. The same went for what is given back in a struct, an optional or an enum. If you cannot take this release, let such a function give back nothing, and read the row from where it was put.
+
+  A few right programs are refused with it, 3 of 5,000 random ones: where a call is handed a list of lists of lists with an older array in it, puts what it makes two deep into that and gives back what is in it. Write its lines in the block itself. [#614](https://github.com/Rawframe-Project/kest/issues/614) is to tell those apart.
 
 ### Fixed
 
-* **checker:** follow what a call makes, puts away and gives back ([#616](https://github.com/Rawframe-Project/kest/issues/616)) ([8195c1e](https://github.com/Rawframe-Project/kest/commit/8195c1e74a177bf6676192fc85bd53813ce86b1f)), refs [#615](https://github.com/Rawframe-Project/kest/issues/615)
-* **checker:** let one of several functions promise what all of them do ([#595](https://github.com/Rawframe-Project/kest/issues/595)) ([db51908](https://github.com/Rawframe-Project/kest/commit/db51908314a954383943dddf9dd5043a285c1f1e)), refs [#591](https://github.com/Rawframe-Project/kest/issues/591)
-* **reload:** hold a door first called during a reload to the new program ([#610](https://github.com/Rawframe-Project/kest/issues/610)) ([8f2360b](https://github.com/Rawframe-Project/kest/commit/8f2360bf08fe69ba1c42d1c10db5a6dc3a35ea00)), refs [#599](https://github.com/Rawframe-Project/kest/issues/599)
-* **verifier:** read what a tag says through the tag it was written with ([#566](https://github.com/Rawframe-Project/kest/issues/566)) ([660b911](https://github.com/Rawframe-Project/kest/commit/660b911a9992470ecdeddf4e17eb9a006f3a471f)), refs [#564](https://github.com/Rawframe-Project/kest/issues/564) [#565](https://github.com/Rawframe-Project/kest/issues/565) [#568](https://github.com/Rawframe-Project/kest/issues/568)
-* **verifier:** take an enum that carries a text for no array ([#612](https://github.com/Rawframe-Project/kest/issues/612)) ([dffc6de](https://github.com/Rawframe-Project/kest/commit/dffc6dec02f3fde247be0adadddb1e9414516820)), refs [#611](https://github.com/Rawframe-Project/kest/issues/611)
+- **An enum goes into an array that a function was handed, whichever case it is** ([#612](https://github.com/Rawframe-Project/kest/pull/612), [#611](https://github.com/Rawframe-Project/kest/issues/611)). In a program with a `scratch` block anywhere, this was refused with `K0411`, "a fault in the compiler":
+
+  ```kest
+  enum Said {
+      nothing
+      line(text)
+  }
+
+  fn put(all: [Said], n: i32) {
+      let one = if n > 0 -> Said.line("made {n}") else -> Said.nothing
+      push(all, one)
+  }
+  ```
+
+  0.23.0 refuses it where a case of the enum carries a text and only a run knows which case is pushed, and also where the enum has a case with an array but the value is none of those. 0.22.0 refuses some of these, such as an enum that is a parameter, and 0.21.0 and before none. If you cannot take this release, push in each arm, where the case is known: that is taken by both.
+
+- **An enum may stand in a case of another, in a fixed run and in a constant** ([#566](https://github.com/Rawframe-Project/kest/pull/566), [#564](https://github.com/Rawframe-Project/kest/issues/564), [#565](https://github.com/Rawframe-Project/kest/issues/565), [#568](https://github.com/Rawframe-Project/kest/issues/568)). 0.17.0 to 0.23.0 refuse some of these with `K0411`, where the enum carries a text, and a `match` on a case of more than 64 slots. The verifier also took bytecode here that no compiler writes, which read a number as an address. No source reaches that.
+
+- **One of several functions promises what all of them do** ([#595](https://github.com/Rawframe-Project/kest/pull/595), [#591](https://github.com/Rawframe-Project/kest/issues/591)). `if c -> quiet else -> put` was held to what `quiet` promises, though the place it goes to wants less, and the other way round it was taken.
+
+- **A reload asks the new program for every function that the host has called** ([#610](https://github.com/Rawframe-Project/kest/pull/610), [#599](https://github.com/Rawframe-Project/kest/issues/599)). One that was called for the first time out of `save` or `restore` was not asked for. If the new program has none of that name, the reload was said to have worked, and the next call ran another function.
+
+**How it was tried.** All 29 suites, and 30,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 6,571 run as they do without their blocks, 23,429 are refused, none is wrong. They reach what a call made both ways now, which they did not before: without this mend 18 of the first 3,000 read memory given back. They did not show the refused enum either, because their one enum had an array in every case with a text. Each makes an enum of its own now, out of numbers, texts, arrays, structs and other enums, and 0.23.0 refuses every one of the first 400.
+
+### Known
+
+- **What a host's function has the program make from inside a block goes with the block** ([#601](https://github.com/Rawframe-Project/kest/issues/601)). You are touched only if a function of yours calls the program again with `kest_call` before it returns, and a script calls that function inside `scratch`. Until a release mends it, do not call back in while a block is open, or let nothing of what that call makes or is handed be kept.
+
+### What to do when taking it
+
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+
+The profile is `kest-det 13`, the ABI version 5, the JSON schema 4 and the edition 2026, all as in 0.23.0.
 
 ## [0.23.0](https://github.com/Rawframe-Project/kest/compare/v0.22.0...v0.23.0) (2026-12-25)
 
