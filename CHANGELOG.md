@@ -2,6 +2,25 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.21.0](https://github.com/Rawframe-Project/kest/compare/v0.20.0...v0.21.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **promises:** a `scratch` block refuses with `K0507` some programs it took. What is read back out of a list the block made may not leave the block, so take it from where it was before it was put there. And a call that puts something into a container may not be handed an older container of that type beside the block's, though it only reads the older one: write its lines in the block itself.
+
+### Fixed
+
+* **cli:** say in a check what is found while a body is compiled ([#577](https://github.com/Rawframe-Project/kest/issues/577)) ([dba3f36](https://github.com/Rawframe-Project/kest/commit/dba3f36f616d11303c43565403edd8a7731ab999)), refs [#576](https://github.com/Rawframe-Project/kest/issues/576)
+* **compiler:** read a run in an element after its index is known ([#572](https://github.com/Rawframe-Project/kest/issues/572)) ([469bd0f](https://github.com/Rawframe-Project/kest/commit/469bd0f0a1b51206e15724ef1ead3f5af07230c4)), refs [#570](https://github.com/Rawframe-Project/kest/issues/570)
+* **promises:** hold what a block makes to things no older than it ([#574](https://github.com/Rawframe-Project/kest/issues/574)) ([96e9bb9](https://github.com/Rawframe-Project/kest/commit/96e9bb9e10a78bf0b5cbc5b193a640efa3fc6eec)), refs [#571](https://github.com/Rawframe-Project/kest/issues/571)
+* **verifier:** read a length as the number it is ([#580](https://github.com/Rawframe-Project/kest/issues/580)) ([0d27ef9](https://github.com/Rawframe-Project/kest/commit/0d27ef9fa1a622daed4f647b238bd51a7c9bb1fe)), refs [#579](https://github.com/Rawframe-Project/kest/issues/579)
+
+
+### Changed
+
+* **compiler:** compile a long body in the time of its length ([#558](https://github.com/Rawframe-Project/kest/issues/558)) ([2f3bd20](https://github.com/Rawframe-Project/kest/commit/2f3bd20856b81e872b270941742f23ca025c0693))
+
 ## [0.20.0](https://github.com/Rawframe-Project/kest/compare/v0.19.0...v0.20.0) (2026-12-24)
 
 **Take this release.** Two kinds of program could answer wrongly in every release before it, on every platform, without a word: one that assigns a parameter, and one where a name in a function is a constant's, a module's or another function's too.
