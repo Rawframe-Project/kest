@@ -4,21 +4,54 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.23.0](https://github.com/Rawframe-Project/kest/compare/v0.22.0...v0.23.0) (2026-12-25)
 
+**Take this release, whatever version you have, if your game goes on after a call was refused, and above all if it runs scripts that somebody else wrote.** In every release before this one two mistakes in a script can end the whole process.
+
+### Security
+
+- **A refusal inside a `scratch` block no longer crashes the process** ([#603](https://github.com/Rawframe-Project/kest/pull/603), [#602](https://github.com/Rawframe-Project/kest/issues/602)). All 44 releases from 0.0.1 to 0.22.0 have this, each of them tried. You are touched if your host takes reports (`kest_report`) and goes on with the same machine, and a script may use `scratch`:
+  1. a script opens a `scratch` block, at any time;
+  2. a call is refused, such as for an index past the end, and the host takes the report;
+  3. a later call is refused inside a `scratch` block, and the process ends with a segmentation fault.
+
+  The machine kept its list of open blocks where the words of a report are written. There is no way round it but this release, or scripts without `scratch`.
+
+- **An array that the host lends inside a block outlasts the block** ([#605](https://github.com/Rawframe-Project/kest/pull/605), [#604](https://github.com/Rawframe-Project/kest/issues/604)). You are touched if a function of yours calls `kest_borrow` and a script calls that function inside `scratch`. The machine then wrote and read memory it had given back: the lend could not be ended, and the next one could be written over the program's own values.
 
 ### Added
 
-* **api:** hand what was said to the host without a file ([#598](https://github.com/Rawframe-Project/kest/issues/598)) ([391f8d7](https://github.com/Rawframe-Project/kest/commit/391f8d7bdf67c05e907c421e909fc6b7fc2407a4)), refs [#597](https://github.com/Rawframe-Project/kest/issues/597)
-* **verifier:** prove by itself what a block lets out ([#585](https://github.com/Rawframe-Project/kest/issues/585)) ([9dce918](https://github.com/Rawframe-Project/kest/commit/9dce91880d5f90055fac75de1d1d69e4d6025af3)), refs [#575](https://github.com/Rawframe-Project/kest/issues/575)
+- **A report without a file** ([#598](https://github.com/Rawframe-Project/kest/pull/598), [#597](https://github.com/Rawframe-Project/kest/issues/597)). `kest_report_to` and `kest_build_report_to` hand what was said to a function of yours, a piece at a time. On Windows a report went through a real file, which now and then took seconds. `kest_said` gives the code, the sentence and the place of each thing said and allocates nothing, so a game can count a mistake it has seen before and let it go:
 
+  ```c
+  KestSaid said;
+  if (!kest_call(vm, entry, frame, slots) && kest_said(vm, 0, &said)) {
+      bool fresh = !seen(said.code, said.file, said.line);
+      kest_report_to(vm, fresh ? to_console : NULL, console, KEST_FORM_TEXT);
+  }
+  ```
+
+  `KestBuildOptions` has `write` and `own` for what a build that failed says.
+
+- **The verifier proves by itself what a block lets out** ([#585](https://github.com/Rawframe-Project/kest/pull/585), [#575](https://github.com/Rawframe-Project/kest/issues/575)). Until now that was the compiler's word alone. Both have to agree now before a program runs.
 
 ### Fixed
 
-* **checker:** say once what is wrong in many copies of a generic body ([#596](https://github.com/Rawframe-Project/kest/issues/596)) ([2f90c4a](https://github.com/Rawframe-Project/kest/commit/2f90c4a1fdc913c6211272313e7c045fbe25ae8a)), refs [#573](https://github.com/Rawframe-Project/kest/issues/573)
-* **promises:** take an empty element to be older than nothing ([#592](https://github.com/Rawframe-Project/kest/issues/592)) ([fd18399](https://github.com/Rawframe-Project/kest/commit/fd18399d82cd1625d55fdf33f348114fec3d5cf4)), refs [#587](https://github.com/Rawframe-Project/kest/issues/587)
-* **tools:** read .gitignore itself in a tree that is no repository ([#594](https://github.com/Rawframe-Project/kest/issues/594)) ([f55c7eb](https://github.com/Rawframe-Project/kest/commit/f55c7ebb394292bd8d09b073045a7aa4463ad392))
-* **verifier:** give each body its own room for enums ([#600](https://github.com/Rawframe-Project/kest/issues/600)) ([d044629](https://github.com/Rawframe-Project/kest/commit/d0446291818192c82b831cff8ec77d0d031ba719)), refs [#569](https://github.com/Rawframe-Project/kest/issues/569)
-* **vm:** keep a machine's open blocks apart from what it said ([#603](https://github.com/Rawframe-Project/kest/issues/603)) ([7386b84](https://github.com/Rawframe-Project/kest/commit/7386b844a469f7c0f31b5448650890a90fca3918)), refs [#602](https://github.com/Rawframe-Project/kest/issues/602)
-* **vm:** let a lend outlast the block it was made in ([#605](https://github.com/Rawframe-Project/kest/issues/605)) ([203e135](https://github.com/Rawframe-Project/kest/commit/203e135ca20f377509533e7e6bc7963879497ab5)), refs [#604](https://github.com/Rawframe-Project/kest/issues/604)
+- **A block may build a graph of its own** ([#592](https://github.com/Rawframe-Project/kest/pull/592), [#587](https://github.com/Rawframe-Project/kest/issues/587)). Writing into an array of structs that the block itself had made was refused with `K0507`.
+- **A program may have more than 256 enum types** ([#600](https://github.com/Rawframe-Project/kest/pull/600), [#569](https://github.com/Rawframe-Project/kest/issues/569)). It was refused with `K0411`, said as a fault of the compiler. Now that is what one function may take apart.
+- **A mistake in a generic function is said once** ([#596](https://github.com/Rawframe-Project/kest/pull/596), [#573](https://github.com/Rawframe-Project/kest/issues/573)) and not again for each copy. Where only some copies are wrong, the first is named and the others are counted.
+- **A held program stands while it is called.** `kest_held_free` and `kest_held_reload` from inside one of its own calls are refused. They freed what the call went on to read.
+
+**How it was tried.** 24,000 random programs of blocks, judged by the compiler and by the verifier, each working alone: 5,044 run and answer what they do without their blocks, 18,956 are refused, and none is wrong. The crash and the lend above are in no program of that kind, since it takes a host that goes on after a report. Both have a host of their own among the tests now, and everything that a machine takes while it runs was gone through for a third of the kind: [a table](https://github.com/Rawframe-Project/kest/issues/604#issuecomment-8074625820) says what it is and who still points there.
+
+### Known
+
+- **What a host's function has the program make from inside a block goes with the block** ([#601](https://github.com/Rawframe-Project/kest/issues/601)). Releases before this one have it too. You are touched only if a function of yours calls the program again with `kest_call` before it returns, and a script calls that function inside `scratch`. A text that the second call puts into the world is on memory that the block gives back. Until a release mends it, do not call back in while a block is open, or let nothing of what that call makes or is handed be kept.
+
+### What to do when taking it
+
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+- **If your host writes `KestBuildOptions` out field by field,** a compiler that warns of missing fields names the two new ones. `KEST_BUILD_OPTIONS(...)` does not.
+
+The profile is `kest-det 13`, the ABI version 5, the JSON schema 4 and the edition 2026, all as in 0.22.0.
 
 ## [0.22.0](https://github.com/Rawframe-Project/kest/compare/v0.21.0...v0.22.0) (2026-12-25)
 
