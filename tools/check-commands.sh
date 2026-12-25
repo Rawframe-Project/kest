@@ -9977,9 +9977,8 @@ fi
 # And what a block of working memory will not let out, which is proved over a
 # body rather than over a tree and so is said where a body is written. Three
 # ways out of one: given back, put in something older, kept in a name the block
-# does not own. And the fourth, which is not a thing getting out but a thing
-# outside getting bigger: the heap goes back where it was, so a world grown
-# inside a block was emptied by the end of it and nothing said so.
+# does not own. And the fourth, which is a call that puts what it makes itself
+# in something older, called through a value and on the way out.
 #  The last is a walk of two turns written out once a turn, where the
 # turn that keeps it is one neither turn takes: the walk is what is written,
 # and it is refused as written.
@@ -9988,12 +9987,8 @@ for leaving in \
     "gives back what the block made|fn made() -> text {\n    scratch {\n        return \"{1 + 1}\"\n    }\n}\n" \
     "puts what the block made into something that outlives it|fn kept() -> i32 {\n    let out: [text] = array(1, \"\")\n    scratch {\n        out[0] = \"{1 + 1}\"\n    }\n    return len(out)\n}\n" \
     "keeps what the block made in a name the block does not own|fn held() -> i32 {\n    let name = \"\"\n    scratch {\n        name = \"{1 + 1}\"\n    }\n    return len(name)\n}\n" \
-    "grows something that outlives the block|fn grew() -> i32 {\n    let out: [i32] = array()\n    scratch {\n        push(out, 1)\n    }\n    return len(out)\n}\n" \
-    "grows something that outlives the block|struct One {\n    id: i32\n}\n\nfn added() -> i32 {\n    let world: store<One> = store(1)\n    scratch {\n        let made = add(world, One(1))\n        if get(world, made) == none {\n            return 1\n        }\n    }\n    return 0\n}\n" \
-    "grows something that outlives the block|fn roomed() -> i32 {\n    let out: [i32] = array()\n    scratch {\n        room(out, 64)\n    }\n    return len(out)\n}\n" \
-    "hands something that outlives the block to a call that may grow it|fn bigger(xs: [i32]) {\n    push(xs, 1)\n}\n\nfn called() -> i32 {\n    let out: [i32] = array()\n    scratch {\n        bigger(out)\n    }\n    return len(out)\n}\n" \
-    "hands something that outlives the block to a call that may grow it|fn bigger(xs: [i32]) {\n    push(xs, 1)\n}\n\nfn valued() -> i32 {\n    let out: [i32] = array()\n    let doing: fn([i32]) = bigger\n    scratch {\n        doing(out)\n    }\n    return len(out)\n}\n" \
-    "hands something that outlives the block to a call that may grow it|fn bigger(xs: [i32]) {\n    push(xs, 1)\n}\n\nfn deferred(out: [i32]) -> i32 {\n    defer bigger(out)\n    scratch {\n        return len(out)\n    }\n}\n" \
+    "hands something that outlives the block to a call that may put what it makes in it|fn bigger(xs: [text]) {\n    push(xs, \"{len(xs)}\")\n}\n\nfn valued() -> i32 {\n    let out: [text] = array()\n    let doing: fn([text]) = bigger\n    scratch {\n        doing(out)\n    }\n    return len(out)\n}\n" \
+    "hands something that outlives the block to a call that may put what it makes in it|fn bigger(xs: [text]) {\n    push(xs, \"{len(xs)}\")\n}\n\nfn deferred(out: [text]) -> i32 {\n    defer bigger(out)\n    scratch {\n        return len(out)\n    }\n}\n" \
     "keeps what the block made in a name the block does not own|fn turned() -> i32 {\n    let name = \"\"\n    scratch {\n        for i in 0..2 {\n            if i == 5 {\n                name = \"{i}\"\n            }\n        }\n    }\n    return len(name)\n}\n"; do
     wanted_out=${leaving%%|*}
     written_out=${leaving#*|}
