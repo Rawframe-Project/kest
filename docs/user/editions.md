@@ -22,7 +22,7 @@ These promises hold from 1.0.0 on. Before it, a release may change what a progra
 
 **A warning comes first.** Anything a new edition refuses is warned about in the edition before it, with its own code and what to write instead. A name that was retired says what replaced it: `vec.add` is refused with `a + b` beside it.
 
-**Every edition gets what cannot break a program:** syntax where no program could have written anything before, library functions beside the existing ones, and new warnings. Two kinds of fix apply to every edition because no program has a right to the old behaviour: a behaviour that contradicted the documentation, and a hole in what [Running untrusted code](untrusted-code.md) promises. Both are named as what they are in the changelog.
+**Every edition gets what cannot break a program:** syntax where no program could have written anything before, library functions beside the existing ones, and new warnings. Three kinds of fix apply to every edition because no program has a right to the old behaviour: a behaviour that contradicted the documentation, a hole in what [Running untrusted code](untrusted-code.md) promises, and a promise that let a program read memory given back. A mend of the last may refuse a program that was right by luck: under its old edition the hole would have to stay open, and nobody wrote against what such a read means. Each is named as what it is in the changelog.
 
 **Diagnostic codes are stable.** `K0342` keeps meaning what it means; the words under it may be improved.
 
