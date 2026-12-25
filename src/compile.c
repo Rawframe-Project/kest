@@ -558,10 +558,12 @@ static void hold_slots(Compiler *compiler, KestSpan span) {
                        "`[T]` holds that many on the heap and is a handle");
 }
 
+static uint16_t value_slots(const KestType *type);
+
 // A name for slots that are already somewhere, which is what a match arm
 // gives what the case it answered was carrying.
 static void bind_local(Compiler *compiler, KestSpan span, uint16_t slot,
-                       uint16_t size) {
+                       const KestType *type) {
     if (compiler->local_count == MAX_LOCALS) {
         refuse_limit(compiler, span, "a function holds at most %d names",
                      MAX_LOCALS);
@@ -582,7 +584,8 @@ static void bind_local(Compiler *compiler, KestSpan span, uint16_t slot,
     }
     compiler->local_count++;
     local->slot = slot;
-    local->size = size;
+    local->type = type;
+    local->size = value_slots(type);
     local->depth = compiler->depth;
 }
 
@@ -1010,8 +1013,6 @@ static void close_regions(Compiler *compiler, uint16_t from, bool leaving,
 static void compile_expr(Compiler *compiler, const KestExpr *expr);
 static void compile_block(Compiler *compiler, const KestBlock *block);
 static void run_deferred(Compiler *compiler, uint16_t from, KestSpan span);
-static void bind_local(Compiler *compiler, KestSpan span, uint16_t slot,
-                       uint16_t size);
 static uint16_t reserve_slot(Compiler *compiler, uint16_t size);
 
 // A set is the bits it has names for, and nothing else: its text names those,
@@ -3460,11 +3461,7 @@ static void compile_expansion(Compiler *compiler, const KestExpr *expr) {
             continue;
         }
         bind_local(compiler, decl->function.params[i]->name, slots[i],
-                   value_slots(callee->params[i]));
-        if (compiler->local_count > 0) {
-            compiler->locals[compiler->local_count - 1].type =
-                callee->params[i];
-        }
+                   callee->params[i]);
     }
     hold_contracts(compiler, decl, false);
     compile_block(compiler, &decl->function.body);
@@ -3547,11 +3544,7 @@ static void compile_block_call(Compiler *compiler, const KestExpr *expr,
                     bound->bound_count);
     for (uint32_t i = 0;
          i < lambda->param_count && i < 16 && i < block->param_count; i++) {
-        bind_local(compiler, lambda->params[i], slots[i],
-                   value_slots(block->params[i]));
-        if (compiler->local_count > 0) {
-            compiler->locals[compiler->local_count - 1].type = block->params[i];
-        }
+        bind_local(compiler, lambda->params[i], slots[i], block->params[i]);
     }
     bool gives = block->result != NULL && block->result->tag != KEST_T_VOID;
     if (lambda->value != NULL) {
@@ -4648,7 +4641,7 @@ static void compile_match(Compiler *compiler, const KestExpr *expr) {
                  b++) {
                 bind_local(compiler, part->bindings[b],
                            (uint16_t)(subject[p] + variant->offsets[b]),
-                           value_slots(variant->payload[b]));
+                           variant->payload[b]);
             }
         }
         if (arm->value != NULL) {
@@ -5406,7 +5399,8 @@ static void compile_count(Compiler *compiler, const KestStmt *stmt) {
         stack_pop(compiler, 1);
         store_slots(compiler, counter, 1, NULL, stmt->span);
     } else {
-        bind_local(compiler, stmt->each->name, index_slot, 1);
+        bind_local(compiler, stmt->each->name, index_slot,
+                   whole_type(compiler));
     }
 
     compile_block(compiler, &stmt->each->body);
@@ -6134,16 +6128,10 @@ static void compile_fields_walk(Compiler *compiler, const KestStmt *stmt) {
             uint16_t at = reserve_slot(compiler, width);
             stack_pop(compiler, width);
             store_slots(compiler, at, width, text, stmt->span);
-            bind_local(compiler, each->index, at, width);
-            if (compiler->local_count > names) {
-                compiler->locals[compiler->local_count - 1].type = text;
-            }
+            bind_local(compiler, each->index, at, text);
         }
         bind_local(compiler, each->name, (uint16_t)(base + member->offset),
-                   value_slots(member->type));
-        if (compiler->local_count > 0) {
-            compiler->locals[compiler->local_count - 1].type = member->type;
-        }
+                   member->type);
         loop->continue_count = 0;
         compile_block(compiler, &each->body.items[m]->block);
         land_continues(compiler, loop);
@@ -6485,7 +6473,8 @@ static void compile_for(Compiler *compiler, const KestStmt *stmt) {
                 store_slots(compiler, named, 1, whole_type(compiler),
                             stmt->span);
             } else {
-                bind_local(compiler, stmt->each->index, index_slot, 1);
+                bind_local(compiler, stmt->each->index, index_slot,
+                           whole_type(compiler));
             }
         }
 
@@ -6588,7 +6577,8 @@ static void compile_for(Compiler *compiler, const KestStmt *stmt) {
             stack_pop(compiler, 1);
             store_slots(compiler, named, 1, whole_type(compiler), stmt->span);
         } else {
-            bind_local(compiler, stmt->each->index, index_slot, 1);
+            bind_local(compiler, stmt->each->index, index_slot,
+                       whole_type(compiler));
         }
     }
 

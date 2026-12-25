@@ -41,6 +41,10 @@ fn copied(names: [text]) -> [text] {
     return all
 }
 
+fn keepIn(all: [[i32]], ys: [i32]) no.alloc {
+    all[0] = ys
+}
+
 fn gather(all: store<Named>, into: [text]) {
     for r in all {
         if let one = get(all, r) {
@@ -118,6 +122,13 @@ fn main() -> i32 {
         push(names, rows[0][0])
         push(copied(names), "made {len(names)}")
         push(ys, 7)
+        match Kept.some("kept", ys) {
+            some(_, older) {
+                keepIn([older], older)
+            }
+            nothing {
+            }
+        }
         right = len(names) == 41 &&
             names[40] == "made 7001" &&
             len(held.ys) == 2

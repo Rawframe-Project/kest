@@ -1428,7 +1428,8 @@ struct KestIrWaiting {
     "what a `scratch { }` block makes is gone when it ends: copy out a "       \
     "number, or make the thing outside the block"
 #define ADVICE_CALL                                                            \
-    "make the call outside the block, or hand it only things the block made"
+    "make the call outside the block, or hand it only what it reads: no "      \
+    "older array or store that it could put this into"
 
 // The first thing a body does that a block cannot allow, or NULL. `calls` says
 // whether it is a call that what the callee does would answer otherwise.
