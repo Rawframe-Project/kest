@@ -2252,8 +2252,12 @@ KestValue kest_borrow(KestRuntime *runtime, void *data, uint32_t length,
         runtime->spare_lends = (Array *)(void *)array->bytes;
     } else {
         under_the_ceiling(runtime);
+        // A lend lasts until the host ends it, whatever block of the program's
+        // is open where it is made.
+        kest_ground_taken_by(runtime->ground, 0);
         array =
             kest_ground_take(runtime->ground, sizeof(Array), KEST_GROUND_ARRAY);
+        kest_ground_taken_by(runtime->ground, KEST_GROUND_INNERMOST);
     }
     if (array == NULL) {
         no_room_to_lend(runtime);
@@ -2264,15 +2268,13 @@ KestValue kest_borrow(KestRuntime *runtime, void *data, uint32_t length,
     if (runtime->lent_count == runtime->lent_capacity) {
         uint32_t bigger =
             runtime->lent_capacity == 0 ? 8 : runtime->lent_capacity * 2;
-        // On the heap, where the headers are: a lend costs a header and a
-        // place in this, and a heap thrown away takes both with it.
-        Array **grown = KEST_ARENA_ARRAY(runtime->heap, Array *, bigger);
+        // Room of its own rather than the heap's, which a block that closes
+        // puts back to where it was when it opened.
+        Array **grown =
+            realloc(runtime->lent, (size_t)bigger * sizeof(Array *));
         if (grown == NULL) {
             no_room_to_lend(runtime);
             return value;
-        }
-        for (uint32_t i = 0; i < runtime->lent_count; i++) {
-            grown[i] = runtime->lent[i];
         }
         runtime->lent = grown;
         runtime->lent_capacity = bigger;
@@ -8611,6 +8613,7 @@ bool kest_runtime_free(KestRuntime *runtime) {
     free(runtime->handed);
     free(runtime->texts);
     free(runtime->kept);
+    free(runtime->lent);
     free(runtime->entered);
     free(runtime->failed_words);
     kest_arena_free(runtime->heap);
@@ -9288,15 +9291,12 @@ bool kest_scratch_rewind(KestRuntime *runtime, uint32_t mark) {
         // that marks round a query gets the query's memory back, which is
         // what a mark was for.
         gather(runtime, NULL);
-        // The ones above it go with it, which is what nesting is, and so does
-        // what the machine itself keeps on the heap: the list of what is lent
-        // and the headers it was saving for the next lend are both on it and
-        // both may be above the mark.
+        // The ones above it go with it, which is what nesting is, and so do
+        // the headers it was saving for the next lend, which may be above the
+        // mark.
         runtime->scratch_count = at - 1;
         runtime->spare_lends = NULL;
-        runtime->lent = NULL;
         runtime->lent_count = 0;
-        runtime->lent_capacity = 0;
         return true;
     }
     KestSpan nowhere = {0, 0};
@@ -9330,11 +9330,9 @@ bool kest_heap_reset(KestRuntime *runtime) {
     runtime->most = 0;
     runtime->held_count = 0;
     runtime->handed_count = 0;
-    // Every one of those was on it, and so was the list of what is lent.
+    // Every one of those was on it, and so was the header of every lend.
     runtime->spare_lends = NULL;
-    runtime->lent = NULL;
     runtime->lent_count = 0;
-    runtime->lent_capacity = 0;
     // And every mark, because a mark is a place on the heap that has gone.
     runtime->scratch_count = 0;
     runtime->kept_count = 0;
