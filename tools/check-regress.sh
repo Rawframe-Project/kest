@@ -10,7 +10,9 @@
 # how many places where that is more than one way to one mistake, and
 # both builds have to refuse it with that code first, and the release build
 # in the same words and at the same place without the fusions and without the
-# rewrites. The comment at the top of each file names the defect it guards.
+# rewrites. One refused for what a `scratch` block lets out is refused by the
+# verifier too, in as many places, where the compiler says nothing of it. The
+# comment at the top of each file names the defect it guards.
 #
 #   tools/check-regress.sh [PART PARTS]
 #
@@ -147,6 +149,18 @@ for file in test/refused/*.kest; do
             diff "$scratch/refused.want" "$scratch/refused.$way" | head -5
         fi
     done
+    # What a block lets out is proved twice, by the compiler over the source
+    # and by the verifier over the bytecode, and each has to find all of it
+    # with the other silent.
+    if [ "$code" = K0507 ]; then
+        KEST_NOBLOCKS=1 $build_dir/kest-debug run "$file" \
+            >"$scratch/refused.alone" 2>&1 </dev/null
+        found=$(grep -c "^error\[K0411\]" "$scratch/refused.alone")
+        if [ "$found" -ne "${places:-1}" ]; then
+            complain "$file" "was refused by the verifier alone in $found places, not ${places:-1}"
+            grep -m 5 "^error\|^ERROR" "$scratch/refused.alone"
+        fi
+    fi
     refused=$((refused + 1))
 done
 
