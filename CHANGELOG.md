@@ -4,11 +4,11 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.22.0](https://github.com/Rawframe-Project/kest/compare/v0.21.0...v0.22.0) (2026-12-25)
 
-**Take this release if you run 0.21.0 with a program that uses `scratch`, or with Kest that somebody else wrote.** 0.21.0 takes some programs that read memory given back, which 0.20.0 refuses, and never ends on some others, which 0.20.0 compiles.
+**Take this release if you run 0.21.0 with a program that uses `scratch`, or with Kest that somebody else wrote.** 0.21.0 takes some programs that read memory given back, and never ends on some others. 0.20.0 is no way out: it compiles the second kind and refuses most of the first, but has the faults that 0.21.0 mended.
 
 ### Security
 
-- **A `scratch` block can no longer write into an older array through what a call gave back** ([#584](https://github.com/Rawframe-Project/kest/pull/584), [#583](https://github.com/Rawframe-Project/kest/issues/583)). **0.21.0 alone has this.** After `step`, a name in the world was a text on memory that the block had given back:
+- **A `scratch` block can no longer write into an older array through what a call gave back** ([#584](https://github.com/Rawframe-Project/kest/pull/584), [#583](https://github.com/Rawframe-Project/kest/issues/583)). 0.21.0 has this. After `step`, a name in the world was a text on memory that the block had given back:
 
   ```kest
   fn step(world: store<Hero>, n: i32) {
@@ -23,9 +23,9 @@ All notable changes to this project are recorded here, grouped as Added, Changed
   - it is called in a `scratch` block, or in a function that such a block calls, with something from before the block;
   - what it gave back is written into, there or by another call.
 
-  A program without `scratch` was never touched.
+  0.20.0 refuses `step`. It takes a function that gives back what is two in, `return all[0][0]`, as 0.21.0 does, and so does 0.18.0. A program without `scratch` was never touched.
 
-- **A call through one of two functions is no longer judged as a call of the first** ([#590](https://github.com/Rawframe-Project/kest/pull/590), [#589](https://github.com/Rawframe-Project/kest/issues/589)). In a program whose host hands over arrays that it kept, a block could put what it made into one of those. 0.21.0 refuses that where a function does it by itself, and took it here. 0.20.0 and earlier take it wherever it is done:
+- **A call through one of two functions is no longer judged as a call of the first** ([#590](https://github.com/Rawframe-Project/kest/pull/590), [#589](https://github.com/Rawframe-Project/kest/issues/589)). In a program whose host hands over arrays that it kept, a block could put what it made into one of those. 0.21.0 refuses that where a function does it by itself, and took it here. 0.18.0 and 0.20.0 take it wherever it is done:
 
   ```kest
   let f = if c -> quiet else -> put      // `put` writes into what the host kept
@@ -36,7 +36,7 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ### Breaking
 
-- **A block that writes what it made into something a call gave back is refused** with `K0507`, where that may hold an array or a store from before the block. 0.20.0 refused it too. That takes in some programs that did no wrong. Write into the older thing outside the block, or copy into the block what the call is to work on.
+- **A block that writes what it made into something a call gave back is refused** with `K0507`, where that may hold an array or a store from before the block. 0.20.0 refused most of it. That takes in some programs that did no wrong. Write into the older thing outside the block, or copy into the block what the call is to work on.
 
 - **A call through a value that may be one of several functions is judged by the type,** as one through a parameter is: `let f = if c -> saveA else -> saveB`, or a function out of a list.
   - Where a block hands such a call what it made, and the host hands over arrays it kept, that is refused with `K0507`. Write out both calls, or say `no.host` in the type.
@@ -44,7 +44,7 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ### Fixed
 
-- **The compiler ends where arrays hold one another** ([#588](https://github.com/Rawframe-Project/kest/pull/588), [#586](https://github.com/Rawframe-Project/kest/issues/586)). 0.21.0 alone has this too: on some programs with a `scratch` block in which two values hold one another, a tree with a way back up, `kest check` never ended, and a bound on the compiler's work did not end it.
+- **The compiler ends where arrays hold one another** ([#588](https://github.com/Rawframe-Project/kest/pull/588), [#586](https://github.com/Rawframe-Project/kest/issues/586)). 0.21.0 has this, and 0.18.0 to 0.20.0 do not: on some programs with a `scratch` block in which two values hold one another, a tree with a way back up, `kest check` never ended, and a bound on the compiler's work did not end it.
 
 ### Changed
 
