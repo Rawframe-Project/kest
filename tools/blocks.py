@@ -12,6 +12,11 @@ compiled with `K0507`, which is right as long as the block may have kept
 something. Anything else is a fault: another answer, a stop, a read the
 sanitizer refuses, or a refusal with a code that says the compiler is wrong.
 
+One that is refused is compiled again with `KEST_NOBLOCKS=1`, which has the
+compiler of the checking build say nothing of blocks. The verifier has to
+refuse it by itself then, with `K0411`, or it runs and answers rightly. So each
+of the two is held to finding what the other does.
+
 The programs have arrays, arrays in arrays, structs, enums and optionals that
 hold them, made in and out of blocks inside one another, and functions that
 grow them, fill them, put one into another and hand one back. Each program has
@@ -898,13 +903,15 @@ class Program:
         return head + body, head + "\n".join(plain)
 
 
-def asked(command, text, scratch, name):
+def asked(command, text, scratch, name, alone=False):
     path = os.path.join(scratch, name + ".kest")
     with open(path, "w", encoding="utf-8", newline="\n") as file:
         file.write(text)
     done = subprocess.run(command + [path], capture_output=True,
                           text=True, timeout=120, encoding="utf-8",
-                          errors="replace")
+                          errors="replace",
+                          env=dict(os.environ, KEST_NOBLOCKS="1")
+                          if alone else None)
     os.remove(path)
     return done
 
@@ -931,12 +938,20 @@ def one(program, keeper, seed, scratch):
             want.returncode, codes(want), want.stdout):
         return seed, "right", ""
     if codes(got) == ["K0507"]:
-        return seed, "refused", ""
+        alone = asked(command, with_blocks, scratch, "alone%d" % seed, True)
+        if codes(alone) == ["K0411"] or (
+                alone.returncode, codes(alone), alone.stdout) == (
+                want.returncode, codes(want), want.stdout):
+            return seed, "refused", ""
+        got = alone
+        kept = "with the verifier alone: "
+    else:
+        kept = ""
     said = " ".join(codes(got))
     for line in got.stderr.split("\n"):
         if "ERROR: " in line or "runtime error" in line:
             said = line.split("ERROR: ")[-1].split(" on address")[0]
-    return seed, "fault", said or "answers otherwise"
+    return seed, "fault", kept + (said or "answers otherwise")
 
 
 def main():

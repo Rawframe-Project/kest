@@ -193,7 +193,7 @@ static const char *PROGRAM =
     "}\n"
     "\n"
     "fn called(n: i32) -> i32 {\n"
-    "    let f = calm\n"
+    "    let f: fn(i32) -> i32 = calm\n"
     "    return n + f(n)\n"
     "}\n"
     "\n"
@@ -264,6 +264,24 @@ static const char *PROGRAM =
     "fn stash(xs: [[i32]], x: [i32]) {\n"
     "    push(xs, x)\n"
     "    push(xs, x)\n"
+    "}\n"
+    "\n"
+    "extern fn Host.words() -> [text]\n"
+    "\n"
+    "fn shelved(t: text) {\n"
+    "    let words = Host.words()\n"
+    "    push(words, t)\n"
+    "    push(words, t)\n"
+    "}\n"
+    "\n"
+    "fn through(t: text) {\n"
+    "    shelved(t)\n"
+    "    shelved(\"made {len(t)} here\")\n"
+    "}\n"
+    "\n"
+    "fn given(xs: [[i32]]) -> [i32] {\n"
+    "    push(xs, xs[0])\n"
+    "    return xs[0]\n"
     "}\n"
     "\n"
     "enum Said {\n"
@@ -1721,31 +1739,63 @@ int main(int argc, char **argv) {
             chunk->code[into + 1] = (uint8_t)kept_at[1];
         }
     }
-    // `stash` pushes what it is handed into what it is handed, which its
-    // callers are held to: that it does, out of which of its arguments and
-    // into which. A body that says it does not is refused itself.
-    for (uint32_t f = 0; f < build->module.count; f++) {
-        KestChunk *chunk = build->module.functions[f];
-        if (chunk->wrote == NULL || strcmp(chunk->wrote, "refused.stash") != 0) {
-            continue;
+    // What a body says of itself its callers rest on: what it puts where of
+    // what it is handed and of what it makes, what it gives back, and that it
+    // reaches what the host kept, itself or by what it calls. A body that says
+    // less than it does is refused itself.
+    {
+        KestChunk *stash = body_named(&build->module, "refused.stash");
+        KestChunk *shelved = body_named(&build->module, "refused.shelved");
+        KestChunk *through = body_named(&build->module, "refused.through");
+        KestChunk *given = body_named(&build->module, "refused.given");
+        if (stash == NULL || shelved == NULL || through == NULL ||
+            given == NULL) {
+            printf("refuse: a body that puts things somewhere is not there\n");
+            return 1;
         }
-        uint64_t *says[3] = {&chunk->puts_handed, &chunk->puts_from,
-                             &chunk->puts_into};
-        for (uint32_t s = 0; s < 3; s++) {
-            uint64_t puts = *says[s];
-            *says[s] = 0;
-            if (puts != 0 && refused_saying(build, "K0411",
-                                            "puts into what it was handed")) {
+        const char *puts = "puts into what it was handed";
+        const char *reaches = "may reach what the host kept";
+        const struct {
+            const char *what;
+            const char *saying;
+            uint64_t *says;
+            bool *reaches;
+        } LESS[] = {
+            {"`stash`: nothing it is handed", puts, &stash->puts_handed, NULL},
+            {"`stash`: out of nothing", puts, &stash->puts_from, NULL},
+            {"`stash`: into nothing", puts, &stash->puts_into, NULL},
+            {"`shelved`: nothing it is handed", puts, &shelved->puts_handed,
+             NULL},
+            {"`shelved`: not the host's", reaches, NULL,
+             &shelved->reaches_kept},
+            {"`through`: nothing it is handed", puts, &through->puts_handed,
+             NULL},
+            {"`through`: nothing it makes", puts, &through->puts_made, NULL},
+            {"`through`: not the host's", reaches, NULL,
+             &through->reaches_kept},
+            {"`given`: gives back nothing it is handed", "gives back",
+             &given->puts_back, NULL},
+        };
+        for (size_t s = 0; s < sizeof LESS / sizeof LESS[0]; s++) {
+            uint64_t bits = LESS[s].says == NULL ? 1 : *LESS[s].says;
+            bool was = LESS[s].reaches == NULL ? true : *LESS[s].reaches;
+            if (LESS[s].says != NULL) {
+                *LESS[s].says = 0;
+            } else {
+                *LESS[s].reaches = false;
+            }
+            if (bits != 0 && was &&
+                refused_saying(build, "K0411", LESS[s].saying)) {
                 refused++;
             } else {
-                printf("refuse: `stash` saying that it puts nothing %s was "
-                       "held\n",
-                       s == 0   ? "into what it is handed"
-                       : s == 1 ? "out of `x` anywhere"
-                                : "into `xs`");
+                printf("refuse: %s was held\n", LESS[s].what);
                 missed++;
             }
-            *says[s] = puts;
+            if (LESS[s].says != NULL) {
+                *LESS[s].says = bits;
+            } else {
+                *LESS[s].reaches = was;
+            }
         }
     }
     // What a body says it made where: a claim the walk holds the value to,
