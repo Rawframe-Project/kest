@@ -18,12 +18,13 @@ the body lets the text out. Whatever one thing any of its bodies does not say
 of itself (`KEST_LESS`), the program is as wrong as it was, and has to be
 refused. And where it is something that the body has to say (`has_to_say`), that
 body has to be refused itself, and not the one that calls it alone. One of EVERY
-programs is asked, 7 where that is not said.
+programs is asked, 17 where that is not said.
 
 PROGRAM is the build that checks itself, which stops where a program that is
 taken reads what the block gave back.
 """
 
+import collections
 import itertools
 import os
 import re
@@ -178,6 +179,10 @@ LAYS = {
     "handed in, laid": (WAYS["handed in, laid"][0], "[{A}]", "array()",
                         "let q: [{B}] = array()\nmk(fresh(), p, q)",
                         "q[0]", "p[0]", "from 0, into 1, into 2"),
+    "given back as handed": (
+        "fn mk(p: [Box]) -> [Box] {{\n" + NEW +
+        "    push(p, Box({WA}, {WB}))\n    return p\n}}\n", "[Box]",
+        "array()", "let y = mk(p)", "y[0].b", "p[0].a", "made_into 0, back"),
     "by itself": ("", "[{A}]", "array()", "let r: [[text]] = array()\n"
                   "let q: [{B}] = array()\npush(p, {WA})\npush(q, {WB})",
                   "q[0]", "p[0]", ""),
@@ -186,6 +191,77 @@ LAYS = {
 # And what every body between them has to: it puts what it made and the older
 # thing, its second parameter, into its first.
 LAY_SAYS = "made_into 0, from 1, into 0"
+
+# The places that are something new around the array.
+AROUND = ("a list", "a list of lists", "a list of structs", "a list of enums",
+          "a store")
+
+# What stands in a body for the line that puts the older thing in, so that what
+# it is put into, or the older thing, comes out of two ways that meet.
+PUTS = "push(v, old)"
+JOINS = {
+    "one of two": "let u = if len(old) > 0 -> v else -> fresh()\npush(u, old)",
+    "under a condition": "let u = fresh()\nif len(old) > 0 {\nu = v\n}\n"
+                         "push(u, old)",
+    "by a match": "let k = if len(old) > 0 -> Kind.rows(v) else -> Kind.bare\n"
+                  "let u = match k {\nrows(xs) -> xs\nbare -> fresh()\n}\n"
+                  "push(u, old)",
+    "from the round before": "let u = fresh()\nfor i in 0..2 {\npush(u, old)\n"
+                             "u = v\n}",
+    "in a field": "let o = One(fresh())\nif len(old) > 0 {\no.rows = v\n}\n"
+                  "push(o.rows, old)",
+    "in an element": "let us = [fresh(), fresh()]\nus[len(old) % 2] = v\n"
+                     "push(us[1], old)",
+    "in a run": "let us: [[[text]]; 2] = [fresh(), v]\npush(us[len(old)], old)",
+    "taken out": "let us = [v]\nif let u = pop(us) {\npush(u, old)\n}",
+    "older in one of two": "let o = if len(old) > 0 -> old else -> array()\n"
+                           "push(v, o)",
+    "older from the round before": "let o: [text] = array()\nfor i in 0..2 {\n"
+                                   "push(v, o)\no = old\n}",
+    "each from another round": "let u = fresh()\nlet o: [text] = array()\n"
+                               "for i in 0..3 {\npush(u, o)\nif i == 0 {\n"
+                               "u = v\n} else {\no = old\n}\n}",
+}
+
+# Bodies that call themselves or one another. `{P}` is what is handed over,
+# `{lay}` the lines of the body, and `{older}` those with `o` for the older one.
+AGAIN = "    if m > 0 {{\n        %s(p, old, m - 1)\n        return\n    }}\n"
+ROUND = "fn %s(p: {P}, old: [text], m: i32) {{\n"
+ROUNDS = {
+    "calls itself first": ROUND % "lay" + AGAIN % "lay" + "{lay}\n}}\n",
+    "calls itself last": ROUND % "lay" + "{lay}\n    if m > 0 {{\n"
+                         "        lay(p, old, m - 1)\n    }}\n}}\n",
+    "calls another": ROUND % "lay" + AGAIN % "again" + "{lay}\n}}\n\n" +
+                     ROUND % "again" + "    lay(p, old, m)\n}}\n",
+    "calls another, turned round":
+        ROUND % "lay" + "    turned(old, p, m)\n}}\n\n"
+        "fn turned(old: [text], p: {P}, m: i32) {{\n" + AGAIN % "lay" +
+        "{lay}\n}}\n",
+    "has the older one from two":
+        ROUND % "lay" + "    let o: [text] = if m > 0 -> back(old, m) "
+        "else -> old\n{older}\n}}\n\n"
+        "fn back(o: [text], m: i32) -> [text] {{\n"
+        "    return if m > 0 -> forth(o, m - 1) else -> o\n}}\n\n"
+        "fn forth(o: [text], m: i32) -> [text] {{\n"
+        "    return back(o, m)\n}}\n",
+}
+ROUND_SAYS = {"again": LAY_SAYS, "turned": "made_into 1, from 0, into 1",
+              "back": "back", "forth": "back"}
+
+# More parameters than a body has bits to say whose a thing is with: those from
+# this one on share it.
+MOST_SLOTS = 62
+MANY = ", ".join("a%d: [text]" % at for at in range(70))
+WIDE = {
+    "with many before": ("%s, p: {P}, old: [text]" % MANY,
+                         "made_into 62, from 62, into 62"),
+    "with many between": ("p: {P}, %s, old: [text]" % MANY,
+                          "made_into 0, from 62, into 0"),
+}
+
+# And types by other names: a type goes by one of 64 bits, so two of these
+# share one.
+NAMED = ["with types named %d" % at for at in range(40)]
 
 # What the pairs above do not make: a type that holds itself, and what a call
 # takes from three in.
@@ -280,7 +356,7 @@ def program(one, other, way, last_first):
             "\n    }\n}\n" + ENDS)
 
 
-def laying(one, other, way):
+def laying(one, other, way, shape=None):
     """`one` is where a body puts something older, and `other` where the block
     that calls it reads what it writes to."""
     (b, puts_b, gets_b, opens_b) = PLACES[one]
@@ -288,17 +364,36 @@ def laying(one, other, way):
     functions, handed, first, calls, at_b, at_a, _ = LAYS[way]
     names = {"A": a, "B": b, "WA": puts_a.format(r="r"),
              "WB": puts_b.format(r="r"), "FB": puts_b.format(r="fresh()")}
-    lay = (calls.format(**names).split("\n") +
-           gets_b.format(v="v", x=at_b).split("\n") +
-           ["push(v, old)"] + ["}"] * opens_b)
-    step = (["let p: %s = %s" % (handed.format(**names), first),
-             "lay(p, old)"] + gets_a.format(v="w", x=at_a).split("\n") +
+
+    def lay(puts):
+        return laid_out(calls.format(**names).split("\n") +
+                        gets_b.format(v="v", x=at_b).split("\n") +
+                        puts.split("\n") + ["}"] * opens_b, 1)
+
+    takes = handed.format(**names)
+    body = ("fn lay(p: %s, old: [text]) {\n" % takes +
+            lay(JOINS.get(shape, PUTS)) + "\n}\n")
+    call = "lay(p, old)"
+    if shape in ROUNDS:
+        body = ROUNDS[shape].format(P=takes, lay=lay(PUTS),
+                                    older=lay("push(v, o)"))
+        call = "lay(p, old, 3)"
+    elif shape in WIDE:
+        params = WIDE[shape][0].format(P=takes)
+        given = [name if name in ("p", "old") else "old_too"
+                 for name in re.findall(r"(?:^|, )(\w+): ", params)]
+        body = "fn lay(%s) {\n%s\n}\n" % (params, lay(PUTS))
+        call = 'let old_too = ["x"]\nlay(%s)' % ", ".join(given)
+    step = (["let p: %s = %s" % (takes, first)] + call.split("\n") +
+            gets_a.format(v="w", x=at_a).split("\n") +
             ["let one = w[0]", 'one[0] = "made {n}"'] + ["}"] * opens_a)
-    return (BEGINS.format(**names) + functions.format(**names) +
-            "\nfn lay(p: %s, old: [text]) {\n" % handed.format(**names) +
-            laid_out(lay, 1) +
-            "\n}\n\nfn step(old: [text], n: i32) {\n    scratch {\n" +
+    text = (BEGINS.format(**names) + functions.format(**names) + "\n" + body +
+            "\nfn step(old: [text], n: i32) {\n    scratch {\n" +
             laid_out(step, 2) + "\n    }\n}\n" + ENDS)
+    if shape in NAMED:
+        text = re.sub(r"\b(One|Kind|Box|Lists|Deep)\b",
+                      r"\g<1>%d" % NAMED.index(shape), text)
+    return text
 
 
 # What the last program that ran in a thread said, and which thing the compiler
@@ -307,17 +402,45 @@ SAID = threading.local()
 LESS = re.compile(r"^less: (?:no more|(.+) (\w+) (\d+))$", re.M)
 
 
-def has_to_say(way):
-    """What the bodies of a way have to say of themselves."""
+def has_to_say(one, other, way, shape):
+    """What the bodies of a program have to say of themselves."""
+    made = LAYS[way][-1]
+    if way == "handed in, laid":
+        # What is new around the one that is handed in is made there.
+        made += ", made_into 1" * (other in AROUND)
+        made += ", made_into 2" * (one in AROUND)
+    says = {"mk": made, "lay": LAY_SAYS}
+    if shape in ROUNDS:
+        says.update((name, said) for name, said in ROUND_SAYS.items()
+                    if "fn %s(" % name in ROUNDS[shape])
+    elif shape in WIDE:
+        says["lay"] = WIDE[shape][1]
     said = set()
-    for name, says in (("mk", LAYS[way][-1]), ("lay", LAY_SAYS)):
-        for one in filter(None, says.split(", ")):
-            said.add("%s %s" % (name, one))
+    for name, listed in says.items():
+        for what in filter(None, listed.split(", ")):
+            said.add("%s %s" % (name, what))
             # And of which types what takes it is: one is enough, since what
             # goes into that may go into those inside it.
-            said.add("%s %s" % (name, "made" if one.startswith("made") else
-                                "handed"))
+            if what != "back":
+                said.add("%s %s" % (name, "made" if what.startswith("made")
+                                    else "handed"))
     return said
+
+
+def harmless(name, says, bit, needs):
+    """What kind of thing it is that a body need not say, or nothing."""
+    if name not in {one.split(" ")[0] for one in needs}:
+        return "of a body that does nothing of the kind"
+    if says in ("made", "handed", "back"):
+        return "one of several types" if bit != "64" else \
+            "of a kind that the body does not do"
+    ours = {int(one.split(" ")[2]) for one in needs if one.count(" ") == 2}
+    if bit != "64" and int(bit) > max(ours, default=0):
+        return "a slot that it has not got"
+    if "%s %s" % (name, says) not in {" ".join(one.split(" ")[:2])
+                                      for one in needs}:
+        return "of a kind that the body does not do"
+    return "of a slot that it does not do it with"
 
 
 def judged(command, path, alone, less=None):
@@ -344,35 +467,37 @@ def judged(command, path, alone, less=None):
         ran.returncode)
 
 
-def all_said(command, path, way):
-    """What is wrong where one thing is not said, for each, how many there are,
-    and how many of them the body that does not say it was refused for."""
+def all_said(command, path, needs):
+    """What is wrong where one thing is not said, for each, and what those are
+    that the body which does not say it was not refused for."""
     wrong = []
-    found = 0
-    needs = has_to_say(way)
+    kinds = collections.Counter()
+    unsaid = set(needs)
     for less in itertools.count():
         what = judged(command, path, True, less)
         gone = LESS.search(SAID.output)
         if gone is None:
             return wrong + ["nothing says what was taken away: " +
-                            SAID.output[:160]], less, found
+                            SAID.output[:160]], less, kinds
         if gone.group(0) == "less: no more":
-            return wrong + ["never said: " + one for one in sorted(needs)], \
-                less, found
+            return wrong + ["never said: " + one for one in sorted(unsaid)], \
+                less, kinds
         name, says, bit = gone.groups()
         short = name.split("#")[0].split(".")[-1]
         itself = "K0411]: `%s`" % name in SAID.output
-        found += itself
         asked = "%s %s" % (short, says)
-        if says not in ("made", "handed"):
+        if says not in ("made", "handed", "back"):
             asked += " " + bit
         elif bit != "64":
             asked = None
-        if asked in needs:
-            needs.discard(asked)
-            if not itself:
-                wrong.append("`%s` is not refused itself without `%s`" %
-                             (short, asked))
+        unsaid.discard(asked)
+        if itself:
+            kinds["found out"] += 1
+        elif asked in needs:
+            wrong.append("`%s` is not refused itself without `%s`" %
+                         (short, asked))
+        else:
+            kinds[harmless(short, says, bit, needs)] += 1
         if what is not None:
             wrong.append("without `%s %s %s`: %s" % (short, says, bit, what))
 
@@ -381,11 +506,18 @@ def main():
     command = os.path.abspath(sys.argv[1])
     asked = sys.argv[2:]
     less = asked[:1] == ["--less"]
-    lays = [("%s and %s, laid %s" % (one, other, way),
-             laying(one, other, way), way)
-            for one, other, way in itertools.product(PLACES, PLACES, LAYS)]
+    pairs = list(itertools.product(PLACES, PLACES, LAYS))
+    shapes = [(None, case) for case in pairs]
+    # Every pair in every shape is a lot, so each shape has some of them, and
+    # each some others.
+    for at, shape in enumerate([*JOINS, *ROUNDS, *WIDE, *NAMED]):
+        shapes += [(shape, case) for case in
+                   pairs[at % 13::101 if shape in NAMED else 13]]
+    lays = [("%s and %s, laid %s%s" % (*case, ", " + shape if shape else ""),
+             laying(*case, shape), has_to_say(*case, shape))
+            for shape, case in shapes]
     if less:
-        cases = lays[::int(asked[1]) if len(asked) > 1 else 7]
+        cases = lays[::int(asked[1]) if len(asked) > 1 else 17]
     else:
         cases = [("%s and %s, %s%s" % (one, other, way,
                                        ", the last named first" if late else ""),
@@ -395,25 +527,25 @@ def main():
         if not asked:
             cases += [case[:2] for case in lays] + list(MORE.items())
     wrong = 0
-    times = found = 0
+    times = 0
+    kinds = collections.Counter()
     with tempfile.TemporaryDirectory() as room:
         def one(at):
             path = os.path.join(room, "twice%d.kest" % at)
             with open(path, "w", encoding="utf-8") as out:
                 out.write(cases[at][1])
             if less:
-                said, count, itself = all_said(command, path, cases[at][2])
+                said, count, of = all_said(command, path, cases[at][2])
             else:
                 said = [judged(command, path, alone) for alone in (False, True)]
-                count, itself = 2, 0
+                count, of = 2, {}
             os.remove(path)
-            return (cases[at][0], [what for what in said if what], count,
-                    itself)
+            return cases[at][0], [what for what in said if what], count, of
 
         with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
-            for name, said, count, itself in pool.map(one, range(len(cases))):
+            for name, said, count, of in pool.map(one, range(len(cases))):
                 times += count
-                found += itself
+                kinds.update(of)
                 for what in said:
                     wrong += 1
                     if wrong <= 20:
@@ -421,8 +553,10 @@ def main():
     if less:
         print("%d programs that put one array in two places, asked %d times, "
               "each time with one thing less that a body says: %d times that "
-              "body is refused, %d times it is one that it need not say, "
-              "%d wrong" % (len(cases), times, found, times - found, wrong))
+              "body is refused, %d wrong" % (len(cases), times,
+                                             kinds.pop("found out", 0), wrong))
+        print("The rest a body need not say: " + ", ".join(
+            "%d %s" % (count, kind) for kind, count in kinds.most_common()))
     else:
         print("%d programs that put one array in two places, each refused by "
               "the compiler and by the verifier alone, %d wrong" %
