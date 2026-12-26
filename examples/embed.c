@@ -5009,7 +5009,7 @@ int main(int argc, char **argv) {
            files, added_up, first_build);
 
     // And what asking that build what the program needs costs it. The walk is
-    // six arrays a function wide, the answer does not change after the program
+    // seven arrays long, the answer does not change after the program
     // is compiled, and it is worked out once: asking again costs nothing, and
     // so does every machine started from it, which used to do the same walk in
     // its own room. Measured on the second build, which nobody has asked
