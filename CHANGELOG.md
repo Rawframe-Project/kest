@@ -40,7 +40,7 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 ### Known
 
 - **What a host's function has the program make from inside a block goes with the block** ([#601](https://github.com/Rawframe-Project/kest/issues/601)). You are touched only if a function of yours calls the program again with `kest_call` before it returns, and a script calls that function inside `scratch`. Until a release mends it, do not call back in while a block is open, or let nothing of what that call makes or is handed be kept.
-- **Three of 5,000 right programs with `scratch` are refused by 0.23.1 and by this release** ([#614](https://github.com/Rawframe-Project/kest/issues/614)): where a call is handed a list of lists of lists with an older array in it, puts what it makes two deep into that and gives back what is in it. Write its lines in the block itself.
+- **Some right programs with `scratch` are refused by 0.23.1 and by this release, 3 of 881 random right ones** ([#614](https://github.com/Rawframe-Project/kest/issues/614)): where a call is handed a list of lists of lists with an older array in it, puts what it makes two deep into that and gives back what is in it. Write its lines in the block itself. The notes of 0.23.1 said 3 of 5,000, which counted programs that were not judged and ones that are wrong.
 
 ### What to do when taking it
 
