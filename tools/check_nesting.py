@@ -237,6 +237,27 @@ def row_of_copies():
         "fn main() -> i32 {\n    return 0\n}\n" % ROW)
 
 
+# How many functions call one another in a row, which nothing bounds but the
+# most a program may have.
+CHAIN = 20000
+
+
+def in_a_row(gives, promises, last):
+    """So many functions that each call the next, and what the last does."""
+    return "".join("fn step%d()%s%s {\n    step%d()\n}\n\n" % (
+        one, gives, promises, one + 1) for one in range(CHAIN)) + (
+            "fn step%d()%s%s {\n%s}\n" % (CHAIN, gives, promises, last))
+
+
+# What a row is refused with, or None for one that is right.
+ROWS = {
+    "a promise broken at the end of a row of functions": (
+        "fn first() no.alloc {\n    step0()\n}\n\n" +
+        in_a_row("", "", "    let run = [1]\n    let _ = len(run)\n"),
+        "K0401"),
+}
+
+
 def small_stack():
     resource.setrlimit(resource.RLIMIT_STACK, (SMALL_STACK, SMALL_STACK))
 
@@ -246,15 +267,23 @@ def of_stack(kest, path, wrong):
                 "    let kind: Maybe<i32> = Maybe.Some(1)\n" + body + "\n}\n"
                 for name, body in DEAREST.items()}
     programs["a row of copies"] = row_of_copies()
-    for name, program_text in programs.items():
+    programs = {name: (body, None) for name, body in programs.items()}
+    for name, (body, code) in ROWS.items():
+        programs[name] = (body + "\nfn main() -> i32 {\n    return 0\n}\n",
+                          code)
+    for name, (program_text, code) in programs.items():
         with open(path, "w", encoding="utf-8", newline="\n") as out:
             out.write(program_text)
         for how in ("fmt", "emit"):
             ran = subprocess.run([kest, how, path], capture_output=True,
                                  stdin=subprocess.DEVNULL, timeout=60,
                                  preexec_fn=small_stack)
-            if ran.returncode != 0:
-                said = ran.stderr.decode("utf-8", "replace")
+            said = ran.stderr.decode("utf-8", "replace")
+            if code is not None and how == "emit":
+                right = ran.returncode == 1 and "error[%s]" % code in said
+            else:
+                right = ran.returncode == 0
+            if not right:
                 wrong.append("%s, in `%s` on %d KB of stack: answered %d%s" % (
                     name, how, SMALL_STACK // 1024, ran.returncode,
                     "".join([", " + line for line in said.splitlines()
@@ -319,7 +348,7 @@ def main():
     print("%d ways of nesting %d deep, each within %d of work, and %d of "
           "nesting a type %d deep and no deeper, and %d of the dearest on "
           "%d KB of stack" % (asked, DEEP, MOST_WORK, len(TYPES), DEEPEST_TYPE,
-                              len(DEAREST) + 1, SMALL_STACK // 1024))
+                              len(DEAREST) + 1 + len(ROWS), SMALL_STACK // 1024))
     return 0
 
 
