@@ -115,6 +115,7 @@ A few numbers are limits because an instruction holds them in two bytes or a fra
 | 1048576 | values and cases the types of a program are together, each type with every case of every enum in it written out (`K0327`) |
 | 65535 | slots a function's names hold at once, and slots of values it works on at once, such as two values of 32768 slots side by side in an array being made |
 | 65536 | constant values in one function, counting every element of a table it reads where it is written |
+| 256 | enum types whose values one function takes apart |
 | 65536 | doors a program asks the host for |
 | 2147483647 | elements in an array or a store, and bytes in text |
 | 16777215 | places in one store |

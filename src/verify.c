@@ -425,12 +425,11 @@ typedef uint64_t Kind;
 #define ALL_CASES 0xFFFFFFu
 #define LAST_CASE 23u
 // A tag is laid as which enum it is, in the low nine bits (the verifier keeps
-// at most `MOST_ENUMS` of them), and above that one more than the case it is
-// exactly, or nought: what a test against a case past the last bit says on
+// at most `KEST_MOST_ENUMS` of them), and above that one more than the case it
+// is exactly, or nought: what a test against a case past the last bit says on
 // the way it was equal, and what a value made with that case is, which the
 // set alone cannot say.
-#define MOST_ENUMS 256u
-_Static_assert(MOST_ENUMS < 0x200u, "an enum's number fits in nine bits");
+_Static_assert(KEST_MOST_ENUMS < 0x200u, "an enum's number fits in nine bits");
 #define ENUM_OF(kind) (LAID_OF(kind) & 0x1FFu)
 #define EXACT_OF(kind) (LAID_OF(kind) >> 9)
 #define MOST_EXACT 0x7FFEu
@@ -560,6 +559,8 @@ typedef struct {
     const KestType **enums;
     uint32_t enum_count;
     uint32_t enum_room;
+    // Whether the body asked for one more than there is room for.
+    bool enums_full;
     // The function types met that the program lays out no layout for, in the
     // same arena as what is inside a type.
     const KestType **functions;
@@ -601,6 +602,7 @@ static uint32_t enum_number(Verifying *v, const KestType *type) {
         }
     }
     if (v->enums == NULL || v->enum_count == v->enum_room) {
+        v->enums_full = v->enums != NULL;
         return 0;
     }
     v->enums[v->enum_count++] = type;
@@ -5637,8 +5639,8 @@ bool kest_module_prove(const KestModule *module, KestArena *arena,
     }
     if (scratch != NULL) {
         verifying.enums =
-            KEST_ARENA_ARRAY(scratch, const KestType *, MOST_ENUMS);
-        verifying.enum_room = verifying.enums == NULL ? 0 : MOST_ENUMS;
+            KEST_ARENA_ARRAY(scratch, const KestType *, KEST_MOST_ENUMS);
+        verifying.enum_room = verifying.enums == NULL ? 0 : KEST_MOST_ENUMS;
     }
 
     bool held = true;
@@ -5717,6 +5719,7 @@ bool kest_module_prove(const KestModule *module, KestArena *arena,
                 // A number stands for an enum while one body is proved, so the
                 // room for them is each body's and not the program's.
                 verifying.enum_count = 0;
+                verifying.enums_full = false;
                 code = laid == NULL
                            ? "K0411"
                            : holds_on_every_path(&verifying, chunk, depth, laid,
@@ -5735,7 +5738,18 @@ bool kest_module_prove(const KestModule *module, KestArena *arena,
                 held = false;
                 code = NULL;
             }
-            if (code != NULL) {
+            // One of more enums than there are numbers for is read as anything,
+            // which a use of it may refuse: that is the body being too much.
+            if (code != NULL && verifying.enums_full) {
+                kest_diags_in(diags, chunk->source);
+                kest_diags_add(diags, KEST_SEVERITY_ERROR, "K0502",
+                               chunk->declared,
+                               "a function takes apart values of at most %u "
+                               "enum types, and `%s` takes apart more",
+                               KEST_MOST_ENUMS, chunk->wrote);
+                kest_diags_suggest(diags, "make it more than one function");
+                held = false;
+            } else if (code != NULL) {
                 KestSpan nowhere = {0, 0};
                 kest_diags_in(diags, chunk->source);
                 kest_diags_add(diags, KEST_SEVERITY_ERROR, code, nowhere,
@@ -5862,12 +5876,12 @@ KestProved kest_module_proved(const KestModule *module, uint32_t which,
     uint32_t *work = KEST_ARENA_ARRAY(scratch, uint32_t, count);
     Kind *laid = KEST_ARENA_ARRAY(scratch, Kind, widest);
     const KestType **enums =
-        KEST_ARENA_ARRAY(scratch, const KestType *, MOST_ENUMS);
+        KEST_ARENA_ARRAY(scratch, const KestType *, KEST_MOST_ENUMS);
     KestDiags diags;
     kest_diags_init(&diags, scratch);
     Verifying verifying = {.module = module,
                            .enums = enums,
-                           .enum_room = enums == NULL ? 0 : MOST_ENUMS,
+                           .enum_room = enums == NULL ? 0 : KEST_MOST_ENUMS,
                            .diags = &diags};
     verifying.insides.arena = types;
     verifying.insides.work = scratch;

@@ -438,6 +438,40 @@ def holes():
             "    return len(s)\n}\n" % ("{n}" * 65537))
 
 
+# A case carries a number in the slot where another has a text, so what is there
+# has to be read by the enum that it is of.
+def enums():
+    return ("".join("enum K%d {\n    a(i32)\n    b(text)\n}\n\n" % at
+                    for at in range(300))
+            + "fn main() -> i32 {\n    let all = 0\n"
+            + "".join("    match K%d.b(\"x\") {\n        a(m) {\n"
+                      "            all += m\n        }\n        b(t) {\n"
+                      "            all += len(t)\n        }\n    }\n" % at
+                      for at in range(300))
+            + "    return all - 300\n}\n")
+
+
+# As many in as many functions, small enough to be written where they are
+# called: past the ceiling they are called instead, and the program runs.
+def enums_apart():
+    return ("".join("enum K%d {\n    a(i32)\n    b(text)\n}\n\n"
+                    "fn k%d(n: i32) -> i32 {\n"
+                    "    let one = if n > 0 -> K%d.a(n) else -> K%d.b(\"x\")\n"
+                    "    return match one {\n        a(m) -> m\n"
+                    "        b(_) -> 0\n    }\n}\n\n" % (at, at, at, at)
+                    for at in range(300))
+            # And handed on, which makes a copy of `twice` while bodies are read.
+            + "fn twice(f: fn(i32) -> i32, n: i32) -> i32 {\n"
+              "    let all = 0\n    for i in 0..2 {\n        all += f(n)\n"
+              "    }\n    return all\n}\n\n"
+            + "".join("fn both%d() -> i32 {\n    return twice(k%d, 1)\n}\n\n"
+                      % (at, at) for at in range(80))
+            + "fn main() -> i32 {\n    let all = 0\n"
+            + "".join("    all += k%d(1)\n" % at for at in range(300))
+            + "".join("    all += both%d()\n" % at for at in range(80))
+            + "    return all - 460\n}\n")
+
+
 # One a row of the table, found by a phrase out of the row itself, so a row
 # nobody has written a program for is a row this names.
 # The number is not written here. It is the table's, read out of the row the
@@ -486,6 +520,7 @@ PROBES = [
     ("slots of values it works on", worked_slots, "K0502", "emit"),
     ("slots of values it works on", holes, "K0502", "emit"),
     ("constant values in one function", constants, "K0502", "emit"),
+    ("enum types whose values one function", enums, "K0502", "emit"),
 ]
 
 # The rows that are not met here: what `len` counts to is a refusal the machine
@@ -526,6 +561,7 @@ rows = [
               "works on at once"),
     ("65536", "constant values in one function, counting every element of a "
               "table it reads"),
+    ("256", "enum types whose values one function takes apart"),
     ("65536", "names a program asks the host for"),
     ("2147483647", "elements an array or a store holds, and bytes in text"),
     ("16777215", "places in one store"),
@@ -558,6 +594,8 @@ DEFINED = [
      {"UINT16_MAX": "65535"}),
     ("constant values in one function", "src/value.h", "KEST_MOST_CONSTANTS",
      {}),
+    ("enum types whose values one function", "src/value.h", "KEST_MOST_ENUMS",
+     {}),
     ("types one inside another in a type a generic", "src/types.h",
      "KEST_MOST_TYPE_DEPTH", {}),
     ("types a type a generic is copied over", "src/types.h",
@@ -585,6 +623,17 @@ for phrase, path, define, written_as in DEFINED:
         print("limits: the table says %s %s and `%s` is %s"
               % (number[0], phrase.strip(), define, value))
         failed = 1
+
+path = os.path.join(SCRATCH, "apart.kest")
+open(path, "w").write(enums_apart())
+said = subprocess.run([os.path.join(BUILD_DIR, "kest-debug"), "run", path],
+                      capture_output=True, text=True, stdin=subprocess.DEVNULL)
+os.remove(path)
+if said.returncode != 0:
+    print("limits: small functions that take apart one enum type each were "
+          "refused where they are called; it said %r"
+          % (said.stdout + said.stderr).strip()[:200])
+    failed = 1
 
 met = 0
 for phrase, program, code, how in PROBES:
