@@ -547,6 +547,9 @@ typedef struct {
     uint32_t class_count;
     uint32_t class_room;
     bool classing;
+    // One more than the class of those that the host may have kept, for each
+    // bit that a type goes by, or nought before there is any.
+    uint32_t kept[64];
     // Whether what is read out of an array or a store is taken to be old, which
     // is asked to tell what is wrong for being read there.
     bool reads_old;
@@ -658,13 +661,6 @@ static uint32_t inside_class(Ages *ages, uint32_t class) {
         ages->inner[class] = made;
     }
     return root_of(ages->part_of, ages->inner[class]);
-}
-
-// And of all that are inside, at any depth, which are one from then on.
-static uint32_t inside_all(Ages *ages, uint32_t class) {
-    uint32_t in = inside_class(ages, class);
-    one_class(ages, in, inside_class(ages, in));
-    return ages->starved ? 0 : root_of(ages->part_of, in);
 }
 
 static void flow_into(Ages *ages, uint32_t from, uint32_t to, FlowKind kind,
@@ -860,64 +856,7 @@ static unsigned handle_if(uint64_t types) {
     return types != 0 ? HOLDS_HANDLE : 0;
 }
 
-// What is inside a value goes inside those of a class too, of `kinds`; `deep`
-// where it may be from further in.
-static void goes_across(Ages *ages, uint32_t from, bool deep, uint32_t into,
-                        unsigned kinds) {
-    uint32_t class = class_of(ages, from);
-    if (kinds == 0) {
-        return;
-    }
-    uint32_t in = deep ? inside_all(ages, class) : inside_class(ages, class);
-    if (ages->classing && (kinds & HOLDS_HANDLE) != 0) {
-        one_class(ages, inside_class(ages, into), in);
-    }
-    flow_into(ages, from, ages->classes + into, GOES_ACROSS,
-              ages->classes + root_of(ages->part_of, class), kinds);
-    if (deep) {
-        flow_into(ages, from, ages->classes + into, GOES_ACROSS,
-                  ages->classes + in, kinds);
-    }
-}
-
-// What a call may put into arrays and stores of one class: any of what it is
-// handed in the slots `out_of` that `takes` of them, of `kinds`, and what it
-// makes, of `makes`.
-static void call_fills(Ages *ages, const KestIrOp *op, uint32_t class,
-                       uint64_t takes, unsigned kinds, unsigned makes,
-                       uint64_t out_of, uint32_t depth, bool kept) {
-    const KestIrBody *body = ages->body;
-    uint32_t at = 0;
-    for (uint32_t a = 0; a < op->arg_count; a++) {
-        KestIrRef ref = arg_of(body, op, a);
-        uint64_t slots = arg_slots(body, ref, &at);
-        if (ref == KEST_IR_NONE || kinds == 0 || (slots & out_of) == 0) {
-            continue;
-        }
-        KestInside held = value_holds(ages, ref);
-        unsigned within = held.first | held.further;
-        goes_in(ages, ref, class,
-                ((held.itself & ~HOLDS_HANDLE) |
-                 handle_if(held.itself_types & takes)) &
-                    kinds);
-        if (within != 0) {
-            goes_across(ages, ref, held.further != 0, class,
-                        ((within & ~HOLDS_HANDLE) |
-                         handle_if(held.within_types & takes)) &
-                            kinds);
-        }
-    }
-    uint32_t into = ages->classes + class;
-    made_at(ages, depth, into, makes);
-    if (kept) {
-        made_at(ages, 0, into, (kinds | makes) & HOLDS_HANDLE);
-    }
-    if ((makes & HOLDS_HANDLE) != 0) {
-        // And those it makes hold what it makes.
-        uint32_t in = inside_all(ages, class);
-        made_at(ages, depth, ages->classes + in, KEST_INSIDE_ALL);
-    }
-}
+#define LAST_LEVEL (KEST_INSIDE_LEVELS - 1u)
 
 // The class of those `level` in from those of one, three being as far in as
 // that and further.
@@ -925,26 +864,156 @@ static uint32_t class_at(Ages *ages, uint32_t class, uint32_t level) {
     for (uint32_t i = 0; i < level; i++) {
         class = inside_class(ages, class);
     }
-    if (level == KEST_INSIDE_LEVELS - 1u) {
+    if (ages->classing && level == LAST_LEVEL) {
         one_class(ages, class, inside_class(ages, class));
     }
-    return class;
+    return ages->starved ? 0 : root_of(ages->part_of, class);
 }
 
-// What a call gives back may be what it made and put into something it was
-// handed, into one of the types in `made`, or have a part of that in it. So
-// what is of one type in both may be one.
-static void put_away(Ages *ages, KestIrRef given, KestIrRef into,
-                     uint64_t made) {
-    KestInside gives = value_holds(ages, given);
+// What those `level` in from the arrays and stores of a value hold goes to a
+// thing. It may be as old as any on the way there, and whose any of those is.
+static void inner_goes(Ages *ages, KestIrRef from, uint32_t level, uint32_t to,
+                       FlowKind kind, unsigned kinds) {
+    for (uint32_t i = 0; i <= level; i++) {
+        flow_into(ages, from, to, kind,
+                  ages->classes + class_at(ages, class_of(ages, from), i),
+                  kinds);
+    }
+}
+
+// The arrays and stores `level` in a value go into those of a class.
+static void level_goes(Ages *ages, KestIrRef from, uint32_t level,
+                       uint32_t into) {
+    uint32_t to = ages->classes + into;
+    if (level == 0) {
+        flow_into(ages, from, to, FLOWS, KEST_IR_NONE, HOLDS_HANDLE);
+        return;
+    }
+    inner_goes(ages, from, level == LAST_LEVEL ? level : level - 1u, to,
+               GOES_ACROSS, HOLDS_HANDLE);
+}
+
+// What a call is handed in `from` may be put into `into`, into one of a type in
+// `types`, or into what the call makes and puts there. What is of one type in
+// both may be one, at the depths where that type is.
+static void put_by_depth(Ages *ages, KestIrRef from, KestIrRef into,
+                         uint64_t types) {
+    KestInside of = value_holds(ages, from);
     KestInside takes = value_holds(ages, into);
     for (uint32_t in = 1; in < KEST_INSIDE_LEVELS; in++) {
-        uint64_t types = kest_inside_put(&takes, made, in);
-        for (uint32_t out = 0; types != 0 && out < KEST_INSIDE_LEVELS; out++) {
-            if ((kest_inside_types(&gives, out) & types) != 0) {
-                one_class(ages, class_at(ages, class_of(ages, given), out),
-                          class_at(ages, class_of(ages, into), in));
+        uint64_t there = kest_inside_put(&takes, types, in);
+        for (uint32_t out = 0; there != 0 && out < KEST_INSIDE_LEVELS; out++) {
+            if ((kest_inside_types(&of, out) & there) == 0) {
+                continue;
             }
+            uint32_t class = class_of(ages, into);
+            if (ages->classing) {
+                one_class(ages, class_at(ages, class_of(ages, from), out),
+                          class_at(ages, class, in));
+            }
+            level_goes(ages, from, out, class_at(ages, class, in - 1u));
+            if (in == LAST_LEVEL) {
+                level_goes(ages, from, out, class_at(ages, class, in));
+            }
+        }
+    }
+    unsigned others = HOLDS_KINDS & ~HOLDS_HANDLE;
+    for (uint32_t in = 0; in < KEST_INSIDE_LEVELS; in++) {
+        unsigned kinds = kest_inside_holds(&takes, types, in) & others;
+        if (kinds == 0) {
+            continue;
+        }
+        uint32_t class = class_at(ages, class_of(ages, into), in);
+        flow_into(ages, from, ages->classes + class, FLOWS, KEST_IR_NONE,
+                  of.itself & kinds);
+        for (uint32_t out = 0; out < KEST_INSIDE_LEVELS; out++) {
+            unsigned there = kest_inside_holds(&of, UINT64_MAX, out) & kinds;
+            if (there != 0) {
+                inner_goes(ages, from, out, ages->classes + class, GOES_ACROSS,
+                           there);
+            }
+        }
+    }
+}
+
+// What a call makes, `depth` blocks deep, may be put into `into`, into one of a
+// type in `types`, and hold more of what it makes; and what the host kept may,
+// with `kept`.
+static void made_by_depth(Ages *ages, uint32_t into, KestInside takes,
+                          uint64_t types, uint32_t depth, bool kept) {
+    for (uint32_t in = 0; in < KEST_INSIDE_LEVELS; in++) {
+        unsigned kinds = kest_inside_holds(&takes, types, in);
+        if (kinds == 0) {
+            continue;
+        }
+        uint32_t class =
+            ages->classes + class_at(ages, class_of(ages, into), in);
+        if (depth != 0) {
+            made_at(ages, depth, class, kinds);
+        }
+        if (kept) {
+            made_at(ages, 0, class, kinds & HOLDS_HANDLE);
+        }
+    }
+}
+
+// What a call makes may be put into two of the things it has in hand, `a` where
+// it was put into one of a type in `in_a` and `b` the same, or be the first of
+// them where `given`. What is of one type in both may be one.
+static void made_in_both(Ages *ages, KestIrRef a, uint64_t in_a, bool given,
+                         KestIrRef b, uint64_t in_b) {
+    KestInside one = value_holds(ages, a);
+    KestInside two = value_holds(ages, b);
+    for (uint32_t i = given ? 0 : 1; i < KEST_INSIDE_LEVELS; i++) {
+        uint64_t types =
+            given ? kest_inside_types(&one, i) : kest_inside_put(&one, in_a, i);
+        for (uint32_t j = 1; types != 0 && j < KEST_INSIDE_LEVELS; j++) {
+            if ((kest_inside_put(&two, in_b, j) & types) != 0) {
+                one_class(ages, class_at(ages, class_of(ages, a), i),
+                          class_at(ages, class_of(ages, b), j));
+            }
+        }
+    }
+}
+
+// What a call gives back may be what is in something it was handed, of a type
+// in `back`, or a piece of text there.
+static void out_by_depth(Ages *ages, KestIrRef from, uint32_t to,
+                         unsigned itself, uint64_t back) {
+    KestInside of = value_holds(ages, from);
+    unsigned others = itself & HOLDS_KINDS & ~HOLDS_HANDLE;
+    for (uint32_t level = 0; level < KEST_INSIDE_LEVELS; level++) {
+        unsigned kinds = kest_inside_holds(&of, UINT64_MAX, level) & others;
+        uint32_t next = level == LAST_LEVEL ? level : level + 1u;
+        if ((kest_inside_types(&of, next) & back) != 0 &&
+            kest_inside_types(&of, level) != 0) {
+            kinds |= HOLDS_HANDLE;
+            if (ages->classing) {
+                one_class(ages, class_of(ages, to),
+                          class_at(ages, class_of(ages, from), next));
+            }
+        }
+        if (kinds != 0) {
+            inner_goes(ages, from, level, to, READ_OUT, kinds);
+        }
+    }
+}
+
+// What the host may have kept, in a value or of what it holds, is one with all
+// else of its type that it may have kept: those of a type in `types`.
+static void kept_by_depth(Ages *ages, KestIrRef ref, uint64_t types) {
+    KestInside held = value_holds(ages, ref);
+    for (uint32_t in = 0; ages->classing && in < KEST_INSIDE_LEVELS; in++) {
+        uint64_t left = kest_inside_types(&held, in) & types;
+        for (uint32_t bit = 0; left != 0 && bit < 64; bit++, left >>= 1) {
+            if ((left & 1u) == 0) {
+                continue;
+            }
+            uint32_t class = class_at(ages, class_of(ages, ref), in);
+            if (ages->kept[bit] != 0) {
+                one_class(ages, ages->kept[bit] - 1u, class);
+            }
+            ages->kept[bit] = class + 1u;
         }
     }
 }
@@ -960,67 +1029,51 @@ static void call_flows(Ages *ages, const KestIrOp *op, uint32_t depth) {
     bool makes = host || op->imm[2] == 0;
     bool kept = host || op->reaches_kept;
     uint32_t at = 0;
-    // Those it may write into are of one class, whichever it writes into.
-    uint32_t written = KEST_IR_NONE;
-    unsigned taken = 0;
-    unsigned filled = 0;
-    uint64_t taken_types = 0;
-    for (uint32_t a = 0; a < op->arg_count; a++) {
-        KestIrRef ref = arg_of(body, op, a);
-        KestInside held = value_holds(ages, ref);
-        uint64_t slots = arg_slots(body, ref, &at);
-        uint64_t handed = (slots & puts.into) != 0 ? puts.handed : 0;
-        uint64_t made = makes && (slots & puts.made_into) != 0 ? puts.made : 0;
-        uint64_t into = handed | made;
-        if (ref == KEST_IR_NONE || kest_inside_taken(held, into) == 0) {
+    for (uint32_t a = 0; a < op->arg_count && !ages->starved; a++) {
+        KestIrRef into = arg_of(body, op, a);
+        uint64_t slots = arg_slots(body, into, &at);
+        if (into == KEST_IR_NONE) {
             continue;
         }
-        taken |= kest_inside_taken(held, handed);
-        filled |= kest_inside_taken(held, made);
-        taken_types |= held.within_types;
-        uint32_t mine = class_of(ages, ref);
-        if ((held.itself_types & into) != 0 && held.first != 0) {
-            written = written == KEST_IR_NONE ? mine : written;
-            one_class(ages, written, mine);
+        KestInside held = value_holds(ages, into);
+        uint64_t takes = (slots & puts.into) != 0 ? puts.handed : 0;
+        uint64_t made = makes && (slots & puts.made_into) != 0 ? puts.made : 0;
+        uint32_t of = 0;
+        for (uint32_t b = 0; b < op->arg_count; b++) {
+            KestIrRef from = arg_of(body, op, b);
+            uint64_t out = arg_slots(body, from, &of);
+            if (from == KEST_IR_NONE) {
+                continue;
+            }
+            if (takes != 0 && (out & puts.from) != 0) {
+                put_by_depth(ages, from, into, takes);
+            }
+            if (made != 0 && b < a && (out & puts.made_into) != 0) {
+                made_in_both(ages, from, puts.made, false, into, made);
+            }
         }
-        if ((held.within_types & into) != 0 && held.further != 0) {
-            uint32_t in = inside_all(ages, mine);
-            written = written == KEST_IR_NONE ? in : written;
-            one_class(ages, written, in);
+        if (kest_inside_taken(held, takes | made) != 0) {
+            made_by_depth(ages, into, held, made, depth, false);
+            made_by_depth(ages, into, held, takes | made, 0, kept);
         }
-        if (ages->starved) {
-            return;
+        if (kept) {
+            kept_by_depth(ages, into, takes | made);
         }
-        written = root_of(ages->part_of, written);
-    }
-    if (written != KEST_IR_NONE) {
-        call_fills(ages, op, written, taken_types, taken, filled, puts.from,
-                   depth, kept);
     }
     if (op->dest == KEST_IR_NONE || ages->starved) {
         return;
     }
     KestInside given = value_holds(ages, op->dest);
+    uint64_t back = given.itself_types & puts.back;
     at = 0;
-    for (uint32_t a = 0; makes && a < op->arg_count; a++) {
+    for (uint32_t a = 0; a < op->arg_count && !ages->starved; a++) {
         KestIrRef ref = arg_of(body, op, a);
         uint64_t slots = arg_slots(body, ref, &at);
-        if (ref != KEST_IR_NONE && (slots & puts.made_into) != 0) {
-            put_away(ages, op->dest, ref, puts.made);
-        }
-    }
-    if (ages->starved) {
-        return;
-    }
-    uint64_t back = given.itself_types & puts.back;
-    for (uint32_t a = 0; a < op->arg_count; a++) {
-        KestIrRef ref = arg_of(body, op, a);
         if (ref == KEST_IR_NONE) {
             continue;
         }
         // Given back as it is, or as something out of it.
         KestInside held = value_holds(ages, ref);
-        unsigned within = held.first | held.further;
         if (op->kind == KEST_IR_CALL && !is_read(ages->program, op) &&
             (back & (held.itself_types | held.within_types)) != 0) {
             ages->unsure = true;
@@ -1028,36 +1081,23 @@ static void call_flows(Ages *ages, const KestIrOp *op, uint32_t depth) {
         passes(ages, ref, op->dest,
                (given.itself & held.itself & ~HOLDS_HANDLE) |
                    handle_if(back & held.itself_types));
-        if (within == 0) {
+        out_by_depth(ages, ref, op->dest, given.itself, back);
+        if (!makes) {
             continue;
         }
-        unsigned out = (given.itself & within & ~HOLDS_HANDLE) |
-                       handle_if(back & held.within_types);
-        reads(ages, ref, op->dest, out);
-        // And from further in than right inside it.
-        if (held.further != 0 && (out & HOLDS_HANDLE) != 0) {
-            uint32_t in = inside_all(ages, class_of(ages, ref));
-            flow_into(ages, ref, op->dest, READ_OUT, ages->classes + in,
-                      held.further & HOLDS_HANDLE);
+        // Or in something new, or as what was made and put there too.
+        put_by_depth(ages, ref, op->dest, UINT64_MAX);
+        if ((slots & puts.made_into) != 0) {
+            made_in_both(ages, op->dest, 0, true, ref, puts.made);
         }
     }
     if (kept) {
         made_at(ages, 0, op->dest, given.itself & HOLDS_HANDLE);
+        kept_by_depth(ages, op->dest, UINT64_MAX);
     }
-    if (!makes) {
-        return;
-    }
-    made_at(ages, depth, op->dest, given.itself);
-    if ((given.first | given.further) != 0) {
-        // Or in something new.
-        uint32_t made = class_of(ages, op->dest);
-        call_fills(ages, op, made, given.within_types, given.first, given.first,
-                   KEST_ANY_SLOT, depth, kept);
-        if (given.further != 0) {
-            call_fills(ages, op, inside_all(ages, made), given.within_types,
-                       given.further, given.further, KEST_ANY_SLOT, depth,
-                       kept);
-        }
+    if (makes) {
+        made_at(ages, depth, op->dest, given.itself);
+        made_by_depth(ages, op->dest, given, UINT64_MAX, depth, kept);
     }
 }
 

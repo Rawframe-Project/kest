@@ -297,6 +297,62 @@ static const char *PROGRAM =
     "    shelved(\"made {len(t)} here\")\n"
     "}\n"
     "\n"
+    "fn boxed(xs: [[text]], t: text, n: i32) {\n"
+    "    let box = [t]\n"
+    "    if n > 0 {\n"
+    "        push(xs, box)\n"
+    "    }\n"
+    "    push(xs, box)\n"
+    "}\n"
+    "\n"
+    "fn unboxed(xs: [text], t: text, n: i32) {\n"
+    "    let box = [t]\n"
+    "    if n > 0 {\n"
+    "        push(xs, box[0])\n"
+    "    }\n"
+    "    push(xs, box[0])\n"
+    "}\n"
+    "\n"
+    "fn chosen(xs: [text], t: text, n: i32) {\n"
+    "    let one = if n > 0 -> t else -> \"made {n}\"\n"
+    "    push(xs, one)\n"
+    "    push(xs, one)\n"
+    "}\n"
+    "\n"
+    "fn shelf(xs: [[text]], ts: [text], n: i32) {\n"
+    "    let rows = [ts, [\"made {n}\"]]\n"
+    "    push(xs, rows[0])\n"
+    "    push(xs, rows[1])\n"
+    "}\n"
+    "\n"
+    "fn hosted(xs: [text], ts: [text], n: i32) {\n"
+    "    let one = if n > 0 -> ts else -> Host.words()\n"
+    "    push(xs, one[0])\n"
+    "    push(xs, one[0])\n"
+    "}\n"
+    "\n"
+    "extern fn Host.keep(ts: [text])\n"
+    "\n"
+    "fn stored(xs: [text], t: text) {\n"
+    "    let mine: [text] = array()\n"
+    "    Host.keep(mine)\n"
+    "    push(mine, t)\n"
+    "    push(xs, Host.words()[0])\n"
+    "    push(xs, Host.words()[0])\n"
+    "}\n"
+    "\n"
+    "fn wrapping(xs: [[text]], t: text) {\n"
+    "    push(xs, [t])\n"
+    "    push(xs, [t])\n"
+    "}\n"
+    "\n"
+    "fn outer(ys: [text], t: text) {\n"
+    "    let rows: [[text]] = array()\n"
+    "    wrapping(rows, t)\n"
+    "    push(ys, rows[0][0])\n"
+    "    push(ys, rows[0][0])\n"
+    "}\n"
+    "\n"
     "fn given(xs: [[i32]]) -> [i32] {\n"
     "    push(xs, xs[0])\n"
     "    return xs[0]\n"
@@ -2002,8 +2058,17 @@ int main(int argc, char **argv) {
         KestChunk *through = body_named(&build->module, "refused.through");
         KestChunk *given = body_named(&build->module, "refused.given");
         KestChunk *by_row = body_named(&build->module, "refused.byRow");
+        KestChunk *boxed = body_named(&build->module, "refused.boxed");
+        KestChunk *unboxed = body_named(&build->module, "refused.unboxed");
+        KestChunk *chosen = body_named(&build->module, "refused.chosen");
+        KestChunk *shelf = body_named(&build->module, "refused.shelf");
+        KestChunk *hosted = body_named(&build->module, "refused.hosted");
+        KestChunk *stored = body_named(&build->module, "refused.stored");
+        KestChunk *outer = body_named(&build->module, "refused.outer");
         if (stash == NULL || shelved == NULL || through == NULL ||
-            given == NULL || by_row == NULL) {
+            given == NULL || boxed == NULL || unboxed == NULL ||
+            chosen == NULL || shelf == NULL || hosted == NULL ||
+            stored == NULL || outer == NULL || by_row == NULL) {
             printf("refuse: a body that puts things somewhere is not there\n");
             return 1;
         }
@@ -2018,6 +2083,13 @@ int main(int argc, char **argv) {
             {"`stash`: nothing it is handed", puts, &stash->puts_handed, NULL},
             {"`stash`: out of nothing", puts, &stash->puts_from, NULL},
             {"`stash`: into nothing", puts, &stash->puts_into, NULL},
+            {"`boxed`: out of nothing", puts, &boxed->puts_from, NULL},
+            {"`unboxed`: out of nothing", puts, &unboxed->puts_from, NULL},
+            {"`chosen`: out of nothing", puts, &chosen->puts_from, NULL},
+            {"`shelf`: out of nothing", puts, &shelf->puts_from, NULL},
+            {"`hosted`: out of nothing", puts, &hosted->puts_from, NULL},
+            {"`stored`: out of nothing", puts, &stored->puts_from, NULL},
+            {"`outer`: out of nothing", puts, &outer->puts_from, NULL},
             {"`shelved`: nothing it is handed", puts, &shelved->puts_handed,
              NULL},
             {"`shelved`: not the host's", reaches, NULL,

@@ -1,0 +1,107 @@
+// Guards against a right program being refused for a `match` arm that no run takes: past the 23rd case a tag does not say which it is, and what such an arm takes out was read as anything, where nothing was put there.
+
+module test.regress.armnoruntakes
+
+enum Many {
+    c0
+    c1
+    c2
+    c3
+    c4
+    c5
+    c6
+    c7
+    c8
+    c9
+    c10
+    c11
+    c12
+    c13
+    c14
+    c15
+    c16
+    c17
+    c18
+    c19
+    c20
+    c21
+    c22
+    c23
+    c24
+    c25
+    list([text])
+    word(text)
+}
+
+fn pick(all: [[text]], n: i32) {
+    let one = if n > 0 -> Many.c24 else -> Many.c25
+    match one {
+        c0 {
+        }
+        c1 {
+        }
+        c2 {
+        }
+        c3 {
+        }
+        c4 {
+        }
+        c5 {
+        }
+        c6 {
+        }
+        c7 {
+        }
+        c8 {
+        }
+        c9 {
+        }
+        c10 {
+        }
+        c11 {
+        }
+        c12 {
+        }
+        c13 {
+        }
+        c14 {
+        }
+        c15 {
+        }
+        c16 {
+        }
+        c17 {
+        }
+        c18 {
+        }
+        c19 {
+        }
+        c20 {
+        }
+        c21 {
+        }
+        c22 {
+        }
+        c23 {
+        }
+        c24 {
+        }
+        c25 {
+        }
+        list(ts) {
+            push(all, ts)
+        }
+        word(_) {
+        }
+    }
+}
+
+fn main() -> i32 {
+    let all: [[text]] = array()
+    let n = 0
+    scratch {
+        n = len("{n}")
+    }
+    pick(all, n)
+    return len(all)
+}
