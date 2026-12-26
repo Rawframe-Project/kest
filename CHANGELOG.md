@@ -2,6 +2,52 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.23.2](https://github.com/Rawframe-Project/kest/compare/v0.23.1...v0.23.2) (2026-12-26)
+
+**Take this release, whatever version you are on, if you run programs or mods that somebody else wrote.** 0.23.1 closed one way by which a script can read and write memory that a `scratch` block has given back, and left one like it open, which this one closes.
+
+### Security
+
+- **An array that is twice in what a call gives back is one array** ([#619](https://github.com/Rawframe-Project/kest/pull/619), [#618](https://github.com/Rawframe-Project/kest/issues/618)). Every release from 0.0.1 to 0.23.1 takes this, and has to refuse it:
+
+  ```kest
+  struct Two {
+      rows: [[text]]
+      more: [[[text]]]
+  }
+
+  fn bothRows() -> Two {
+      let rows: [[text]] = array()
+      return Two(rows, [rows])
+  }
+
+  fn step(old: [text], n: i32) {
+      scratch {
+          let two = bothRows()
+          push(two.more[0], old)
+          let one = two.rows[0]       // this is `old`
+          one[0] = "made {n} here"    // refused with K0507 now
+      }
+  }
+  ```
+
+  After the block `old[0]` is memory that the next block writes over. It takes a function that gives back one array it made in two places at once, one of them a field or the value itself and the other further in, called in a `scratch` block, and an array older than the block that is put into it. If you cannot take this release, let such a function give the array back in one place.
+
+  **A right program can be refused with it,** since the proof goes by types and not by which list is which: where a function gives back a tree, as `[Node]` with a `[Node]` in each node, and the block puts something older into one list of it and something of its own into another. Make the tree in the block itself, which is taken.
+
+**How it was tried.** One new array in two of ten places, by ten ways of a call, in both orders: 2,000 programs. 0.23.1 takes 100 of them, each with memory given back. This release refuses all 2,000, by the compiler and by the verifier alone. All suites, and 24,000 random programs with `scratch` blocks, each judged by both alone: 4,709 run as they do without their blocks, 19,291 are refused, none is wrong. They make such calls now, which they did not before.
+
+### Known
+
+- **What a host's function has the program make from inside a block goes with the block** ([#601](https://github.com/Rawframe-Project/kest/issues/601)). You are touched only if a function of yours calls the program again with `kest_call` before it returns, and a script calls that function inside `scratch`. Until a release mends it, do not call back in while a block is open, or let nothing of what that call makes or is handed be kept.
+- **Some right programs with `scratch` are refused by 0.23.1 and by this release, 3 of 881 random right ones** ([#614](https://github.com/Rawframe-Project/kest/issues/614)): where a call is handed a list of lists of lists with an older array in it, puts what it makes two deep into that and gives back what is in it. Write its lines in the block itself. The notes of 0.23.1 said 3 of 5,000, which counted programs that were not judged and ones that are wrong.
+
+### What to do when taking it
+
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+
+The profile is `kest-det 13`, the ABI version 5, the JSON schema 4 and the edition 2026, all as in 0.23.1.
+
 ## [0.23.1](https://github.com/Rawframe-Project/kest/compare/v0.23.0...v0.23.1) (2026-12-26)
 
 **Take this release, whatever version you are on, if you run programs or mods that somebody else wrote:** in every release before it a script can read and write memory that a `scratch` block has given back. If you took 0.22.0 or 0.23.0, some right programs with `scratch` were refused besides, and are taken again.
