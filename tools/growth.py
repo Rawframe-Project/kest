@@ -144,6 +144,22 @@ SHAPES = {
             "\nfn main() -> i32 {\n    let all: [Node] = array()\n"
             "    let n = 1\n    scratch {\n        for one in all {\n"
             "            n += f(one)\n        }\n    }\n    return n\n}\n"),
+    # An array in each slot of what is handed over and of what takes it.
+    "slots of a call": lambda n: (
+        "module growth\n\nfn put(rows: [[[text]]; %d], x: [[text]; %d]) {\n"
+        "    push(rows[0], x[1])\n}\n\n"
+        "fn both(rows: [[[text]]; %d], x: [[text]; %d]) {\n"
+        "    put(rows, x)\n    put(rows, x)\n}\n\n"
+        "fn main() -> i32 {\n    let n = 1\n    scratch {\n"
+        "        n = len(\"{n}\")\n    }\n    return n\n}\n"
+        % ((n * 4 // 5,) * 4)),
+    "calls with much": lambda n: (
+        "module growth\n\nstruct Node {\n    names: [text]\n"
+        "    next: [Node]\n}\n\nfn step(f: fn(%s), x: [Node]) {\n%s}\n\n"
+        "fn main() -> i32 {\n    let n = 1\n    scratch {\n"
+        "        n = len(\"{n}\")\n    }\n    return n\n}\n"
+        % (", ".join(["[Node]"] * 250),
+           ("    f(" + ", ".join(["x"] * 250) + ")\n") * (n // 20))),
     "constants": lambda n: listed("", "const C%d: i32 = 2", "\n")(n) + (
         "\nstruct S {\n" + "".join(
             "    a%d: [i32; C%d]\n" % (i, i) for i in range(n))) + MAIN[1:],

@@ -465,18 +465,21 @@ static Kind tag_as(Kind tag, uint32_t cases, uint32_t exact) {
 // What was said of one slot is the deepest something in it was made. An array
 // or a store has to be asked the other way round too, when something is put
 // into it: how old the oldest is that it may be, in the same seven bits, with
-// `THE_HOSTS` for one that the host kept. And it says which origin it is of,
-// by number: the instruction that made it or the slot it was handed in. What
-// is read out of it is found by that. What a case carries says both of the
-// arrays and stores in it.
-#define ORIGIN_BITS 16u
-#define MOST_ORIGINS ((1u << ORIGIN_BITS) - 1u)
-#define ORIGIN(node, oldest) ((node) << 7 | (oldest))
-#define NODE_OF(origin) ((origin) >> 7)
-#define OLDEST_OF(origin) ((origin) & 0x7Fu)
-// That of a slot with neither in it.
-#define NO_ORIGIN ORIGIN(0u, NOBODYS)
-// How many ways may have met in an origin that is not used yet. One more makes
+// `THE_HOSTS` for one that the host kept. It says which place it is of, and
+// what is read out of it is found by that. All of it is a word, and a slot
+// says the number of one: a text does, an array, a store, and what a case
+// carries, which says it of all that is in it.
+#define MOST_PLACES 0xFFFFu
+#define MOST_WORDS 0x7FFFFFu
+// The place of anything, and that of nothing: what is no array and no store.
+#define ANY_PLACE 0u
+#define NO_PLACE 1u
+// The words that are there before a body says any: of what may be anything, of
+// what is nobody's, and of a text that may be anyone's.
+#define ANY_WORD 0u
+#define NO_WORD 1u
+#define ANY_TEXT 2u
+// How many ways may have met in a place that is not used yet. One more makes
 // them one.
 #define MOST_EITHER 16u
 // Which slot of a case, for what one carries.
@@ -485,13 +488,13 @@ static Kind tag_as(Kind tag, uint32_t cases, uint32_t exact) {
 // number among the types the walk has named.
 #define NAMED 0x400000u
 
-// Where the arrays and stores of a body come from. Two that may be one are of
-// one origin, which `joined` leads to, and what is inside those of one is of
-// one origin too: `inside`, or nought. `oldest` is the oldest that went into
-// any of them, `whose` of whose slots those are that were there before, and
-// `newest` the newest of each kind that went in. `read` where something was
-// read out by it: an older or a newer one that goes in after that has the body
-// walked again.
+// All the arrays and stores of a body that may be one are of one place, which
+// `joined` leads to. It says what is in them, and nothing of what they are
+// themselves: `inside` is the place of those in them, or nought before any is
+// asked for, `oldest` the oldest of those, and `whose` of whose slots those are
+// that were there before. `texts` is the same of the pieces of text in them,
+// and `newest` the newest of each kind that went in. `read` where something was
+// read out by it: more of any of these after that has the body walked again.
 //
 // One that is `either` of two is where two ways met, and is made one with both
 // as soon as it is used. A slot that serves another name after that never is.
@@ -503,16 +506,31 @@ typedef struct {
     uint32_t joined;
     uint32_t inside;
     uint64_t whose;
+    uint64_t texts;
     uint8_t oldest;
     uint8_t newest[2];
     bool read;
-} Origin;
+} Place;
+
+// What a slot says of its own value: of whose slots it is, all that it may be,
+// and of an array or a store the place and how old the oldest is that it may
+// be. A word never changes and is there once, so no place that it names, and
+// nothing that lies beside the value there, has a part in whose it is.
+typedef struct {
+    uint64_t of;
+    uint32_t place;
+    uint32_t oldest;
+} Word;
 
 // What an address says beside where the array came from: which run it steps
-// over, and the origin of the array.
+// over, and the number of the array's word. It does not change either: `next`
+// is one more than the one before it that the instruction at `at` made, or
+// nought.
 typedef struct {
     uint32_t stepped;
-    uint32_t origin;
+    uint32_t word;
+    uint32_t at;
+    uint32_t next;
 } Address;
 
 // One slot of what a call is handed, with something of the heap's in it, and
@@ -520,9 +538,9 @@ typedef struct {
 typedef struct {
     KestInside held;
     uint64_t slot;
-    uint32_t origin;
+    Word word;
     unsigned kinds;
-    uint32_t made;
+    uint32_t came;
 } Held;
 
 typedef struct {
@@ -535,10 +553,17 @@ typedef struct {
     bool starved;
     KestArena *scratch;
     // The first few are here, which is all of most bodies.
-    Origin few[8];
-    Origin *all;
+    Place few[8];
+    Place *all;
     uint32_t count;
     uint32_t room;
+    // The words, and by what each says one more than its number, or nought.
+    Word few_words[16];
+    Word *words;
+    uint32_t word_count;
+    uint32_t word_room;
+    uint32_t *by_word;
+    uint32_t by_word_room;
     Address *addresses;
     uint32_t address_count;
     uint32_t address_room;
@@ -549,6 +574,8 @@ typedef struct {
     uint32_t places;
     Held *handed;
     uint32_t wide;
+    // The places of those that the host may have kept: see `ByType`.
+    uint32_t kept[64];
 } Origins;
 
 // What the walk of what every slot holds keeps between bodies: the module,
@@ -1114,12 +1141,12 @@ static uint32_t root_of(Origins *o, uint32_t node) {
     return node;
 }
 
-// Whether an origin is one, or either of several of which one is.
+// Whether a place is one, or either of several of which one is.
 static bool may_be(Origins *o, uint32_t node, uint32_t which) {
     which = root_of(o, which);
     node = root_of(o, node);
     while (node != which) {
-        const Origin *one = &o->all[node];
+        const Place *one = &o->all[node];
         // The second is what the first of them met last.
         if (one->either[0] == 0 || root_of(o, one->either[1]) == which) {
             return one->either[0] != 0;
@@ -1161,19 +1188,19 @@ static bool has_places(Origins *o) {
     return true;
 }
 
-// A new origin, or nought, which is that of anything: what goes into one of
+// A new place, or nought, which is that of anything: what goes into one of
 // those may have gone into any, and what comes out may be the oldest there is.
-static uint32_t new_origin(Origins *o) {
-    if (o->count > MOST_ORIGINS || o->starved) {
+static uint32_t new_place(Origins *o) {
+    if (o->count > MOST_PLACES || o->starved) {
         return 0;
     }
-    Origin *all =
-        grown(o, o->all, o->count, &o->room, sizeof(Origin), _Alignof(Origin));
+    Place *all =
+        grown(o, o->all, o->count, &o->room, sizeof(Place), _Alignof(Place));
     if (all == NULL) {
         return 0;
     }
     o->all = all;
-    all[o->count] = (Origin){.joined = o->count, .oldest = NOBODYS};
+    all[o->count] = (Place){.joined = o->count, .oldest = NOBODYS};
     return o->count++;
 }
 
@@ -1189,11 +1216,16 @@ static uint32_t made_one(Origins *o, uint32_t a, uint32_t b) {
         if (a == b) {
             return root_of(o, first);
         }
+        // That of nothing is no other's.
+        if (a == NO_PLACE || b == NO_PLACE) {
+            return a == NO_PLACE ? b : a;
+        }
         uint32_t keep = a < b ? a : b;
-        Origin *kept = &o->all[keep];
-        Origin *gone = &o->all[a < b ? b : a];
-        Origin was[2] = {*kept, *gone};
+        Place *kept = &o->all[keep];
+        Place *gone = &o->all[a < b ? b : a];
+        Place was[2] = {*kept, *gone};
         kept->whose |= gone->whose;
+        kept->texts |= gone->texts;
         kept->oldest = (uint8_t)older_of(kept->oldest, gone->oldest);
         for (unsigned k = 0; k < 2; k++) {
             if (gone->newest[k] > kept->newest[k]) {
@@ -1203,6 +1235,7 @@ static uint32_t made_one(Origins *o, uint32_t a, uint32_t b) {
         for (unsigned k = 0; k < 2; k++) {
             bool same = kept->oldest == was[k].oldest &&
                         kept->whose == was[k].whose &&
+                        kept->texts == was[k].texts &&
                         kept->newest[0] == was[k].newest[0] &&
                         kept->newest[1] == was[k].newest[1];
             o->again = o->again || (was[k].read && !same);
@@ -1218,7 +1251,7 @@ static uint32_t made_one(Origins *o, uint32_t a, uint32_t b) {
     }
 }
 
-// The origin that something used is of.
+// The place that something used is of.
 static uint32_t used(Origins *o, uint32_t node) {
     node = root_of(o, node);
     if (o->all[node].either[0] == 0) {
@@ -1227,7 +1260,7 @@ static uint32_t used(Origins *o, uint32_t node) {
     uint32_t waiting = node;
     o->all[node].next = UINT32_MAX;
     while (waiting != UINT32_MAX) {
-        Origin *one = &o->all[waiting];
+        Place *one = &o->all[waiting];
         uint32_t two[2] = {one->either[0], one->either[1]};
         waiting = one->next;
         one->next = 0;
@@ -1247,20 +1280,27 @@ static uint32_t used(Origins *o, uint32_t node) {
 
 static uint32_t inside_of(Origins *o, uint32_t node) {
     node = used(o, node);
-    if (node != 0 && o->all[node].inside == 0) {
-        uint32_t made = new_origin(o);
+    if (node == NO_PLACE) {
+        return NO_PLACE;
+    }
+    if (node != ANY_PLACE && o->all[node].inside == 0) {
+        uint32_t made = new_place(o);
         o->all[node].inside = made;
         o->all[made].read = o->all[made].read || o->all[node].read;
     }
     return root_of(o, o->all[node].inside);
 }
 
-// Something as old as `oldest`, out of `whose`, may be in those of an origin,
+// Something as old as `oldest`, out of `whose`, may be in those of a place,
 // and something as new as `newest` of each kind.
 static void put_in(Origins *o, uint32_t node, uint32_t oldest, uint64_t of,
                    const uint32_t newest[2]) {
-    Origin *one = &o->all[used(o, node)];
-    Origin was = *one;
+    node = used(o, node);
+    if (node == NO_PLACE) {
+        return;
+    }
+    Place *one = &o->all[node];
+    Place was = *one;
     one->oldest = (uint8_t)older_of(one->oldest, oldest);
     one->whose |= of;
     bool newer = false;
@@ -1275,8 +1315,17 @@ static void put_in(Origins *o, uint32_t node, uint32_t oldest, uint64_t of,
     }
 }
 
-static uint32_t one_origin(Origins *o, uint32_t a, uint32_t b) {
+static uint32_t one_place(Origins *o, uint32_t a, uint32_t b) {
     return made_one(o, used(o, a), used(o, b));
+}
+
+// A piece of text out of `whose` may be in those of a place.
+static void put_text(Origins *o, uint32_t node, uint64_t of) {
+    node = used(o, node);
+    if (node != NO_PLACE && (of & ~o->all[node].texts) != 0) {
+        o->all[node].texts |= of;
+        o->again = o->again || o->all[node].read;
+    }
 }
 
 // Where two ways meet, of either.
@@ -1291,9 +1340,9 @@ static uint32_t either_of(Origins *o, uint32_t a, uint32_t b) {
     b = root_of(o, b);
     uint32_t met =
         o->all[a].met > o->all[b].met ? o->all[a].met : o->all[b].met;
-    uint32_t made = a == 0 || b == 0 || met >= MOST_EITHER ? 0 : new_origin(o);
+    uint32_t made = a == 0 || b == 0 || met >= MOST_EITHER ? 0 : new_place(o);
     if (made == 0) {
-        return one_origin(o, a, b);
+        return one_place(o, a, b);
     }
     o->all[made].either[0] = a;
     o->all[made].either[1] = b;
@@ -1301,24 +1350,117 @@ static uint32_t either_of(Origins *o, uint32_t a, uint32_t b) {
     return made;
 }
 
-// What is inside those of an origin at any depth, as one origin.
-static uint32_t inside_all(Origins *o, uint32_t node) {
-    uint32_t in = inside_of(o, node);
-    return one_origin(o, in, inside_of(o, in));
+static bool same_word(Word a, Word b) {
+    return a.of == b.of && a.place == b.place && a.oldest == b.oldest;
 }
 
-// What a slot says of the arrays and stores in it.
-static uint32_t origin_of(Kind kind) {
+static uint32_t word_begins(Word word, uint32_t room) {
+    uint64_t mixed = (word.of ^ ((uint64_t)word.place << 32 | word.oldest)) *
+                     0x9E3779B97F4A7C15u;
+    return (uint32_t)(mixed >> 32) & (room - 1u);
+}
+
+// The number of a word, or that of anything where there is no room for it.
+static uint32_t word_number(Origins *o, Word word) {
+    for (uint32_t i = 0; i < 2; i++) {
+        if (same_word(o->words[i], word)) {
+            return i;
+        }
+    }
+    if (o->starved || o->word_count > MOST_WORDS) {
+        return ANY_WORD;
+    }
+    if (o->word_count * 2u >= o->by_word_room) {
+        uint32_t room = o->by_word_room == 0 ? 64u : o->by_word_room * 2u;
+        uint32_t *by = KEST_ARENA_ARRAY(o->scratch, uint32_t, room);
+        if (by == NULL) {
+            o->starved = true;
+            return ANY_WORD;
+        }
+        memset(by, 0, sizeof(uint32_t) * room);
+        for (uint32_t i = 0; i < o->word_count; i++) {
+            uint32_t at = word_begins(o->words[i], room);
+            while (by[at] != 0) {
+                at = (at + 1u) & (room - 1u);
+            }
+            by[at] = i + 1u;
+        }
+        o->by_word = by;
+        o->by_word_room = room;
+    }
+    uint32_t at = word_begins(word, o->by_word_room);
+    while (o->by_word[at] != 0) {
+        if (same_word(o->words[o->by_word[at] - 1u], word)) {
+            return o->by_word[at] - 1u;
+        }
+        at = (at + 1u) & (o->by_word_room - 1u);
+    }
+    Word *all = grown(o, o->words, o->word_count, &o->word_room, sizeof(Word),
+                      _Alignof(Word));
+    if (all == NULL) {
+        return ANY_WORD;
+    }
+    o->words = all;
+    all[o->word_count] = word;
+    o->by_word[at] = o->word_count + 1u;
+    return o->word_count++;
+}
+
+// The number of the word a slot says. A text that says none is of whom its
+// depth says.
+static uint32_t says_word(Kind kind) {
+    if (HOLDS_OF(kind) == HOLDS_PAYLOAD) {
+        return (LAID_OF(kind) >> 9) << 8 | (STEPPED(kind) >> 16 & 0xFFu);
+    }
+    return STEPPED(kind) & 0x7FFFFFu;
+}
+
+// What a slot says of what is in it.
+static Word word_of(const Origins *o, Kind kind) {
+    if (!o->asked) {
+        return (Word){0};
+    }
     switch (HOLDS_OF(kind)) {
+    case HOLDS_TEXT:
+        if (says_word(kind) == 0) {
+            return (Word){whose(CAME_FROM(kind)), NO_PLACE, NOBODYS};
+        }
+        return o->words[says_word(kind)];
     case HOLDS_ARRAY:
     case HOLDS_STORE:
-        return STEPPED(kind) & 0x7FFFFFu;
     case HOLDS_PAYLOAD:
-        return (LAID_OF(kind) >> 9) << 8 | (STEPPED(kind) >> 16 & 0xFFu);
+        return o->words[says_word(kind)];
+    // Nought is an empty array or store, or an empty piece of text.
+    case HOLDS_ZERO:
+    case HOLDS_NUMBER:
+    case HOLDS_LENGTH:
+    case HOLDS_FUNCTION:
+    case HOLDS_TAG:
+        return o->words[NO_WORD];
+    case HOLDS_JUNK:
+    case HOLDS_ADDRESS:
+    case HOLDS_ANY:
+        break;
+    }
+    return o->words[ANY_WORD];
+}
+
+// `kind` with the word of a number.
+static Kind with_number(Kind kind, uint32_t number) {
+    switch (HOLDS_OF(kind)) {
+    case HOLDS_TEXT:
+        number = number == ANY_WORD ? ANY_TEXT : number;
+        return (kind & ~((Kind)0x7FFFFFu << 32)) | ((Kind)number << 32);
+    case HOLDS_ARRAY:
+    case HOLDS_STORE:
+        return (kind & ~((Kind)0x7FFFFFu << 32)) | ((Kind)number << 32);
+    case HOLDS_PAYLOAD:
+        kind &= ~((Kind)0xFFu << 48) & ~((Kind)0x7FFFu << 17);
+        return kind | ((Kind)(number & 0xFFu) << 48) |
+               ((Kind)(number >> 8) << 17);
     case HOLDS_JUNK:
     case HOLDS_ZERO:
     case HOLDS_NUMBER:
-    case HOLDS_TEXT:
     case HOLDS_LENGTH:
     case HOLDS_ADDRESS:
     case HOLDS_FUNCTION:
@@ -1326,33 +1468,43 @@ static uint32_t origin_of(Kind kind) {
     case HOLDS_ANY:
         break;
     }
-    return 0;
-}
-
-static Kind with_origin(Kind kind, uint32_t origin) {
-    if (HOLDS_OF(kind) == HOLDS_ARRAY || HOLDS_OF(kind) == HOLDS_STORE) {
-        return (kind & ~((Kind)0x7FFFFFu << 32)) | ((Kind)origin << 32);
-    }
-    if (HOLDS_OF(kind) == HOLDS_PAYLOAD) {
-        kind &= ~((Kind)0xFFu << 48) & ~((Kind)0x7FFFu << 17);
-        return kind | ((Kind)(origin & 0xFFu) << 48) |
-               ((Kind)(origin >> 8) << 17);
-    }
     return kind;
 }
 
-// Of what may be either of two.
-static uint32_t origin_from(Verifying *v, Kind a, Kind b) {
-    uint32_t x = origin_of(a);
-    uint32_t y = origin_of(b);
-    if (!v->origins.asked || x == y || OLDEST_OF(y) == NOBODYS) {
-        return x;
+static Kind with_word(Origins *o, Kind kind, Word word) {
+    if (!o->asked) {
+        return kind;
     }
-    if (OLDEST_OF(x) == NOBODYS) {
-        return y;
+    if (HOLDS_OF(kind) == HOLDS_TEXT) {
+        word.place = NO_PLACE;
+        word.oldest = NOBODYS;
+        if (word.of == whose(CAME_FROM(kind))) {
+            return kind & ~((Kind)0x7FFFFFu << 32);
+        }
     }
-    return ORIGIN(either_of(&v->origins, NODE_OF(x), NODE_OF(y)),
-                  older_of(OLDEST_OF(x), OLDEST_OF(y)));
+    return with_number(kind, word_number(o, word));
+}
+
+// Of what may be either of two where two ways meet.
+static Word either_of_words(Origins *o, Word a, Word b) {
+    if (same_word(a, b)) {
+        return a;
+    }
+    uint32_t place = a.place == NO_PLACE   ? b.place
+                     : b.place == NO_PLACE ? a.place
+                                           : either_of(o, a.place, b.place);
+    return (Word){a.of | b.of, place, older_of(a.oldest, b.oldest)};
+}
+
+// `kind` is what either of two is, which where two ways meet says what both do.
+static Kind either_word(Verifying *v, Kind kind, Kind a, Kind b) {
+    Origins *o = &v->origins;
+    if (!o->asked) {
+        return kind;
+    }
+    Word x = word_of(o, a);
+    Word y = word_of(o, b);
+    return with_word(o, kind, either_of_words(o, x, y));
 }
 
 // Nought on one way and `other` on the other. Nought is case 0, the number
@@ -1390,38 +1542,39 @@ static Kind joined_with_zero(Verifying *v, Kind other) {
     return KIND(HOLDS_ANY, 0);
 }
 
-// An address into an array of an origin, made by the instruction at `at`,
-// which says the same of all it makes.
+// The address of a run and a word that the instruction at `at` makes, by one
+// more than its number, or nought where there is no room for it.
+static uint32_t address_number(Origins *o, uint32_t at, uint32_t stepped,
+                               Word word) {
+    if (!has_places(o)) {
+        return 0;
+    }
+    uint32_t number = word_number(o, word);
+    for (uint32_t i = o->by_at[at]; i != 0; i = o->addresses[i - 1u].next) {
+        const Address *one = &o->addresses[i - 1u];
+        if (one->stepped == stepped && one->word == number) {
+            return i;
+        }
+    }
+    Address *all = grown(o, o->addresses, o->address_count, &o->address_room,
+                         sizeof(Address), _Alignof(Address));
+    if (all == NULL) {
+        return 0;
+    }
+    o->addresses = all;
+    all[o->address_count] = (Address){stepped, number, at, o->by_at[at]};
+    o->by_at[at] = ++o->address_count;
+    return o->address_count;
+}
+
+// An address into an array that says `word`.
 static Kind address_at(Verifying *v, uint32_t at, uint32_t of, uint32_t came,
-                       uint32_t stepped, uint32_t origin) {
-    Origins *o = &v->origins;
-    if (!o->asked) {
+                       uint32_t stepped, Word word) {
+    if (!v->origins.asked) {
         return ADDRESS(of, came) | ((Kind)stepped << 32);
     }
-    if (!has_places(o)) {
-        return HOLDS_ANY;
-    }
-    if (o->by_at[at] == 0) {
-        Address *all =
-            grown(o, o->addresses, o->address_count, &o->address_room,
-                  sizeof(Address), _Alignof(Address));
-        if (all == NULL) {
-            return HOLDS_ANY;
-        }
-        o->addresses = all;
-        all[o->address_count] = (Address){stepped, origin};
-        o->by_at[at] = ++o->address_count;
-    }
-    Address *one = &o->addresses[o->by_at[at] - 1u];
-    if (one->origin != origin) {
-        uint32_t both =
-            ORIGIN(one_origin(o, NODE_OF(one->origin), NODE_OF(origin)),
-                   older_of(OLDEST_OF(one->origin), OLDEST_OF(origin)));
-        // One made earlier in this walk said less.
-        o->again = o->again || OLDEST_OF(both) != OLDEST_OF(one->origin);
-        one->origin = both;
-    }
-    return ADDRESS(of, came) | ((Kind)o->by_at[at] << 32);
+    uint32_t number = address_number(&v->origins, at, stepped, word);
+    return number == 0 ? HOLDS_ANY : ADDRESS(of, came) | ((Kind)number << 32);
 }
 
 static uint32_t stepped_of(const Verifying *v, Kind at) {
@@ -1431,32 +1584,27 @@ static uint32_t stepped_of(const Verifying *v, Kind at) {
                : v->origins.addresses[says - 1u].stepped;
 }
 
-static uint32_t address_origin(const Verifying *v, Kind at) {
-    return !v->origins.asked || STEPPED(at) == 0
-               ? 0
-               : v->origins.addresses[STEPPED(at) - 1u].origin;
+static Word address_word(const Verifying *v, Kind at) {
+    const Origins *o = &v->origins;
+    return !o->asked          ? (Word){0}
+           : STEPPED(at) == 0 ? o->words[ANY_WORD]
+                              : o->words[o->addresses[STEPPED(at) - 1u].word];
 }
 
-// Two addresses that meet, of the one's origin and of the other's.
+// Two addresses that meet, into the one's array and into the other's.
 static Kind one_address(Verifying *v, Kind a, Kind b, uint32_t came) {
     if (STEPPED(a) == 0 || STEPPED(b) == 0) {
         return ADDRESS(0u, came);
     }
-    Address *one = &v->origins.addresses[STEPPED(a) - 1u];
-    Address *two = &v->origins.addresses[STEPPED(b) - 1u];
-    bool same = AT_OF(a) == AT_OF(b) && one->stepped == two->stepped;
-    if (one != two) {
-        uint32_t both = ORIGIN(
-            one_origin(&v->origins, NODE_OF(one->origin), NODE_OF(two->origin)),
-            older_of(OLDEST_OF(one->origin), OLDEST_OF(two->origin)));
-        v->origins.again = v->origins.again ||
-                           OLDEST_OF(both) != OLDEST_OF(one->origin) ||
-                           OLDEST_OF(both) != OLDEST_OF(two->origin);
-        one->origin = both;
-        two->origin = both;
-    }
-    return ADDRESS(same ? AT_OF(a) : 0u, came) |
-           ((Kind)(STEPPED(a) < STEPPED(b) ? STEPPED(a) : STEPPED(b)) << 32);
+    Origins *o = &v->origins;
+    Address one = o->addresses[STEPPED(a) - 1u];
+    Address two = o->addresses[STEPPED(b) - 1u];
+    bool same = AT_OF(a) == AT_OF(b) && one.stepped == two.stepped;
+    uint32_t number = address_number(
+        o, one.at < two.at ? one.at : two.at, same ? one.stepped : 0,
+        either_of_words(o, o->words[one.word], o->words[two.word]));
+    return ADDRESS(same && number != 0 ? AT_OF(a) : 0u, came) |
+           ((Kind)number << 32);
 }
 
 static Kind joined(Verifying *v, Kind a, Kind b) {
@@ -1487,12 +1635,13 @@ static Kind joined(Verifying *v, Kind a, Kind b) {
     // The same thing made at two depths is what was made deeper, and text
     // is one piece only where it was one piece on both ways.
     if (x == y && (x == HOLDS_TEXT || x == HOLDS_LENGTH)) {
-        return deeper_of(KIND(x, LAID_OF(a) & LAID_OF(b) & PAIRED),
-                         came_from(a, b));
+        Kind both = deeper_of(KIND(x, LAID_OF(a) & LAID_OF(b) & PAIRED),
+                              came_from(a, b));
+        return x == HOLDS_TEXT ? either_word(v, both, a, b) : both;
     }
     if (x == y && x == HOLDS_PAYLOAD && ENUM_OF(a) == ENUM_OF(b) &&
         CASE_SLOT(a) == CASE_SLOT(b)) {
-        return with_origin(deeper_of(a, came_from(a, b)), origin_from(v, a, b));
+        return either_word(v, deeper_of(a, came_from(a, b)), a, b);
     }
     if ((x == HOLDS_TAG && y == HOLDS_NUMBER) ||
         (x == HOLDS_NUMBER && y == HOLDS_TAG)) {
@@ -1500,8 +1649,7 @@ static Kind joined(Verifying *v, Kind a, Kind b) {
     }
     if (x == y && (x == HOLDS_ARRAY || x == HOLDS_STORE)) {
         Kind both = same_laid(module, LAID_OF(a), LAID_OF(b)) ? a : KIND(x, 0);
-        return with_origin(deeper_of(both, came_from(a, b)),
-                           origin_from(v, a, b));
+        return either_word(v, deeper_of(both, came_from(a, b)), a, b);
     }
     if (x == HOLDS_ADDRESS && y == HOLDS_ADDRESS) {
         uint32_t deep = came_from_either(AT_CAME_FROM(a), AT_CAME_FROM(b));
@@ -1805,9 +1953,9 @@ static Kind read_once(Verifying *v, const Kind *now, uint32_t region,
         first = false;
     }
     // What a case carries was made where the value it is part of was.
-    return first
-               ? HOLDS_ANY
-               : with_origin(deeper_of(all, CAME_FROM(kind)), origin_of(kind));
+    return first ? HOLDS_ANY
+                 : with_word(&v->origins, deeper_of(all, CAME_FROM(kind)),
+                             word_of(&v->origins, kind));
 }
 
 // What a slot is, read through its tag. What a case carries may be an enum of
@@ -2340,51 +2488,6 @@ static void push_from(Kinds *w, uint32_t from, uint32_t count) {
     push_run(w, w->spare, count);
 }
 
-// Where what is read out of an array or a store came from.
-typedef struct {
-    uint32_t came;
-    uint32_t origin;
-} Out;
-
-// What is read out is as deep as what it is read out of, since nothing deeper
-// goes in, and as old as the oldest that did.
-static Out out_of(Kinds *w, Kind container) {
-    Origins *o = &w->v->origins;
-    bool address = HOLDS_OF(container) == HOLDS_ADDRESS;
-    Out out = {address ? AT_CAME_FROM(container) : CAME_FROM(container), 0};
-    if (!o->asked) {
-        return out;
-    }
-    uint32_t origin =
-        address ? address_origin(w->v, container) : origin_of(container);
-    uint32_t node = used(o, NODE_OF(origin));
-    uint32_t in = inside_of(o, node);
-    o->all[node].read = true;
-    uint32_t oldest = older_of(OLDEST_OF(origin), o->all[node].oldest);
-    out.origin = ORIGIN(in, oldest == NOBODYS ? out.came : oldest);
-    return out;
-}
-
-static Kind read_from(Kind kind, Out out) {
-    return with_origin(deeper_of(kind, out.came), out.origin);
-}
-
-static void push_laid_at(Kinds *w, uint32_t which, Out out) {
-    uint32_t slots = laid_out(w->v, which, w->laid);
-    for (uint32_t s = 0; s < slots; s++) {
-        w->laid[s] = read_from(w->laid[s], out);
-    }
-    push_run(w, w->laid, slots);
-}
-
-static void set_laid_at(Kinds *w, uint32_t which, uint32_t first, Out out) {
-    uint32_t slots = laid_out(w->v, which, w->laid);
-    for (uint32_t s = 0; s < slots; s++) {
-        w->laid[s] = read_from(w->laid[s], out);
-    }
-    lay(w, first, w->laid, slots);
-}
-
 #define HELD_KINDS (KEST_INSIDE_TEXT | KEST_INSIDE_HANDLE)
 
 // Which of the kinds in `KEST_INSIDE_` that the heap hands out a slot may hold,
@@ -2404,7 +2507,8 @@ static unsigned heap_kinds(Kinds *w, Kind raw, Kind has) {
         const KestType *type =
             laid == 0 || laid > w->v->enum_count ? NULL : w->v->enums[laid - 1];
         unsigned kinds = kest_inside(&w->v->insides, type).itself & HELD_KINDS;
-        return w->v->origins.asked && OLDEST_OF(origin_of(has)) == NOBODYS
+        return w->v->origins.asked &&
+                       word_of(&w->v->origins, has).place == NO_PLACE
                    ? kinds & ~KEST_INSIDE_HANDLE
                    : kinds;
     }
@@ -2424,8 +2528,71 @@ static unsigned heap_kinds(Kinds *w, Kind raw, Kind has) {
     return HELD_KINDS;
 }
 
+// Where what is read out of an array or a store came from: how deep, what an
+// array says, and of whose slots a text is.
+typedef struct {
+    uint32_t came;
+    Word word;
+    uint64_t texts;
+} Out;
+
+// What is read out is as deep as what it is read out of, since nothing deeper
+// goes in, and as old as the oldest that did. What is in something that was
+// handed over was handed over too.
+static Out out_of(Kinds *w, Kind container) {
+    Origins *o = &w->v->origins;
+    bool address = HOLDS_OF(container) == HOLDS_ADDRESS;
+    uint32_t came = address ? AT_CAME_FROM(container) : CAME_FROM(container);
+    if (!o->asked) {
+        return (Out){came, {0}, 0};
+    }
+    Word word = address ? address_word(w->v, container) : word_of(o, container);
+    uint32_t place = used(o, word.place);
+    if (place == NO_PLACE) {
+        return (Out){came, o->words[NO_WORD], 0};
+    }
+    uint32_t inside = inside_of(o, place);
+    Place *one = &o->all[place];
+    one->read = true;
+    uint32_t oldest = older_of(word.oldest, one->oldest);
+    return (Out){
+        came,
+        {word.of | one->whose, inside, oldest == NOBODYS ? came : oldest},
+        word.of | one->texts};
+}
+
+static Kind read_from(Kinds *w, Kind kind, Out out) {
+    Origins *o = &w->v->origins;
+    kind = deeper_of(kind, out.came);
+    Word word = out.word;
+    if (HOLDS_OF(kind) == HOLDS_TEXT) {
+        word.of = out.texts;
+    } else if (o->asked && HOLDS_OF(kind) == HOLDS_PAYLOAD) {
+        unsigned kinds = heap_kinds(w, kind, kind);
+        word = (kinds & KEST_INSIDE_HANDLE) != 0 ? word : o->words[NO_WORD];
+        word.of |= (kinds & KEST_INSIDE_TEXT) != 0 ? out.texts : 0;
+    }
+    return with_word(o, kind, word);
+}
+
+static void push_laid_at(Kinds *w, uint32_t which, Out out) {
+    uint32_t slots = laid_out(w->v, which, w->laid);
+    for (uint32_t s = 0; s < slots; s++) {
+        w->laid[s] = read_from(w, w->laid[s], out);
+    }
+    push_run(w, w->laid, slots);
+}
+
+static void set_laid_at(Kinds *w, uint32_t which, uint32_t first, Out out) {
+    uint32_t slots = laid_out(w->v, which, w->laid);
+    for (uint32_t s = 0; s < slots; s++) {
+        w->laid[s] = read_from(w, w->laid[s], out);
+    }
+    lay(w, first, w->laid, slots);
+}
+
 // What is said by `laid` of a slot that holds what stands at `pos`: as deep and
-// of the origin that is said there, read as it is and through its tag. The top
+// of the place that is said there, read as it is and through its tag. The top
 // byte of a number is part of the number.
 static Kind put_as(Kinds *w, Kind laid, uint32_t pos) {
     Kind raw = w->now[pos];
@@ -2438,16 +2605,19 @@ static Kind put_as(Kinds *w, Kind laid, uint32_t pos) {
     if (HOLDS_OF(one) == HOLDS_LENGTH) {
         came = NOBODYS;
     }
-    uint32_t origin = NO_ORIGIN;
-    if (HOLDS_OF(raw) == HOLDS_PAYLOAD) {
-        // One enum may hold no array where the one around it does.
-        origin = (heap_kinds(w, raw, raw) & KEST_INSIDE_HANDLE) != 0
-                     ? origin_of(raw)
-                     : NO_ORIGIN;
-    } else if (HOLDS_OF(one) == HOLDS_ARRAY || HOLDS_OF(one) == HOLDS_STORE) {
-        origin = origin_of(one);
+    Origins *o = &w->v->origins;
+    laid = deeper_of(laid, came);
+    if (!o->asked) {
+        return laid;
     }
-    return with_origin(deeper_of(laid, came), origin);
+    Word word = word_of(o, HOLDS_OF(raw) == HOLDS_PAYLOAD ? raw : one);
+    // One enum may hold no array where the one around it does.
+    if (HOLDS_OF(raw) == HOLDS_PAYLOAD &&
+        (heap_kinds(w, raw, raw) & KEST_INSIDE_HANDLE) == 0) {
+        word.place = NO_PLACE;
+        word.oldest = NOBODYS;
+    }
+    return with_word(o, laid, word);
 }
 
 // A value of the layout `which`, just made on top of the stack, which is an
@@ -2521,14 +2691,14 @@ static void push_made(Kinds *w, Kind kind) {
     push(w, deeper_of(kind, made_here(w)));
 }
 
-// The origin of what the instruction here makes.
-static uint32_t origin_here(Kinds *w) {
+// The place of what the instruction here makes.
+static uint32_t place_here(Kinds *w) {
     Origins *o = &w->v->origins;
     if (!o->asked || !has_places(o)) {
         return 0;
     }
     if (o->by_at[w->at] == 0) {
-        o->by_at[w->at] = new_origin(o) + 1u;
+        o->by_at[w->at] = new_place(o) + 1u;
     }
     return root_of(o, o->by_at[w->at] - 1u);
 }
@@ -2539,16 +2709,17 @@ static void push_holding(Kinds *w, Kind kind, uint32_t n, uint32_t count);
 
 // The oldest that an array or a store in a slot may be.
 static uint32_t oldest_in(const Kinds *w, Kind container) {
-    return w->v->origins.asked ? OLDEST_OF(origin_of(container))
+    return w->v->origins.asked ? word_of(&w->v->origins, container).oldest
                                : CAME_FROM(container);
 }
 
-// What is inside those of an origin: the oldest at any depth, and of whose
+// What is inside those of a place: the oldest at any depth, and of whose
 // slots any of it is; and the newest of each kind right in them, and further
 // in. What is in one is no newer than it.
 typedef struct {
     uint32_t oldest;
     uint64_t whose;
+    uint64_t texts;
     uint32_t first[2];
     uint32_t further[2];
 } Within;
@@ -2559,13 +2730,13 @@ static void newest_of(uint32_t *newest, uint32_t made) {
     }
 }
 
-static Within inside_it(Kinds *w, uint32_t origin, uint32_t made, bool deep) {
+static Within inside_it(Kinds *w, Word word, uint32_t made, bool deep) {
     Origins *o = &w->v->origins;
-    Within all = {OLDEST_OF(origin), 0, {0, 0}, {0, 0}};
-    if (before_it(all.oldest)) {
-        all.whose = whose(all.oldest);
+    Within all = {word.oldest, 0, 0, {0, 0}, {0, 0}};
+    if (before_it(word.oldest)) {
+        all.whose = word.of;
     }
-    uint32_t start = used(o, NODE_OF(origin));
+    uint32_t start = used(o, word.place);
     uint32_t node = start;
     uint32_t most = made;
     KestRound round = {0};
@@ -2577,10 +2748,11 @@ static Within inside_it(Kinds *w, uint32_t origin, uint32_t made, bool deep) {
             }
             break;
         }
-        Origin *one = &o->all[node];
+        Place *one = &o->all[node];
         one->read = true;
         all.oldest = older_of(all.oldest, one->oldest);
         all.whose |= one->whose;
+        all.texts |= one->texts;
         for (unsigned k = 0; k < 2; k++) {
             uint32_t newest = one->newest[k] < most ? one->newest[k] : most;
             uint32_t *held = first ? all.first : all.further;
@@ -2595,21 +2767,27 @@ static Within inside_it(Kinds *w, uint32_t origin, uint32_t made, bool deep) {
     return all;
 }
 
-// What is in one slot goes into those of an origin: an array or a store, or
-// something with one in it, of `origin`, as new as `newest` of each kind.
-static void goes_inside(Origins *o, uint32_t node, uint32_t origin,
+// What is in one slot goes into those of a place: an array or a store, or
+// something with one in it, that says `word`, as new as `newest` of each kind.
+static void goes_inside(Origins *o, uint32_t node, Word word,
                         const uint32_t newest[2]) {
-    uint32_t oldest = OLDEST_OF(origin);
-    if (oldest != NOBODYS) {
-        one_origin(o, inside_of(o, node), NODE_OF(origin));
+    if (word.place != NO_PLACE) {
+        one_place(o, inside_of(o, node), word.place);
     }
-    put_in(o, node, oldest, before_it(oldest) ? whose(oldest) : 0, newest);
+    put_in(o, node, word.oldest, before_it(word.oldest) ? word.of : 0, newest);
 }
 
 // What says where a slot's value came from: a payload does itself, as what
 // its case is may be of any age.
 static Kind says_whence(Kind raw, Kind has) {
     return HOLDS_OF(raw) == HOLDS_PAYLOAD ? raw : has;
+}
+
+// How deep what is in a slot was made, or which slot it was handed in. One of
+// several things does not say it, and may be as new as where it stands.
+static uint32_t slot_came(const Kinds *w, Kind raw, Kind has) {
+    return HOLDS_OF(raw) == HOLDS_ANY ? made_here(w)
+                                      : CAME_FROM(says_whence(raw, has));
 }
 
 // Whether something made `young` deep outlives none that was made `old` deep.
@@ -2671,32 +2849,49 @@ static uint64_t bit_of(const Kinds *w, Kind container) {
                            w->module->layout_types[of - 1]);
 }
 
-// What a slot holds goes into those of an origin.
+// What a slot holds goes into those of a place.
 static void goes_in_slot(Kinds *w, uint32_t node, Kind raw, Kind has) {
     unsigned kinds = heap_kinds(w, raw, has);
-    uint32_t made = MADE(CAME_FROM(says_whence(raw, has)));
-    bool handle =
-        (kinds & KEST_INSIDE_HANDLE) != 0 &&
-        (HOLDS_OF(has) != HOLDS_ANY || HOLDS_OF(raw) == HOLDS_PAYLOAD);
+    uint32_t made = MADE(slot_came(w, raw, has));
+    bool handle = (kinds & KEST_INSIDE_HANDLE) != 0;
     uint32_t newest[2] = {(kinds & KEST_INSIDE_TEXT) != 0 ? made : 0,
                           (kinds & KEST_INSIDE_HANDLE) != 0 ? made : 0};
     if (kinds != 0) {
-        goes_inside(&w->v->origins, node,
-                    handle ? origin_of(says_whence(raw, has)) : NO_ORIGIN,
-                    newest);
+        Origins *o = &w->v->origins;
+        Word word = word_of(o, says_whence(raw, has));
+        if ((kinds & KEST_INSIDE_TEXT) != 0) {
+            put_text(o, node, word.of);
+        }
+        goes_inside(o, node, handle ? word : o->words[NO_WORD], newest);
     }
 }
 
 static void push_holding(Kinds *w, Kind kind, uint32_t n, uint32_t count) {
     Origins *o = &w->v->origins;
-    uint32_t node = origin_here(w);
+    uint32_t node = place_here(w);
     for (uint32_t k = 0; o->asked && k < count; k++) {
         uint32_t pos = w->chunk->slot_count + w->depth - (n - k);
         Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
         goes_in_slot(w, node, w->now[pos], has);
     }
     w->depth -= n;
-    push_made(w, with_origin(kind, ORIGIN(node, made_here(w))));
+    push_made(w, with_word(o, kind, (Word){0, node, made_here(w)}));
+}
+
+// Of whose slots anything is that a slot holds or leads to.
+static uint64_t whose_slot(Kinds *w, Kind raw, Kind has) {
+    Kind says = says_whence(raw, has);
+    unsigned kinds = heap_kinds(w, raw, has);
+    if (!w->v->origins.asked) {
+        return whose(CAME_FROM(says));
+    }
+    Word word = word_of(&w->v->origins, says);
+    uint64_t of = (kinds & KEST_INSIDE_TEXT) == 0 ? 0 : word.of;
+    if ((kinds & KEST_INSIDE_HANDLE) != 0) {
+        Within in = inside_it(w, word, 0, true);
+        of |= in.whose | in.texts;
+    }
+    return of;
 }
 
 // Whether the `count` slots below the top `n` hold nothing made deeper than
@@ -2711,26 +2906,26 @@ static const char *kept_in(Kinds *w, Kind container, uint32_t n,
     for (uint32_t k = 0; k < count; k++) {
         uint32_t pos = w->chunk->slot_count + w->depth - (n - k);
         Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
-        uint32_t came = CAME_FROM(says_whence(w->now[pos], has));
+        uint32_t came = slot_came(w, w->now[pos], has);
         unsigned kinds = heap_kinds(w, w->now[pos], has);
         if (kinds == 0) {
             continue;
         }
         bool handle = (kinds & KEST_INSIDE_HANDLE) != 0;
-        uint32_t origin = origin_of(says_whence(w->now[pos], has));
         if (before_it(oldest)) {
             uint64_t in = bit_of(w, container);
-            uint64_t into = whose(oldest);
+            uint64_t into = o->asked ? word_of(o, container).of : whose(oldest);
             bool made = MADE(came) > 0;
-            Puts puts = {made ? in : 0, in, whose(came), into, made ? into : 0};
+            Puts puts = {made ? in : 0, in, whose_slot(w, w->now[pos], has),
+                         into, made ? into : 0};
             const char *wrong = puts_said(w, &puts);
             if (wrong != NULL) {
                 return wrong;
             }
             if (handle) {
+                Word word = word_of(o, says_whence(w->now[pos], has));
                 w->laid_in |=
-                    puts.from |
-                    (o->asked ? inside_it(w, origin, 0, true).whose : 0);
+                    o->asked ? inside_it(w, word, 0, true).whose : whose(came);
             }
         }
         if (outlived(MADE(came), oldest_deep(oldest))) {
@@ -2742,7 +2937,7 @@ static const char *kept_in(Kinds *w, Kind container, uint32_t n,
             return "K0411";
         }
         if (o->asked) {
-            goes_in_slot(w, NODE_OF(origin_of(container)), w->now[pos], has);
+            goes_in_slot(w, word_of(o, container).place, w->now[pos], has);
         }
     }
     return NULL;
@@ -2793,10 +2988,7 @@ static void hand(Kinds *w, Handing *all, KestInside held, uint32_t n,
         if (kinds == 0) {
             continue;
         }
-        // One of several things says nothing of how deep any was made, but what
-        // a case carries does, whichever case it is.
-        bool any = HOLDS_OF(has) == HOLDS_ANY && HOLDS_OF(raw) != HOLDS_PAYLOAD;
-        uint32_t came = CAME_FROM(says_whence(raw, has));
+        uint32_t came = slot_came(w, raw, has);
         uint32_t deep = MADE(came);
         bool leads = (kinds & KEST_INSIDE_HANDLE) != 0;
         // Given back as it is, or as something out of it.
@@ -2809,19 +3001,19 @@ static void hand(Kinds *w, Handing *all, KestInside held, uint32_t n,
         }
         // The oldest it may be, and what is inside it.
         uint32_t oldest = came;
-        Within in = {came, whose(came), {deep, deep}, {deep, deep}};
-        if (leads && !any && w->v->origins.asked) {
-            uint32_t origin = origin_of(says_whence(raw, has));
-            oldest = OLDEST_OF(origin);
-            in = inside_it(w, origin, deep, held.further != 0);
+        uint64_t self = whose(came);
+        Within in = {came, self, 0, {deep, deep}, {deep, deep}};
+        if (leads && w->v->origins.asked) {
+            Word word = word_of(&w->v->origins, says_whence(raw, has));
+            oldest = word.oldest;
+            self = word.of;
+            in = inside_it(w, word, deep, held.further != 0);
         }
-        bool old_itself =
-            leads && !any && into && first != 0 && before_it(oldest);
-        bool old_within =
-            leads && !any && into && further != 0 && before_it(in.oldest);
+        bool old_itself = leads && into && first != 0 && before_it(oldest);
+        bool old_within = leads && into && further != 0 && before_it(in.oldest);
         if (old_itself) {
             all->takes |= held.itself_types;
-            all->own_into |= whose(oldest);
+            all->own_into |= self;
             all->lays_into =
                 all->lays_into || (first & KEST_INSIDE_HANDLE) != 0;
         }
@@ -2831,18 +3023,14 @@ static void hand(Kinds *w, Handing *all, KestInside held, uint32_t n,
             all->lays_into =
                 all->lays_into || (further & KEST_INSIDE_HANDLE) != 0;
         }
-        if (out && !any) {
-            all->own |= whose(came);
-            all->lays |= leads ? whose(came) | in.whose : 0;
+        if (out) {
+            all->own |= whose_slot(w, raw, has);
+            all->lays |= leads ? in.whose : 0;
         }
         for (unsigned k = 0; k < 2; k++) {
             unsigned bit = 1u << k;
             if ((back & bit) != 0) {
-                all->back[k] =
-                    came_from_either(all->back[k], any ? made_here(w) : came);
-            }
-            if (any) {
-                continue;
+                all->back[k] = came_from_either(all->back[k], came);
             }
             bool typed = bit != KEST_INSIDE_HANDLE;
             bool itself = (kinds & bit) != 0 &&
@@ -2956,7 +3144,7 @@ static uint32_t newest_handed(Kinds *w, uint32_t slots) {
     for (uint32_t s = 0; s < slots; s++) {
         uint32_t pos = w->chunk->slot_count + w->depth - (slots - s);
         Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
-        uint32_t deep = MADE(CAME_FROM(says_whence(w->now[pos], has)));
+        uint32_t deep = MADE(slot_came(w, w->now[pos], has));
         if (heap_kinds(w, w->now[pos], has) != 0 && deep > newest) {
             newest = deep;
         }
@@ -3039,120 +3227,269 @@ static uint32_t held_by(Kinds *w, const Calling *call) {
             Kind raw = w->now[pos];
             Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
             unsigned kinds = heap_kinds(w, raw, has) & held.itself;
-            bool any =
-                HOLDS_OF(has) == HOLDS_ANY && HOLDS_OF(raw) != HOLDS_PAYLOAD;
-            if (kinds != 0 && !any) {
-                w->v->origins.handed[count++] =
+            if (kinds != 0) {
+                Origins *o = &w->v->origins;
+                o->handed[count++] =
                     (Held){held, kest_slot_bits(call->slots - left, 1),
-                           (kinds & KEST_INSIDE_HANDLE) != 0
-                               ? origin_of(says_whence(raw, has))
-                               : NO_ORIGIN,
-                           kinds, MADE(CAME_FROM(says_whence(raw, has)))};
+                           word_of(o, says_whence(raw, has)), kinds,
+                           slot_came(w, raw, has)};
             }
         }
     }
     return count;
 }
 
-// What a call may put into the arrays and stores of one origin: any of what it
-// is handed in the slots `out_of` that `takes` of them, of `kinds`, and what
-// it makes, of `makes`.
-static void call_puts(Kinds *w, const Calling *call, uint32_t count,
-                      uint32_t node, uint64_t takes, unsigned kinds,
-                      unsigned makes, uint64_t out_of) {
-    Origins *o = &w->v->origins;
-    for (uint32_t h = 0; h < count; h++) {
-        const Held *one = &o->handed[h];
-        if ((one->slot & out_of) == 0) {
-            continue;
-        }
-        bool leads = (one->kinds & KEST_INSIDE_HANDLE) != 0;
-        bool itself = (one->held.itself_types & takes) != 0;
-        unsigned mine = one->kinds & kinds &
-                        (itself ? HELD_KINDS : (unsigned)KEST_INSIDE_TEXT);
-        if (mine != 0) {
-            uint32_t newest[2] = {
-                (mine & KEST_INSIDE_TEXT) != 0 ? one->made : 0,
-                (mine & KEST_INSIDE_HANDLE) != 0 ? one->made : 0};
-            goes_inside(o, node,
-                        (mine & KEST_INSIDE_HANDLE) != 0 ? one->origin
-                                                         : NO_ORIGIN,
-                        newest);
-        }
-        bool deep = one->held.further != 0;
-        unsigned inner = (one->held.first | one->held.further) & kinds &
-                         ((one->held.within_types & takes) != 0
-                              ? HELD_KINDS
-                              : (unsigned)KEST_INSIDE_TEXT);
-        if (!leads || inner == 0) {
-            continue;
-        }
-        Within in = inside_it(w, one->origin, one->made, deep);
-        uint32_t newest[2] = {0, 0};
-        for (unsigned k = 0; k < 2; k++) {
-            if ((inner & 1u << k) != 0) {
-                newest[k] = in.first[k];
-                newest_of(&newest[k], deep ? in.further[k] : 0);
-            }
-        }
-        if ((inner & KEST_INSIDE_HANDLE) != 0) {
-            uint32_t from = NODE_OF(one->origin);
-            one_origin(o, inside_of(o, node),
-                       deep ? inside_all(o, from) : inside_of(o, from));
-            put_in(o, node, in.oldest, in.whose, newest);
-        } else {
-            put_in(o, node, NOBODYS, 0, newest);
-        }
+// Of whose slots the texts are that something handed is or holds, at any depth.
+static uint64_t texts_held(Kinds *w, const Held *one) {
+    unsigned inner = one->held.first | one->held.further;
+    uint64_t of = (one->kinds & KEST_INSIDE_TEXT) != 0 ? one->word.of : 0;
+    if ((one->kinds & KEST_INSIDE_HANDLE) == 0 ||
+        (inner & KEST_INSIDE_TEXT) == 0) {
+        return of;
     }
-    uint32_t here[2] = {(makes & KEST_INSIDE_TEXT) != 0 ? made_here(w) : 0,
-                        (makes & KEST_INSIDE_HANDLE) != 0 ? made_here(w) : 0};
-    bool holds = (makes & KEST_INSIDE_HANDLE) != 0;
-    put_in(o, node, holds ? made_here(w) : NOBODYS, 0, here);
-    if (holds) {
-        // And those it makes hold what it makes.
-        here[0] = made_here(w);
-        put_in(o, inside_all(o, node), made_here(w), 0, here);
-    }
-    if (call->kept && ((kinds | makes) & KEST_INSIDE_HANDLE) != 0) {
-        const uint32_t none[2] = {0, 0};
-        put_in(o, node, THE_HOSTS, 0, none);
-    }
+    Within in = inside_it(w, one->word, 0, one->held.further != 0);
+    return of | in.whose | in.texts;
 }
 
-// The origin of those `level` in from those of one, three being as far in as
+// What a call gives back: what an array says, and of whose slots a text is.
+typedef struct {
+    Word word;
+    uint64_t texts;
+} Given;
+
+#define LAST_LEVEL (KEST_INSIDE_LEVELS - 1u)
+
+// The place of those `level` in from those of one, three being as far in as
 // that and further.
-static uint32_t origin_at(Origins *o, uint32_t node, uint32_t level) {
+static uint32_t place_at(Origins *o, uint32_t node, uint32_t level) {
     for (uint32_t i = 0; i < level; i++) {
         node = inside_of(o, node);
     }
-    return level == KEST_INSIDE_LEVELS - 1u
-               ? one_origin(o, node, inside_of(o, node))
-               : node;
+    return level == LAST_LEVEL ? one_place(o, node, inside_of(o, node)) : node;
 }
 
-// What a call gives back, of the origin `node`, may be what it made and put
-// into something it was handed, into one of the types in `made`, or have a part
-// of that in it. So what is of one type in both may be one.
-static void put_away(Origins *o, uint32_t node, const KestInside *given,
-                     const Held *into, uint64_t made) {
-    for (uint32_t in = 1; in < KEST_INSIDE_LEVELS; in++) {
-        uint64_t types = kest_inside_put(&into->held, made, in);
-        for (uint32_t out = 0; types != 0 && out < KEST_INSIDE_LEVELS; out++) {
-            if ((kest_inside_types(given, out) & types) != 0) {
-                one_origin(o, origin_at(o, node, out),
-                           origin_at(o, NODE_OF(into->origin), in));
+// What of one kind is in those `level` in from something handed: how old, of
+// whose slots and how new. It is no newer than any on the way there, and may be
+// as old as any of those and whose that is.
+typedef struct {
+    uint32_t oldest;
+    uint64_t of;
+    uint32_t newest;
+} Right;
+
+static Right right_in(Origins *o, const Held *one, uint32_t level, bool text) {
+    Right what = {one->word.oldest,
+                  before_it(one->word.oldest) ? one->word.of : 0,
+                  MADE(one->came)};
+    for (uint32_t i = 0; i <= level; i++) {
+        uint32_t node = used(o, place_at(o, one->word.place, i));
+        Place *place = &o->all[node];
+        bool last = text && i == level;
+        uint32_t newest = place->newest[last ? 0 : 1];
+        place->read = true;
+        what.oldest = older_of(what.oldest, place->oldest);
+        what.of |= last ? place->texts : place->whose;
+        what.newest = newest < what.newest ? newest : what.newest;
+    }
+    return what;
+}
+
+static void right_goes(Origins *o, uint32_t node, Right what, bool text) {
+    uint32_t newest[2] = {text ? what.newest : 0, text ? 0 : what.newest};
+    if (text) {
+        put_text(o, node, what.of);
+        put_in(o, node, NOBODYS, 0, newest);
+    } else {
+        put_in(o, node, what.oldest, what.of, newest);
+    }
+}
+
+// The places of what a call has in hand, one for each type: one more than its
+// number, by the bit that the type goes by, or nought before there is any.
+typedef uint32_t ByType[64];
+
+// What is `level` in from a place, of `types`, is one with all in `by` that is
+// of the same type.
+static void same_type(Origins *o, ByType by, uint32_t node, uint32_t level,
+                      uint64_t types) {
+    for (uint32_t bit = 0; types != 0; bit++, types >>= 1) {
+        if ((types & 1u) == 0) {
+            continue;
+        }
+        uint32_t place = place_at(o, node, level);
+        by[bit] =
+            1u + (by[bit] == 0 ? place : one_place(o, by[bit] - 1u, place));
+    }
+}
+
+// All that a call may move: for each type what of it there is, together, and
+// the same of the texts.
+typedef struct {
+    ByType place;
+    Right of[64];
+    Right texts;
+} Load;
+
+static void also(Right *all, Right one) {
+    all->oldest = older_of(all->oldest, one.oldest);
+    all->of |= one.of;
+    newest_of(&all->newest, one.newest);
+}
+
+// The arrays and stores `level` in something handed, or itself. Those three in
+// are in what is two in, and those further in are in what is three in.
+static Right arrays_at(Origins *o, const Held *one, uint32_t level) {
+    if (level == 0) {
+        return (Right){one->word.oldest,
+                       before_it(one->word.oldest) ? one->word.of : 0,
+                       MADE(one->came)};
+    }
+    Right all = right_in(o, one, level - 1u, false);
+    if (level == LAST_LEVEL) {
+        also(&all, right_in(o, one, level, false));
+    }
+    return all;
+}
+
+// Takes what of `types` is in something handed, and its texts.
+static void load(Origins *o, Load *all, const Held *one, uint64_t types) {
+    if ((one->kinds & KEST_INSIDE_TEXT) != 0) {
+        also(&all->texts, (Right){NOBODYS, one->word.of, MADE(one->came)});
+    }
+    for (uint32_t level = 0;
+         (one->kinds & KEST_INSIDE_HANDLE) != 0 && level < KEST_INSIDE_LEVELS;
+         level++) {
+        if ((kest_inside_holds(&one->held, UINT64_MAX, level) &
+             KEST_INSIDE_TEXT) != 0) {
+            also(&all->texts, right_in(o, one, level, true));
+        }
+        uint64_t left = kest_inside_types(&one->held, level) & types;
+        if (left == 0) {
+            continue;
+        }
+        same_type(o, all->place, one->word.place, level, left);
+        Right there = arrays_at(o, one, level);
+        for (uint32_t bit = 0; left != 0; bit++, left >>= 1) {
+            if ((left & 1u) != 0) {
+                also(&all->of[bit], there);
             }
         }
     }
 }
 
-// What a call does to the arrays and stores it is handed, and the origin of
-// what it gives back. `shares` is what goes into those that were there before
+// Lays it inside those of a place, which hold what `takes` says: into one of a
+// type in `into`, or into what the call makes and puts there.
+static void unload(Origins *o, Load *all, uint32_t node,
+                   const KestInside *takes, uint64_t into) {
+    for (uint32_t level = 0; level < KEST_INSIDE_LEVELS; level++) {
+        if ((kest_inside_holds(takes, into, level) & KEST_INSIDE_TEXT) != 0) {
+            right_goes(o, place_at(o, node, level), all->texts, true);
+        }
+        uint64_t left = level == 0 ? 0 : kest_inside_put(takes, into, level);
+        for (uint32_t bit = 0; left != 0; bit++, left >>= 1) {
+            if ((left & 1u) == 0 || all->place[bit] == 0) {
+                continue;
+            }
+            same_type(o, all->place, node, level, (uint64_t)1 << bit);
+            right_goes(o, place_at(o, node, level - 1u), all->of[bit], false);
+            if (level == LAST_LEVEL) {
+                right_goes(o, place_at(o, node, level), all->of[bit], false);
+            }
+        }
+    }
+}
+
+static Load nothing_loaded(void) {
+    Load all = {.texts = {NOBODYS, 0, 0}};
+    for (uint32_t bit = 0; bit < 64; bit++) {
+        all.of[bit] = (Right){NOBODYS, 0, 0};
+    }
+    return all;
+}
+
+// Which types may be put inside what holds `takes`.
+static uint64_t put_inside(const KestInside *takes, uint64_t into) {
+    uint64_t types = 0;
+    for (uint32_t level = 1; level < KEST_INSIDE_LEVELS; level++) {
+        types |= kest_inside_put(takes, into, level);
+    }
+    return types;
+}
+
+// What a call makes may be put into those of a place too, and hold more of
+// what it makes; and what the host kept may, with `kept`.
+static void made_by_depth(Kinds *w, uint32_t node, const KestInside *takes,
+                          uint64_t made, uint64_t kept) {
+    Origins *o = &w->v->origins;
+    for (uint32_t in = 0; in < KEST_INSIDE_LEVELS; in++) {
+        unsigned kinds = kest_inside_holds(takes, made, in);
+        if ((kinds & HELD_KINDS) != 0) {
+            bool leads = (kinds & KEST_INSIDE_HANDLE) != 0;
+            uint32_t here[2] = {(kinds & KEST_INSIDE_TEXT) != 0 ? made_here(w)
+                                                                : 0,
+                                leads ? made_here(w) : 0};
+            put_in(o, place_at(o, node, in), leads ? made_here(w) : NOBODYS, 0,
+                   here);
+        }
+        if ((kest_inside_holds(takes, kept, in) & KEST_INSIDE_HANDLE) != 0) {
+            const uint32_t none[2] = {0, 0};
+            put_in(o, place_at(o, node, in), THE_HOSTS, 0, none);
+        }
+    }
+}
+
+// Into which types of array and store that something handed over holds a call
+// puts what it makes.
+static uint64_t made_in(const Calling *call, const Held *one) {
+    return call->makes && (one->kinds & KEST_INSIDE_HANDLE) != 0 &&
+                   (one->slot & call->puts.made_into) != 0
+               ? call->puts.made
+               : 0;
+}
+
+// One that a call makes is in every place it puts one of that type: in another
+// argument, in another slot or further in. So what is read out of any of them
+// is as old, and whose, as what is in the others.
+static void made_in_all(Origins *o, const Calling *call, uint32_t count) {
+    Load all = nothing_loaded();
+    for (unsigned lays = 0; lays < 2; lays++) {
+        for (uint32_t h = 0; h < count; h++) {
+            const Held *one = &o->handed[h];
+            uint64_t made = made_in(call, one);
+            for (uint32_t level = 1; made != 0 && level < KEST_INSIDE_LEVELS;
+                 level++) {
+                uint64_t left = kest_inside_put(&one->held, made, level);
+                Right there = {NOBODYS, 0, 0};
+                if (lays == 0 && left != 0) {
+                    there = arrays_at(o, one, level);
+                }
+                for (uint32_t bit = 0; left != 0; bit++, left >>= 1) {
+                    if ((left & 1u) == 0) {
+                        continue;
+                    }
+                    if (lays == 0) {
+                        also(&all.of[bit], there);
+                        continue;
+                    }
+                    right_goes(o, place_at(o, one->word.place, level - 1u),
+                               all.of[bit], false);
+                    if (level == LAST_LEVEL) {
+                        right_goes(o, place_at(o, one->word.place, level),
+                                   all.of[bit], false);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// What a call does to the arrays and stores it is handed, and where what it
+// gives back came from. `shares` is what goes into those that were there before
 // by way of that: it may be what the call made and put there.
-static uint32_t call_origin(Kinds *w, const Calling *call, Puts *shares) {
+static Given call_does(Kinds *w, const Calling *call, Puts *shares) {
     Origins *o = &w->v->origins;
     if (!o->asked) {
-        return 0;
+        return (Given){{0}, 0};
     }
     const Puts *puts = &call->puts;
     KestInside given = {0};
@@ -3160,76 +3497,87 @@ static uint32_t call_origin(Kinds *w, const Calling *call, Puts *shares) {
         given = kest_inside(&w->v->insides, call->gives);
     }
     bool gives = (given.itself & KEST_INSIDE_HANDLE) != 0;
-    if (!gives && (puts->handed == 0 || puts->into == 0) &&
-        (!call->makes || puts->made == 0 || puts->made_into == 0)) {
-        return 0;
-    }
+    bool text =
+        ((given.itself | given.first | given.further) & KEST_INSIDE_TEXT) != 0;
     if (o->handed == NULL) {
         o->handed = KEST_ARENA_ARRAY(o->scratch, Held, o->wide);
         if (o->handed == NULL) {
             o->starved = true;
-            return 0;
+            return (Given){o->words[ANY_WORD], KEST_ANY_SLOT};
         }
     }
     uint32_t count = held_by(w, call);
-    // Those it may write into are of one origin, whichever it writes into.
-    uint32_t written = UINT32_MAX;
-    unsigned taken = 0;
-    unsigned filled = 0;
-    uint64_t types = 0;
+    if (!kest_diags_work(w->v->diags, count)) {
+        return (Given){o->words[ANY_WORD], KEST_ANY_SLOT};
+    }
     uint64_t gives_types = given.itself_types | given.within_types;
+    // All that it makes of one type is one, wherever that stands.
+    ByType new_ones = {0};
+    uint64_t moves = 0;
     for (uint32_t h = 0; h < count; h++) {
         const Held *one = &o->handed[h];
         uint64_t handed = (one->slot & puts->into) != 0 ? puts->handed : 0;
-        uint64_t made =
-            call->makes && (one->slot & puts->made_into) != 0 ? puts->made : 0;
-        unsigned by_hand = kest_inside_taken(one->held, handed);
-        unsigned by_made = kest_inside_taken(one->held, made);
-        if ((by_hand | by_made) == 0 ||
-            (one->kinds & KEST_INSIDE_HANDLE) == 0) {
+        uint64_t made = made_in(call, one);
+        // A text alone has no arrays that anything goes into.
+        if ((one->kinds & KEST_INSIDE_HANDLE) == 0) {
             continue;
         }
-        taken |= by_hand;
-        filled |= by_made;
-        types |= one->held.within_types;
-        // Those that take an array of what it gives back, and were there
-        // before.
-        bool shared = (one->held.within_types & gives_types) != 0;
-        if (shared && (one->held.first & KEST_INSIDE_HANDLE) != 0 &&
-            (one->held.itself_types & made) != 0 &&
-            before_it(OLDEST_OF(one->origin))) {
-            shares->handed |= one->held.itself_types & made;
-            shares->into |= whose(OLDEST_OF(one->origin));
-        }
-        if (shared && (one->held.further & KEST_INSIDE_HANDLE) != 0 &&
-            (one->held.within_types & made) != 0) {
-            Within in = inside_it(w, one->origin, 0, true);
-            if (before_it(in.oldest)) {
-                shares->handed |= one->held.within_types & made;
-                shares->into |= in.whose;
+        moves |= put_inside(&one->held, handed);
+        made_by_depth(w, one->word.place, &one->held, made,
+                      call->kept ? handed | made : 0);
+        for (uint32_t level = 0; level < KEST_INSIDE_LEVELS; level++) {
+            // What it made is inside what it was handed, and never that.
+            uint64_t new_there =
+                level == 0 ? 0 : kest_inside_put(&one->held, made, level);
+            same_type(o, new_ones, one->word.place, level, new_there);
+            if (call->kept) {
+                same_type(o, o->kept, one->word.place, level,
+                          kest_inside_types(&one->held, level) &
+                              (handed | made));
             }
         }
-        uint32_t node = NODE_OF(one->origin);
-        if ((one->held.itself_types & (handed | made)) != 0 &&
-            one->held.first != 0) {
-            written = written == UINT32_MAX ? node : written;
-            written = one_origin(o, written, node);
-        }
-        if ((one->held.within_types & (handed | made)) != 0 &&
-            one->held.further != 0) {
-            uint32_t in = inside_all(o, node);
-            written = written == UINT32_MAX ? in : written;
-            written = one_origin(o, written, in);
+        // What it puts into something that was there before may be what it
+        // gives back, or in that: it is further in than what takes it.
+        uint64_t further = 0;
+        for (uint32_t level = KEST_INSIDE_LEVELS; level-- > 0;) {
+            uint64_t there = kest_inside_types(&one->held, level);
+            further |= level == LAST_LEVEL ? there : 0;
+            uint64_t takes = there & made;
+            if (takes != 0 && (further & gives_types) != 0) {
+                Right old = arrays_at(o, one, level);
+                if (before_it(old.oldest)) {
+                    shares->handed |= takes;
+                    shares->into |= old.of;
+                }
+            }
+            further |= there;
         }
     }
-    if (written != UINT32_MAX) {
-        call_puts(w, call, count, written, types, taken, filled, puts->from);
+    made_in_all(o, call, count);
+    Load moved = nothing_loaded();
+    for (uint32_t h = 0; h < count; h++) {
+        if ((o->handed[h].slot & puts->from) != 0) {
+            load(o, &moved, &o->handed[h], moves);
+        }
+    }
+    for (uint32_t h = 0; h < count; h++) {
+        const Held *one = &o->handed[h];
+        if ((one->slot & puts->into) != 0 &&
+            (one->kinds & KEST_INSIDE_HANDLE) != 0) {
+            unload(o, &moved, one->word.place, &one->held, puts->handed);
+        }
+    }
+    // A text it gives back may be any that it was handed.
+    uint64_t texts = 0;
+    for (uint32_t h = 0; text && h < count; h++) {
+        texts |= texts_held(w, &o->handed[h]);
     }
     if (!gives) {
-        return 0;
+        return (Given){o->words[NO_WORD], texts};
     }
-    uint32_t node = origin_here(w);
+    uint32_t node = place_here(w);
     uint32_t oldest = call->kept ? THE_HOSTS : NOBODYS;
+    uint64_t of = 0;
     uint64_t back = given.itself_types & call->back;
     for (uint32_t h = 0; h < count; h++) {
         const Held *one = &o->handed[h];
@@ -3238,47 +3586,45 @@ static uint32_t call_origin(Kinds *w, const Calling *call, Puts *shares) {
         }
         // Given back as it is, or as something out of it.
         if ((back & one->held.itself_types) != 0) {
-            node = one_origin(o, node, NODE_OF(one->origin));
-            oldest = older_of(oldest, OLDEST_OF(one->origin));
+            of |= before_it(one->word.oldest) ? one->word.of : 0;
+            node = one_place(o, node, one->word.place);
+            oldest = older_of(oldest, one->word.oldest);
         }
-        if ((back & one->held.within_types) != 0) {
-            uint32_t from = NODE_OF(one->origin);
-            uint32_t in = one->held.further != 0 ? inside_all(o, from)
-                                                 : inside_of(o, from);
-            node = one_origin(o, node, in);
-            oldest = older_of(
-                oldest, inside_it(w, one->origin, 0,
-                                  (one->held.further & KEST_INSIDE_HANDLE) != 0)
-                            .oldest);
+        for (uint32_t in = 0; in < KEST_INSIDE_LEVELS; in++) {
+            uint32_t next = in == LAST_LEVEL ? in : in + 1u;
+            if ((kest_inside_types(&one->held, next) & back) != 0 &&
+                kest_inside_types(&one->held, in) != 0) {
+                node = one_place(o, node, place_at(o, one->word.place, next));
+                Right held = right_in(o, one, in, false);
+                of |= held.of;
+                oldest = older_of(oldest, held.oldest);
+            }
         }
     }
     if (call->makes) {
         oldest = older_of(oldest, made_here(w));
         // Or in something new.
-        call_puts(w, call, count, node, given.within_types, given.first,
-                  given.first, KEST_ANY_SLOT);
-        if (given.further != 0) {
-            call_puts(w, call, count, inside_all(o, node), given.within_types,
-                      given.further, given.further, KEST_ANY_SLOT);
+        Load all = nothing_loaded();
+        uint64_t inside = put_inside(&given, UINT64_MAX);
+        for (uint32_t h = 0; h < count; h++) {
+            load(o, &all, &o->handed[h], inside);
         }
+        unload(o, &all, node, &given, UINT64_MAX);
+        made_by_depth(w, node, &given, UINT64_MAX, call->kept ? UINT64_MAX : 0);
     }
-    // What it makes may be in what it gives back twice, there itself and
-    // further in.
-    if (call->makes && (given.itself_types & given.within_types) != 0) {
-        node = one_origin(o, node, inside_all(o, node));
-    }
-    for (uint32_t h = 0; call->makes && h < count; h++) {
-        const Held *one = &o->handed[h];
-        if ((one->kinds & KEST_INSIDE_HANDLE) != 0 &&
-            (one->slot & puts->made_into) != 0) {
-            put_away(o, node, &given, one, puts->made);
-        }
+    for (uint32_t level = 0; level < KEST_INSIDE_LEVELS; level++) {
+        uint64_t there = kest_inside_types(&given, level);
+        same_type(o, new_ones, node, level, call->makes ? there : 0);
+        same_type(o, o->kept, node, level, call->kept ? there : 0);
     }
     if (shares->into != 0) {
-        shares->from = inside_it(w, ORIGIN(node, NOBODYS), 0, true).whose;
-        w->laid_in |= shares->from;
+        Within in = inside_it(w, (Word){0, node, NOBODYS}, 0, true);
+        shares->from = in.whose | in.texts;
+        w->laid_in |= in.whose;
     }
-    return ORIGIN(root_of(o, node), oldest == NOBODYS ? made_here(w) : oldest);
+    return (Given){
+        {of, root_of(o, node), oldest == NOBODYS ? made_here(w) : oldest},
+        texts};
 }
 
 // Whether what is handed back at a `return` is what the body says it may be of
@@ -3289,7 +3635,7 @@ static const char *back_said(Kinds *w, uint32_t count) {
         Kind raw = w->now[pos];
         Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
         if ((heap_kinds(w, raw, has) & KEST_INSIDE_HANDLE) == 0 ||
-            !before_it(OLDEST_OF(origin_of(says_whence(raw, has))))) {
+            !before_it(word_of(&w->v->origins, says_whence(raw, has)).oldest)) {
             continue;
         }
         uint64_t types =
@@ -3312,7 +3658,7 @@ static const char *back_said(Kinds *w, uint32_t count) {
 // Pushes what a call gave back, laid out in `w->laid`: made here where the body
 // called makes anything, and otherwise as deep as what it was handed.
 static void push_back(Kinds *w, uint32_t slots, bool makes,
-                      const uint32_t back[2], uint32_t origin) {
+                      const uint32_t back[2], Given given) {
     for (uint32_t s = 0; s < slots; s++) {
         Kind one = w->laid[s];
         unsigned kinds = heap_kinds(w, one, one);
@@ -3322,7 +3668,9 @@ static void push_back(Kinds *w, uint32_t slots, bool makes,
                 deep = came_from_either(deep, back[k]);
             }
         }
-        w->laid[s] = read_from(one, (Out){makes ? made_here(w) : deep, origin});
+        w->laid[s] = read_from(
+            w, one,
+            (Out){makes ? made_here(w) : deep, given.word, given.texts});
     }
     push_run(w, w->laid, slots);
 }
@@ -4038,7 +4386,7 @@ static const char *kinds_step(Kinds *w) {
         Kind array = FROM_TOP(w, 2);
         w->depth -= 2;
         push(w, address_at(v, w->at, LAID_OF(array), CAME_FROM(array), 0,
-                           origin_of(array)));
+                           word_of(&v->origins, array)));
         return NULL;
     }
     case KEST_OP_OFFSET_ADDR: {
@@ -4052,9 +4400,9 @@ static const char *kinds_step(Kinds *w) {
         Kind at = FROM_TOP(w, 2);
         w->depth -= 2;
         bool one_run = stepped_of(v, at) == 0 && u[0] != 0 && u[1] != 0;
-        push(w, address_at(v, w->at, one_run ? AT_OF(at) : 0u, AT_CAME_FROM(at),
-                           one_run ? u[0] << 16 | u[1] : 0u,
-                           address_origin(v, at)));
+        push(w,
+             address_at(v, w->at, one_run ? AT_OF(at) : 0u, AT_CAME_FROM(at),
+                        one_run ? u[0] << 16 | u[1] : 0u, address_word(v, at)));
         return NULL;
     }
     case KEST_OP_LOAD_AT: {
@@ -4225,12 +4573,14 @@ static const char *kinds_step(Kinds *w) {
         // A cut of text is where the text was: as deep as what it cut.
         bool slicing = (KestOp)op == KEST_OP_TEXT_SLICE;
         uint32_t from = chunk->slot_count + w->depth - (slicing ? 4u : 3u);
-        uint32_t made = CAME_FROM(resolved(v, w->now, chunk->slot_count, from));
+        Kind whole = resolved(v, w->now, chunk->slot_count, from);
+        uint32_t made = CAME_FROM(whole);
         if ((wrong = simply(w, slicing ? "nnt" : "nt", "t")) != NULL) {
             return wrong;
         }
         w->depth -= 2;
-        push(w, deeper_of(TEXT_KIND, made));
+        push(w, with_word(&v->origins, deeper_of(TEXT_KIND, made),
+                          word_of(&v->origins, whole)));
         push(w, deeper_of(LENGTH_KIND, made));
         return NULL;
     }
@@ -4702,7 +5052,7 @@ static const char *kinds_step(Kinds *w) {
         }
         bool handed = hands_over_a_handle(w, u[1]);
         Puts shares = {0};
-        uint32_t origin = call_origin(w, &call, &shares);
+        Given given = call_does(w, &call, &shares);
         if ((wrong = puts_said(w, &shares)) != NULL) {
             return wrong;
         }
@@ -4712,7 +5062,7 @@ static const char *kinds_step(Kinds *w) {
         }
         if (callee->result_slots > 0) {
             push_back(w, laid_out(v, callee->gives, w->laid), !callee->no_alloc,
-                      back, origin);
+                      back, given);
         }
         return NULL;
     }
@@ -4803,7 +5153,7 @@ static const char *kinds_step(Kinds *w) {
         w->depth--;
         call.slots--;
         Puts shares = {0};
-        uint32_t origin = call_origin(w, &call, &shares);
+        Given given = call_does(w, &call, &shares);
         if ((wrong = puts_said(w, &shares)) != NULL) {
             return wrong;
         }
@@ -4821,7 +5171,7 @@ static const char *kinds_step(Kinds *w) {
                          w->name, w->at, u[1], at);
                 return "K0411";
             }
-            push_back(w, at, !type->no_alloc, back, origin);
+            push_back(w, at, !type->no_alloc, back, given);
         }
         return NULL;
     }
@@ -4853,7 +5203,7 @@ static const char *kinds_step(Kinds *w) {
         }
         bool handed = hands_over_a_handle(w, u[1]);
         Puts shares = {0};
-        uint32_t origin = call_origin(w, &call, &shares);
+        Given given = call_does(w, &call, &shares);
         if ((wrong = puts_said(w, &shares)) != NULL) {
             return wrong;
         }
@@ -4862,7 +5212,8 @@ static const char *kinds_step(Kinds *w) {
             forget_addresses(w);
         }
         if (u[2] > 0 && door->gives_value) {
-            push_laid_at(w, door->gives, (Out){made_here(w), origin});
+            push_laid_at(w, door->gives,
+                         (Out){made_here(w), given.word, given.texts});
         } else {
             for (uint32_t k = 0; k < u[2]; k++) {
                 push(w, HOLDS_ANY);
@@ -5280,16 +5631,28 @@ static void origins_begin(Origins *o, KestArena *scratch, uint32_t count,
     }
     o->scratch = scratch;
     o->all = o->few;
-    o->count = 1;
+    o->count = 2;
     o->room = sizeof o->few / sizeof *o->few;
     o->address_count = 0;
     o->address_room = 0;
     o->by_at = NULL;
+    memset(o->kept, 0, sizeof o->kept);
     o->places = count;
     o->handed = NULL;
     o->wide = wide;
-    o->all[0] = (Origin){
-        .whose = KEST_ANY_SLOT, .newest = {NOBODYS, NOBODYS}, .read = true};
+    o->all[ANY_PLACE] = (Place){.whose = KEST_ANY_SLOT,
+                                .texts = KEST_ANY_SLOT,
+                                .newest = {NOBODYS, NOBODYS},
+                                .read = true};
+    o->all[NO_PLACE] = (Place){.joined = NO_PLACE, .oldest = NOBODYS};
+    o->words = o->few_words;
+    o->words[ANY_WORD] = (Word){KEST_ANY_SLOT, ANY_PLACE, 0};
+    o->words[NO_WORD] = (Word){0, NO_PLACE, NOBODYS};
+    o->words[ANY_TEXT] = (Word){KEST_ANY_SLOT, NO_PLACE, NOBODYS};
+    o->word_count = 3;
+    o->word_room = sizeof o->few_words / sizeof *o->few_words;
+    o->by_word = NULL;
+    o->by_word_room = 0;
 }
 
 static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
@@ -5383,7 +5746,9 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
         Holds is = HOLDS_OF(now[s]);
         if (v->origins.asked &&
             (is == HOLDS_ARRAY || is == HOLDS_STORE || is == HOLDS_PAYLOAD)) {
-            now[s] = with_origin(now[s], ORIGIN(new_origin(&v->origins), came));
+            now[s] =
+                with_word(&v->origins, now[s],
+                          (Word){whose(came), new_place(&v->origins), came});
         }
     }
     memcpy(first, now, sizeof(Kind) * wide);
