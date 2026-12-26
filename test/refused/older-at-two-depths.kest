@@ -1,0 +1,30 @@
+// Refused with K0507. Guards against what a call made being in what it gives back twice, there itself and one further in, and taken for two arrays: something older went into it by the one way, and what a block made by the other.
+
+module test.refused.olderattwodepths
+
+struct Two {
+    rows: [[text]]
+    more: [[[text]]]
+}
+
+fn bothRows() -> Two {
+    let rows: [[text]] = array()
+    return Two(rows, [rows])
+}
+
+fn step(old: [text], n: i32) {
+    scratch {
+        let two = bothRows()
+        push(two.more[0], old)
+        let one = two.rows[0]
+        one[0] = "made {n} here"
+    }
+}
+
+fn main() -> i32 {
+    let old = ["Ada"]
+    for i in 0..4 {
+        step(old, i)
+    }
+    return if old[0] == "Ada" -> 0 else -> 1
+}
