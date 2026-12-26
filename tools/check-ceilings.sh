@@ -2600,6 +2600,82 @@ while [ $rung -lt 160 ]; do
     rung=$((rung + 1))
 done
 
+# And a ceiling on work, which may end a build anywhere, and gives it no more
+# memory from there on: in the middle of a `try`, whose values are taken off a
+# stack that has nothing on it by then, in a walk whose name there is no room
+# to keep, in a body with no other, and in a proof that begins a body anew.
+# Under all but what it takes a build says that the work ran out.
+{
+    printf 'module tries\n\nenum Read<T> failure {\n    ok got(T)\n'
+    printf '    shut\n}\n\nfn read() -> Read<i32> {\n    return Read.got(1)\n'
+    printf '}\n\nfn again() -> Read<i32> {\n    try read()\n'
+    printf '    return Read.got(1)\n}\n\nfn main() -> i32 {\n'
+    printf '    match again() {\n        got(x) {\n            return x - 1\n'
+    printf '        }\n        else {\n            return 1\n        }\n    }\n}\n'
+} >"$scratch"/tries.kest
+walks_beside() {
+    names=$1
+    printf 'module walks\n\nstruct Body {\n    x: i32\n    y: i32\n    z: i32\n'
+    printf '}\n\nenum Held {\n    some([Body]'
+    at=0
+    while [ $at -lt "$names" ]; do printf ', i32'; at=$((at + 1)); done
+    printf ')\n    other\n}\n\nfn make() -> Held {\n    return Held.other\n}\n\n'
+    printf 'fn first() -> i32 {\n    match make() {\n        some(bodies'
+    at=0
+    while [ $at -lt "$names" ]; do printf ', n%s' $at; at=$((at + 1)); done
+    printf ') {\n            for b in bodies {\n                return b.x\n'
+    printf '            }\n        }\n        else {\n        }\n    }\n'
+    printf '    return 0\n}\n\nfn main() -> i32 {\n    return first()\n}\n'
+}
+walks_beside 0 >"$scratch"/walks.kest
+ended=0
+for program in "$scratch"/tries.kest "$scratch"/walks.kest \
+               test/regress/given-back-and-put.kest; do
+    takes=$($build_dir/kest emit --json "$program" 2>/dev/null |
+            grep -o '"work":[0-9]*' | cut -d: -f2)
+    if [ "${takes:-0}" -lt 100 ]; then
+        echo "ceilings: \`$program\` does not say what compiling it takes"
+        failed=1
+        continue
+    fi
+    given=1
+    while [ $given -lt "$takes" ]; do
+        said=$($build_dir/kest-debug emit --work $given "$program" 2>&1 \
+               >/dev/null </dev/null)
+        answered=$?
+        case "$answered $said" in
+        "1 "*K0666*) ;;
+        *)
+            echo "ceilings: \`kest emit --work $given\` of" \
+                 "\`$(basename "$program")\` came back $answered saying" \
+                 "\`$(printf '%s' "$said" | grep -m1 '[a-z]')\`"
+            failed=1
+            ;;
+        esac
+        ended=$((ended + 1))
+        given=$((given + (takes > 1000 ? 5 : 1)))
+    done
+done
+
+# The same walk with no name left for it, which no ceiling has a part in: as
+# many as a function may have are held by the arm it stands in.
+walks_beside 254 >"$scratch"/walks.kest
+if ! $build_dir/kest-debug run "$scratch"/walks.kest >/dev/null 2>&1; then
+    echo "ceilings: a walk that is the last name a function may have is refused"
+    failed=1
+fi
+walks_beside 255 >"$scratch"/walks.kest
+said=$($build_dir/kest-debug check "$scratch"/walks.kest 2>&1 &&
+       $build_dir/kest-debug emit "$scratch"/walks.kest 2>&1 >/dev/null)
+case "$said" in
+*K0502*"holds at most 256 names"*) ;;
+*)
+    echo "ceilings: a walk with no name left for it said" \
+         "\`$(printf '%s' "$said" | grep -m1 '[a-z]')\`"
+    failed=1
+    ;;
+esac
+
 # And a file with no room to read it, which the walk above cannot ask: it
 # refuses every allocation from one on, so what was said about the file was
 # refused too, and the run said it had run out for that reason instead. Under a
@@ -3601,6 +3677,7 @@ if [ $failed -eq 0 ]; then
          "over four ways of reading four programs, each said as having run" \
          "out, and $mallocs allocation(s) of the library lookup refused in" \
          "turn, each said the same way, and $alone refusal(s) of one large or" \
-         "single allocation that let no wrong program through"
+         "single allocation that let no wrong program through, and $ended" \
+         "ceilings on work, wherever they end a build, each said"
 fi
 exit $failed

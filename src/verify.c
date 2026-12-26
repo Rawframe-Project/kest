@@ -5855,7 +5855,9 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
             fold_into(v, &kept, 0, first);
             place_push(work, &waiting, 0);
         }
-        if (waiting == 0) {
+        // With no room for the frame it begins with there is nothing to walk
+        // from.
+        if (waiting == 0 || kept.starved) {
             break;
         }
         uint32_t at = place_pop(work, &waiting);
