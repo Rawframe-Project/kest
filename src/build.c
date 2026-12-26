@@ -138,7 +138,11 @@ static KEST_IN_ONE_MODE bool check_it(KestBuild *build) {
         return false;
     }
     at = kest_ir_ticked(build->now, build->now_context);
-    kest_check_contracts(build->program, &build->units);
+    // What it answers is whether it could be asked: a promise that is broken is
+    // said, and one there was no room to follow is not kept.
+    if (!kest_check_contracts(build->program, &build->units)) {
+        kest_diags_starve(&build->diags);
+    }
     build->spent.promises +=
         kest_ir_ticked(build->now, build->now_context) - at;
     return build->diags.error_count == 0;
