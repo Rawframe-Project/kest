@@ -2,6 +2,43 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.24.0](https://github.com/Rawframe-Project/kest/compare/v0.23.3...v0.24.0) (2026-12-26)
+
+**Take this release if a function of your host calls the program again with `kest_call` before it returns.** Two faults are closed by which a script could then read memory that was given back. Such a host has something to look at: see the end. A host that never calls back in, and every script, goes on as it is.
+
+### Security
+
+- **What a host's function has the program make from inside a `scratch` block no longer goes too soon** ([#606](https://github.com/Rawframe-Project/kest/pull/606), [#601](https://github.com/Rawframe-Project/kest/issues/601)). A script opens a `scratch` block and calls a function of the host's, and that calls the program again. What the program made then was given back at the end of the block, also where it had been put into the world. The world then named memory that the next thing made was written over.
+
+  Now all that such a call makes lasts as long as what it is put into. A text of the block's is copied where it is handed over. An array or a store of the block's is refused with `K0675`, since the function called may put it where it outlasts the block.
+
+- **A host's function that promises `no.alloc` is always held to it** ([#630](https://github.com/Rawframe-Project/kest/pull/630), [#629](https://github.com/Rawframe-Project/kest/issues/629)). One that broke the promise by calling back into the program was not found out where a collection in between gave back as much as was taken. By reading, a body compiled to C could then go on with what had been given back. Nothing is collected while such a function runs now, and each time it takes something it is stopped with `K0631`.
+
+### Changed
+
+- **A collection can run while a `scratch` block is open,** when the heap is full or when what is made outlasts the block. 10,000 calls from inside one block that each throw a text of 768 bytes away filled a heap of 64 MB before, and take 1.4 MB.
+
+**How it was tried.** All suites. 12,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 2,172 run as they do without their blocks, 9,828 are refused, none is wrong. Each that runs is run once more with a collection at every allocation, in blocks too, which is new.
+
+Of random programs whose host calls the program again from inside a block, 8,194 more, 6,135 of them before #630 was in: 891 run and 7,303 are refused, none is wrong. 610 of them hold an array of the block's over a collection. An earlier form of this change, which was never released, fell over on 6 of 300 such programs.
+
+### What to do when taking it
+
+Look only at functions of your host that call `kest_call`, `kest_held_call` or `kest_held_begin` before they return, and only where a script may call them inside `scratch`:
+
+| What your function does there | What happens now | What to do |
+| --- | --- | --- |
+| hands an array or a store of the block's to a function that puts something into what is older, further in, or into what your host kept | `K0675`, also where it is only read | hand it the text and the numbers, or call after the block |
+| answers such a call with an array or a store of the block's | `K0675` | answer with text and numbers, or with an array from before the block |
+| answers it with text of the block's, and promises `no.alloc` | `K0675` | declare it without `no.alloc`, or answer with text from before the block |
+| hands text of the block's to such a function, and promises `no.alloc` | `K0631`: the copy counts | declare it without `no.alloc` |
+| still keeps something of the block with `kest_keeps` when the block ends | `K0675` at the end of the block | let go of it before |
+| promises `no.alloc`, and calls back into what needs room while the heap is full | `K0605`, and no collection | make room before, or declare it without `no.alloc` |
+
+**Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+
+The profile is `kest-det 13`, the ABI version 5, the JSON schema 4 and the edition 2026, all as in 0.23.3. By the rule for a promise that let a program read memory given back, the mend holds in every edition.
+
 ## [0.23.3](https://github.com/Rawframe-Project/kest/compare/v0.23.2...v0.23.3) (2026-12-26)
 
 **The ceiling on compiling holds for wide values now, and some right programs with `scratch` that were refused are taken.** If you compile scripts that somebody else wrote and bound them by `KestBuildOptions.work`, take this release. No script and no host has to change, but look at that ceiling once: see the end.
