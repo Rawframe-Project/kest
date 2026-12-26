@@ -359,18 +359,33 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    env:
+      # What the tag 5.5 names.
+      RAYLIB: c1ab645ca298a2801097931d1079b10ff7eb9df8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: raylib as it was kept
+        id: raylib
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/raylib
+          key: raylib-${{ env.RAYLIB }}-ubuntu-24.04
       - name: raylib, and a display nobody sees
+        env:
+          KEPT: ${{ steps.raylib.outputs.cache-hit }}
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build xvfb libx11-dev libxrandr-dev \
               libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
-          git clone -q --depth 1 --branch 5.5 \
-              https://github.com/raysan5/raylib.git "$RUNNER_TEMP/raylib"
-          make -C "$RUNNER_TEMP/raylib/src" PLATFORM=PLATFORM_DESKTOP -j
+          if [ "$KEPT" != true ]; then
+            git init -q "$RUNNER_TEMP/raylib"
+            git -C "$RUNNER_TEMP/raylib" fetch -q --depth 1 \
+                https://github.com/raysan5/raylib.git "$RAYLIB"
+            git -C "$RUNNER_TEMP/raylib" checkout -q FETCH_HEAD
+            make -C "$RUNNER_TEMP/raylib/src" PLATFORM=PLATFORM_DESKTOP -j
+          fi
       - name: The games
         run: |
           cmake --preset dev -DKEST_CHECKED=OFF -DKEST_RAYLIB="$RUNNER_TEMP/raylib/src"
@@ -415,15 +430,29 @@ jobs:
       contents: read
     runs-on: windows-latest
     timeout-minutes: 20
+    env:
+      RAYLIB_SHA256: 8d046084d12353183e701ef4c9d276c21fcd3243c2a368091fabfb2769b8507c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - name: raylib as it was kept
+        id: raylib
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: raylib.zip
+          key: raylib-${{ env.RAYLIB_SHA256 }}-msvc16
       - name: raylib as its own release built it for MSVC
         shell: pwsh
+        env:
+          KEPT: ${{ steps.raylib.outputs.cache-hit }}
         run: |
-          Invoke-WebRequest -Uri https://github.com/raysan5/raylib/releases/download/5.5/raylib-5.5_win64_msvc16.zip -OutFile raylib.zip
+          if ($env:KEPT -ne 'true') {
+            Invoke-WebRequest -Uri https://github.com/raysan5/raylib/releases/download/5.5/raylib-5.5_win64_msvc16.zip -OutFile raylib.zip
+          }
+          $is = (Get-FileHash raylib.zip -Algorithm SHA256).Hash
+          if ($is -ne $env:RAYLIB_SHA256) { throw "raylib.zip is $is" }
           Expand-Archive raylib.zip -DestinationPath raylib-win
       - name: the game, and the zip a player unpacks
         shell: pwsh
