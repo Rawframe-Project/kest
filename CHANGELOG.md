@@ -2,6 +2,15 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.23.3](https://github.com/Rawframe-Project/kest/compare/v0.23.2...v0.23.3) (2026-12-26)
+
+
+### Fixed
+
+* **verifier:** count the width of a value as work ([#625](https://github.com/Rawframe-Project/kest/issues/625)) ([327a41b](https://github.com/Rawframe-Project/kest/commit/327a41b4775b9f8c15368ffee51a2c4dd768eea9)), refs [#624](https://github.com/Rawframe-Project/kest/issues/624)
+* **verifier:** follow whose slots a thing is through what a body makes ([#608](https://github.com/Rawframe-Project/kest/issues/608)) ([155a63e](https://github.com/Rawframe-Project/kest/commit/155a63e55657db0f8d9f82ac68a604cfee2cb294)), refs [#614](https://github.com/Rawframe-Project/kest/issues/614) [#613](https://github.com/Rawframe-Project/kest/issues/613)
+* **verifier:** say as a limit that a function reads too many enum types ([#617](https://github.com/Rawframe-Project/kest/issues/617)) ([838d699](https://github.com/Rawframe-Project/kest/commit/838d69942a6e181f07131fdb0ace786620744708)), refs [#609](https://github.com/Rawframe-Project/kest/issues/609)
+
 ## [0.23.2](https://github.com/Rawframe-Project/kest/compare/v0.23.1...v0.23.2) (2026-12-26)
 
 **Take this release, whatever version you are on, if you run programs or mods that somebody else wrote.** 0.23.1 closed one way by which a script can read and write memory that a `scratch` block has given back, and left one like it open, which this one closes.
