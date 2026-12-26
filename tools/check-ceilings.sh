@@ -2513,6 +2513,93 @@ if [ $aimed -eq 0 ]; then
     failed=1
 fi
 
+# And one allocation refused with every one after it given, which is what a
+# ceiling does to a large one: a stage that stopped without a word went unseen,
+# since the walks above refuse what comes after it too. A program that is wrong
+# is never let through, and never said to be the compiler's own fault, which is
+# what it is when a body nobody checked is compiled and the proof refuses it.
+# Its own mistake is said or that the room ran out, and nothing else.
+{
+    printf 'module wrong\n\nfn main() -> i32 {\n    return gives()\n}\n\n'
+    printf 'fn takes(x: i32) {\n}\n\nfn gives() -> i32 {\n}\n'
+} >"$scratch"/wrong.kest
+{
+    printf 'module copied\n\nstruct Pair<T> {\n    a: T\n    b: T\n}\n\n'
+    printf 'fn one(x: i32) -> i32 {\n    return x\n}\n\n'
+    printf 'fn one(x: f32) -> f32 {\n    return x\n}\n\n'
+    printf 'fn twice<T>(x: T, y: T) -> Pair<T> {\n    return Pair(x, y)\n}\n\n'
+    printf 'fn drops<T>(x: T) -> i32 {\n}\n\n'
+    printf 'fn main() -> i32\n    ensures result >= 0 {\n'
+    printf '    let p = twice(one(one(1)), 2)\n'
+    printf '    return p.a + drops(p)\n}\n'
+} >"$scratch"/copied.kest
+alone=0
+for wrong in wrong copied; do
+    takes=$(allocations_of run "$scratch"/$wrong.kest)
+    at_one=1
+    while [ $at_one -lt "$takes" ]; do
+        said=$(KEST_REFUSE_ONE=$at_one $build_dir/kest-debug run \
+               "$scratch"/$wrong.kest 2>&1 </dev/null)
+        answered=$?
+        other=$(printf '%s' "$said" | grep -o 'error\[K[0-9]*\]' |
+                grep -v -e K0316 -e K0639 | sort -u | tr '\n' ' ')
+        case "$said" in *AddressSanitizer*|*"Sanitizer:"*) other=died ;; esac
+        if [ $answered -ne 1 ] || [ -n "$other" ]; then
+            echo "ceilings: refusing allocation $at_one alone in" \
+                 "\`kest run\` of a wrong program came back $answered" \
+                 "saying ${other:-nothing of it}"
+            failed=1
+        fi
+        alone=$((alone + 1))
+        at_one=$((at_one + 1))
+    done
+done
+
+# The same under a ceiling, with a program that asks for much at once: the
+# answers kept for three thousand calls of one of two functions outgrow their
+# table by half a megabyte. They stand in a function that takes a block and is
+# never called, which is checked and not compiled, so all that is left to do
+# after that refusal is small.
+{
+    printf 'module large\n\nfn main() -> i32 {\n    return gives()\n}\n\n'
+    printf 'fn one(x: i32) -> i32 {\n    return x\n}\n\n'
+    printf 'fn one(x: f32) -> f32 {\n    return x\n}\n\n'
+    printf 'fn never(x: i32, body: block(i32) -> i32) {\n'
+    line=0
+    while [ $line -lt 3000 ]; do
+        echo '    one(one(x))'
+        line=$((line + 1))
+    done
+    printf '}\n\nfn gives() -> i32 {\n}\n'
+} >"$scratch"/large.kest
+low=200000
+high=8000000
+while [ $((high - low)) -gt 1024 ]; do
+    middle=$(((high + low) / 2))
+    case "$($build_dir/kest run --room $middle "$scratch"/large.kest 2>&1 \
+            </dev/null)" in
+    *K0316*) high=$middle ;;
+    *) low=$middle ;;
+    esac
+done
+rung=0
+while [ $rung -lt 160 ]; do
+    room=$((high - rung * 4096))
+    said=$($build_dir/kest run --room $room "$scratch"/large.kest 2>&1 \
+           </dev/null)
+    answered=$?
+    other=$(printf '%s' "$said" | grep -o 'error\[K[0-9]*\]' |
+            grep -v -e K0316 -e K0658 | sort -u | tr '\n' ' ')
+    if [ $answered -ne 1 ] || [ -n "$other" ]; then
+        echo "ceilings: \`kest run --room $room\` of a wrong program that asks" \
+             "for much at once came back $answered saying" \
+             "${other:-nothing of it}"
+        failed=1
+    fi
+    alone=$((alone + 1))
+    rung=$((rung + 1))
+done
+
 # And a file with no room to read it, which the walk above cannot ask: it
 # refuses every allocation from one on, so what was said about the file was
 # refused too, and the run said it had run out for that reason instead. Under a
@@ -3513,6 +3600,7 @@ if [ $failed -eq 0 ]; then
          "though nothing had happened, and $arenas arena(s) refused in turn" \
          "over four ways of reading four programs, each said as having run" \
          "out, and $mallocs allocation(s) of the library lookup refused in" \
-         "turn, each said the same way"
+         "turn, each said the same way, and $alone refusal(s) of one large or" \
+         "single allocation that let no wrong program through"
 fi
 exit $failed

@@ -48,7 +48,12 @@ open_it(const char *library, char **paths, int count, const KestFile *handed,
         kest_diags_starve(&build->diags);
         return build;
     }
+    kest_arena_all_or_nothing(arena, true);
     kest_load_many(arena, &build->diags, where, paths, count, &build->units);
+    if (kest_arena_stopped(arena)) {
+        kest_diags_starve(&build->diags);
+    }
+    kest_arena_all_or_nothing(arena, false);
     // Read while the build opens and not after: the texts are the caller's.
     build->units.over = NULL;
     build->units.over_count = 0;
@@ -131,7 +136,11 @@ static KEST_IN_ONE_MODE bool check_it(KestBuild *build) {
     }
     build->spent.naming += kest_ir_ticked(build->now, build->now_context) - at;
     at = kest_ir_ticked(build->now, build->now_context);
-    kest_check_bodies(build->program, &build->units);
+    // A body nobody checked is not compiled, and what was said of one that was
+    // checked with something missing is not said.
+    if (!kest_check_bodies(build->program, &build->units)) {
+        kest_diags_starve(&build->diags);
+    }
     kest_types_hold_together(build->program);
     build->spent.bodies += kest_ir_ticked(build->now, build->now_context) - at;
     if (build->diags.error_count > 0) {
@@ -152,7 +161,15 @@ static KEST_IN_ONE_MODE bool check_it(KestBuild *build) {
 // worked out where the bodies are checked and where they are compiled.
 static bool in_one_mode(bool (*stage)(KestBuild *), KestBuild *build) {
     uint32_t host = kest_mode_enter();
+    bool was = kest_arena_all_or_nothing(build->arena, true);
     bool went = stage(build);
+    // A stage that was refused anything has not been done, whoever coped.
+    if (kest_arena_stopped(build->arena)) {
+        kest_diags_starve(&build->diags);
+        build->compiled = false;
+        went = false;
+    }
+    kest_arena_all_or_nothing(build->arena, was);
     kest_mode_leave(host);
     return went;
 }

@@ -1009,8 +1009,13 @@ static void ir_wrap(Compiler *compiler, const KestType *type, KestSpan span) {
 // the lexer's to know, because both are about how a thing is spelled.
 static const char *literal_text(Compiler *compiler, KestSpan span,
                                 size_t *length) {
-    return kest_literal_text(compiler->program->arena,
-                             compiler->program->source, span, length);
+    const char *text = kest_literal_text(
+        compiler->program->arena, compiler->program->source, span, length);
+    if (text == NULL) {
+        compiler->out_of_memory = true;
+        return "";
+    }
+    return text;
 }
 
 static void emit_constant(Compiler *compiler, KestValue value,
@@ -3449,6 +3454,9 @@ static void compile_expansion(Compiler *compiler, const KestExpr *expr) {
     }
     kest_program_in(program, unit);
     compiler->unit = unit_index(compiler->units, unit);
+    if (!(instance != NULL ? instance->whole : decl->function.whole)) {
+        compiler->out_of_memory = true;
+    }
     if (instance != NULL) {
         if (!kest_retype_instance(program, instance)) {
             compiler->out_of_memory = true;
@@ -7483,6 +7491,11 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
                 continue;
             }
 
+            // Only the memory running out leaves a body the checker has not
+            // been over, so that is what this answers.
+            if (!decl->function.whole) {
+                return false;
+            }
             KestSymbol *symbol =
                 kest_symbol_at(program, program->source, decl->name);
             KestChunk *chunk = module->functions[index];
@@ -7522,7 +7535,7 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
         kest_program_in(program, (KestUnitInfo *)instance->unit);
         kest_diags_in(program->diags, program->source);
         KestInstance *made = &program->instances[i];
-        if (!kest_retype_instance(program, made)) {
+        if (!made->whole || !kest_retype_instance(program, made)) {
             return false;
         }
         kest_bind_types(program, made->names, made->bindings, made->count);
@@ -7555,6 +7568,10 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
         const Origin *from = &compiler.origins[copy.of];
         kest_program_in(program, (KestUnitInfo *)&units->items[from->unit]);
         kest_diags_in(program->diags, program->source);
+        if (!(from->instance != NULL ? from->instance->whole
+                                     : from->decl->function.whole)) {
+            return false;
+        }
         if (from->instance != NULL) {
             if (!kest_retype_instance(program, from->instance)) {
                 return false;

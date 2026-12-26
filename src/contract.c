@@ -947,17 +947,20 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
         // The tree is typed for this copy before it is read, which is the
         // whole of what makes the answer that copy's own.
         if (function->contracts) {
-            if (function->copy > 0) {
-                kest_retype_instance(program,
-                                     &program->instances[function->copy - 1]);
+            if (function->copy > 0 &&
+                !kest_retype_instance(
+                    program, &program->instances[function->copy - 1])) {
+                return false;
             }
             for (uint32_t c = 0; c < kest_contracts(function->decl).count;
                  c++) {
                 walk_expr(&graph, function,
                           kest_contracts(function->decl).items[c]);
             }
-        } else if (i >= first_copy) {
-            kest_retype_instance(program, &program->instances[i - first_copy]);
+        } else if (i >= first_copy &&
+                   !kest_retype_instance(program,
+                                         &program->instances[i - first_copy])) {
+            return false;
         }
         if (!function->is_extern && !function->contracts) {
             walk_block(&graph, function, &function->decl->function.body);
