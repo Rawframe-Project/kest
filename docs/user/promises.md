@@ -75,7 +75,7 @@ A promise is part of a function type, so a call through a function value is judg
 
 ## Promises on host doors
 
-An `extern` declares its own promises, because its body is C the compiler cannot read: `extern fn Clock.now() -> u64 no.alloc`. The machine checks the part it can see: after a call to a door that promised `no.alloc`, the program's heap must be where it was, or the call fails with `K0631`. What the host's C code does with its own memory is the host's business.
+An `extern` declares its own promises, because its body is C the compiler cannot read: `extern fn Clock.now() -> u64 no.alloc`. The machine checks the part it can see: after a call to a door that promised `no.alloc`, the program's heap must be where it was, or the call fails with `K0631`. Nothing is collected while such a door runs, so a host that calls the program again from inside one is told `K0605` where the heap is full, even if a collection would have made room. What the host's C code does with its own memory is the host's business.
 
 ## Filling a buffer without allocating
 
