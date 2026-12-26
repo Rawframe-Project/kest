@@ -58,6 +58,13 @@ if(MSVC)
       PASS_REGULAR_EXPRESSION "build [Kwh][a-z A-Z]*without -ffast-math")
   endforeach()
 endif()
+# And what only the machine can say of itself, when it is started.
+if(TARGET contracted_machine)
+  kest_test(contracted_machine fast ${CMAKE_COMMAND} --build ${PROJECT_BINARY_DIR}
+            --config $<CONFIG> --target contracted_machine)
+  set_tests_properties(contracted_machine PROPERTIES RUN_SERIAL ON
+    PASS_REGULAR_EXPRESSION "K0674")
+endif()
 if(WIN32)
   return()
 endif()
