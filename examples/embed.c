@@ -3377,6 +3377,80 @@ static void answers_with_it(KestValue *frame, KestRuntime *runtime,
     frame[1] = again->made[1];
 }
 
+typedef struct {
+    KestValue rows;
+    int32_t swaps;
+    bool went;
+} Swap;
+
+static void swaps_a_row(KestValue *frame, KestRuntime *runtime, void *context) {
+    (void)frame;
+    Swap *swap = context;
+    KestValue in[1] = {swap->rows};
+    swap->went = kest_call(runtime, swap->swaps, in, 1);
+}
+
+// A host that promises `no.alloc` and takes as much as is thrown away is found
+// out each time, also where a collection falls in between: the heap holds as
+// much after it as before.
+static bool a_promise_that_comes_out_even(void) {
+    static const char program[] = "module even\n"
+                                  "\n"
+                                  "extern fn Host.swap() no.alloc\n"
+                                  "\n"
+                                  "fn begin() -> [[i32]] {\n"
+                                  "    return [array(10000, 1)]\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn swaps(rows: [[i32]]) {\n"
+                                  "    rows[0] = array(10000, 2)\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn step() no.alloc {\n"
+                                  "    Host.swap()\n"
+                                  "}\n";
+    const KestFile files[] = {{"even.kest", program, sizeof(program) - 1}};
+    Swap swap = {.swaps = -1};
+    KestHost *host = kest_host_new();
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    const KestLimits roomy = {.size = sizeof roomy,
+                              .stack_slots = 4096,
+                              .call_depth = 64,
+                              .heap_bytes = 1 << 20};
+    KestRuntime *rt = NULL;
+    int32_t begin = -1;
+    int32_t step = -1;
+    bool right =
+        host != NULL && build != NULL &&
+        kest_host_bind(host, "Host.swap", swaps_a_row, &swap) &&
+        (rt = kest_start(build, host,
+                         KEST_START_OPTIONS(.limits = &roomy,
+                                            .walk_floor = 1 << 16))) != NULL &&
+        kest_entry(rt, "begin", &begin) &&
+        kest_entry(rt, "swaps", &swap.swaps) && kest_entry(rt, "step", &step) &&
+        kest_call(rt, begin, &swap.rows, 1) && kest_keeps(rt, swap.rows);
+    int times = 0;
+    for (; right && times < 12; times++) {
+        KestSaid said = {0};
+        right = !kest_call(rt, step, NULL, 0) && swap.went &&
+                kest_said(rt, 0, &said) && strcmp(said.code, "K0631") == 0;
+        kest_report_to(rt, NULL, NULL, KEST_FORM_TEXT);
+    }
+    kest_runtime_free(rt);
+    kest_build_free(build);
+    kest_host_free(host);
+    if (!right) {
+        fprintf(stderr, "a broken promise of `no.alloc` went by, time %d\n",
+                times);
+        return false;
+    }
+    printf("a host that took as much as was thrown away was found out %d "
+           "times: K0631\n",
+           times);
+    return true;
+}
+
 // What a function makes that is called from a block goes with the block, unless
 // it puts something where it outlasts the block: then all it makes stays, a
 // text of the block's is handed to it as a copy, and an array of the block's is
@@ -11404,6 +11478,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!called_from_a_block()) {
+        return 1;
+    }
+    if (!a_promise_that_comes_out_even()) {
         return 1;
     }
     if (!walk_floor()) {

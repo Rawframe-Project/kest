@@ -1031,6 +1031,8 @@ struct KestRuntime {
     // gives the handle's memory away, and the program reads something else
     // where it was. `KEST_WALK_EVERY` asks for it.
     bool walk_every;
+    // How many doors that promise `no.alloc` are running, one inside another.
+    uint32_t promised;
     // What the machine has just made and has not yet written anywhere a walk
     // can read. Making a store is four runs and a header, and until the last
     // of them is there the first four are named by nothing but a local
@@ -1552,7 +1554,7 @@ static KestValue *the_edge(Vm *rt, KestValue *reach) {
 // slot it cannot be sure is an address and lets a program hold the address of
 // an element or of a piece of text cut out of another.
 static bool gather(Vm *rt, KestValue *reach) {
-    if (rt->ground == NULL) {
+    if (rt->ground == NULL || rt->promised > 0) {
         return false;
     }
     uint64_t began = rt->clock == NULL ? 0 : rt->clock(rt->clock_context);
@@ -11256,6 +11258,13 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
     }
 #endif
     rt->native_failed = NULL;
+    // Nothing is collected under a door that promises `no.alloc`. The body it
+    // was called from may promise the same, and compiled it holds what it has
+    // where no walk sees it. And what a collection gave back would be taken off
+    // what the door took, which is asked below.
+    if (door->promises) {
+        rt->promised++;
+    }
     // The host's own function works in the mode the host had, and what it
     // makes of the mode is the host's from then on. Read again afterwards
     // whether or not it had another: a library that is woken by the first call
@@ -11269,6 +11278,9 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
         kest_mode_leave(rt->host_mode);
         door->native(base, rt, door->context);
         rt->host_mode = kest_mode_enter();
+    }
+    if (door->promises) {
+        rt->promised--;
     }
     // Whether the host could do what it was asked, before everything below
     // reads what the door wrote: a door that failed wrote nothing worth
