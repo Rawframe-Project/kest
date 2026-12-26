@@ -124,8 +124,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    # A dispatch may ask for an hour.
-    timeout-minutes: ${{ inputs.fuzz-seconds && 90 || 20 }}
+    # A dispatch may ask for an hour, and the night makes the corpus smaller.
+    timeout-minutes: ${{ inputs.fuzz-seconds && 90 || github.event_name == 'schedule' && 40 || 20 }}
     container:
       image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
       options: --init
@@ -181,7 +181,10 @@ jobs:
           wait "$forge" || status=$?
           cat out/fuzz-reports/*.txt 2>/dev/null || true
           exit "$status"
-      - if: github.event_name != 'pull_request'
+      # At night and by hand. It runs every input again, which takes three to
+      # seven minutes whatever was found: a push fuzzes from the corpus that
+      # was kept last and adds none of its own.
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         name: Minimize the corpus
         run: |
           status=0
@@ -194,7 +197,7 @@ jobs:
           rm -rf out/fuzz-corpus/fuzz-cover
           mv out/fuzz-corpus/merged out/fuzz-corpus/fuzz-cover
           echo "$(ls out/fuzz-corpus/fuzz-cover | wc -l) input(s) kept"
-      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: out/fuzz-corpus
