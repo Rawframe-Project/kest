@@ -2,6 +2,18 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.24.0](https://github.com/Rawframe-Project/kest/compare/v0.23.3...v0.24.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **vm:** where a host's function calls the program again from inside a `scratch` block, these are refused with `K0675`, also where they are only read. An array or a store that the block made, handed to a function that puts something into what is older than the block, into something further in, or into what a host kept. The same as the answer of a host's function that such a call asks, and there text too where that function promises `no.alloc`. Hand over the text and the numbers, or call after the block. And where a host's function that promises `no.alloc` hands such a function text that the block made, the copy is counted against the promise (`K0631`): declare it without `no.alloc`. And a program is stopped with `K0675` at the end of a block of which the host still keeps something with `kest_keeps`: let go of it before.
+
+### Fixed
+
+* **vm:** collect nothing under a door that promises no.alloc ([#630](https://github.com/Rawframe-Project/kest/issues/630)) ([49a4b3a](https://github.com/Rawframe-Project/kest/commit/49a4b3ab60454ddcc2cd15ac21ec78d4becc5c39)), refs [#629](https://github.com/Rawframe-Project/kest/issues/629)
+* **vm:** let nothing a host calls back in for outlive its block ([#606](https://github.com/Rawframe-Project/kest/issues/606)) ([b784efa](https://github.com/Rawframe-Project/kest/commit/b784efa71c3beb560d7e6baf38580cf29559c3c4)), refs [#601](https://github.com/Rawframe-Project/kest/issues/601)
+
 ## [0.23.3](https://github.com/Rawframe-Project/kest/compare/v0.23.2...v0.23.3) (2026-12-26)
 
 **The ceiling on compiling holds for wide values now, and some right programs with `scratch` that were refused are taken.** If you compile scripts that somebody else wrote and bound them by `KestBuildOptions.work`, take this release. No script and no host has to change, but look at that ceiling once: see the end.
