@@ -70,17 +70,81 @@ static char *read_stream(KestArena *arena, FILE *file, size_t *length,
 
 static const char *tidied(KestArena *arena, const char *path);
 
-// One of the files a read was handed, or NULL. A path is a path whichever way
-// it was spelled, so both sides are tidied before they are compared.
-static const KestFile *handed_file(KestArena *arena, const KestUnits *units,
-                                   const char *path) {
-    for (uint32_t i = 0; units != NULL && i < units->handed_count; i++) {
+// The slot a path is in, or the empty one it goes in. The first of two alike is
+// the one that is found, since it was put there first.
+static uint32_t path_slot(const KestPaths *paths, const char *path) {
+    uint32_t hash = 2166136261u;
+    for (const char *at = path; *at != '\0'; at++) {
+        hash = (hash ^ (unsigned char)*at) * 16777619u;
+    }
+    uint32_t mask = paths->room * 2 - 1;
+    uint32_t slot = hash & mask;
+    uint32_t looked = 0;
+    while (paths->slots[slot] != 0 &&
+           strcmp(paths->paths[paths->slots[slot] - 1], path) != 0) {
+        slot = (slot + 1) & mask;
+        looked++;
+    }
+    kest_diags_looked(paths->diags, looked);
+    return slot;
+}
+
+// Where a path is, or how many there are where it is not among them, which one
+// there was no room to write out is not.
+static uint32_t path_at(const KestPaths *paths, const char *path) {
+    uint32_t held = paths->count == 0 || path == NULL
+                        ? 0
+                        : paths->slots[path_slot(paths, path)];
+    return held == 0 ? paths->count : held - 1;
+}
+
+// Puts one more path at the end. False where there is no room for it.
+static bool path_put(KestArena *arena, KestPaths *paths, const char *path) {
+    if (paths->count == paths->room) {
+        KestPaths grown = {.diags = paths->diags,
+                           .count = paths->count,
+                           .room = paths->room == 0 ? 8 : paths->room * 2};
+        grown.paths = KEST_ARENA_ARRAY(arena, const char *, grown.room);
+        grown.slots = KEST_ARENA_ARRAY(arena, uint32_t, grown.room * 2);
+        if (grown.paths == NULL || grown.slots == NULL) {
+            return false;
+        }
+        memset(grown.slots, 0, grown.room * 2 * sizeof *grown.slots);
+        for (uint32_t i = 0; i < paths->count; i++) {
+            grown.paths[i] = paths->paths[i];
+            uint32_t slot = path_slot(&grown, grown.paths[i]);
+            grown.slots[slot] =
+                grown.slots[slot] == 0 ? i + 1 : grown.slots[slot];
+        }
+        *paths = grown;
+    }
+    uint32_t slot = path_slot(paths, path);
+    paths->paths[paths->count++] = path;
+    if (paths->slots[slot] == 0) {
+        paths->slots[slot] = paths->count;
+    }
+    return true;
+}
+
+// The paths of the files a read was handed. A path is a path whichever way it
+// was spelled, so both sides are tidied before they are compared, and these
+// are once for the whole read.
+static bool handed_paths(KestArena *arena, KestDiags *diags, KestUnits *units) {
+    units->handed_paths.diags = diags;
+    for (uint32_t i = units->handed_paths.count;
+         units->handed != NULL && i < units->handed_count; i++) {
         const char *tidy = tidied(arena, units->handed[i].path);
-        if (tidy != NULL && strcmp(tidy, path) == 0) {
-            return &units->handed[i];
+        if (tidy == NULL || !path_put(arena, &units->handed_paths, tidy)) {
+            return false;
         }
     }
-    return NULL;
+    return true;
+}
+
+// One of those, or NULL.
+static const KestFile *handed_file(const KestUnits *units, const char *path) {
+    uint32_t at = path_at(&units->handed_paths, path);
+    return at < units->handed_paths.count ? &units->handed[at] : NULL;
 }
 
 // NULL for a file that could not be read, and for one there was no room to
@@ -91,7 +155,7 @@ static char *read_file(KestArena *arena, const KestUnits *units,
                        const char *path, size_t *length, bool *starved) {
     *starved = false;
     if (units != NULL && units->handed != NULL) {
-        const KestFile *file = handed_file(arena, units, path);
+        const KestFile *file = handed_file(units, path);
         if (file == NULL || file->text == NULL) {
             return NULL;
         }
@@ -347,12 +411,7 @@ static const char *tidied(KestArena *arena, const char *path) {
 }
 
 static bool already_loaded(const KestUnits *units, const char *path) {
-    for (uint32_t i = 0; i < units->count; i++) {
-        if (strcmp(units->items[i].source.path, path) == 0) {
-            return true;
-        }
-    }
-    return false;
+    return path_at(&units->loaded, path) < units->loaded.count;
 }
 
 // What the loader still holds when a build is done. `files` is the list of what
@@ -439,9 +498,8 @@ static void roots_above(KestArena *arena, KestUnits *units, const char *path,
             // happens to be on a disk where the program is run.
             const char *manifest = kest_project_path(arena, at);
             const KestFile *file =
-                manifest == NULL
-                    ? NULL
-                    : handed_file(arena, units, tidied(arena, manifest));
+                manifest == NULL ? NULL
+                                 : handed_file(units, tidied(arena, manifest));
             project = file == NULL || file->text == NULL
                           ? NULL
                           : kest_project_from(arena, at, file->text, &why);
@@ -545,7 +603,7 @@ bool kest_project_above(KestArena *arena, const char *path, const char **where,
 static bool a_file_is_at(KestArena *arena, const KestUnits *units,
                          const char *path) {
     if (units != NULL && units->handed != NULL) {
-        return handed_file(arena, units, tidied(arena, path)) != NULL;
+        return handed_file(units, tidied(arena, path)) != NULL;
     }
     FILE *file = fopen(path, "rb");
     if (file == NULL) {
@@ -590,6 +648,7 @@ static bool read_one(Loading *loading, const char *given, KestSpan blame,
     KestDiags *diags = loading->diags;
     const Roots *roots = loading->roots;
     KestUnits *units = loading->units;
+    units->loaded.diags = diags;
     *added = false;
 
     // One spelling per file, whether it was named on a command line or worked
@@ -701,7 +760,8 @@ static bool read_one(Loading *loading, const char *given, KestSpan blame,
 
     const char *owned = kest_arena_strndup(arena, path, strlen(path));
     if (owned == NULL ||
-        !kest_source_init(&info->source, arena, owned, text, length)) {
+        !kest_source_init(&info->source, arena, owned, text, length) ||
+        !path_put(arena, &units->loaded, owned)) {
         kest_diags_starve(diags);
         return false;
     }
@@ -1036,6 +1096,10 @@ bool kest_load_many(KestArena *arena, KestDiags *diags, const char *library,
         return false;
     }
     kest_arena_watched_by(units->trees, arena);
+    if (!handed_paths(arena, diags, units)) {
+        kest_diags_starve(diags);
+        return false;
+    }
     // Where the program stands and what project it is in, each of which copes
     // with no room by answering as though there were nothing there: a
     // directory with no room for its name is the one the command ran in, and a

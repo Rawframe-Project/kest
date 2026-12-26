@@ -267,12 +267,17 @@ static bool graph_index(Graph *graph, KestArena *arena) {
     graph->by_name_slots = slots;
     uint32_t mask = slots - 1;
     for (uint32_t i = 0; i < graph->count; i++) {
+        // A node of contracts has no name, and no call reaches it.
         const char *name = graph->functions[i].name;
-        if (name == NULL) {
+        if (name == NULL || name[0] == '\0') {
             continue;
         }
         uint32_t slot = kest_name_hash(name, strlen(name)) & mask;
+        uint32_t looked = 0;
         while (graph->by_name[slot] != 0) {
+            if (!kest_diags_step(graph->program->diags, &looked)) {
+                return true;
+            }
             slot = (slot + 1u) & mask;
         }
         graph->by_name[slot] = i + 1u;
@@ -281,8 +286,11 @@ static bool graph_index(Graph *graph, KestArena *arena) {
 }
 
 static int32_t find_exact(Graph *graph, const char *text, size_t length) {
+    uint32_t looked = 0;
     if (graph->by_name_slots == 0) {
-        for (uint32_t i = 0; i < graph->count; i++) {
+        for (uint32_t i = 0; i < graph->count &&
+                             kest_diags_step(graph->program->diags, &looked);
+             i++) {
             if (kest_word_same(graph->functions[i].name, text, length)) {
                 return (int32_t)i;
             }
@@ -291,7 +299,8 @@ static int32_t find_exact(Graph *graph, const char *text, size_t length) {
     }
     uint32_t mask = graph->by_name_slots - 1;
     uint32_t slot = kest_name_hash(text, length) & mask;
-    while (graph->by_name[slot] != 0) {
+    while (graph->by_name[slot] != 0 &&
+           kest_diags_step(graph->program->diags, &looked)) {
         uint32_t at = graph->by_name[slot] - 1u;
         if (kest_word_same(graph->functions[at].name, text, length)) {
             return (int32_t)at;
@@ -872,11 +881,8 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
                               (about == 1 || !function->promises);
         function->site = NO_SITE;
         function->unit = 0;
-        for (uint32_t u = 0; u < units->count; u++) {
-            if (&units->items[u] == instance->unit) {
-                function->unit = u;
-                break;
-            }
+        if (instance->unit != NULL) {
+            function->unit = (uint32_t)(instance->unit - units->items);
         }
     }
 

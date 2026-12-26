@@ -51,10 +51,24 @@ typedef struct {
     bool *import_reached;
 } KestUnitInfo;
 
+// Paths by what they are, tidied, so that a file is found without going over
+// every other one. `slots` holds one past a place in `paths`, and is a power of
+// two that is at most half full.
+typedef struct {
+    const char **paths;
+    uint32_t *slots;
+    uint32_t count;
+    uint32_t room;
+    // Where the slots that hold another path are counted.
+    KestDiags *diags;
+} KestPaths;
+
 typedef struct {
     KestUnitInfo *items;
     uint32_t count;
     uint32_t capacity;
+    // The paths of those, each at its own place.
+    KestPaths loaded;
     // Where `std` was read from, kept because the question a checker asks of
     // the library is about a module no file imported -- which is a module that
     // is not here at all, and so cannot be found by looking at what is. NULL
@@ -71,6 +85,7 @@ typedef struct {
     // one. NULL for a read of files where they are.
     const KestFile *handed;
     uint32_t handed_count;
+    KestPaths handed_paths;
     // The files read in front of the disk, when a read is of files where they
     // are: what an editor has in buffers that are not saved yet. A language
     // server that answered about the saved copy would answer about a file the

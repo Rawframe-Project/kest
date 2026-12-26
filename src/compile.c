@@ -491,13 +491,17 @@ static const char *span_text(Compiler *compiler, KestSpan span) {
 
 static Local *local_called(Compiler *compiler, const char *name,
                            size_t length) {
-    for (uint16_t i = compiler->local_count; i > compiler->visible_floor; i--) {
+    Local *found = NULL;
+    uint16_t i = compiler->local_count;
+    for (; i > compiler->visible_floor && found == NULL; i--) {
         Local *local = &compiler->locals[i - 1];
         if (!local->hidden && kest_word_same(local->name, name, length)) {
-            return local;
+            found = local;
         }
     }
-    return NULL;
+    kest_diags_looked(compiler->program->diags,
+                      (uint32_t)(compiler->local_count - i));
+    return found;
 }
 
 static Local *find_local(Compiler *compiler, KestSpan span) {
@@ -4003,6 +4007,7 @@ static void try_failure(Compiler *compiler, const KestExpr *expr,
         fault(compiler, expr->span, "`try` on an enum with no `ok` case");
         return;
     }
+    kest_diags_looked(compiler->program->diags, made->case_count);
     // Kept for the rest of the body rather than given back after the value
     // is read out: what a case carries is known by the tag beside it, and a
     // name put where the tag was reads as any of the cases.
@@ -4030,18 +4035,15 @@ static void try_failure(Compiler *compiler, const KestExpr *expr,
         load_slots(compiler, held, made->slots, made, expr->span);
         give_back(compiler, gives, expr->span);
     } else {
+        // The last failure is the one left once the others were asked.
+        uint32_t left = made->case_count - (ok + 1 == made->case_count ? 2 : 1);
         for (uint32_t c = 0; c < made->case_count; c++) {
             if (c == ok) {
                 continue;
             }
             const KestVariantType *from = &made->cases[c];
             const KestVariantType *to = &gives->cases[c];
-            // The last failure is the one left once the others were asked.
-            bool last = true;
-            for (uint32_t later = c + 1; later < made->case_count; later++) {
-                last = last && later == ok;
-            }
-            bool test = !last || asks_the_last(made);
+            bool test = c != left || asks_the_last(made);
             uint32_t other = 0;
             if (test) {
                 other = ask_case(compiler, held, c, false, expr->span);
@@ -4075,7 +4077,7 @@ static void try_failure(Compiler *compiler, const KestExpr *expr,
             give_back(compiler, gives, expr->span);
             if (test) {
                 ir_lands(compiler, other);
-                if (last) {
+                if (c == left) {
                     emit_unreachable_case(compiler, expr->span);
                 }
             }
@@ -7491,6 +7493,7 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
         return false;
     }
     ir->scratches = program->scratches;
+    ir->diags = program->diags;
     ir->host_keeps = program->scratches && host_keeps(program, ir);
     // What each was written from, for a call that wants one written again.
     compiler.origin_count = module->count;
