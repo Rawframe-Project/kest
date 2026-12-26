@@ -64,7 +64,7 @@ These read each file on its own and follow no imports, since what a file is does
 | --- | --- |
 | `--json` | everything the command says, as JSON |
 | `--room <amount>` | the most memory the whole command may ask for, compiling and the heap the program runs on together: bytes, or a number with `K`, `M` or `G`. Compiling past it is `K0658`; the program past it is `K0617` |
-| `--work <units>` | the most work compiling may do, counted the same on every machine (a word read, a piece of the tree, an instruction laid down or proved, eight names looked through in a list). Past it is `K0666` |
+| `--work <units>` | the most work compiling may do, counted the same on every machine (a word read, a piece of the tree, an instruction laid down or proved, eight names looked through in a list, 32 slots of a wide value gone over). Past it is `K0666` |
 | `--fuel <steps>` | the most steps `run`, `tick` and `call` may take; past it is `K0659` |
 | `--` | everything after it is the program's own; `std.os.args` hands it over |
 | `--version` | prints the version, ABI, JSON schema, profile and edition |
