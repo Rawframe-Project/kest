@@ -2,6 +2,13 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.23.2](https://github.com/Rawframe-Project/kest/compare/v0.23.1...v0.23.2) (2026-12-26)
+
+
+### Fixed
+
+* **checker:** know an array that is twice in what a call gives back ([#619](https://github.com/Rawframe-Project/kest/issues/619)) ([11cb9d5](https://github.com/Rawframe-Project/kest/commit/11cb9d53948f26cf62717c76bd85971d018d5bda)), refs [#618](https://github.com/Rawframe-Project/kest/issues/618)
+
 ## [0.23.1](https://github.com/Rawframe-Project/kest/compare/v0.23.0...v0.23.1) (2026-12-26)
 
 **Take this release, whatever version you are on, if you run programs or mods that somebody else wrote:** in every release before it a script can read and write memory that a `scratch` block has given back. If you took 0.22.0 or 0.23.0, some right programs with `scratch` were refused besides, and are taken again.
