@@ -2,6 +2,32 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.23.3](https://github.com/Rawframe-Project/kest/compare/v0.23.2...v0.23.3) (2026-12-26)
+
+**The ceiling on compiling holds for wide values now, and some right programs with `scratch` that were refused are taken.** If you compile scripts that somebody else wrote and bound them by `KestBuildOptions.work`, take this release. No script and no host has to change, but look at that ceiling once: see the end.
+
+### Fixed
+
+- **The count of work sees how wide a value is** ([#625](https://github.com/Rawframe-Project/kest/pull/625), [#624](https://github.com/Rawframe-Project/kest/issues/624)). A line that moves an array or a struct takes the time of its width to compile, and `KestBuildOptions.work` and `--work` counted the line alone. So a small file could take minutes under a ceiling that a host had set for it. Thirty-two slots of a wide value count as a unit now, and a unit takes about as long everywhere.
+- **Moving a wide struct out of a `match` case took the square of its fields.** 300 such lines with a struct of 8,000 fields took several seconds, and take 0.1.
+- **Right programs with a `scratch` block that were refused are taken** ([#608](https://github.com/Rawframe-Project/kest/pull/608), [#614](https://github.com/Rawframe-Project/kest/issues/614), [#613](https://github.com/Rawframe-Project/kest/issues/613)). Of 6,000 random programs, 6 that 0.23.2 refused with `K0507` or `K0411` are taken now, and none that it took is refused. One shape was a call that is handed a list of lists of lists with an older array in it, puts what it makes two deep into that and gives back what is in it. The other was a `match` arm that no run takes, in an enum of more than 23 cases, that takes a list out of its case and pushes it on.
+- **A function that reads more than 256 enum types is refused in words** ([#617](https://github.com/Rawframe-Project/kest/pull/617), [#609](https://github.com/Rawframe-Project/kest/issues/609)). It is `K0502`, a limit, and says to split the function. It was said to be a fault in the compiler. Small functions are called where writing them into their caller would have passed that limit.
+- **The verifier finds out a body that says less than it does.** Both the compiler and the verifier prove that nothing leaves a `scratch` block. In a few shapes the verifier took the compiler's word for what a function does. The compiler was right in all of them, and no program was found that got through, so this mends the second proof and not a hole. Nobody can hand Kest a compiled program: it has no such format.
+
+**How it was tried.** All suites. 12,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 2,101 run as they do without their blocks, 9,899 are refused, none is wrong. 5,067 programs that are wrong for certain, in which a call or a body puts one array in two places, are refused by each judge alone. Of those, 181 were asked again with each single thing that a function says of itself taken away, 11,861 times, and none got through.
+
+### Known
+
+- **What a host's function has the program make from inside a block goes with the block** ([#601](https://github.com/Rawframe-Project/kest/issues/601)). You are touched only if a function of yours calls the program again with `kest_call` before it returns, and a script calls that function inside `scratch`. Until a release mends it, do not call back in while a block is open, or let nothing of what that call makes or is handed be kept.
+- **Some right programs with `scratch` are still refused,** where a function gives back a value that holds two lists of one type and a block puts something older into one of them. Make the value in the block itself, which is taken.
+
+### What to do when taking it
+
+- **Look at your ceiling on work.** Most scripts count what they did, or a few in a hundred more. One that holds arrays or structs of 32 slots and more in variables counts more: a line that moves an array of 30,000 bytes counts about 6,600 units, where an ordinary line counts about 25. Take `kest_build_work` of the largest of your own scripts, and leave several times that.
+- **Generate C again.** Write every file of `kest emit --c` with this release and build it against this library. A file written by another release is refused with `K0673`.
+
+The profile is `kest-det 13`, the ABI version 5, the JSON schema 4 and the edition 2026, all as in 0.23.2.
+
 ## [0.23.2](https://github.com/Rawframe-Project/kest/compare/v0.23.1...v0.23.2) (2026-12-26)
 
 **Take this release, whatever version you are on, if you run programs or mods that somebody else wrote.** 0.23.1 closed one way by which a script can read and write memory that a `scratch` block has given back, and left one like it open, which this one closes.
