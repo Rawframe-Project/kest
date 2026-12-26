@@ -39,6 +39,10 @@ kest_check(passes fast ${Python3_EXECUTABLE} tools/passes.py $<TARGET_FILE:kest>
 if(TARGET kest-debug)
   kest_check(blocks fast ${Python3_EXECUTABLE} tools/blocks.py $<TARGET_FILE:kest-debug>
              $<TARGET_FILE:keeper-debug>)
+  # And that an array which a call puts in two places is one to both judges.
+  kest_check(twice gate ${Python3_EXECUTABLE} tools/twice.py $<TARGET_FILE:kest-debug>)
+  # And that a body which says less of itself than it does is found out.
+  kest_check(less gate ${Python3_EXECUTABLE} tools/twice.py $<TARGET_FILE:kest-debug> --less)
 endif()
 if(NOT MSVC)
   kest_check(passes-as-c gate ${Python3_EXECUTABLE} tools/passes.py $<TARGET_FILE:kest>

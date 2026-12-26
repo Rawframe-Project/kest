@@ -1,0 +1,22 @@
+// Refused with K0507. Guards against an older array two deep in something new being taken for as new as what it is in, where a call brings it out.
+
+module test.refused.olderdeepinside
+
+fn wordsOrNew(all: [[[text]]]) -> [text] {
+    return if len(all) > 0 -> all[0][0] else -> array()
+}
+
+fn step(rows: [[text]], n: i32) {
+    scratch {
+        let words = wordsOrNew([rows])
+        words[0] = "made {n} here"
+    }
+}
+
+fn main() -> i32 {
+    let rows = [["Ada"]]
+    for i in 0..4 {
+        step(rows, i)
+    }
+    return if rows[0][0] == "Ada" -> 0 else -> 1
+}

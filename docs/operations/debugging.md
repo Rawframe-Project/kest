@@ -32,6 +32,7 @@ These work in every build:
 | `KEST_NOOPT=1` | no IR rewrites |
 | `KEST_NOBODIES=1` | `kest check` stops before it compiles a body, so its numbers are the checker's alone |
 | `KEST_NOBLOCKS=1` | the checking build: the compiler does not say what a `scratch` block lets out (`K0507`), and leaves it to the verifier, which has to refuse the program by itself |
+| `KEST_LESS=<n>` | the checking build: the bodies say one thing less of what they do with what they are handed, the one numbered `n` from nought, which the verifier has to find out |
 | `KEST_IRSAY=1`, `KEST_CSAY=1` | print what the IR builder and the C backend decided per body |
 
 A program that answers differently with `KEST_PLAIN` or `KEST_NOOPT` set is a miscompilation in the part the switch turns off. One that answers differently compiled to C (`kest emit --c`) is a defect in the backend; `tools/check-c.sh` runs that comparison over the tree.

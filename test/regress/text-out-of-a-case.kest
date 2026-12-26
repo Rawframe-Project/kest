@@ -1,0 +1,47 @@
+// Guards against a right program being refused for a text that a case carried where another case carries an array: put into another enum, it was taken to lead to the arrays that came with it.
+
+module test.regress.textoutofacase
+
+struct Listed {
+    name: text
+    names: [text]
+}
+
+enum Kept {
+    nothing
+    counts([i32], i32)
+    words(text, [text])
+}
+
+enum Any {
+    one(Listed)
+    kept(Kept)
+}
+
+fn keptOf(l: Listed, n: i32) -> Kept {
+    return if n > 0 -> Kept.words(l.name, array()) else -> Kept.nothing
+}
+
+fn lay(l: Listed, all: [Any]) {
+    match keptOf(l, len(all)) {
+        counts(_, m) {
+        }
+        words(t, _) {
+            all = [Any.kept(Kept.words(t, array()))]
+        }
+        nothing {
+        }
+    }
+    push(all, Any.one(Listed("one", array())))
+}
+
+fn main() -> i32 {
+    let all: [Any] = array()
+    let n = 0
+    scratch {
+        n = len("{n}")
+    }
+    lay(Listed("Ada", ["Bo"]), all)
+    lay(Listed("Ada", ["Bo"]), all)
+    return n - len(all)
+}

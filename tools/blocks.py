@@ -224,6 +224,19 @@ fn fillNodes(all: [Node]) {
     push(all, Node(array(), [Node(array(), row)]))
 }
 
+// What puts away something that it made around what it was handed.
+fn putWrapped(all: [[text]], t: text) {
+    push(all, [t])
+}
+
+fn putRow(all: [[[text]]], ts: [text]) {
+    push(all, [ts])
+}
+
+fn putName(all: [[text]], l: Listed) {
+    push(all, [l.name])
+}
+
 fn addCounts(ys: [i32], n: i32) {
     for i in 0..n {
         push(ys, i)
@@ -521,6 +534,21 @@ fn wordsDeep(all: [[[text]]], or: [text]) -> [text] no.alloc {
 
 fn rowsDeep(all: [[[text]]], or: [text]) -> [[text]] {
     return [wordsDeep(all, or), or]
+}
+
+fn wordsOrNew(all: [[[text]]]) -> [text] {
+    if len(all) > 0 && len(all[0]) > 0 {
+        return all[0][0]
+    }
+    return array()
+}
+
+fn wordsFurther(all: [[[[text]]]]) -> [text] {
+    return if len(all) > 0 -> wordsOrNew(all[0]) else -> array()
+}
+
+fn layOut(all: [[[text]]], into: [[text]]) {
+    push(into, wordsOrNew(all))
 }
 
 fn setDeep(all: [[[text]]], ts: [text], t: text) {
@@ -979,8 +1007,12 @@ class Program:
 
     def made(self, indent, names, kind):
         name = self.name("v")
-        self.say(indent, "let %s: %s = %s" % (name, kind,
-                                              self.value(names, kind)))
+        what = self.value(names, kind)
+        if self.pick.random() < 0.2:
+            # One of two, which may be the host's and the program's.
+            what = "if n %% 2 == 0 -> %s else -> %s" % (
+                what, self.value(names, kind))
+        self.say(indent, "let %s: %s = %s" % (name, kind, what))
         names.append((name, kind))
 
     def handed(self, names, kinds, deep=0):
@@ -1081,6 +1113,9 @@ class Program:
             lambda: "fillRow(%s, %s)" % (v(WORDROWS), v("text")),
             lambda: "fillRows(%s, %s)" % (v(DEEP), v(WORDS)),
             lambda: "fillMaybe(%s, %s, %d)" % (v(WORDROWS), v("text"), many % 4),
+            lambda: "putWrapped(%s, %s)" % (v(WORDROWS), v("text")),
+            lambda: "putRow(%s, %s)" % (v(DEEP), v(WORDS)),
+            lambda: "putName(%s, %s)" % (v(WORDROWS), v("Listed")),
             lambda: "addSaid(%s, %s)" % (v(SAIDS), v("Said")),
             lambda: "addEither(%s, %s, %d)" % (v(SAIDS), v("text"), many % 4),
             lambda: "addLine(%s, %d)" % (v(SAIDS), many),
@@ -1146,6 +1181,28 @@ class Program:
         pick.shuffle(ways)
         self.say(indent, "push(%s, %s)" % (ways[0], node))
         self.say(indent, "push(%s[0].names, %s)" % (ways[1], made))
+    def from_within(self, indent, names):
+        """What was there before, deep in something new that a call is handed,
+        and filled where the call brings it out."""
+        pick = self.pick
+        before = self.of(names, WORDROWS)
+        rows = before[0] if before else self.value(names, WORDROWS)
+        one = self.name("one")
+        made = '"made {n + %d} here"' % pick.randint(1, 9)
+        way = pick.randrange(4)
+        if way == 0:
+            self.say(indent, "let %s = wordsOrNew([%s])" % (one, rows))
+        elif way == 1:
+            self.say(indent, "let %s = wordsFurther([[%s]])" % (one, rows))
+        elif way == 2:
+            self.say(indent, "let %s = rowsDeep([%s], [%s])[0]" %
+                     (one, rows, self.value(names, "text")))
+        else:
+            into = self.name("into")
+            self.say(indent, "let %s: [[text]] = array()" % into)
+            self.say(indent, "layOut([%s], %s)" % (rows, into))
+            self.say(indent, "let %s = %s[0]" % (one, into))
+        self.say(indent, "push(%s, %s)" % (one, made))
 
     def statement(self, indent, names, blocks, deep):
         pick = self.pick
@@ -1154,6 +1211,9 @@ class Program:
             return
         if pick.random() < 0.02:
             self.two_depths(indent, names)
+            return
+        if pick.random() < 0.02:
+            self.from_within(indent, names)
             return
         way = pick.random()
         if way < 0.22:
