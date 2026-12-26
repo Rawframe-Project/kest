@@ -40,14 +40,14 @@ jobs:
   # docs/user and README.md are not documentation only here:
   # tools/check_guide.py runs every program on those pages.
   changes:
-    uses: Rawframe-Project/.github/.github/workflows/changes.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+    uses: Rawframe-Project/.github/.github/workflows/changes.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       pull-requests: read
     with:
       docs: '^(docs/(internals|operations)/|docs/README\.md$|\.github/ISSUE_TEMPLATE/)|^(AGENTS|CHANGELOG|CLAUDE)\.md$'
 
   zizmor:
-    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       contents: read
 
@@ -64,7 +64,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Rawframe-Project/.github/.github/actions/docs-check@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+      - uses: Rawframe-Project/.github/.github/actions/docs-check@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
 
   # The documentation site builds: every page, the standard library reference
   # `kest doc` writes, llms.txt and llms-full.txt. In the CI image, which has
@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+      image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
       options: --init
     permissions:
       contents: read
@@ -98,7 +98,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+      image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
       options: --init
     permissions:
       contents: read
@@ -128,7 +128,7 @@ jobs:
     # `main` it takes 15 to 19 minutes, by the runner.
     timeout-minutes: ${{ inputs.fuzz-seconds && 90 || github.event_name == 'schedule' && 40 || 30 }}
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+      image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
       options: --init
     permissions:
       contents: read
@@ -256,7 +256,7 @@ jobs:
           - { preset: linux-arm64, runner: ubuntu-24.04-arm }
           - { preset: macos-clang, runner: macos-15 }
           - { preset: windows-msvc, runner: windows-2025 }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       contents: read
     with:
@@ -277,7 +277,7 @@ jobs:
         include:
           - { preset: linux-arm64-fuzz, runner: ubuntu-24.04-arm }
           - { preset: windows-clang-cl, runner: windows-2025 }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       contents: read
     with:
@@ -506,7 +506,7 @@ jobs:
   prune-caches:
     needs: [fuzz, build, build-main]
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
+    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       actions: write
 

@@ -120,4 +120,4 @@ foreach(long gate ceilings backend passes-as-c regressions-3 less)
 endforeach()
 # Skipped where what they need is not on this machine and CI is not set: the
 # WebAssembly tools for wasm, an enforced `ulimit -v` for ceilings.
-set_tests_properties(wasm ceilings PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(wasm ceilings growth PROPERTIES SKIP_RETURN_CODE 77)
