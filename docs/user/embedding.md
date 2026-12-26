@@ -125,7 +125,7 @@ A program reaches the outside only through `extern` functions, and a host provid
 
 A host that did not write the program reads what it asks for before deciding: `kest_build_extern(build, i)` walks every door the program can call (from 0 until it answers `NULL`), `kest_build_capability(build, i)` walks the capabilities, and `kest_extern_takes`, `kest_extern_layout` and `kest_extern_gives` say what crosses at each door. A door is bound once; binding a name again is refused. A door nothing in the program calls is not on the list, and the compiler warns about it (`K0506`).
 
-A bound function receives the frame: its arguments laid out in slots, which it overwrites with its answer. A door that cannot do what it was asked calls `kest_native_failed(runtime, why)` and returns; the call in the program then fails with the host's words (`K0662`) and whatever the door wrote is not read.
+A bound function receives the frame: its arguments laid out in slots, which it overwrites with its answer. A door that cannot do what it was asked calls `kest_native_failed(runtime, why)` and returns; the call in the program then fails with the host's words (`K0662`) and whatever the door wrote is not read. It has to return: one that leaves by `longjmp` or by a C++ exception leaves the machine as if it still ran, so nothing can be collected and the machine cannot be freed (`K0613`).
 
 `std.io` and `std.os` declare doors too. `std.math` declares none, so a program that only works things out asks a host for nothing.
 
