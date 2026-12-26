@@ -13,9 +13,10 @@ which leaves the passes out, and under `KEST_PLAIN`, which joins no instructions
 What compiling counts is who writes a name, so that is what these programs are
 made of: names written from names, over and over, by every way there is to write
 one. A parameter, whole or by a field, under a condition and in a loop; the name
-a `for` binds, what a `match` and an `if let` take out, a name a block writes
-where it is called, an element, what a store holds, and the fields of a body that
-waits and goes on. Each says what it holds as it goes.
+a `for` binds, over a constant table and over elements it reads where they lie,
+what a `match` and an `if let` take out, a name a block writes where it is
+called, an element, one of a run inside an element, what a store holds, and the
+fields of a body that waits and goes on. Each says what it holds as it goes.
 
 And most of those names are a constant's of the module too, of one type or
 another, and other constants are made of them: the body's name is the one meant
@@ -207,6 +208,32 @@ class Program:
             (f"{self.one_of(names)} = {held}.y",) * 2]))
         self.put(indent, f"{self.one_of(names)} = {held}.x")
 
+    def inside(self, names, pairs, depth, indent):
+        """One of a run in an element, which is written where it lies."""
+        at, one = self.new(), self.new()
+        for name, last in ((at, 1), (one, 2)):
+            which = self.pick.randint(0, last)
+            self.put(indent, f"let {name} = {which}", f"{name} = {which}")
+        place = f"grid[{at}].held[{one}]"
+        name, by = self.one_of(names), self.one_of(names)
+        self.put(indent, f"{name} = {place}")
+        if self.pick.random() < 0.5:
+            kest, python = self.value(names)
+            self.put(indent, f"{place} = {kest}", f"{place} = {python}")
+        else:
+            # From nought each time, or a loop would add past what a `u8` holds.
+            into = self.one_of([place, f"grid[{at}].p.x"])
+            self.put(indent, f"{into} = {into} - {into}")
+            self.put(indent, f"{into} += {by}")
+            self.put(indent, f"grid[{at}].p.y = {into}")
+        self.put(indent, f"{self.one_of(names)} = {place}")
+        if self.pick.random() < 0.3:
+            held = self.new()
+            self.put(indent, f"let {held} = grid[{at}]",
+                     f"{held} = grid[{at}].copy()")
+            self.put(indent, f"{place} = {name}")
+            self.put(indent, f"{self.one_of(names)} = {held}.held[{one}]")
+
     def told(self, names, pairs, depth, indent):
         self.put(indent, f"say({self.one_of(names)})")
 
@@ -286,6 +313,37 @@ class Program:
         self.block(names + [name], pairs, depth - 1, indent + 1)
         self.closes(indent)
 
+    def tabled(self, names, pairs, depth, indent):
+        """The walk of a constant table, with where it is or without."""
+        name, at = self.new(), self.new()
+        table = self.one_of(["line1", "line2", "line3"])
+        if self.pick.random() < 0.5:
+            self.opens(indent, f"for {name} in {table} {{",
+                       f"for {name} in {table}:")
+        else:
+            self.opens(indent, f"for {at}, {name} in {table} {{",
+                       f"for {at}, {name} in enumerate({table}):")
+            self.put(indent + 1, f"{self.one_of(names)} = xs[{at}]")
+        self.block(names + [name], pairs, depth - 1, indent + 1)
+        self.closes(indent)
+
+    def rowed(self, names, pairs, depth, indent):
+        """The walk of elements of more than one field. Where the body reads
+        their fields alone, it is handed where each lies and not a copy."""
+        name = self.new()
+        self.walk(indent, f"for {name} in rows {{", name, "rows")
+        self.put(indent + 1, "", f"{name} = {name}.copy()")
+        if self.pick.random() < 0.5:
+            for _ in range(self.pick.randint(1, 3)):
+                field = self.one_of(["x", "y"])
+                self.put(indent + 1, self.one_of([
+                    f"say({name}.{field})",
+                    f"{self.one_of(names)} = {name}.{field}"]))
+        else:
+            self.block(names + [f"{name}.x", f"{name}.y"], pairs + [name],
+                       depth - 1, indent + 1)
+        self.closes(indent)
+
     def handed(self, names, pairs, depth, indent):
         name = self.new()
         self.walk(indent, f"each(xs, |{name}| {{", name, "xs")
@@ -358,9 +416,9 @@ class Program:
         self.closes(indent)
 
     simple = [assign, assign, assign, halved, swap, declare, declare, pair, pair,
-              element, found, row, told, called, through, kept]
+              element, found, row, inside, told, called, through, kept]
     nested = [under, under, under, counted, walked, stored, turned, matched,
-              opened, handed]
+              opened, handed, tabled, rowed]
 
     def constants(self):
         """The names the bodies use, as constants, and some made of them."""
@@ -414,6 +472,8 @@ class Program:
         self.put(1, "let all: store<Pair> = store(4)", "all = []")
         self.put(1, "let rows = [p, Pair(b, a)]",
                  "rows = [p.copy(), Pair(b, a)]")
+        self.put(1, "let grid = [Cell([a, b, a], p), Cell([b, b, a], q)]",
+                 "grid = [Cell([a, b, a], p.copy()), Cell([b, b, a], q.copy())]")
         self.opens(1, "if on {", "if on:")
         self.block(names, pairs, 1, 2)
         self.closes(1)
@@ -424,7 +484,7 @@ class Program:
         for _ in range(self.pick.randint(3, 7)):
             self.statement(names, pairs, 2, 1)
         for name in ["a", "b", "c", "p.x", "p.y", "q.x", "q.y", "run[0]",
-                     "xs[1]", "rows[0].x"]:
+                     "xs[1]", "rows[0].x", "grid[0].held[1]", "grid[1].p.y"]:
             self.put(1, f"say({name})")
         self.put(1, f"return {self.one_of(names)}")
         self.closes(0)
@@ -516,7 +576,7 @@ class Program:
         """What Python says it says."""
         said = []
         names = {"say": lambda one: said.append(f"{one} \n"), "Pair": Pair,
-                 "Task": Task, "Tools": Tools,
+                 "Task": Task, "Tools": Tools, "Cell": Cell,
                  "up": lambda n: n + 1 if n < 9 else n - n,
                  "down": lambda n: n - 1 if n > 3 else n + 2,
                  "may": lambda one, other: one if one < other else None}
@@ -531,6 +591,14 @@ class Pair:
 
     def copy(self):
         return Pair(self.x, self.y)
+
+
+class Cell:
+    def __init__(self, held, p):
+        self.held, self.p = held, p
+
+    def copy(self):
+        return Cell(list(self.held), self.p.copy())
 
 
 class Tools:
@@ -552,6 +620,11 @@ import std.math
 struct Pair {
     x: @
     y: @
+}
+
+struct Cell {
+    held: [@; 3]
+    p: Pair
 }
 
 enum Way {

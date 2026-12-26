@@ -197,7 +197,34 @@ fn many<T>(xs: [T]) -> i32 {
     return xs.len()
 }
 
+// A type parameter beside a field of its name, and what a walk of a struct's
+// fields binds.
+struct Named {
+    T: i32
+    hp: i32
+}
+
+fn typed<T>(h: Named, one: T, xs: [T]) -> i32 {
+    let kept: [T] = [one]
+    push(kept, xs[0])
+    return h.T * 10 + kept.len()
+}
+
+const name: i32 = 40
+const value: i32 = 50
+
+fn bound(h: Named) -> i32 {
+    let all = 0
+    for name, value in fields(h) {
+        all += value * name.len()
+    }
+    return all + name + value
+}
+
 fn main() -> i32 {
+    if typed(Named(7, 1), "a", ["b"]) != 72 || bound(Named(5, 3)) != 101 {
+        return 8
+    }
     let handed = "{hashed(next, 1)} {counted(last, T)} {under(Tools(next), 1)} {pushed(next, 1)}"
     let others = "{made_by(next, 1)} {called(next, next, 1)} {beside(3)} {twice(1, 2)} {once(1)}"
     io.print(handed)
