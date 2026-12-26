@@ -255,7 +255,15 @@ ROWS = {
         "fn first() no.alloc {\n    step0()\n}\n\n" +
         in_a_row("", "", "    let run = [1]\n    let _ = len(run)\n"),
         "K0401"),
+    "a row of functions that each promise": (
+        in_a_row("", " no.alloc no.host deterministic", ""), None),
+    "a row of functions that end where they began": (
+        in_a_row("", " no.alloc", "    step0()\n"), None),
+    "a row of functions that reach the heap": (
+        in_a_row("", "", "    let run = [1]\n    let _ = len(run)\n"), None),
 }
+# And how many files import one another in a row.
+FILES = 4000
 
 
 def small_stack():
@@ -274,12 +282,12 @@ def of_stack(kest, path, wrong):
     for name, (program_text, code) in programs.items():
         with open(path, "w", encoding="utf-8", newline="\n") as out:
             out.write(program_text)
-        for how in ("fmt", "emit"):
+        for how in ("fmt", "emit", "run"):
             ran = subprocess.run([kest, how, path], capture_output=True,
                                  stdin=subprocess.DEVNULL, timeout=60,
                                  preexec_fn=small_stack)
             said = ran.stderr.decode("utf-8", "replace")
-            if code is not None and how == "emit":
+            if code is not None and how != "fmt":
                 right = ran.returncode == 1 and "error[%s]" % code in said
             else:
                 right = ran.returncode == 0
@@ -288,6 +296,25 @@ def of_stack(kest, path, wrong):
                     name, how, SMALL_STACK // 1024, ran.returncode,
                     "".join([", " + line for line in said.splitlines()
                              if line.startswith("error[")][:1])))
+
+
+def of_files(kest, room, wrong):
+    for one in range(FILES):
+        with open(os.path.join(room, "file%d.kest" % one), "w",
+                  encoding="utf-8", newline="\n") as out:
+            out.write("module file%d\n" % one)
+            if one + 1 < FILES:
+                out.write("\nimport file%d\n" % (one + 1))
+    path = os.path.join(room, "files.kest")
+    with open(path, "w", encoding="utf-8", newline="\n") as out:
+        out.write("module files\n\nimport file0\n\n"
+                  "fn main() -> i32 {\n    return 0\n}\n")
+    ran = subprocess.run([kest, "check", path], capture_output=True,
+                         stdin=subprocess.DEVNULL, timeout=60,
+                         preexec_fn=small_stack)
+    if ran.returncode != 0:
+        wrong.append("%d files in a row, on %d KB of stack: answered %d" % (
+            FILES, SMALL_STACK // 1024, ran.returncode))
 
 
 def filled(form, depth, inner):
@@ -341,6 +368,7 @@ def main():
                         ran.returncode))
         of_types(kest, path, wrong)
         of_stack(kest, path, wrong)
+        of_files(kest, room, wrong)
     if wrong:
         for one in wrong:
             print(one)
@@ -348,7 +376,7 @@ def main():
     print("%d ways of nesting %d deep, each within %d of work, and %d of "
           "nesting a type %d deep and no deeper, and %d of the dearest on "
           "%d KB of stack" % (asked, DEEP, MOST_WORK, len(TYPES), DEEPEST_TYPE,
-                              len(DEAREST) + 1 + len(ROWS), SMALL_STACK // 1024))
+                              len(DEAREST) + 2 + len(ROWS), SMALL_STACK // 1024))
     return 0
 
 

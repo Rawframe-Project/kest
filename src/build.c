@@ -894,11 +894,11 @@ const char *kest_build_name(KestBuild *build, const char *name) {
 }
 
 // The whole program's walk, worked out the first time anybody asks for it and
-// answered out of the build after. What it costs is scratch -- six arrays a
-// function wide -- and for `examples/embed.kest` that is 1596 bytes against the
-// 600 a machine is made of, so a host that makes a machine a frame was paying
-// for the same walk every frame. The module it walks does not change after it
-// is compiled, so neither does the answer.
+// answered out of the build after. What it costs is scratch -- seven arrays, 37
+// bytes a function -- and for a program of a hundred functions that is six
+// times the 600 a machine is made of, so a host that makes a machine a frame
+// was paying for the same walk every frame. The module it walks does not change
+// after it is compiled, so neither does the answer.
 static const KestWalk *walk_it(KestBuild *build) {
     if (!build->walked.taken) {
         build->walked.taken = true;
