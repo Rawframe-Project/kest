@@ -7600,6 +7600,8 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
         one->puts_into = known ? ir->puts[i].into : KEST_ANY_SLOT;
         one->puts_made_into = known ? ir->puts[i].made_into : KEST_ANY_SLOT;
         one->puts_back = known ? ir->puts[i].back : UINT64_MAX;
+        one->puts_itself =
+            known && kest_chunk_puts_itself(module, one, &ir->insides);
         one->reaches_kept = !known || reaches_kept(&compiler, i);
     }
 #if KEST_CHECKED

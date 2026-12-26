@@ -353,6 +353,11 @@ static const char *PROGRAM =
     "    push(ys, rows[0][0])\n"
     "}\n"
     "\n"
+    "fn laidin(xs: [[text]], t: text) {\n"
+    "    push(xs[0], t)\n"
+    "    push(xs[1], t)\n"
+    "}\n"
+    "\n"
     "fn given(xs: [[i32]]) -> [i32] {\n"
     "    push(xs, xs[0])\n"
     "    return xs[0]\n"
@@ -2079,11 +2084,12 @@ int main(int argc, char **argv) {
         KestChunk *hosted = body_named(&build->module, "refused.hosted");
         KestChunk *stored = body_named(&build->module, "refused.stored");
         KestChunk *outer = body_named(&build->module, "refused.outer");
+        KestChunk *laidin = body_named(&build->module, "refused.laidin");
         if (stash == NULL || shelved == NULL || through == NULL ||
             given == NULL || boxed == NULL || unboxed == NULL ||
             chosen == NULL || shelf == NULL || hosted == NULL ||
             stored == NULL || outer == NULL || by_row == NULL ||
-            by_both == NULL) {
+            by_both == NULL || laidin == NULL) {
             printf("refuse: a body that puts things somewhere is not there\n");
             return 1;
         }
@@ -2140,6 +2146,19 @@ int main(int argc, char **argv) {
                 *LESS[s].reaches = was;
             }
         }
+        // `laidin` puts what it is handed into an array inside another.
+        if (laidin->puts_itself) {
+            printf("refuse: `laidin` says it puts into nothing further in\n");
+            missed++;
+        }
+        laidin->puts_itself = true;
+        if (refused_saying(build, "K0411", "says it does not")) {
+            refused++;
+        } else {
+            printf("refuse: `laidin`: nothing further in was held\n");
+            missed++;
+        }
+        laidin->puts_itself = false;
     }
     // What a body says it made where: a claim the walk holds the value to,
     // never one it believes. `shaped` makes one `Shape` and `said` two

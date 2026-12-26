@@ -3213,6 +3213,388 @@ static bool lends_past_a_block(void) {
     return right;
 }
 
+// A function of the host's that calls the program again while it has a block
+// open, with a text and a list that the block made, in one of these ways.
+typedef enum {
+    MAKES_AND_PUTS,
+    PUTS_IT,
+    PUTS_IT_IN_THE_BLOCKS,
+    WRAPS_AND_PUTS,
+    READS_AN_ANSWER,
+    PUTS_AN_ANSWER,
+    KEEPS_A_WHILE,
+    KEEPS_TOO_LONG,
+    MAKES_AND_WRAPS,
+    PUTS_IT_WITH_THE_HOSTS,
+    HANDS_ON_AND_PUTS,
+    HANDS_ON_AND_KEEPS,
+    READS_THE_BLOCKS_LIST,
+    CALLS_OFTEN,
+    HOLDS_WHAT_WAS_THE_WORLDS,
+    ANSWERS_WITHOUT_ROOM,
+    WAYS,
+} Way;
+
+typedef struct {
+    KestValue names;
+    int32_t notes;
+    int32_t keeps;
+    int32_t wraps;
+    int32_t lays;
+    int32_t reads;
+    int32_t asks;
+    int32_t both;
+    int32_t shelves;
+    int32_t passes;
+    int32_t counts;
+    int32_t lasts;
+    int32_t peeks;
+    int32_t swaps;
+    int32_t turns;
+    int32_t holds;
+    Way way;
+    KestValue shelf;
+    KestValue made[2];
+    KestValue taken;
+    bool went;
+    int64_t read;
+} Again;
+
+static void calls_again(KestValue *frame, KestRuntime *runtime, void *context) {
+    Again *again = context;
+    Way way = (Way)frame[0].integer;
+    KestValue mine = frame[3];
+    again->way = way;
+    again->made[0] = frame[1];
+    again->made[1] = frame[2];
+    KestValue in[3] = {again->names, frame[1], frame[2]};
+    switch (way) {
+    case MAKES_AND_PUTS:
+        again->went = kest_call(runtime, again->notes, in, 3);
+        break;
+    case PUTS_IT:
+        again->went = kest_call(runtime, again->keeps, in, 3);
+        break;
+    case PUTS_IT_IN_THE_BLOCKS:
+        in[0] = mine;
+        again->went = kest_call(runtime, again->keeps, in, 3);
+        break;
+    case WRAPS_AND_PUTS:
+        again->went = kest_call(runtime, again->wraps, again->made, 2);
+        in[1] = again->made[0];
+        again->went = again->went && kest_call(runtime, again->lays, in, 2);
+        break;
+    case READS_AN_ANSWER:
+        again->went = kest_call(runtime, again->reads, in, 1);
+        again->read = in[0].integer;
+        break;
+    case PUTS_AN_ANSWER:
+        again->went = kest_call(runtime, again->asks, in, 1);
+        break;
+    case KEEPS_A_WHILE:
+        again->went =
+            kest_keeps(runtime, frame[1]) && kest_lets_go(runtime, frame[1]);
+        break;
+    case KEEPS_TOO_LONG:
+        again->went = kest_keeps(runtime, frame[1]);
+        break;
+    case MAKES_AND_WRAPS:
+        again->went = kest_call(runtime, again->both, in, 3);
+        break;
+    case PUTS_IT_WITH_THE_HOSTS:
+        in[0] = mine;
+        again->went = kest_call(runtime, again->shelves, in, 1);
+        break;
+    case HANDS_ON_AND_PUTS:
+    case HANDS_ON_AND_KEEPS:
+        again->went = kest_call(runtime, again->passes, in, 3) && again->went;
+        break;
+    case READS_THE_BLOCKS_LIST:
+        in[1] = mine;
+        again->went = kest_call(runtime, again->counts, in, 2);
+        break;
+    // More than the heap holds, unless what each call throws away is found
+    // while the block is open.
+    case CALLS_OFTEN:
+        again->went = true;
+        for (int i = 0; again->went && i < 50000; i++) {
+            in[0] = again->names;
+            in[1] = frame[1];
+            in[2] = frame[2];
+            again->went = kest_call(runtime, again->lasts, in, 3);
+        }
+        break;
+    // An array of the block's that the host alone has in hand, with a text in
+    // it that nothing of the world's names any more.
+    case HOLDS_WHAT_WAS_THE_WORLDS:
+        again->went = kest_call(runtime, again->lasts, in, 3);
+        in[0] = again->names;
+        again->went = again->went && kest_call(runtime, again->peeks, in, 1);
+        again->taken = in[0];
+        for (int i = 0; again->went && i < 50000; i++) {
+            in[0] = again->names;
+            in[1].integer = i;
+            again->went = kest_call(runtime, again->turns, in, 2);
+        }
+        in[0] = again->taken;
+        again->went = again->went && kest_call(runtime, again->holds, in, 1);
+        again->read = in[0].integer;
+        break;
+    // The text the host answers with goes before what is made here, and the
+    // host promises to take no room for a copy.
+    case ANSWERS_WITHOUT_ROOM:
+        again->went = kest_call(runtime, again->swaps, in, 1);
+        break;
+    case WAYS:
+        break;
+    }
+}
+
+// What the program hands on while it is called again: put away by a call of its
+// own, or kept until the block is over.
+static void takes_it(KestValue *frame, KestRuntime *runtime, void *context) {
+    Again *again = context;
+    if (again->way == HANDS_ON_AND_KEEPS) {
+        again->taken = frame[0];
+        again->went = kest_keeps(runtime, frame[0]);
+        return;
+    }
+    KestValue in[2] = {again->names, frame[0]};
+    again->went = kest_call(runtime, again->lays, in, 2);
+}
+
+static void gives_the_shelf(KestValue *frame, KestRuntime *runtime,
+                            void *context) {
+    (void)runtime;
+    frame[0] = ((Again *)context)->shelf;
+}
+
+static void answers_with_it(KestValue *frame, KestRuntime *runtime,
+                            void *context) {
+    (void)runtime;
+    Again *again = context;
+    frame[0] = again->made[0];
+    frame[1] = again->made[1];
+}
+
+// What a function makes that is called from a block goes with the block, unless
+// it puts something where it outlasts the block: then all it makes stays, a
+// text of the block's is handed to it as a copy, and an array of the block's is
+// not.
+static bool called_from_a_block(void) {
+    static const char program[] =
+        "module again\n"
+        "\n"
+        "extern fn Host.again(way: i32, what: text, mine: [text])\n"
+        "extern fn Host.it() -> text\n"
+        "extern fn Host.its() -> text no.alloc\n"
+        "extern fn Host.shelf() -> [[text]]\n"
+        "extern fn Host.take(rows: [text])\n"
+        "\n"
+        "fn begin() -> [text] {\n"
+        "    return array()\n"
+        "}\n"
+        "\n"
+        "fn notes(names: [text], what: text) {\n"
+        "    push(names, \"noted {what}\")\n"
+        "}\n"
+        "\n"
+        "fn keeps(names: [text], what: text) {\n"
+        "    push(names, what)\n"
+        "}\n"
+        "\n"
+        "fn wraps(what: text) -> [text] {\n"
+        "    return [what]\n"
+        "}\n"
+        "\n"
+        "fn lays(names: [text], from: [text]) {\n"
+        "    push(names, from[0])\n"
+        "}\n"
+        "\n"
+        "fn reads(names: [text]) -> i32 {\n"
+        "    return len(Host.it()) + len(names)\n"
+        "}\n"
+        "\n"
+        "fn asks(names: [text]) {\n"
+        "    push(names, Host.it())\n"
+        "    push(names, \"noted mine\")\n"
+        "}\n"
+        "\n"
+        "fn both(names: [text], what: text) -> [text] {\n"
+        "    push(names, \"noted {what}\")\n"
+        "    return [what]\n"
+        "}\n"
+        "\n"
+        "fn shelf() -> [[text]] {\n"
+        "    return array()\n"
+        "}\n"
+        "\n"
+        "fn shelves(own: [text]) {\n"
+        "    push(Host.shelf(), own)\n"
+        "}\n"
+        "\n"
+        "fn passes(names: [text], what: text) {\n"
+        "    push(names, \"noted {what}\")\n"
+        "    Host.take([what])\n"
+        "}\n"
+        "\n"
+        "fn counts(names: [text], from: [text]) {\n"
+        "    push(names, \"noted {len(from)}\")\n"
+        "}\n"
+        "\n"
+        "fn lasts(names: [text], what: text) {\n"
+        "    names[0] = what\n"
+        "}\n"
+        "\n"
+        "fn peeks(names: [text]) -> [text] {\n"
+        "    return [names[0]]\n"
+        "}\n"
+        "\n"
+        "fn turns(names: [text], n: i32) {\n"
+        "    names[0] = \"mine {n % 8}\"\n"
+        "}\n"
+        "\n"
+        "fn holds(from: [text]) -> i32 {\n"
+        "    return if from[0] == \"mine 14\" -> 1 else -> 0\n"
+        "}\n"
+        "\n"
+        "fn swaps(names: [text]) no.alloc {\n"
+        "    names[0] = Host.its()\n"
+        "}\n"
+        "\n"
+        "fn first(from: [text]) -> i32 {\n"
+        "    return if from[0] == \"mine 11\" -> 1 else -> 0\n"
+        "}\n"
+        "\n"
+        "fn step(names: [text], way: i32) -> i32 {\n"
+        "    let mine = 0\n"
+        "    scratch {\n"
+        "        let own = [\"own {way}\"]\n"
+        "        Host.again(way, \"mine {way}\", own)\n"
+        "        mine = len(own)\n"
+        "        if own[mine - 1] != \"mine 2\" && own[mine - 1] != \"own "
+        "{way}\" {\n"
+        "            return -1\n"
+        "        }\n"
+        "    }\n"
+        "    scratch {\n"
+        "        let over = [\"over {way}\", \"it {way}\"]\n"
+        "        if len(over[0]) < 6 {\n"
+        "            return -2\n"
+        "        }\n"
+        "    }\n"
+        "    for name in names {\n"
+        "        let known = name == \"noted mine\"\n"
+        "        for n in 0..16 {\n"
+        "            known = known || name == \"mine {n}\"\n"
+        "            known = known || name == \"noted mine {n}\"\n"
+        "        }\n"
+        "        if !known {\n"
+        "            return -3\n"
+        "        }\n"
+        "    }\n"
+        "    return len(names) * 10 + mine - 1\n"
+        "}\n";
+    // How many names each puts into the world, and less than none where the
+    // call is refused.
+    static const int PUTS[WAYS] = {
+        [MAKES_AND_PUTS] = 1,         [PUTS_IT] = 1,
+        [WRAPS_AND_PUTS] = -1,        [PUTS_AN_ANSWER] = 2,
+        [MAKES_AND_WRAPS] = 1,        [PUTS_IT_WITH_THE_HOSTS] = -1,
+        [HANDS_ON_AND_PUTS] = 2,      [HANDS_ON_AND_KEEPS] = 1,
+        [READS_THE_BLOCKS_LIST] = -1, [ANSWERS_WITHOUT_ROOM] = -1,
+    };
+    const KestFile files[] = {{"again.kest", program, sizeof(program) - 1}};
+    Again again = {.notes = -1};
+    KestHost *host = kest_host_new();
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    // What a program needs of itself is what it starts with, and calls back in
+    // stand on top of that.
+    const KestLimits roomy = {.size = sizeof roomy,
+                              .stack_slots = 4096,
+                              .call_depth = 64,
+                              .heap_bytes = 1 << 20};
+    KestRuntime *rt = NULL;
+    int32_t begin = -1;
+    int32_t shelf = -1;
+    int32_t first = -1;
+    int32_t step = -1;
+    KestValue frame[2] = {{0}};
+    bool right =
+        host != NULL && build != NULL &&
+        kest_host_bind(host, "Host.again", calls_again, &again) &&
+        kest_host_bind(host, "Host.it", answers_with_it, &again) &&
+        kest_host_bind(host, "Host.its", answers_with_it, &again) &&
+        kest_host_bind(host, "Host.shelf", gives_the_shelf, &again) &&
+        kest_host_bind(host, "Host.take", takes_it, &again) &&
+        (rt = kest_start(build, host, KEST_START_OPTIONS(.limits = &roomy))) !=
+            NULL &&
+        kest_entry(rt, "begin", &begin) && kest_entry(rt, "step", &step) &&
+        kest_entry(rt, "notes", &again.notes) &&
+        kest_entry(rt, "keeps", &again.keeps) &&
+        kest_entry(rt, "wraps", &again.wraps) &&
+        kest_entry(rt, "lays", &again.lays) &&
+        kest_entry(rt, "reads", &again.reads) &&
+        kest_entry(rt, "asks", &again.asks) &&
+        kest_entry(rt, "both", &again.both) &&
+        kest_entry(rt, "shelves", &again.shelves) &&
+        kest_entry(rt, "passes", &again.passes) &&
+        kest_entry(rt, "counts", &again.counts) &&
+        kest_entry(rt, "lasts", &again.lasts) &&
+        kest_entry(rt, "peeks", &again.peeks) &&
+        kest_entry(rt, "swaps", &again.swaps) &&
+        kest_entry(rt, "turns", &again.turns) &&
+        kest_entry(rt, "holds", &again.holds) &&
+        kest_entry(rt, "first", &first) && kest_entry(rt, "shelf", &shelf) &&
+        kest_call(rt, shelf, &again.shelf, 1) && kest_keeps(rt, again.shelf) &&
+        kest_call(rt, begin, frame, 1);
+    again.names = frame[0];
+    right = right && kest_keeps(rt, again.names);
+    int round = 0;
+    int64_t names = 0;
+    for (; right && round < WAYS * 10; round++) {
+        Way way = (Way)(round % WAYS);
+        frame[0] = again.names;
+        frame[1].integer = way;
+        bool went = kest_call(rt, step, frame, 2);
+        KestSaid said = {0};
+        bool told = kest_said(rt, 0, &said);
+        right = went == (way != KEEPS_TOO_LONG) &&
+                again.went == (PUTS[way] >= 0) &&
+                told == (!went || !again.went) &&
+                (!told || strcmp(said.code, "K0675") == 0) &&
+                (way != READS_AN_ANSWER || again.read == 6 + names) &&
+                (way != HOLDS_WHAT_WAS_THE_WORLDS || again.read == 1);
+        names += PUTS[way] > 0 ? PUTS[way] : 0;
+        right =
+            right && (!went || frame[0].integer ==
+                                   names * 10 + (way == PUTS_IT_IN_THE_BLOCKS));
+        // What was handed on stays, as the host keeps it.
+        if (right && way == HANDS_ON_AND_KEEPS) {
+            frame[0] = again.taken;
+            right = kest_call(rt, first, frame, 1) && frame[0].integer == 1 &&
+                    kest_lets_go(rt, again.taken);
+        }
+        if (!right) {
+            kest_report(rt, stderr, KEST_FORM_TEXT);
+        }
+        kest_report_to(rt, NULL, NULL, KEST_FORM_TEXT);
+    }
+    kest_runtime_free(rt);
+    kest_build_free(build);
+    kest_host_free(host);
+    if (!right) {
+        fprintf(stderr, "a call from inside a block, way %d, answered %lld\n",
+                (round - 1) % WAYS, (long long)frame[0].integer);
+        return false;
+    }
+    printf(
+        "what a call from inside a block put away outlasts it, a text of the "
+        "block's as a copy, and an array of it was refused: K0675\n");
+    return true;
+}
+
 // The bytes a machine is handed before it walks its heap on its own. A floor
 // under the least is `K0672` and no machine, and a low one walks more often
 // than the default and answers the same: when a walk happens is not something
@@ -11019,6 +11401,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!lends_past_a_block()) {
+        return 1;
+    }
+    if (!called_from_a_block()) {
         return 1;
     }
     if (!walk_floor()) {

@@ -603,7 +603,8 @@ typedef void (*KestNative)(KestValue *frame, KestRuntime *runtime,
 // heap, which is where the program's own text lives, so nothing is promised
 // about the host's copy afterwards: a host that handed a pointer of its own
 // would be undertaking to keep it as long as the program holds it, and a
-// program holds a piece of text for as long as it likes.
+// program holds a piece of text for as long as it likes. Made while the program
+// has a `scratch` block open, it goes with the block.
 //
 // Text carries its length, so a zero inside `length` is a character like any
 // other and is copied with the rest. Bytes that are not UTF-8 are refused
@@ -753,11 +754,8 @@ bool kest_still_holds(const KestRuntime *runtime, KestValue kept);
 //
 // Answers false when there is no room to remember it, and true for anything
 // else -- including a value that is not the machine's at all, which keeps
-// nothing and costs nothing.
-//
-// This is not reference counting and a host does not have to balance it: one
-// value said twice is kept once, and a heap thrown away forgets every one of
-// them.
+// nothing and costs nothing. What a `scratch` block of the program's made is
+// let go of before the block ends, or the program stops there with `K0675`.
 bool kest_keeps(KestRuntime *runtime, KestValue kept);
 
 // And the other end of it: the machine stops keeping this for the host's sake,
@@ -822,6 +820,17 @@ KestKept kest_kept_where(const KestRuntime *runtime, KestValue kept);
 // carries on and answers what it would have answered. What it cannot do is
 // stop -- a breakpoint in a run made this way is `K0708`, because there is
 // nothing for a resume to carry on into once the bound function has returned.
+//
+// What a run made this way makes while the program has a `scratch` block open
+// goes with the block, unless the function puts something into an array or a
+// store that is older than the block: then all of it lasts as long as that. To
+// such a function text that the block made is handed as a copy, which counts
+// against the heap, and an array or a store that the block made is refused with
+// `K0675`, also where it would only be read. Hand it text and numbers, or call
+// after the block. A function that puts nothing away takes all of them. A bound
+// function that answers such a run is held to the same, and one that promises
+// `no.alloc` may not answer with text that would have to be copied. Nor may one
+// that promises it hand such text in: the copy is counted against it (`K0631`).
 bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
                uint32_t slots);
 
