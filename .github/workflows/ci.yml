@@ -142,6 +142,9 @@ jobs:
         run: |
           cmake --preset linux-clang
           cmake --build --preset linux-clang --target fuzz-cover fuzz-forge
+          if [ "$NIGHT" = true ]; then
+            cmake --build --preset linux-clang --target kest-debug keeper-debug
+          fi
       - if: github.event_name != 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -177,8 +180,19 @@ jobs:
             -max_total_time="$SECONDS_EACH" -max_len=20 -len_control=0 \
             -rss_limit_mb=4096 -timeout=25 &
           forge=$!
+          # Random programs of blocks, with others each time. A request has the
+          # same six hundred in its tests.
+          blocks=
+          if [ "$NIGHT" = true ]; then
+            JOBS=2 tools/fuzz_target.sh tools/blocks.py out/linux-clang/kest-debug \
+              out/linux-clang/tools/keeper-debug -max_total_time="$SECONDS_EACH" &
+            blocks=$!
+          fi
           wait "$cover" || status=$?
           wait "$forge" || status=$?
+          if [ -n "$blocks" ]; then
+            wait "$blocks" || status=$?
+          fi
           cat out/fuzz-reports/*.txt 2>/dev/null || true
           exit "$status"
       # At night and by hand. It runs every input again, which takes three to

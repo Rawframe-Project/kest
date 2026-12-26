@@ -4,6 +4,7 @@ answer without the blocks.
 
     python3 tools/blocks.py PROGRAM KEEPER [COUNT] [SEED]
     python3 tools/blocks.py --write DIRECTORY FIRST COUNT
+    tools/fuzz_target.sh tools/blocks.py PROGRAM KEEPER -max_total_time=SECONDS
 
 A block gives back what it made when it ends, and it is a mistake to let any
 of it be reached after that. So a program that runs says what the same one
@@ -30,6 +31,11 @@ PROGRAM, the command line. KEEPER calls those programs again while they have
 blocks open: it has a text put into what it kept, and holds an array that such a
 call made while all that was in it is put out of there. One that answers rightly
 is run once more with a collection at every allocation (`KEST_WALK_EVERY`).
+
+The third form is for programs of a seed nobody has seen, for as long as it is
+told. It takes the arguments of a libFuzzer target, since `fuzz_target.sh` is
+what keeps the seed and a program that is wrong out of a public log. Such a
+program goes into the directory it is given.
 """
 
 import os
@@ -37,6 +43,7 @@ import random
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 HEAD = """module blocks
@@ -1376,12 +1383,16 @@ class Program:
         return head + body, head + "\n".join(plain)
 
 
+# The seconds one run of a program may take.
+LONGEST = 120
+
+
 def asked(command, text, scratch, name, **more):
     path = os.path.join(scratch, name + ".kest")
     with open(path, "w", encoding="utf-8", newline="\n") as file:
         file.write(text)
     done = subprocess.run(command + [path], capture_output=True,
-                          text=True, timeout=120, encoding="utf-8",
+                          text=True, timeout=LONGEST, encoding="utf-8",
                           errors="replace",
                           env=dict(os.environ, **more))
     os.remove(path)
@@ -1434,7 +1445,54 @@ def one(program, keeper, seed, scratch):
     return seed, "fault", kept + (said or "answers otherwise")
 
 
+def fuzzed(asked_for, given):
+    """Runs programs from `-seed` on until `-max_total_time` is over. What is
+    running then has four runs at most to end, and enough wrong ones end it at
+    once, so that the job has time left to seal them."""
+    global LONGEST
+    LONGEST = 20
+    program, keeper = (os.path.abspath(path) for path in given)
+    seed = int(asked_for["-seed"])
+    until = time.monotonic() + int(asked_for["-max_total_time"])
+    jobs = int(os.environ.get("JOBS", "4"))
+    ran = wrong = 0
+
+    def tried(which):
+        if time.monotonic() >= until:
+            return which, "left out", ""
+        try:
+            return one(program, keeper, which, scratch)
+        except subprocess.TimeoutExpired:
+            return which, "fault", "does not end"
+
+    with tempfile.TemporaryDirectory() as scratch:
+        with ThreadPoolExecutor(jobs) as pool:
+            while time.monotonic() < until and wrong < 10:
+                first = seed + ran
+                for which, what, said in pool.map(
+                        tried, range(first, first + jobs * 8)):
+                    ran += what != "left out"
+                    if what != "fault":
+                        continue
+                    wrong += 1
+                    # On one line, which begins with this word: the script reads
+                    # a sanitizer's report from the line it begins on, and that
+                    # may have no end where a program broke off in it.
+                    print("program %d: %s" % (which, " ".join(said.split())))
+                    path = "%swrong-%d.kest" % (
+                        asked_for["-artifact_prefix"], which)
+                    with open(path, "w", encoding="utf-8",
+                              newline="\n") as file:
+                        file.write(Program(which).text()[0])
+    print("%d programs, %d are wrong" % (ran, wrong))
+    return 1 if wrong else 0
+
+
 def main():
+    if sys.argv[1].startswith("-seed="):
+        flags = [arg for arg in sys.argv[1:] if arg.startswith("-")]
+        return fuzzed(dict(flag.split("=", 1) for flag in flags),
+                      [arg for arg in sys.argv[1:] if arg not in flags])
     if sys.argv[1] == "--write":
         os.makedirs(sys.argv[2], exist_ok=True)
         for seed in range(int(sys.argv[3]), int(sys.argv[3]) + int(sys.argv[4])):
