@@ -18,7 +18,7 @@ A machine started with `.untrusted = true` differs from any other in three ways:
 - **Ceilings are required.** `limits` must give a fuel budget and a heap ceiling. Zero for either is refused (`K0664`, `K0665`) rather than read as "no ceiling", because a host that forgot is exactly the host this is for.
 - **Only the verified machine runs.** The machine runs only bytecode the verifier proved, never a body compiled to C by the release engine, even if the host linked one in.
 
-Compile untrusted source with ceilings too: `KestBuildOptions.room` and `KestBuildOptions.work` bound the bytes compiling may take and the work it may do, counted in units that are the same on every machine (`K0658`, `K0666`). Without a work ceiling, a crafted file can make compiling take time that grows faster than the file.
+Compile untrusted source with ceilings too: `KestBuildOptions.room` and `KestBuildOptions.work` bound the bytes compiling may take and the work it may do, counted in units that are the same on every machine (`K0658`, `K0666`). Without a work ceiling, a crafted file can make compiling take time that grows faster than the file. A ceiling is best set from what your own scripts take (`kest_build_work`), several times the largest. A script with a wide value takes much more than its lines say: a line that moves an array of 30,000 bytes held in a variable counts about 6,600 units, and an ordinary line about 25.
 
 ## The threat model
 

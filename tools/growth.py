@@ -192,6 +192,82 @@ WIDE = {
 }
 
 
+# What goes over a wide value at every line. The time that takes is the length
+# times the width, so the count of work has to be too, or no ceiling on it
+# holds for a program made of such lines.
+
+
+def over(shape, held="u8", more=""):
+    return lambda n, wide: (
+        "module growth\n\nfn g(a: [%s; %d]) {\n}\n\n"
+        "fn f(a: [%s; %d], b: [%s; %d], xs: [[%s; %d]], x: i32) {\n%s}%s" % (
+            *(held, wide) * 4, "".join(
+                "    " + shape.replace("%d", str(at)) + "\n"
+                for at in range(n)), MAIN[2:]))
+
+
+def fields(count):
+    return "".join("    f%d: u8\n" % at for at in range(count))
+
+
+def in_a_case(shape):
+    """A struct of `wide` fields that a case carries, moved out of it."""
+    return lambda n, wide: (
+        "module growth\n\nstruct Big {\n%s}\n\nenum Way {\n    bare\n"
+        "    has(Big)\n}\n\nfn f(e: Way, big: Big) {\n    let a = big\n"
+        "    match e {\n        bare {\n        }\n        has(b) {\n%s"
+        "        }\n    }\n}%s" % (fields(wide), (
+            "            " + shape + "\n") * n, MAIN[2:]))
+
+
+def of_rows(slots):
+    """A run of rows of `slots` each, read and written by an index."""
+    return lambda n, wide: (
+        "module growth\n\nstruct Row {\n%s}\n\n"
+        "fn f(a: [Row; %d], b: [Row; %d], x: i32) {\n    let c = a\n%s}%s" % (
+            fields(slots), wide // slots, wide // slots,
+            "    c[x] = b[x]\n" * n, MAIN[2:]))
+
+
+def a_field_of(n, wide):
+    """A field far into an element, written in place."""
+    return ("module growth\n\nstruct Big {\n%s}\n\nfn f(xs: [Big]) {\n%s}%s" %
+            (fields(wide), "    xs[0].f%d = 1\n" % (wide - 1) * n, MAIN[2:]))
+
+
+def among_many(n, wide):
+    """Arrays handed over in a program with as many types of them."""
+    kinds = "".join("struct S%d {\n    x: i32\n}\n\nfn g%d(a: [S%d]) {\n}\n\n" %
+                    (at, at, at) for at in range(wide // 8))
+    return ("module growth\n\n" + kinds + "struct Row {\n    xs: [S%d]\n}\n\n"
+            "fn g(a: [Row; %d]) {\n}\n\nfn f(a: [Row; %d]) {\n%s}%s" % (
+                wide // 8 - 1, wide // 8, wide // 8, "    g(a)\n" * n, MAIN[2:]))
+
+
+LINES = 300
+NARROW = 2000
+WIDER = 4
+# How many units of work a second are the least that may be counted, set
+# against what ordinary lines count: a tenth of that. What takes longer than it
+# counts is a loop that says nothing of itself.
+SLOWER = 10
+OVER = {
+    "moved": over("a = b"),
+    "read and written by an index": over("a[x] = b[x]"),
+    "handed over": over("g(a)"),
+    "taken out and put back": over("if let v%d = pop(xs) {\n"
+                                   "        push(xs, v%d)\n    }"),
+    "beside a block": over("scratch {\n        let v%d = [\"{x}\"]\n"
+                           "        push(v%d, \"a\")\n    }", "[text]"),
+    "taken out of a case": in_a_case("a = b"),
+    "rows by an index": of_rows(31),
+    "a field in place": a_field_of,
+    "arrays of many types": among_many,
+}
+# Those whose lines do not take longer for it.
+FLAT = ("a field in place",)
+
+
 def limits(room):
     resource.setrlimit(resource.RLIMIT_CPU, (SECONDS, SECONDS))
     try:
@@ -201,8 +277,9 @@ def limits(room):
         pass
 
 
-def compiled(kest, how, path, room=BYTES):
-    """The seconds it took, and the work it says it did."""
+def compiled(kest, how, path, room=BYTES, right=False):
+    """The seconds it took, and the work it says it did. One that has to be
+    `right` and is refused did neither."""
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     ran = subprocess.run([kest, "emit", how, path], capture_output=True,
                          text=True, preexec_fn=lambda: limits(room),
@@ -210,7 +287,8 @@ def compiled(kest, how, path, room=BYTES):
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     took = (after.ru_utime + after.ru_stime - before.ru_utime -
             before.ru_stime)
-    if ran.returncode < 0 or (room == WIDE_BYTES and ran.returncode != 0):
+    if ran.returncode < 0 or (
+            (right or room == WIDE_BYTES) and ran.returncode != 0):
         return None, None
     work = None
     if how == "--json":
@@ -226,15 +304,15 @@ def main():
         print("growth: nothing here measures what a program took")
         return 0
     kest = os.path.abspath(sys.argv[1])
-    asked = sys.argv[2:] or list(SHAPES) + list(WIDE)
+    asked = sys.argv[2:] or list(SHAPES) + list(WIDE) + list(OVER)
     failed = 0
     with tempfile.TemporaryDirectory() as room:
         path = os.path.join(room, "growth.kest")
 
-        def least(how, text, times, bytes_given=BYTES):
+        def least(how, text, times, bytes_given=BYTES, right=False):
             with open(path, "w", encoding="utf-8") as out:
                 out.write(text)
-            runs = [compiled(kest, how, path, bytes_given)
+            runs = [compiled(kest, how, path, bytes_given, right)
                     for _ in range(times)]
             if any(took is None for took, _ in runs):
                 return None, None
@@ -266,11 +344,34 @@ def main():
                 failed += 1
                 print(f"    `{name}`, {WIDE_LINES} wide and as long, is not "
                       f"compiled in {WIDE_BYTES >> 20} MB")
+        for name in (name for name in asked if name in OVER):
+            _, narrow = least("--json", OVER[name](LINES, NARROW), 1,
+                              right=True)
+            slower = float("inf")
+            wide = OVER[name](LINES, NARROW * WIDER)
+            for times in (1, 3, 5):
+                took, wider = least("--json", wide, times, right=True)
+                usual, ordinary = least("--json", SHAPES["index"](LINES * 10),
+                                        times)
+                if took is None or usual is None:
+                    break
+                # So many times longer a unit of it takes than one of those.
+                slower = (took / wider) / max(usual / ordinary, 1e-9)
+                if slower <= SLOWER:
+                    break
+            if took is None or not narrow or slower > SLOWER or (
+                    name not in FLAT and wider < narrow * WIDER * 3 / 4):
+                failed += 1
+                print(f"    `{name}`, {LINES} lines: {narrow} units of work "
+                      f"over {NARROW} wide and {wider} over {WIDER} times "
+                      f"that, each {slower:.0f} times as long as one of "
+                      "ordinary lines")
     if failed:
         print(f"growth: {failed} shapes take more than their length says")
         return 1
     print(f"{len(asked)} shapes: ten times as long takes at most {MOST} times "
-          f"as long to compile, and a wide one at most {WIDE_BYTES >> 20} MB")
+          f"as long to compile, a wide one at most {WIDE_BYTES >> 20} MB, and "
+          "what goes over a wide value counts its width")
     return 0
 
 

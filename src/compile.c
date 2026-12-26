@@ -353,6 +353,7 @@ static uint32_t ir_emit(Compiler *compiler, KestIrKind kind,
                         const KestType *type, uint16_t takes,
                         const KestType *gives, uint16_t slots, KestSpan span) {
     kest_diags_work(compiler->program->diags, 1);
+    kest_diags_slots(compiler->program->diags, slots);
     // A body written in from another file is said to be where it was
     // called: its own places are in a file this chunk does not point at.
     if (compiler->span_here.length > 0) {
@@ -513,6 +514,7 @@ static uint16_t type_slots(const KestType *type) {
 static void slots_named(Compiler *compiler, uint32_t slot, uint32_t slots) {
     if (compiler->body != NULL && !compiler->past_a_limit &&
         slot + slots <= UINT16_MAX) {
+        kest_diags_slots(compiler->program->diags, slots);
         kest_ir_slots_named(compiler->ir, compiler->body, slot, slots);
     }
 }
@@ -720,6 +722,10 @@ static uint32_t slot_place(Compiler *compiler, uint16_t slot, uint16_t size,
 
 static void ir_place_of(Compiler *compiler, uint32_t at, uint32_t place) {
     ir_at(compiler, at)->place = place;
+    if (place < compiler->body->place_count) {
+        kest_diags_slots(compiler->program->diags,
+                         compiler->body->places[place].slots);
+    }
 }
 
 // A value this walk has made and not yet read, counted from the top.

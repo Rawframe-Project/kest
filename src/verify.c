@@ -892,7 +892,7 @@ static bool chunk_fits(const KestModule *module, const KestChunk *one,
     return given != NULL && wanted != NULL && kest_type_equal(given, wanted);
 }
 
-static uint32_t laid_for(const KestModule *module, const KestType *type);
+static uint32_t laid_for(const Verifying *v, const KestType *type);
 
 // What a function that gives nothing gives, as a type.
 static const KestType GIVES_NOTHING = {.tag = KEST_T_VOID};
@@ -984,7 +984,7 @@ static uint32_t both_as(Verifying *v, uint32_t a, uint32_t b) {
         !function_fits(two, both)) {
         return 0;
     }
-    uint32_t laid = laid_for(v->module, both);
+    uint32_t laid = laid_for(v, both);
     return laid == 0 ? function_named(v, both) : laid;
 }
 
@@ -1050,16 +1050,16 @@ static uint32_t functions_joined(Verifying *v, uint32_t a, uint32_t b) {
 }
 
 // One more than the layout of a type, or nought where the program laid none.
-static uint32_t laid_for(const KestModule *module, const KestType *type) {
+static uint32_t laid_for(const Verifying *v, const KestType *type) {
+    const KestModule *module = v->module;
     if (type == NULL) {
         return 0;
     }
-    for (uint32_t i = 0; i < module->layout_count; i++) {
-        const KestType *known = module->layout_types[i];
-        if (known == type) {
-            return i + 1;
-        }
+    int32_t laid = kest_module_laid_out(module, type);
+    if (laid >= 0) {
+        return (uint32_t)laid + 1u;
     }
+    kest_diags_looked(v->diags, module->layout_count);
     for (uint32_t i = 0; i < module->layout_count; i++) {
         const KestType *known = module->layout_types[i];
         if (known != NULL && one_type(known, type)) {
@@ -1686,10 +1686,27 @@ static Kind any_case(const KestType *type, uint32_t laid) {
 
 static Kind typed_at(Verifying *v, const KestType *type, uint32_t k, bool flat);
 
+// Which of a struct's members slot `k` of it is in, or byte `k` where `bytes`:
+// the last that begins no later, since they stand in order.
+static uint32_t member_at(const KestType *type, uint32_t k, bool bytes) {
+    uint32_t from = 0;
+    uint32_t to = type->member_count;
+    while (to - from > 1) {
+        uint32_t half = from + (to - from) / 2;
+        const KestMember *member = &type->members[half];
+        uint32_t begins_at = bytes ? member->byte_offset : member->offset;
+        if (begins_at <= k) {
+            from = half;
+        } else {
+            to = half;
+        }
+    }
+    return from;
+}
+
 // What a value of a type holds, a slot at a time, from where `at` stands.
 static void typed(Verifying *v, const KestType *type, Kind *into, uint32_t *at,
                   bool flat) {
-    const KestModule *module = v->module;
     if (type == NULL) {
         into[(*at)++] = HOLDS_ANY;
         return;
@@ -1705,8 +1722,15 @@ static void typed(Verifying *v, const KestType *type, Kind *into, uint32_t *at,
         }
         return;
     case KEST_T_FIXED:
-        for (uint32_t i = 0; i < type->count; i++) {
-            typed(v, type->element, into, at, flat);
+        // Each of a run holds what the first does.
+        for (uint32_t i = 0, first = *at, many = 0; i < type->count; i++) {
+            if (i == 0) {
+                typed(v, type->element, into, at, flat);
+                many = *at - first;
+                continue;
+            }
+            memcpy(into + *at, into + first, sizeof(Kind) * many);
+            *at += many;
         }
         return;
     case KEST_T_TEXT:
@@ -1714,10 +1738,10 @@ static void typed(Verifying *v, const KestType *type, Kind *into, uint32_t *at,
         into[(*at)++] = LENGTH_KIND;
         return;
     case KEST_T_ARRAY:
-        into[(*at)++] = KIND(HOLDS_ARRAY, laid_for(module, type->element));
+        into[(*at)++] = KIND(HOLDS_ARRAY, laid_for(v, type->element));
         return;
     case KEST_T_STORE:
-        into[(*at)++] = KIND(HOLDS_STORE, laid_for(module, type->element));
+        into[(*at)++] = KIND(HOLDS_STORE, laid_for(v, type->element));
         return;
     case KEST_T_OPTIONAL:
         // What is not there is nought, which text, a handle and a function
@@ -1727,7 +1751,7 @@ static void typed(Verifying *v, const KestType *type, Kind *into, uint32_t *at,
         into[(*at)++] = HOLDS_NUMBER;
         return;
     case KEST_T_FN: {
-        uint32_t laid = laid_for(module, type);
+        uint32_t laid = laid_for(v, type);
         if (laid == 0) {
             laid = function_named(v, type);
         }
@@ -1781,11 +1805,20 @@ static Kind case_holds(Verifying *v, const KestType *type, uint32_t c,
         return HOLDS_ANY;
     }
     const KestVariantType *variant = &type->cases[c];
-    for (uint32_t p = 0; p < variant->payload_count; p++) {
+    uint32_t p = 0;
+    for (uint32_t to = variant->payload_count; p + 1 < to;) {
+        uint32_t half = p + (to - p) / 2;
+        if (variant->offsets[half] <= k) {
+            p = half;
+        } else {
+            to = half;
+        }
+    }
+    if (p < variant->payload_count && variant->offsets[p] <= k) {
         const KestType *piece = variant->payload[p];
-        uint32_t from = variant->offsets[p];
-        if (k >= from && k - from < (piece == NULL ? 1u : piece->slots)) {
-            return typed_at(v, piece, k - from, flat);
+        uint32_t in = k - variant->offsets[p];
+        if (in < (piece == NULL ? 1u : piece->slots)) {
+            return typed_at(v, piece, in, flat);
         }
     }
     return HOLDS_NUMBER;
@@ -1797,13 +1830,10 @@ static Kind typed_at(Verifying *v, const KestType *type, uint32_t k,
                      bool flat) {
     while (type != NULL) {
         if (type->tag == KEST_T_STRUCT && type->member_count > 0) {
-            uint32_t i = 0;
-            while (i + 1 < type->member_count &&
-                   k >= type->members[i].type->slots) {
-                k -= type->members[i].type->slots;
-                i++;
-            }
-            type = type->members[i].type;
+            const KestMember *member =
+                &type->members[member_at(type, k, false)];
+            k -= member->offset;
+            type = member->type;
         } else if (type->tag == KEST_T_FIXED && type->element != NULL) {
             k %= type->element->slots;
             type = type->element;
@@ -1846,6 +1876,7 @@ static uint32_t laid_out(Verifying *v, uint32_t which, Kind *into) {
     const KestLaid *layout = &module->layouts[which];
     const KestType *type = module->layout_types[which];
     uint32_t at = 0;
+    kest_diags_slots(v->diags, layout->slots);
     typed(v, type, into, &at, false);
     for (uint32_t s = at; s < layout->slots; s++) {
         into[s] = HOLDS_ZERO;
@@ -1871,16 +1902,16 @@ static bool field_of(const KestModule *module, const KestType *whole,
         return true;
     }
     if (whole->tag == KEST_T_STRUCT) {
-        for (uint32_t i = 0; i < whole->member_count; i++) {
-            const KestMember *member = &whole->members[i];
-            uint32_t size = member->type == NULL ? 0 : member->type->byte_size;
-            if (offset >= member->byte_offset &&
-                offset < member->byte_offset + (size > 0 ? size : 1u)) {
-                return field_of(module, member->type,
-                                offset - member->byte_offset, field, writing);
-            }
+        if (whole->member_count == 0) {
+            return false;
         }
-        return false;
+        const KestMember *member =
+            &whole->members[member_at(whole, offset, true)];
+        uint32_t size = member->type == NULL ? 0 : member->type->byte_size;
+        return offset >= member->byte_offset &&
+               offset < member->byte_offset + (size > 0 ? size : 1u) &&
+               field_of(module, member->type, offset - member->byte_offset,
+                        field, writing);
     }
     if (whole->tag == KEST_T_FIXED && whole->element != NULL &&
         whole->element->byte_size > 0) {
@@ -1910,6 +1941,7 @@ static uint32_t exact_case(uint32_t c) {
 // all of them, as `case_holds` says of one.
 static void case_payload(Verifying *v, const KestType *type, uint32_t c,
                          Kind *carried) {
+    kest_diags_slots(v->diags, type->slots);
     for (uint32_t s = 0; s + 1 < type->slots; s++) {
         carried[s] = HOLDS_NUMBER;
     }
@@ -1942,6 +1974,8 @@ static Kind read_once(Verifying *v, const Kind *now, uint32_t region,
             exact = EXACT_OF(tag);
         }
     }
+    // One slot asked of every case is an instruction's worth by itself.
+    kest_diags_work(v->diags, 1u + type->case_count / 8u);
     Kind all = HOLDS_JUNK;
     bool first = true;
     for (uint32_t c = 0; c < type->case_count; c++) {
@@ -2113,6 +2147,7 @@ static uint32_t ends(const Verifying *v, const Kind *held, uint32_t tag) {
 static void parted(Verifying *v, Kind *held, uint32_t region, uint32_t tag,
                    uint32_t live) {
     uint32_t end = ends(v, held, tag);
+    kest_diags_slots(v->diags, end - tag);
     for (uint32_t s = end < live ? end : live; s > tag + 1; s--) {
         if (HOLDS_OF(held[s - 1]) == HOLDS_PAYLOAD &&
             begins(held, region, s - 1) == tag) {
@@ -2188,6 +2223,7 @@ static void severed(Verifying *v, Kind *run, uint32_t count) {
 // tag came along whole, and is what the tag said where it did not.
 static void lift(Kinds *w, uint32_t from, uint32_t count, Kind *run) {
     uint32_t region = from < w->chunk->slot_count ? 0 : w->chunk->slot_count;
+    kest_diags_slots(w->v->diags, count);
     for (uint32_t i = 0; i < count; i++) {
         run[i] =
             resolved_as(w->v, w->now, region, from + i, w->now[from + i], 8, i);
@@ -2209,6 +2245,7 @@ static void lay(Kinds *w, uint32_t to, const Kind *run, uint32_t count) {
         after == HOLDS_PAYLOAD || after == HOLDS_LENGTH || after == HOLDS_ANY) {
         settle(w->v, w->written, region, to, to + count, live);
     }
+    kest_diags_slots(w->v->diags, count);
     for (uint32_t s = 0; s < count; s++) {
         w->written[to + s] = run[s];
     }
@@ -2446,6 +2483,7 @@ static const char *fits_enum(Kinds *w, uint32_t laid, uint32_t pos) {
 // already written into `w->laid`.
 static const char *fits_laid(Kinds *w, uint32_t slots, uint32_t n_from_top) {
     uint32_t base = w->chunk->slot_count + w->depth - n_from_top;
+    kest_diags_slots(w->v->diags, slots);
     for (uint32_t s = 0; s < slots; s++) {
         Kind laid = w->laid[s];
         if (HOLDS_OF(laid) == HOLDS_TAG) {
@@ -2903,6 +2941,7 @@ static const char *kept_in(Kinds *w, Kind container, uint32_t n,
     }
     Origins *o = &w->v->origins;
     uint32_t oldest = oldest_in(w, container);
+    kest_diags_slots(w->v->diags, count);
     for (uint32_t k = 0; k < count; k++) {
         uint32_t pos = w->chunk->slot_count + w->depth - (n - k);
         Kind has = resolved(w->v, w->now, w->chunk->slot_count, pos);
@@ -3757,15 +3796,12 @@ static bool run_holds(const KestType *whole, uint32_t step, uint32_t count,
     if (all_a_run(whole, step, count, offset, field, writing)) {
         return true;
     }
-    if (whole->tag == KEST_T_STRUCT) {
-        for (uint32_t i = 0; i < whole->member_count; i++) {
-            const KestMember *member = &whole->members[i];
-            if (offset >= member->byte_offset &&
-                run_holds(member->type, step, count,
-                          offset - member->byte_offset, field, writing)) {
-                return true;
-            }
-        }
+    if (whole->tag == KEST_T_STRUCT && whole->member_count > 0) {
+        const KestMember *member =
+            &whole->members[member_at(whole, offset, true)];
+        return offset >= member->byte_offset &&
+               run_holds(member->type, step, count,
+                         offset - member->byte_offset, field, writing);
     }
     // Inside one of a run at an index written down: each of them is laid out
     // alike, so the one the offset falls in is asked, as `field_of` does.
@@ -3806,6 +3842,7 @@ static const char *element_run(Kinds *w, Kind array, uint32_t offset,
 // memory given back.
 static void forget_addresses(Kinds *w) {
     uint32_t live = w->chunk->slot_count + w->depth;
+    kest_diags_slots(w->v->diags, live);
     for (uint32_t s = 0; s < live; s++) {
         if (HOLDS_OF(w->now[s]) == HOLDS_ADDRESS) {
             put(w, s, HOLDS_JUNK);
@@ -4010,6 +4047,12 @@ static const char *whole_of(Kinds *w, Kind array, uint32_t which) {
                : misread(w);
 }
 
+// Every row of a run that an index worked out while running may be at.
+static void rows_gone_over(Verifying *v, uint32_t rows, uint32_t slots) {
+    kest_diags_looked(v->diags, rows);
+    kest_diags_slots(v->diags, rows * slots);
+}
+
 // What one instruction does to what every slot holds, read off the machine's
 // handler for it the way `kest_op_stack` reads what it does to the depth.
 // Answers the refusal's code, with what was wrong in `said`, or NULL.
@@ -4028,6 +4071,7 @@ static const char *kinds_step(Kinds *w) {
         push(w, constant_holds(module, chunk, u[0]));
         return NULL;
     case KEST_OP_CONST_RUN:
+        kest_diags_slots(v->diags, u[1]);
         for (uint32_t i = 0; i < u[1]; i++) {
             push(w, constant_run_holds(module, chunk, u[0], u[1], i));
         }
@@ -4039,6 +4083,7 @@ static const char *kinds_step(Kinds *w) {
         w->depth--;
         // A row of a table that holds enums is one by itself, and is any of
         // them after.
+        rows_gone_over(v, u[2], u[1]);
         for (uint32_t row = 0; w->made != 0 && row < u[2]; row++) {
             for (uint32_t k = 0; k < u[1]; k++) {
                 push(w, constant_run_holds(module, chunk, u[0] + row * u[1],
@@ -4507,6 +4552,7 @@ static const char *kinds_step(Kinds *w) {
             return wrong;
         }
         w->depth--;
+        rows_gone_over(v, u[2], u[3]);
         lift(w, u[0], u[3], w->spare);
         for (uint32_t row = 1; row < u[2]; row++) {
             lift(w, u[0] + row * u[1], u[3], w->row);
@@ -4535,6 +4581,7 @@ static const char *kinds_step(Kinds *w) {
             return wrong;
         }
         lift(w, chunk->slot_count + w->depth - u[3], u[3], w->spare);
+        rows_gone_over(v, u[2], u[3]);
         for (uint32_t row = 0; row < u[2]; row++) {
             uint32_t first = u[0] + row * u[1];
             lift(w, first, u[3], w->row);
@@ -5013,6 +5060,7 @@ static const char *kinds_step(Kinds *w) {
         }
         forget_addresses(w);
         uint32_t live = chunk->slot_count + w->depth;
+        kest_diags_slots(v->diags, live);
         for (uint32_t s = 0; s < live; s++) {
             Holds is = HOLDS_OF(w->now[s]);
             if (is == HOLDS_ANY ||
@@ -5286,8 +5334,14 @@ static Page *page_of(Kept *kept, uint32_t from, const Kind *kinds,
     return page;
 }
 
-static void frame_at(const Kept *kept, uint32_t place, Kind *into) {
+// How many slots are moved or held to one another in the time that one is gone
+// over by itself.
+#define AT_ONCE 8u
+
+static void frame_at(Verifying *v, const Kept *kept, uint32_t place,
+                     Kind *into) {
     uint32_t live = kept->slots + kept->depth[place];
+    kest_diags_slots(v->diags, live / AT_ONCE);
     for (uint32_t from = 0; from < live; from += PAGE_KINDS) {
         memcpy(into + from, kept->at[place][from / PAGE_KINDS]->kinds,
                sizeof(Kind) * page_holds(from, live));
@@ -5339,6 +5393,7 @@ static bool fold_into(Verifying *v, Kept *kept, uint32_t place,
         return false;
     }
     uint32_t live = kept->slots + kept->depth[place];
+    kest_diags_slots(v->diags, live / AT_ONCE);
     if (kept->at[place] == NULL) {
         return first_there(kept, place, now);
     }
@@ -5353,9 +5408,10 @@ static bool fold_into(Verifying *v, Kept *kept, uint32_t place,
             continue;
         }
         if (!gathered) {
-            frame_at(kept, place, kept->whole);
+            frame_at(v, kept, place, kept->whole);
             gathered = true;
         }
+        kest_diags_slots(v->diags, many);
         bool page_changed = false;
         for (uint32_t s = from; s < from + many; s++) {
             uint32_t region = s < kept->slots ? 0 : kept->slots;
@@ -5786,7 +5842,7 @@ static const char *holds_on_every_path(Verifying *v, const KestChunk *chunk,
         }
         uint32_t at = place_pop(work, &waiting);
         queued[at] = 0;
-        frame_at(&kept, at, now);
+        frame_at(v, &kept, at, now);
         ask_the_rule(v, now, chunk->slot_count,
                      (uint32_t)chunk->slot_count + depth[at]);
         w.region = opened[at];
