@@ -2870,6 +2870,14 @@ static const char *puts_said(Kinds *w, const Puts *puts) {
 // body has to say that too.
 static const char *joined_said(Kinds *w) {
     const KestChunk *says = w->chunk;
+    if (w->v->origins.asked && says->puts_itself &&
+        !kest_chunk_puts_itself(w->module, says, &w->v->insides)) {
+        snprintf(w->said, w->room,
+                 "`%s` at %u may put into something inside what it was handed, "
+                 "which it says it does not",
+                 w->name, w->at);
+        return "K0411";
+    }
     Puts all = {.into = says->puts_into != 0 ? w->laid_in : 0,
                 .made_into = says->puts_made_into != 0 ? w->laid_in : 0};
     return puts_said(w, &all);

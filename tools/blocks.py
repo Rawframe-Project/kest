@@ -26,7 +26,10 @@ What the things hold
 is said after every block, over memory other blocks have used since. Every
 fourth one asks the host for two arrays that it kept, itself and through a
 function, and runs in KEEPER, which is `tools/keeper.c`; the rest run in
-PROGRAM, the command line.
+PROGRAM, the command line. KEEPER calls those programs again while they have
+blocks open: it has a text put into what it kept, and holds an array that such a
+call made while all that was in it is put out of there. One that answers rightly
+is run once more with a collection at every allocation (`KEST_WALK_EVERY`).
 """
 
 import os
@@ -702,6 +705,36 @@ extern fn Shelf.words() -> [text]
 
 extern fn Shelf.rows() -> [[text]]
 
+extern fn Shelf.note(t: text)
+
+extern fn Shelf.hold(t: text)
+
+// What the host calls while it is called itself.
+fn noted(ts: [text], t: text) {
+    if len(ts) < 3 {
+        push(ts, "noted {t}")
+        return
+    }
+    ts[0] = ts[1]
+    ts[1] = ts[2]
+    ts[2] = "and {t}"
+}
+
+fn peeks(ts: [text]) -> [text] {
+    let held: [text] = array()
+    for t in ts {
+        push(held, t)
+    }
+    return held
+}
+
+fn told(ts: [text]) {
+    io.print("held {saidWords(ts)}")
+    for t in ts {
+        io.print(t)
+    }
+}
+
 fn shelfWords() -> [text] {
     return Shelf.words()
 }
@@ -1064,7 +1097,8 @@ class Program:
             lambda: "shelfRow(%s)" % v(WORDS),
             lambda: "shelfMaybe(%s, %d)" % (v("text"), many % 4),
             lambda: "shelfListed(%s, %d)" % (v("text"), many % 4),
-        ] if self.shelved else []
+        ] + [lambda: "Shelf.note(%s)" % v("text")] * 2 + [
+            lambda: "Shelf.hold(%s)" % v("text")] * 4 if self.shelved else []
         return self.pick.choice(hosted + [
             lambda: "setFrom(%s, %s, %s)" % (v(WORDS), v("Listed"), v(COUNTS)),
             lambda: "layIn(%s, %d)" %
@@ -1342,15 +1376,14 @@ class Program:
         return head + body, head + "\n".join(plain)
 
 
-def asked(command, text, scratch, name, alone=False):
+def asked(command, text, scratch, name, **more):
     path = os.path.join(scratch, name + ".kest")
     with open(path, "w", encoding="utf-8", newline="\n") as file:
         file.write(text)
     done = subprocess.run(command + [path], capture_output=True,
                           text=True, timeout=120, encoding="utf-8",
                           errors="replace",
-                          env=dict(os.environ, KEST_NOBLOCKS="1")
-                          if alone else None)
+                          env=dict(os.environ, **more))
     os.remove(path)
     return done
 
@@ -1366,26 +1399,34 @@ def one(program, keeper, seed, scratch):
     made = Program(seed)
     with_blocks, without = made.text()
     command = [keeper] if made.hosted else [program, "run"]
-    want = asked(command, without, scratch, "plain%d" % seed)
+    want = asked(command + ["--plain"] * made.hosted, without, scratch,
+                 "plain%d" % seed)
     # One that takes away from what it walks over stops there, and has to stop
     # there with its blocks too.
     if want.returncode != 0 and codes(want) != ["K0604"]:
         said = " ".join(codes(want)) or want.stderr[-300:]
         return seed, "fault", "without its blocks: " + said
+
+    def right(done):
+        return (done.returncode, codes(done), done.stdout) == (
+            want.returncode, codes(want), want.stdout)
+
+    kept = ""
     got = asked(command, with_blocks, scratch, "blocks%d" % seed)
-    if (got.returncode, codes(got), got.stdout) == (
-            want.returncode, codes(want), want.stdout):
-        return seed, "right", ""
-    if codes(got) == ["K0507"]:
-        alone = asked(command, with_blocks, scratch, "alone%d" % seed, True)
-        if codes(alone) == ["K0411"] or (
-                alone.returncode, codes(alone), alone.stdout) == (
-                want.returncode, codes(want), want.stdout):
+    if right(got):
+        # And with everything given back at once that nothing can reach.
+        kept = "with a collection at every allocation: "
+        got = asked(command, with_blocks, scratch, "walked%d" % seed,
+                    KEST_WALK_EVERY="1")
+        if right(got):
+            return seed, "right", ""
+    elif codes(got) == ["K0507"]:
+        alone = asked(command, with_blocks, scratch, "alone%d" % seed,
+                      KEST_NOBLOCKS="1")
+        if codes(alone) == ["K0411"] or right(alone):
             return seed, "refused", ""
         got = alone
         kept = "with the verifier alone: "
-    else:
-        kept = ""
     said = " ".join(codes(got))
     for line in got.stderr.split("\n"):
         if "ERROR: " in line or "runtime error" in line:
