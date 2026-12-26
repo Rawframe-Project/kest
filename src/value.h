@@ -1303,6 +1303,11 @@ int kest_write_whole(char *buffer, uint64_t bits, bool is_signed);
 // a body is not written into another where the two would.
 #define KEST_MOST_CONSTANTS 65536u
 
+// How many enum types the values of one body are of: the verifier has a number
+// for each, in nine bits of a slot. It refuses a body it needs more for, and a
+// body is not written into another where the two would.
+#define KEST_MOST_ENUMS 256u
+
 // A run of values the chunk holds, kept together and in order because what
 // reads them back is one copy, and shared with a run already there that is the
 // same. One value is a run of one: there used to be a door for that as well,
