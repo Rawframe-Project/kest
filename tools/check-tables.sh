@@ -1226,14 +1226,14 @@ for where in sorted(glob.glob('tools/*.sh')):
               % (where, name, stands[name][0]))
         failed = 1
 
-    # And a piece of a shell this one is not. Every check here says `/bin/sh`
-    # on its first line, and under that shell `$'\\r'` is those four characters
-    # and nothing else: a sweep written that way looks for a byte no file has
-    # and can never say a word. It is not an error anywhere -- the shell reads
-    # it, the check runs, and what it holds is nothing. `printf` writes the
-    # byte in every shell there is.
+    # And a piece of a shell this one is not. Every check here but the
+    # organization's says `/bin/sh` on its first line, and under that shell
+    # `$'\\r'` is those four characters and nothing else: a sweep written that
+    # way looks for a byte no file has and can never say a word. It is not an
+    # error anywhere -- the shell reads it, the check runs, and what it holds
+    # is nothing. `printf` writes the byte in every shell there is.
     for number, line in without:
-        if re.search(r"\$'", line):
+        if re.search(r"\$'", line) and not re.match(r"#!.*\bbash", text_of):
             print("%s: line %u writes `$'...'`, which under `/bin/sh` is those "
                   "characters and not what they stand for"
                   % (where, number))
