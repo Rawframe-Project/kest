@@ -753,11 +753,8 @@ bool kest_still_holds(const KestRuntime *runtime, KestValue kept);
 //
 // Answers false when there is no room to remember it, and true for anything
 // else -- including a value that is not the machine's at all, which keeps
-// nothing and costs nothing.
-//
-// This is not reference counting and a host does not have to balance it: one
-// value said twice is kept once, and a heap thrown away forgets every one of
-// them.
+// nothing and costs nothing. What a `scratch` block of the program's made is
+// let go of before the block ends, or the program stops there with `K0675`.
 bool kest_keeps(KestRuntime *runtime, KestValue kept);
 
 // And the other end of it: the machine stops keeping this for the host's sake,
@@ -822,6 +819,14 @@ KestKept kest_kept_where(const KestRuntime *runtime, KestValue kept);
 // carries on and answers what it would have answered. What it cannot do is
 // stop -- a breakpoint in a run made this way is `K0708`, because there is
 // nothing for a resume to carry on into once the bound function has returned.
+//
+// What a run made this way makes while the program has a `scratch` block open
+// goes with the block, unless the function puts something it made into what it
+// was handed or what a host kept: then all of it stays. What the block made may
+// be handed to it and read. The call is refused with `K0675` where the function
+// may put that into something that outlasts the block, or where what it makes
+// stays and what it gives back may hold it; and so is a bound function that
+// answers with it to a run whose things stay.
 bool kest_call(KestRuntime *runtime, int32_t entry, KestValue *frame,
                uint32_t slots);
 

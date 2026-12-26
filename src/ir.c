@@ -2275,6 +2275,10 @@ static bool summed(Ages *ages) {
             ages->old[gives_back] == 0) {
             mine.back |= value_holds(ages, gives_back).itself_types;
         }
+        if (op->kind == KEST_IR_GIVE && gives_back != KEST_IR_NONE &&
+            (value_holds(ages, gives_back).itself & HOLDS_HANDLE) != 0) {
+            mine.gives |= whose_all(ages, gives_back, false);
+        }
         if (!calls_out(op->kind)) {
             continue;
         }

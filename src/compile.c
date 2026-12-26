@@ -7071,8 +7071,8 @@ static void waits_in_block(const KestBlock *block, uint32_t *tags,
 // find that it is missing. Says which on the standard error: of what kind and
 // which bit, or 64 for all of the kind.
 static void says_less(KestModule *module) {
-    static const char *const CALLED[] = {"made", "handed",    "from",
-                                         "into", "made_into", "back"};
+    static const char *const CALLED[] = {"made",      "handed", "from", "into",
+                                         "made_into", "back",   "gives"};
     const char *asked = getenv("KEST_LESS");
     if (asked == NULL) {
         return;
@@ -7082,7 +7082,8 @@ static void says_less(KestModule *module) {
         KestChunk *one = module->functions[i];
         uint64_t *says[] = {&one->puts_made,      &one->puts_handed,
                             &one->puts_from,      &one->puts_into,
-                            &one->puts_made_into, &one->puts_back};
+                            &one->puts_made_into, &one->puts_back,
+                            &one->gives_from};
         for (size_t s = 0; s < sizeof says / sizeof says[0]; s++) {
             // One at a time, and then all of them.
             for (uint32_t bit = 0; *says[s] != 0 && bit <= 64; bit++) {
@@ -7594,6 +7595,9 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
         one->puts_into = known ? ir->puts[i].into : KEST_ANY_SLOT;
         one->puts_made_into = known ? ir->puts[i].made_into : KEST_ANY_SLOT;
         one->puts_back = known ? ir->puts[i].back : UINT64_MAX;
+        one->puts_itself =
+            known && kest_chunk_puts_itself(module, one, &ir->insides);
+        one->gives_from = known ? ir->puts[i].gives : KEST_ANY_SLOT;
         one->reaches_kept = !known || reaches_kept(&compiler, i);
     }
 #if KEST_CHECKED

@@ -729,6 +729,12 @@ typedef struct {
     // may reach an array or a store that the host kept.
     uint64_t puts_back;
     bool reaches_kept;
+    // Where what it gives back is or holds an array or a store: out of which
+    // slots of its parameters anything of that came.
+    uint64_t gives_from;
+    // Whether what it puts there goes into what it is handed itself, and never
+    // into something further in. See `kest_chunk_puts_itself`.
+    bool puts_itself;
     bool no_host;
     bool deterministic;
     // The same body, compiled by the host's compiler out of the C this
@@ -966,6 +972,11 @@ typedef struct {
     uint32_t layout_place_capacity;
     bool layout_index_off;
 } KestModule;
+
+// Whether a body puts what it is handed into nothing but the arrays and the
+// stores that are handed to it themselves, by what its parameters hold.
+bool kest_chunk_puts_itself(const KestModule *module, const KestChunk *chunk,
+                            KestInsides *insides);
 
 // The least a machine can be given: the deepest run of frames any call can
 // make, and the slots those frames take together. False when there is no

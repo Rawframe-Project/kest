@@ -160,7 +160,7 @@ A call is judged by what its body does. One that puts what it makes, or what the
 
 What a call gives back is judged by its types: two arrays of one type in it may be one, however deep each lies. So once a block puts something older into one of them, what is read out of any of them counts as older too, and nothing the block made goes into that (`K0507`). That refuses some programs where the two are apart, as a tree `[Node]` whose nodes hold a `[Node]`. Make such a value in the block itself, where the compiler sees which list is which.
 
-A host may be handed what the block made, so `io.print` works inside one, but a host that keeps it past the call keeps a pointer into memory that is about to be reused. Every way out of a block puts the heap back, including a fault or a budget running out. Blocks nest up to eight deep in one body.
+A host may be handed what the block made, so `io.print` works inside one, but a host that keeps it past the call keeps a pointer into memory that is about to be reused. A host function may call the program again from inside the block. What that call makes goes with the block, unless the function puts something it made away; then all it makes stays, and it may not give back what could hold something of the block's. Putting the block's own things where they outlast it is refused (`K0675`), and so is a block that ends while the host still keeps something of it (`kest_keeps`). Every way out of a block puts the heap back, including a fault or a budget running out. Blocks nest up to eight deep in one body.
 
 ## What the compiler proved anyway
 

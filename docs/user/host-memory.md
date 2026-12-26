@@ -52,7 +52,7 @@ A store cannot be lent: it is a slot map, not a run of elements. A host that wan
 The collector finds what is live by walking the machine's own slots. It cannot read the host's variables, so a handle a host keeps in its own memory across a call that allocates may be collected under it. There are two ways to be right:
 
 - **Hand it back in.** A handle passed in the frame of every call is in the walk. `examples/engine.c` passes its world into each call.
-- **Say so.** `kest_keeps(runtime, value)` keeps it alive until `kest_lets_go(runtime, value)` or a heap reset. It is not a count: keeping one value twice keeps it once.
+- **Say so.** `kest_keeps(runtime, value)` keeps it alive until `kest_lets_go(runtime, value)` or a heap reset. It is not a count: keeping one value twice keeps it once. What an open `scratch` block made goes when the block ends, kept or not, so let go of it before that; the program stops there with `K0675` otherwise.
 
 `kest_still_holds(runtime, value)` answers whether the machine still has the memory a value is in, and `kest_kept_where` says where it lives: `KEST_KEPT_HEAP` (gone at a reset), `KEST_KEPT_PROGRAM` (text the source wrote, which lasts as long as the build), `KEST_KEPT_LENT` (a lend's header in front of the host's block) or `KEST_KEPT_NOWHERE`. A host asks before keeping a value, not after.
 

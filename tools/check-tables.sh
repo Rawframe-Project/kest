@@ -1483,6 +1483,8 @@ LEFT_OUT = {
     ("KestChunk", "puts_made_into"): "the same",
     ("KestChunk", "puts_back"): "the same",
     ("KestChunk", "reaches_kept"): "the same",
+    ("KestChunk", "gives_from"): "the same",
+    ("KestChunk", "puts_itself"): "the same",
     ("KestChunk", "source"): "where a chunk was written, which is not what runs",
     ("KestChunk", "declared"): "the same, for the declaration it came from",
     ("KestChunk", "origins"): "where each instruction was written",
