@@ -10,7 +10,8 @@ older into it by the one, and a text of its own by the other. Every such
 program lets out what the block made, so each has to be refused: by the
 compiler (`K0507`), and by the verifier where the compiler is told to say
 nothing (`K0411`). What is made here is every pair there is, since a list of
-the pairs that matter is a list with one missing.
+the pairs that matter is a list with one missing. Beside those, the older thing
+is what a call gives back of what it was handed, or what the host kept (`OUT`).
 
 With `--less` it asks the verifier alone about bodies that say less than they
 do. A body puts the older thing in, by what a call made, and a block that calls
@@ -259,6 +260,65 @@ WIDE = {
                           "made_into 0, from 62, into 0"),
 }
 
+# And where the older thing is what a body gives back of what it was handed, or
+# what the host kept. The functions, where `{{IN}}` stands for the lines that
+# name what is in a place `x`, the lines of the block, which end with what the
+# block made in what is older, and what the bodies have to say of themselves.
+GIVES = "fn {name}(p: {{A}}) -> {{A}} {{{{\n    return {what}\n}}}}\n"
+STASH = "fn stash(t: [text]) {{\nlet x = Shelf.held()\n{IN}push(v, t)\n{OUT}}}\n"
+MADE = "{IN}push(v, [\"made {{n}}\"])\n{OUT}"
+OUT = {
+    "handed back": (GIVES.format(name="give", what="p"),
+                    "let x = give(p)\n" + MADE, "give back"),
+    "handed back by another": (
+        GIVES.format(name="deep", what="p") +
+        GIVES.format(name="give", what="deep(p)"),
+        "let x = give(p)\n" + MADE, "give back, deep back"),
+    "handed back by a value": (
+        GIVES.format(name="give", what="p") +
+        GIVES.format(name="too", what="p"),
+        "let f = if n > 90 -> give else -> too\nlet x = f(p)\n" + MADE,
+        "give back, too back"),
+    "one of two handed back": (
+        "fn give(p: {A}, q: {A}, n: i32) -> {A} {{\nif n > 90 {{\nreturn p\n"
+        "}}\nreturn q\n}}\n",
+        "let x = give({FA}, p, n)\n" + MADE, "give back"),
+    # Its caller takes what is new to hold what was handed in, unasked.
+    "handed back in a list": (
+        "fn give(p: {A}) -> [{A}] {{\nreturn [p]\n}}\n",
+        "let all = give(p)\nlet x = all[0]\n" + MADE, ""),
+    "handed back out of it": (
+        "fn give(x: {A}) -> [[text]] {{\nlet got = fresh()\n{IN}got = v\n{OUT}"
+        "return got\n}}\n",
+        "let v = give(p)\npush(v, [\"made {{n}}\"])", "give back"),
+    "laid into a list": (
+        "fn gather(into: [{A}], p: {A}) {{\npush(into, p)\n}}\n",
+        "let all: [{A}] = array()\ngather(all, p)\nlet x = all[0]\n" + MADE,
+        "gather from {at}, gather into 0"),
+    "to the host's": (STASH, 'stash(["made {{n}}"])', "stash kept"),
+    "to the host's by another": (
+        STASH + "fn over(t: [text]) {{\nstash(t)\n}}\n",
+        'over(["made {{n}}"])', "stash kept, over kept"),
+    "to the host's by a value": (
+        STASH + "fn over(f: fn([text]), t: [text]) {{\nf(t)\n}}\n",
+        'over(stash, ["made {{n}}"])', "stash kept, over kept"),
+    "to the host's, made there": (
+        "fn stash(n: i32) {{\nlet x = Shelf.held()\n" + MADE + "}}\n",
+        "stash(n)", "stash kept"),
+    "to what the host filled": (
+        "fn stash(t: [text]) {{\nlet all: [{A}] = array()\nShelf.fill(all)\n"
+        "let x = all[0]\n{IN}push(v, t)\n{OUT}}}\n",
+        'stash(["made {{n}}"])', "stash kept"),
+    "the host's given back": (
+        "fn give() -> {A} {{\nreturn Shelf.held()\n}}\n",
+        "let x = give()\n" + MADE, "give back, give kept"),
+    "the host's laid into a list": (
+        "fn gather(into: [{A}]) {{\npush(into, Shelf.held())\n}}\n",
+        "let all: [{A}] = array()\ngather(all)\nlet x = all[0]\n" + MADE,
+        "gather into 0, gather kept"),
+    "the host's itself": ("", "let x = Shelf.held()\n" + MADE, "step kept"),
+}
+
 # And types by other names: a type goes by one of 64 bits, so two of these
 # share one.
 NAMED = ["with types named %d" % at for at in range(40)]
@@ -396,10 +456,36 @@ def laying(one, other, way, shape=None):
     return text
 
 
+def letting(one, way):
+    """`one` is what the older thing is in."""
+    (a, puts, gets, opens) = PLACES[one]
+    functions, calls, _ = OUT[way]
+    names = {"A": a, "B": a, "FA": puts.format(r="fresh()"),
+             "IN": gets.format(v="v", x="x") + "\n", "OUT": "}\n" * opens}
+
+    def lines(text, deep):
+        return laid_out([line.strip() for line in
+                         text.format(**names).split("\n") if line], deep)
+
+    host = ("extern fn Shelf.held() -> {A}\nextern fn Shelf.fill(all: [{A}])\n"
+            if "Shelf" in functions + calls else "")
+    return (BEGINS.format(**names) + host.format(**names) + "\n" +
+            lines(functions, 0) + "\n\nfn step(p: %s, n: i32) {\n"
+            "    scratch {\n" % a + lines(calls, 2) + "\n    }\n}\n"
+            "\nfn main() -> i32 {\n    let r = [[\"Ada\"]]\n    let p: %s = %s\n"
+            "    for i in 0..4 {\n        step(p, i)\n    }\n"
+            "    return len(r[len(r) - 1][0])\n}\n" % (a, puts.format(r="r")))
+
+
 # What the last program that ran in a thread said, and which thing the compiler
 # took away before.
 SAID = threading.local()
 LESS = re.compile(r"^less: (?:no more|(.+) (\w+) (\d+))$", re.M)
+
+
+def says_whole(what):
+    """`back` and `kept` are said of a body and not of a slot."""
+    return what if what in ("back", "kept") else None
 
 
 def has_to_say(one, other, way, shape):
@@ -421,7 +507,7 @@ def has_to_say(one, other, way, shape):
             said.add("%s %s" % (name, what))
             # And of which types what takes it is: one is enough, since what
             # goes into that may go into those inside it.
-            if what != "back":
+            if says_whole(what) is None:
                 said.add("%s %s" % (name, "made" if what.startswith("made")
                                     else "handed"))
     return said
@@ -431,7 +517,7 @@ def harmless(name, says, bit, needs):
     """What kind of thing it is that a body need not say, or nothing."""
     if name not in {one.split(" ")[0] for one in needs}:
         return "of a body that does nothing of the kind"
-    if says in ("made", "handed", "back"):
+    if says in ("made", "handed", "back", "kept"):
         return "one of several types" if bit != "64" else \
             "of a kind that the body does not do"
     ours = {int(one.split(" ")[2]) for one in needs if one.count(" ") == 2}
@@ -486,7 +572,7 @@ def all_said(command, path, needs):
         short = name.split("#")[0].split(".")[-1]
         itself = "K0411]: `%s`" % name in SAID.output
         asked = "%s %s" % (short, says)
-        if says not in ("made", "handed", "back"):
+        if says not in ("made", "handed", "back", "kept"):
             asked += " " + bit
         elif bit != "64":
             asked = None
@@ -516,8 +602,17 @@ def main():
     lays = [("%s and %s, laid %s%s" % (*case, ", " + shape if shape else ""),
              laying(*case, shape), has_to_say(*case, shape))
             for shape, case in shapes]
+    # What an enum carries lies after the slot that says which case it is.
+    lets = [("%s, %s" % (place, way), letting(place, way),
+             set(filter(None, OUT[way][2].format(
+                 at=2 if place == "an enum" else 1).split(", "))))
+            for place, way in itertools.product(PLACES, OUT)]
     if less:
-        cases = lays[::int(asked[1]) if len(asked) > 1 else 17]
+        every = int(asked[1]) if len(asked) > 1 else 17
+        # Of these each way at least once, and each with another place.
+        cases = lays[::every] + [
+            case for at, case in enumerate(lets)
+            if (at // len(OUT) - at % len(OUT)) % min(every, len(PLACES)) == 0]
     else:
         cases = [("%s and %s, %s%s" % (one, other, way,
                                        ", the last named first" if late else ""),
@@ -525,7 +620,7 @@ def main():
                  for one, other, way, late in itertools.product(
                      PLACES, PLACES, asked or WAYS, (False, True))]
         if not asked:
-            cases += [case[:2] for case in lays] + list(MORE.items())
+            cases += [case[:2] for case in lays + lets] + list(MORE.items())
     wrong = 0
     times = 0
     kinds = collections.Counter()
@@ -551,14 +646,14 @@ def main():
                     if wrong <= 20:
                         print("twice: %s: %s" % (name, what))
     if less:
-        print("%d programs that put one array in two places, asked %d times, "
+        print("%d programs that let out what a block made, asked %d times, "
               "each time with one thing less that a body says: %d times that "
               "body is refused, %d wrong" % (len(cases), times,
                                              kinds.pop("found out", 0), wrong))
         print("The rest a body need not say: " + ", ".join(
             "%d %s" % (count, kind) for kind, count in kinds.most_common()))
     else:
-        print("%d programs that put one array in two places, each refused by "
+        print("%d programs that let out what a block made, each refused by "
               "the compiler and by the verifier alone, %d wrong" %
               (len(cases), wrong))
     return 1 if wrong or times == 0 else 0
