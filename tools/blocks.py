@@ -202,6 +202,28 @@ fn copyRow(all: [[text]], rows: [[text]]) {
     }
 }
 
+// One new thing at two depths of what is given back, and of what is handed in.
+struct Two {
+    rows: [[text]]
+    more: [[[text]]]
+}
+
+fn twoOf(n: i32) -> Two {
+    let rows: [[text]] = array()
+    return if n % 2 == 0 -> Two(rows, [rows]) else -> Two(rows, [rows, rows])
+}
+
+fn nodesOf() -> [Node] {
+    let row: [Node] = array()
+    return [Node(array(), row), Node(array(), [Node(array(), row)])]
+}
+
+fn fillNodes(all: [Node]) {
+    let row: [Node] = array()
+    push(all, Node(array(), row))
+    push(all, Node(array(), [Node(array(), row)]))
+}
+
 fn addCounts(ys: [i32], n: i32) {
     for i in 0..n {
         push(ys, i)
@@ -1098,10 +1120,40 @@ class Program:
             self.say(indent, "push(%s, %s)" % (one, words))
         self.say(indent, "push(%s[len(%s) - 1][0], %s)" % (all, all, made))
 
+    def two_depths(self, indent, names):
+        """One thing that a call made, at two depths of what it gives back or
+        fills: something goes in by the one and is written to by the other."""
+        pick = self.pick
+        one = self.name("one")
+        made = '"made {n + %d} here"' % pick.randint(1, 9)
+        if pick.random() < 0.4:
+            before = self.of(names, WORDS)
+            words = before[0] if before else self.value(names, WORDS)
+            self.say(indent, "let %s = twoOf(n)" % one)
+            ways = ["%s.rows" % one, "%s.more[0]" % one]
+            pick.shuffle(ways)
+            self.say(indent, "push(%s, %s)" % (ways[0], words))
+            self.say(indent, "push(%s[0], %s)" % (ways[1], made))
+            return
+        if pick.random() < 0.5:
+            self.say(indent, "let %s = nodesOf()" % one)
+        else:
+            self.say(indent, "let %s: [Node] = array()" % one)
+            self.say(indent, "fillNodes(%s)" % one)
+        before = self.of(names, "Node")
+        node = before[0] if before else self.value(names, "Node")
+        ways = ["%s[0].next" % one, "%s[1].next[0].next" % one]
+        pick.shuffle(ways)
+        self.say(indent, "push(%s, %s)" % (ways[0], node))
+        self.say(indent, "push(%s[0].names, %s)" % (ways[1], made))
+
     def statement(self, indent, names, blocks, deep):
         pick = self.pick
         if pick.random() < 0.03:
             self.two_ways(indent, names)
+            return
+        if pick.random() < 0.02:
+            self.two_depths(indent, names)
             return
         way = pick.random()
         if way < 0.22:
