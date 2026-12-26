@@ -222,6 +222,18 @@ if(MSVC)
     target_compile_options(${name} PRIVATE ${kest_warn} /fp:fast)
   endforeach()
 endif()
+# And with a flag that no file can see, which clang-cl hands on to clang: that
+# is built, and says so when a machine is started. The rest of the library is
+# the one built above.
+if(MSVC AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+  add_executable(contracted EXCLUDE_FROM_ALL $<TARGET_OBJECTS:kest_main> src/vm.c)
+  target_compile_options(contracted PRIVATE ${kest_warn} ${kest_optimize}
+                         /arch:AVX2 /clang:-ffp-contract=fast)
+  target_link_libraries(contracted PRIVATE libkest)
+  add_custom_target(contracted_machine
+    COMMAND contracted run examples/least.kest
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} VERBATIM)
+endif()
 
 # One number for each of four things a frame does, with the spread beside it:
 # the frame step, a crossing out, a reference read and a crossing in. Not a
