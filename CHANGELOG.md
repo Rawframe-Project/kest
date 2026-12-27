@@ -2,6 +2,32 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.25.1](https://github.com/Rawframe-Project/kest/compare/v0.25.0...v0.25.1) (2026-12-27)
+
+**Take this release if your engine starts machines of one build on several threads at once.** In every version before it the first of them race. Until you have it, start one machine before the others, or call `kest_needs` on the build before you share it.
+
+### Fixed
+
+- **The first machines of a build may start on any threads at once** ([#669](https://github.com/Rawframe-Project/kest/pull/669), [#668](https://github.com/Rawframe-Project/kest/issues/668)), as the header always said they may. The first start took a walk of the whole program and wrote its answer into the build, with nothing between two threads that were first together. The build takes the walk itself now, and a start only reads it. Since v0.0.1.
+- **The bounds of a program that needs no slot are right** (the same request). Where a program calls itself and no function of it needs a slot, `kest_bound` and `kest_bound_of` answered that there was no room to work it out, and `kest_bound_from` that nothing reaches the host.
+- **A build with no memory left for that walk is refused and says so** (the same request). It was handed over, and its machines got the usual sizes without a word.
+- **A build that runs out says only that** ([#661](https://github.com/Rawframe-Project/kest/pull/661)). Where the memory ended at a warning, the warning was reported as an error ([#662](https://github.com/Rawframe-Project/kest/issues/662)). Where the work ended while a loop was tried written out, a program within the limits was refused with `K0502` as well ([#663](https://github.com/Rawframe-Project/kest/issues/663)).
+- **The notices of fdlibm and musl go with Kest** ([#672](https://github.com/Rawframe-Project/kest/pull/672), [#665](https://github.com/Rawframe-Project/kest/issues/665)). Parts of `std.fdlibm` follow the two, and their notices were missing from the archive and from the C that Kest writes. They are in the folder `LICENSES` now, which `cmake --install` puts in `share/licenses/kest` with `LICENSE`, and in a comment of that C.
+
+### Changed
+
+- **`kest.h` lists every call that writes a finished build,** under "Who owns what", with how to keep them apart. New in it: `kest_natives_here` binds the compiled bodies once for all machines of a build, so call it on the first machine and before another one runs.
+- **Checking a `match` inside a `match` takes 1 KB less of the stack** for each ([#658](https://github.com/Rawframe-Project/kest/pull/658)).
+
+**How it was tried.** All suites. Four threads that start the first machines of a build at once, under the thread sanitizer: a race in three runs of three with 0.25.0, none with this. 24,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 4,387 run as they do without their blocks, 19,613 are refused, none is wrong. 2,200 random programs, each built under 40 ceilings on work and memory: each is refused in words or is the whole program.
+
+### What to do when taking it
+
+- **Pass the new notices on.** A game that ships Kest's library, or C that Kest wrote, needs the texts of `LICENSES` beside `LICENSE`. This holds for the versions you shipped before as well. [Embedding Kest](https://github.com/Rawframe-Project/kest/blob/main/docs/user/embedding.md#what-to-pass-on-with-a-game) says it in short.
+- **Generate your C again.** C written by another release is refused with `K0673`, as always.
+
+The profile `kest-det 14`, the ABI version 5, the JSON schema 4 and the edition 2026 are as in 0.25.0.
+
 ## [0.25.0](https://github.com/Rawframe-Project/kest/compare/v0.24.1...v0.25.0) (2026-12-27)
 
 **Take this release if a `match` of yours has more than 33 arms, or matches two enums together in more than 33 ways.** In every version before it such a `match` can run a second arm without a word. The determinism profile moves to 14 for it: read the end before you load replays or saves.
