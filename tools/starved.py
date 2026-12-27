@@ -283,12 +283,17 @@ def one(starved, seed, scratch):
 
 
 def too_few(ran, tried):
-    """Whether the programs of a run were under too few ceilings, said."""
+    """Whether the programs of a run were under too few ceilings, said. Asked
+    only where none is wrong: one that ends the process is under few ceilings
+    for that, and this line beside it would deny it. The line has the form that
+    `tools/fuzz_target.sh` shows in public, since it tells of no program and no
+    seed."""
     if ran == 0 or tried >= ran * LEAST:
         return False
-    print("%.1f ceilings a program are too few to say much: %d are asked for, "
-          "and a build that got slow is what takes them" %
-          (tried / ran, LEAST))
+    print("tools/starved.py:%d: expectation failed: %.1f ceilings a program, "
+          "and %d are the least; no program is wrong, and a build that got slow "
+          "is what takes them" %
+          (sys._getframe().f_lineno, tried / ran, LEAST))
     return True
 
 
@@ -339,7 +344,7 @@ def fuzzed(asked_for, given):
     print("%d programs under %d ceilings, %d are wrong, %d were late and then "
           "in time by themselves; the longest build took %.1f seconds" %
           (ran, ceilings, wrong, slow, longest))
-    return 1 if too_few(ran, ceilings) or wrong else 0
+    return 1 if wrong or too_few(ran, ceilings) else 0
 
 
 def main():
@@ -371,7 +376,7 @@ def main():
     print("%d programs from %d, built under %d ceilings: %d are wrong; the "
           "longest build took %.1f seconds" %
           (count, first, ceilings, wrong, longest))
-    return 1 if too_few(count, ceilings) or wrong or count < 1 else 0
+    return 1 if wrong or count < 1 or too_few(count, ceilings) else 0
 
 
 if __name__ == "__main__":
