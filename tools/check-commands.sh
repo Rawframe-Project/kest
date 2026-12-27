@@ -8729,8 +8729,16 @@ fi
 mkdir -p "$scratch"/serving/importing/src/pack
 printf 'project importing\nsource src\n' \
     >"$scratch"/serving/importing/kest.project
-printf 'module main\n\nimport pack.thing\n\nfn main() -> i32 {\n    return thing.n()\n}\n' \
-    >"$scratch"/serving/importing/src/main.kest
+# With enough files beside it that the list of them grows after this one is read.
+many=""
+for one in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    printf 'module pack.more%s\n\nfn n() -> i32 {\n    return %s\n}\n' "$one" \
+        "$one" >"$scratch"/serving/importing/src/pack/more$one.kest
+    many="${many}import pack.more$one
+"
+done
+printf 'module main\n\nimport pack.thing\n%s\nfn main() -> i32 {\n    return thing.n()\n}\n' \
+    "$many" >"$scratch"/serving/importing/src/main.kest
 printf 'module pack.thing\n\nfn n() -> i32 {\n    return 1 +\n}\n' \
     >"$scratch"/serving/importing/src/pack/thing.kest
 imported=$(python3 - "$kest" "$scratch"/serving/importing/src <<'PY'
@@ -8784,7 +8792,8 @@ while True:
                           said["params"]["diagnostics"]))
 wrong = []
 last_main = [d for u, d in published if u.endswith("/main.kest")][-1:]
-if not last_main or [d.get("code") for d in last_main[0]] != ["K0507"]:
+if not last_main or [d.get("code") for d in last_main[0]
+                     if d["severity"] == 1] != ["K0507"]:
     wrong.append("a block that lets something out was not shown")
 first_main = [d for u, d in published if u.endswith("/main.kest")][:1]
 if not first_main or not any(

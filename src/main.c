@@ -1456,7 +1456,7 @@ static int per_file(char **paths, int count, FileCommand what, FormatMode mode,
                                diags.error_count,
                                diags.error_count == 1 ? "" : "s");
                     }
-                    kest_ast_dump(&units.items[0].unit, &units.items[0].source,
+                    kest_ast_dump(&units.items[0].unit, units.items[0].source,
                                   stdout);
                 }
             }
@@ -1522,7 +1522,7 @@ static int per_file(char **paths, int count, FileCommand what, FormatMode mode,
         size_t length = 0;
         const char *text = NULL;
         if (read) {
-            text = kest_format(&units.items[0].unit, &units.items[0].source,
+            text = kest_format(&units.items[0].unit, units.items[0].source,
                                arena, &length);
             // Nothing but room makes the formatter answer nothing, and room
             // is said the way every command says it.
@@ -1563,8 +1563,8 @@ static int per_file(char **paths, int count, FileCommand what, FormatMode mode,
                     // And the same words as the file, which reading it back
                     // cannot tell: what was never read is not in what was
                     // written either, and reads back as a whole program.
-                    switch (kest_format_same_words(
-                        arena, &units.items[0].source, &again)) {
+                    switch (kest_format_same_words(arena, units.items[0].source,
+                                                   &again)) {
                     case KEST_WORDS_SAME:
                         break;
                     case KEST_WORDS_CHANGED:
@@ -1599,7 +1599,7 @@ static int per_file(char **paths, int count, FileCommand what, FormatMode mode,
             }
         }
 
-        const KestSource *source = loaded ? &units.items[0].source : NULL;
+        const KestSource *source = loaded ? units.items[0].source : NULL;
         bool same = text != NULL && source != NULL &&
                     length == source->length &&
                     memcmp(text, source->text, length) == 0;
@@ -3342,7 +3342,7 @@ static int run(const char *command, const char *executable, char **paths,
     Ticked ticked = {0};
 
     if (build->units.count > 0 && build->diags.error_count == 0) {
-        const KestSource *root = &build->units.items[0].source;
+        const KestSource *root = build->units.items[0].source;
         if (checking) {
             if (kest_build_check_bodies(build) && !json) {
                 // The file that was named. A listing it had no room to work

@@ -1119,7 +1119,7 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
                 uint32_t left = function->site_count - n - 1 + function->more;
                 if (n + 1 == MORE_SITES && left > 0) {
                     kest_diags_note(
-                        program->diags, &units->items[function->unit].source,
+                        program->diags, units->items[function->unit].source,
                         function->sites[n], "and here, and %u more place%s",
                         left, left == 1 ? "" : "s");
                     break;
@@ -1128,11 +1128,11 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
                 // saying a different one is the whole point of saying any.
                 if (strcmp(function->whys[n], why) == 0) {
                     kest_diags_note(program->diags,
-                                    &units->items[function->unit].source,
+                                    units->items[function->unit].source,
                                     function->sites[n], "and here");
                 } else {
                     kest_diags_note(
-                        program->diags, &units->items[function->unit].source,
+                        program->diags, units->items[function->unit].source,
                         function->sites[n], "and here: %s", function->whys[n]);
                 }
             }
@@ -1142,8 +1142,7 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
         // made, so the chain reads forwards from the thing that was promised
         // to the thing that breaks it.
         if (!function->contracts) {
-            kest_diags_note(program->diags,
-                            &units->items[function->unit].source,
+            kest_diags_note(program->diags, units->items[function->unit].source,
                             function->decl->name, "`%s` promises it here",
                             function->display);
         }
@@ -1158,7 +1157,7 @@ static bool prove_promise(KestProgram *program, const KestUnits *units,
             uint32_t left = hops - n - 1;
             const Function *callee =
                 &graph.functions[caller->callees[caller->toward]];
-            const KestSource *source = &units->items[caller->unit].source;
+            const KestSource *source = units->items[caller->unit].source;
             KestSpan call = caller->calls[caller->toward];
             if (n + 1 == room && left > 0) {
                 kest_diags_note(program->diags, source, call,

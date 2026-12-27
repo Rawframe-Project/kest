@@ -1230,7 +1230,7 @@ static bool wants_met(Checker *checker, const KestType *callee, KestSpan named,
                         type_name(checker, bindings[g]));
             }
             if (callee->decl != NULL && callee->unit != NULL) {
-                kest_diags_note(checker->program->diags, &callee->unit->source,
+                kest_diags_note(checker->program->diags, callee->unit->source,
                                 callee->decl->type_params[g].name,
                                 "`%s` is written here",
                                 kest_capability(at)->word);
@@ -7875,7 +7875,7 @@ bool kest_check_bodies(KestProgram *program, KestUnits *units) {
         if (decl->kind != KEST_DECL_IMPORT || named->import_reached[at++]) {
             continue;
         }
-        kest_diags_in(program->diags, &named->source);
+        kest_diags_in(program->diags, named->source);
         kest_diags_add(program->diags, KEST_SEVERITY_WARNING, "K0511",
                        decl->name, "nothing in this file writes `%s`",
                        named->imports[at - 1]);

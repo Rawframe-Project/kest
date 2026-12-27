@@ -3331,7 +3331,7 @@ static const KestDecl *declared_as(Compiler *compiler, const KestType *callee,
             continue;
         }
         for (uint32_t u = 0; u < compiler->units->count; u++) {
-            if (&compiler->units->items[u].source == symbol->source) {
+            if (compiler->units->items[u].source == symbol->source) {
                 *unit = &compiler->units->items[u];
                 return symbol->decl;
             }
@@ -3423,7 +3423,7 @@ static void compile_expansion(Compiler *compiler, const KestExpr *expr) {
         const KestType *wanted = callee->params[i];
         const KestExpr *argument = expr->call.args[i];
         KestSpan named = decl->function.params[i]->name;
-        const char *name = kest_span_text(&unit->source, named);
+        const char *name = kest_span_text(unit->source, named);
         if (wanted != NULL && wanted->block) {
             if (here.block_count == MOST_BLOCKS) {
                 refuse_limit(compiler, argument->span,
@@ -3479,7 +3479,7 @@ static void compile_expansion(Compiler *compiler, const KestExpr *expr) {
     KestType **was_types = NULL;
     uint32_t was_count = 0;
     bindings_kept(compiler, &was_names, &was_types, &was_count);
-    if (&unit->source != program->source && compiler->span_here.length == 0) {
+    if (unit->source != program->source && compiler->span_here.length == 0) {
         compiler->span_here = expr->span;
     }
     kest_program_in(program, unit);
@@ -7411,7 +7411,7 @@ bool kest_compile(KestProgram *program, const KestUnits *units,
             two_of_one_name(program, instance->symbol, instance->decl->name);
             return false;
         }
-        chunk->source = &instance->unit->source;
+        chunk->source = instance->unit->source;
         // The generic's own declaration, which every copy of it shares: that
         // is what says the copies are copies rather than two functions of a
         // name.

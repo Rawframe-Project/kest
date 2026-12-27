@@ -2392,7 +2392,9 @@ aimed=0
 # wrote `""` where the copy was refused: `fmt --json` handed an editor an edit
 # that replaced a file's changed lines with nothing, and `lex` left every
 # comment out. The file `fmt --json` is asked about is one with something to
-# change.
+# change. `check --json` lists the files a build read by the doors a host has
+# for it, after a refusal too: a file that was counted before it had a source
+# was read there through nothing.
 sed 's/^    /  /' examples/blocks.kest >"$scratch"/unformed.kest
 for aimed_at in "check examples/inventory.kest" "run examples/queue.kest" \
                 "check lib/std/text.kest" "run examples/flags.kest" \
@@ -2401,6 +2403,7 @@ for aimed_at in "check examples/inventory.kest" "run examples/queue.kest" \
                 "tail call --json examples/vectors.kest steps" \
                 "emit --c examples/boxes.kest" "every run examples/chores.kest" \
                 "every check examples/borrow.kest" \
+                "every check --json examples/borrow.kest" \
                 "every parse examples/blocks.kest" \
                 "every fmt examples/blocks.kest" \
                 "every lex examples/chores.kest" \
