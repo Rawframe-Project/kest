@@ -2,6 +2,18 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.26.0](https://github.com/Rawframe-Project/kest/compare/v0.25.1...v0.26.0) (2026-12-27)
+
+
+### Added
+
+* **api:** say which host functions one function reaches ([#666](https://github.com/Rawframe-Project/kest/issues/666)) ([4c6d183](https://github.com/Rawframe-Project/kest/commit/4c6d1838049fd69a769a205439b70ecd9da0d65f)), refs [#649](https://github.com/Rawframe-Project/kest/issues/649)
+
+
+### Changed
+
+* **backend:** copy a large table as one in the C ([#679](https://github.com/Rawframe-Project/kest/issues/679)) ([dcf2d17](https://github.com/Rawframe-Project/kest/commit/dcf2d17726480119cd1f064863dad1b1521ed31f)), refs [#678](https://github.com/Rawframe-Project/kest/issues/678) [#681](https://github.com/Rawframe-Project/kest/issues/681)
+
 ## [0.25.1](https://github.com/Rawframe-Project/kest/compare/v0.25.0...v0.25.1) (2026-12-27)
 
 **Take this release if your engine starts machines of one build on several threads at once.** In every version before it the first of them race. Until you have it, start one machine before the others, or call `kest_needs` on the build before you share it.
