@@ -1397,11 +1397,16 @@ int main(int argc, char **argv) {
 
     // And four machines started, run and freed on four threads at once, which
     // is the sentence about starting and freeing from any thread rather than
-    // about running on one.
+    // about running on one. They are the first of a build of their own, so what
+    // a build works out once is not there already from a start before them.
+    KestBuild *fresh = kest_build(argv[1], KEST_BUILD_OPTIONS(.errors = stderr));
+    if (fresh == NULL) {
+        return 2;
+    }
     Alone alone[MANY];
     pthread_t apart[MANY];
     for (int i = 0; i < MANY; i++) {
-        alone[i].build = build;
+        alone[i].build = fresh;
         alone[i].rounds = EACH;
         alone[i].answered = 0;
         alone[i].ran = 0;
@@ -1425,6 +1430,7 @@ int main(int argc, char **argv) {
         }
     }
     printf("four machines each started, run and freed on a thread of its own\n");
+    kest_build_free(fresh);
 
     // What one build costs and works alone, with no machine started on it.
     KestBuild *alone_built =

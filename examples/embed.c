@@ -2700,6 +2700,55 @@ static bool answered_only_with_its_own(void) {
     return true;
 }
 
+// A program that calls itself for ever, needs no slot to do it and calls the
+// host on the way. It has no least, so each bound is the frames it may go down
+// and nought slots, which is a number like any other: read as no answer, it was
+// a build that had run out of room, and a program that never calls the host.
+static bool bounded_at_nothing(void) {
+    static const char program[] = "extern fn Host.tick()\n"
+                                  "\n"
+                                  "fn round() {\n"
+                                  "    Host.tick()\n"
+                                  "    round()\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn once() {\n"
+                                  "    Host.tick()\n"
+                                  "}\n"
+                                  "\n"
+                                  "fn main() {\n"
+                                  "    once()\n"
+                                  "    round()\n"
+                                  "}\n";
+    const KestFile files[] = {{"round.kest", program, sizeof(program) - 1}};
+    KestBuild *build = kest_build_from(
+        files, 1, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    KestLimits all = {.size = sizeof(KestLimits)};
+    KestLimits inside = all;
+    KestLimits one = all;
+    KestReason why = {KEST_REACH_UNASKED, NULL};
+    KestReason from = why;
+    KestReason in_one = why;
+    bool right = kest_bound(build, 9, &all, &why) &&
+                 why.reach == KEST_REACH_ITSELF && all.stack_slots == 0 &&
+                 all.call_depth == 9 &&
+                 kest_bound_from(build, NULL, 9, &inside, &from) &&
+                 from.reach == KEST_REACH_ITSELF && inside.stack_slots == 0 &&
+                 inside.call_depth == 9 &&
+                 kest_needs_from(build, "once", &one, &in_one) &&
+                 one.stack_slots == 0 && one.call_depth == 1 &&
+                 in_one.where != NULL && strcmp(in_one.where, "once") == 0;
+    if (!right) {
+        fprintf(stderr,
+                "a program of no slots is bounded at %u and %u, at %u and %u "
+                "inside the host, and `once` calls it in `%s`\n",
+                all.stack_slots, all.call_depth, inside.stack_slots,
+                inside.call_depth, in_one.where == NULL ? "" : in_one.where);
+    }
+    kest_build_free(build);
+    return right;
+}
+
 // No name where a door takes one. Each of these read the name through
 // nothing and stopped the host; each now answers what it answers for a name
 // that is not there, and the two that make a build say why where they write.
@@ -5008,12 +5057,10 @@ int main(int argc, char **argv) {
            "%zu\n",
            files, added_up, first_build);
 
-    // And what asking that build what the program needs costs it. The walk is
-    // seven arrays long, the answer does not change after the program
-    // is compiled, and it is worked out once: asking again costs nothing, and
-    // so does every machine started from it, which used to do the same walk in
-    // its own room. Measured on the second build, which nobody has asked
-    // anything yet -- the first has been asked several times by here.
+    // And what asking that build what the program needs costs it: nothing, the
+    // first time too. The walk that answers was taken as the build was
+    // finished, so a question and a start only read it. Asked of the second
+    // build, which nobody has asked anything yet: the first has been by here.
     KestLimits asked = {sizeof(KestLimits), 0, 0, 0, 0};
     size_t before_asking = kest_build_cost(read_again);
     if (!kest_needs(read_again, &asked, NULL)) {
@@ -5021,18 +5068,10 @@ int main(int argc, char **argv) {
                         "needs\n");
         return 1;
     }
-    size_t one_walk = kest_build_cost(read_again) - before_asking;
-    if (!kest_needs(read_again, &asked, NULL)) {
-        fprintf(stderr, "a build says what it needs once and not twice\n");
-        return 1;
-    }
-    size_t asking_again =
-        kest_build_cost(read_again) - before_asking - one_walk;
-    if (one_walk == 0 || asking_again != 0) {
+    if (kest_build_cost(read_again) != before_asking) {
         fprintf(stderr,
-                "asking what a program needs cost %zu bytes and "
-                "asking again cost %zu\n",
-                one_walk, asking_again);
+                "asking what a program needs cost its build %zu bytes\n",
+                kest_build_cost(read_again) - before_asking);
         return 1;
     }
     if (!kest_build_free(read_again)) {
@@ -5792,25 +5831,18 @@ int main(int argc, char **argv) {
     // so what a start writes on a build is the count of how many are standing
     // on it and nothing else -- and that is an atomic.
     //
-    // Held as nothing rather than as less than a walk: less than a walk is
-    // satisfied by one byte, and one byte is a race. The walk is worked out
-    // once and handed over, so a machine is cheaper than it by all of it --
-    // beside the stack, which is as large as this program asked for.
+    // Held as nothing rather than as little: one byte is a race.
     size_t machine_on_build = kest_build_cost(build) - build_before_machine;
     size_t machine_alone = kest_runtime_cost(engine.runtime) -
                            limits.stack_slots * sizeof(KestValue);
-    if (one_walk == 0 || machine_on_build != 0 || machine_alone >= one_walk) {
-        fprintf(stderr,
-                "a machine is %zu bytes beside its stack and cost the build "
-                "%zu, and a "
-                "walk of the program is %zu\n",
-                machine_alone, machine_on_build, one_walk);
+    if (machine_on_build != 0) {
+        fprintf(stderr, "a machine cost the build it stands on %zu bytes\n",
+                machine_on_build);
         return 1;
     }
     printf("a machine is %zu bytes beside its stack and cost this build "
-           "nothing at all, against "
-           "the %zu of the walk it was handed\n",
-           machine_alone, one_walk);
+           "nothing at all\n",
+           machine_alone);
 
     // A program `kest hostile` wrote has one more function, which calls every
     // door this host binds with what a program nobody trusts could hand it:
@@ -11460,6 +11492,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!built_from_files_handed_over()) {
+        return 1;
+    }
+    if (!bounded_at_nothing()) {
         return 1;
     }
     if (!named_nothing()) {
