@@ -22,9 +22,9 @@ LUA_VERSION=5.4.9
 LUA_URL=https://www.lua.org/ftp/lua-$LUA_VERSION.tar.gz
 LUA_SHA256=2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6
 
-LUAU_VERSION=0.747
+LUAU_VERSION=0.751
 LUAU_URL=https://github.com/luau-lang/luau/archive/refs/tags/$LUAU_VERSION.tar.gz
-LUAU_SHA256=2c72471f91c42af7f2c07cc4cc602b27c215346d491d7ab3d80da63050ad43f2
+LUAU_SHA256=d3646b335c301c2a178ebf4569d4e850941a98ae0a48c53e23d60ce002302112
 
 # LuaJIT makes no releases any more; its `v2.1` branch is what is shipped, so
 # one commit of it is pinned.
@@ -152,6 +152,10 @@ done
     printf 'export KEST_DAS=%s\n' "$das"
     printf 'export KEST_WASM3=%s\n' "$wasm3"
     printf 'export KEST_WASI_CXX=%s\n' "$wasi_cxx"
+    # Said in a table's header, beside this language's own.
+    printf "export KEST_BENCH_RIVALS='%s'\n" \
+        "Luau $LUAU_VERSION, Lua $LUA_VERSION, LuaJIT 2.1 at $(
+            printf %.8s "$LUAJIT_VERSION"), daslang $DAS_VERSION, wasm3 $WASM3_VERSION"
 } >"$where/env.sh"
 cat "$where/env.sh"
 echo "rivals: Lua $LUA_VERSION, Luau $LUAU_VERSION," \

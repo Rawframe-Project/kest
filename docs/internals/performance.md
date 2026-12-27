@@ -4,11 +4,53 @@ Where Kest stands against the engines it sits beside, what dominates its cost, w
 
 ## Where it stands
 
-The workloads and Luau's own benchmarks are from one sitting of 0.12.0 on a Ryzen 9 9950X, in a WSL distribution whose Windows host was 60 percent busy with other work, against Luau 0.747, Lua 5.4.9, LuaJIT 2.1 (interpreter and compiler), daslang 0.6.5 and C++. Every engine ran once a round, fifteen rounds for the workloads and seven for Luau's suite, and each kept its least, so what the neighbours did fell on all of them alike. The boundary, frame, footprint and compiling figures below are from an earlier sitting on an 8-processor Haswell virtual machine. They are the shape to expect, not a promise for another machine.
+The six workloads and Luau's own benchmarks are of 0.25.0, taken on a Ryzen 9 9950X, in a WSL distribution while the PC was 49 to 61 percent busy with other work. The rivals are Luau 0.751, Lua 5.4.9, LuaJIT 2.1 at b82d612f, daslang 0.6.5, wasm3 0.9.0 and C++. GCC 14.2 built every engine; daslang's ahead-of-time code is LLVM's, and wasm3's modules are clang's. Every engine ran once a round for fifteen rounds and kept its least, so what the neighbours did fell on all of them alike. Read a factor under 1.1 as even. The figures of the boundary, frames, footprint and compiling below are older, from an 8-processor Haswell virtual machine. They are the shape to expect, not a promise for another machine.
 
-- **Interpreter.** Across five workloads (`bench/{control,graph,kernel,rules,words}`), Kest's machine is ahead of Luau's interpreter on all five (1.06 to 2.3 times), of Lua 5.4 by 1.5 to 2.3 times, of LuaJIT's interpreter by 1.07 to 1.55 times, and of daslang's interpreter everywhere.
-- **Release engine.** Ahead of Luau's native code on all five (2.4 to 5.3 times), of daslang's ahead-of-time compiler on four (behind on `rules` by 1.6 times), and of LuaJIT's trace compiler on `control`, `words` and `rules`; behind it by 1.1 times on `kernel` and 1.2 on `graph`.
-- **Luau's own benchmarks.** On the ten of `bench/luau` (five of Luau's tests and five of the Benchmarks Game's), the machine is ahead of Luau's interpreter on `life`, `mandel`, `n-body`, `pcmmix` and `trig` (on `mandel` partly through the language rather than the engine: a complex number is a value in Kest, where Luau's test makes a table with metamethods for each operation) and behind on `binary-trees` (1.6 times), `fannkuch-redux` (1.4), `qsort` (1.3), `spectral-norm` (1.2) and `matrixmult` (1.1), and behind Lua 5.4 on `binary-trees` and `fannkuch-redux`. Compiled, it is ahead of Luau's native code on seven and behind on `binary-trees` (1.4 times), `pcmmix` and `trig` (2 times each).
+Kest runs a program in two ways: its **machine** interprets it, and a **release** compiles it to C. A machine is held against interpreters, a release against engines that make native code. LuaJIT compiles while it runs, which Kest does not and is not meant to; it stands here as a rival all the same.
+
+The two tables of workloads hold the processor time of a whole process, from its start to its end, so what an engine does before the program runs is in it:
+
+- **Kest, both ways,** reads the program and the library, checks them and compiles them to bytecode. A release does so too, because it carries its source. That is 0.3 ms of each number, 1.0 of `words` and 1.4 of `rules`.
+- **Luau's native code and LuaJIT** make their machine code in it as well. **Kest's C, daslang's ahead-of-time code and C++** were compiled before, and wasm3 ran modules compiled before; that time is in no number. So the second table favours these by what the others spend on machine code, which was not measured.
+- **daslang has no `bodies`:** nobody has written that program for it.
+
+| Milliseconds, the whole process | Kest's machine | Luau | Lua 5.4 | LuaJIT, interpreted | daslang | wasm3 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `kernel` | **18.3** | 34.1 | 36.8 | 31.7 | 61.6 | 43.3 |
+| `bodies` | **34.6** | 77.2 | 95.5 | 71.8 | | 45.3 |
+| `control` | **24.4** | 50.5 | 47.0 | 37.2 | 69.3 | 29.5 |
+| `graph` | **3.25** | 6.18 | 7.42 | 6.11 | 31.9 | 6.26 |
+| `words` | **6.33** | 13.6 | 13.8 | 8.13 | 40.6 | 49.5 |
+| `rules` | **119** | 156 | 233 | 160 | 187 | 351 |
+
+| Milliseconds, the whole process | Kest, compiled | Luau, native | LuaJIT | daslang, ahead of time | C++ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `kernel` | 2.97 | 16.7 | 2.69 | 10.3 | **2.61** |
+| `bodies` | 6.07 | 38.2 | 21.9 | | **4.63** |
+| `control` | 4.42 | 19.5 | 6.37 | 11.2 | **2.77** |
+| `graph` | 2.34 | 5.89 | 2.01 | 7.79 | **0.93** |
+| `words` | 5.32 | 13.7 | 5.06 | 17.9 | **4.05** |
+| `rules` | 20.9 | 83.0 | 77.3 | **16.2** | 20.1 |
+
+Luau's own benchmarks are five of its tests and five of the Benchmarks Game's, from `bench/luau`. This table holds the timed part of each alone, with no start and no compiling in it: the middle of the twenty runs that Luau's harness takes, and the least of those over the fifteen rounds. A blank is a test that does not run on that engine.
+
+| Milliseconds, the timed part | Kest's machine | Luau | Lua 5.4 | Kest, compiled | Luau, native | LuaJIT |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `binary-trees` | 12.7 | **12.1** | 18.7 | 7.56 | 10.5 | **7.16** |
+| `fannkuch-redux` | **4.81** | 5.71 | 6.10 | **1.10** | 2.81 | 1.64 |
+| `life` | **18.2** | 35.0 | 38.3 | 6.26 | 12.1 | **4.71** |
+| `mandel` | **2.38** | 24.0 | 49.2 | **1.65** | 18.5 | 5.44 |
+| `matrixmult` | **4.60** | 9.18 | | **2.00** | 4.33 | |
+| `n-body` | **8.89** | 15.1 | 19.0 | **0.83** | 4.63 | 1.60 |
+| `pcmmix` | **3.07** | 4.45 | | **0.19** | 0.31 | |
+| `qsort` | **28.5** | 37.9 | | **10.1** | 26.9 | |
+| `spectral-norm` | **4.83** | 5.59 | 8.45 | 0.85 | 1.07 | **0.32** |
+| `trig` | **9.06** | 10.7 | | **1.90** | 4.01 | |
+
+- **Machine.** Ahead of Luau's interpreter on all six workloads (1.3 to 2.2 times) and on nine of Luau's ten benchmarks (1.2 to 2 times, and 10 on `mandel`). Behind it on `binary-trees`, by 1.05 times. Ahead of Lua 5.4 wherever that runs (1.3 to 2.8 times, and 21 on `mandel`), and of LuaJIT's interpreter, daslang's and wasm3 on every workload.
+- **Release.** Ahead of Luau's native code on all sixteen (1.3 to 6.3 times, and 11 on `mandel`).
+- **Where a release loses.** To LuaJIT's compiler on `spectral-norm` (2.6 times), `life` (1.3), `graph` (1.2), `kernel` (1.1), `binary-trees` and `words` (both under 1.1). To daslang's ahead-of-time compiler on `rules` (1.3). To C++ on all six workloads, from 1.04 times on `rules` to 2.5 on `graph`.
+- **`mandel` wins partly by the language:** a complex number is a value in Kest, where Luau's test makes a table with metamethods for each operation.
 - **Crossing the boundary.** A host calling a program is cheaper than in any other engine measured, interpreted or compiled. A program calling its host costs about 28 ns in the machine (17 compiled), level with LuaJIT's compiled code.
 - **Frames.** A frame step over an array of value structs is about thirty instructions per entity in the machine. With 5,000 entities making garbage every frame, Kest has the lowest worst-of-a-hundred and lowest worst frame of the engines measured, because the walk is linear in reachable memory and `no.alloc` frames allocate nothing.
 - **Budgets.** A fuel budget costs a frame nothing measurable, where Lua's instruction hook costs 2.2 times the frame. A runaway loop stops 15 µs after `kest_cancel`.
@@ -28,7 +70,8 @@ Instruction counts are taken from the checking build with `KEST_DEEP=1`, which c
 ## Open
 
 - `rules` compiled is behind daslang's ahead-of-time compiler: a struct read out of an array, handed to a function and written back is copied where daslang changes it in place. The copies around the call were measured and cost nothing to remove; what remains is a body working on an element in the array's bytes, which is a different engine.
-- Luau's own benchmarks, where the machine and the release engine are behind: `binary-trees` is allocation, a small array taking two places of the heap and the collector finding each by a hash; `pcmmix` checks every sample's narrowing; `qsort` is calls.
+- `binary-trees` is the one benchmark where the machine is behind Luau's interpreter: it is allocation, a small array taking two places of the heap and the collector finding each by a hash.
+- `spectral-norm` and `life` compiled are behind LuaJIT, and `graph` compiled is behind C++ by more than any other workload.
 - A reload costs 1.7 ms because nothing is carried between builds.
 
 ## Measured and rejected

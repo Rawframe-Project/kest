@@ -112,12 +112,22 @@ def footer(stamp, width, y, by="by processor time; lower is better",
     `Best of N` and `by`, or `how` where that is not what was done."""
     chosen = how if how is not None else "Best of %s %s" % (
         stamp.get("best of", "?"), by)
-    said = ("Measured %s at commit %s on %s%s. %s."
+    said = ("Measured %s at commit %s on %s%s."
             % (stamp.get("taken", "?"), stamp.get("commit", "?"),
                stamp.get("machine", "?"),
-               loads(stamp),
-               chosen))
-    return text(width / 2, y, said, size=11, fill="#868e96", anchor="middle")
+               loads(stamp)))
+    # A table that names its engines says more than a line holds.
+    lines = ([stamp["engines"], said, chosen + "."] if "engines" in stamp
+             else ["%s %s." % (said, chosen)])
+    return "\n".join(
+        text(width / 2, y - 16 * (len(lines) - 1 - i), line, size=11,
+             fill="#868e96", anchor="middle")
+        for i, line in enumerate(lines))
+
+
+def beneath(stamp):
+    """The room under a chart that a footer of more than one line takes."""
+    return 32 if "engines" in stamp else 0
 
 
 def legend(engines, x, y, right=830):
@@ -164,7 +174,7 @@ def interpreters(stamp, rows):
                   "same workload. Under the dashed line is faster than Luau.",
                   size=13, fill="#495057")]
     parts += key
-    height = top + band * len(workloads) + 56
+    height = top + band * len(workloads) + 56 + beneath(stamp)
     # Under the bars rather than over them, so a number beside a bar that
     # ends near Luau's is read rather than crossed out.
     line = left + span / most
@@ -207,7 +217,7 @@ def everything(stamp, rows):
     key, below = legend(shown, 28, 86)
     top = below + 10
     height = top + sum(len([e for e in ENGINES if e in rows[w]]) * row + 46
-                       for w in workloads) + 40
+                       for w in workloads) + 40 + beneath(stamp)
     parts = [text(28, 38, "Every engine, every mode", size=20, weight="bold"),
              text(28, 62, "Milliseconds of processor time for the whole "
                   "process: reading the program, compiling it where the "
@@ -471,7 +481,7 @@ def luau_own(stamp, rows):
             continue
         y = panel(parts, y, test, about[test], found,
                   max(v for _, v in found) * 1.15, milliseconds)
-    height = y + 30
+    height = y + 30 + beneath(stamp)
     parts.append(footer(stamp, width, height - 18,
                         how="The middle of twenty runs each, as Luau's "
                         "harness takes it, and the least of %s rounds that "
