@@ -4,13 +4,33 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.24.1](https://github.com/Rawframe-Project/kest/compare/v0.24.0...v0.24.1) (2026-12-27)
 
+**Take this release if you compile scripts that others wrote.** In every version before it a small script could end the process that compiles it, or keep the compiler busy for hours. Nothing has to be changed to take it, unless you set a ceiling on memory to the last byte: see the end.
 
-### Fixed
+### Security
 
-* **compiler:** compile no body the checker did not finish ([#648](https://github.com/Rawframe-Project/kest/issues/648)) ([8486d1b](https://github.com/Rawframe-Project/kest/commit/8486d1bf3ecbda6fbe271f09e7e503f530d2692e)), refs [#647](https://github.com/Rawframe-Project/kest/issues/647)
-* **compiler:** refuse three programs that end the process ([#651](https://github.com/Rawframe-Project/kest/issues/651)) ([7861ea9](https://github.com/Rawframe-Project/kest/commit/7861ea98fb908ce104b1688208b2bb25c051b286)), refs [#650](https://github.com/Rawframe-Project/kest/issues/650)
-* **promises:** find what breaks a promise in one walk ([#643](https://github.com/Rawframe-Project/kest/issues/643)) ([ed146a6](https://github.com/Rawframe-Project/kest/commit/ed146a664ee72215dc4266b924be106997b89326)), refs [#642](https://github.com/Rawframe-Project/kest/issues/642)
-* **verifier:** walk rows of calls and of files on lists of their own ([#646](https://github.com/Rawframe-Project/kest/issues/646)) ([3112817](https://github.com/Rawframe-Project/kest/commit/3112817c64bbc8a17a892608aa0fa13b40101b3f)), refs [#645](https://github.com/Rawframe-Project/kest/issues/645)
+- **A script can no longer end the process that compiles it** ([#651](https://github.com/Rawframe-Project/kest/pull/651), [#650](https://github.com/Rawframe-Project/kest/issues/650)). It could in three places, and each such program is refused now:
+
+  | Where | What leads there | Since |
+  | --- | --- | --- |
+  | a `for` over an array of structs | the script alone, or a ceiling | v0.0.1 |
+  | a `try` on an enum marked `failure` | a ceiling on work or memory that ends the build there, or a machine with no memory left | v0.12.0 |
+  | the proof over the bytecode | the same | v0.23.0 |
+
+- **Thousands of functions that call one another in a row, or of files that import one another, no longer use up the stack** ([#646](https://github.com/Rawframe-Project/kest/pull/646), [#645](https://github.com/Rawframe-Project/kest/issues/645)). That ended the process too, from 2,000 functions on where a thread has 512 KB, which the page on untrusted code promises to be enough. The code was there since v0.0.1. 20,000 functions and 4,000 files in a row compile on 512 KB now.
+
+- **A few functions that call one another no longer keep the compiler busy for hours** ([#643](https://github.com/Rawframe-Project/kest/pull/643), [#642](https://github.com/Rawframe-Project/kest/issues/642)). Where one of them broke a promise such as `no.alloc`, the compiler went over every way that leads there. Fifteen functions were enough, and a ceiling on work did not stop it. The code was there since v0.0.1.
+
+- **A function that nobody has checked is no longer compiled** ([#648](https://github.com/Rawframe-Project/kest/pull/648), [#647](https://github.com/Rawframe-Project/kest/issues/647)). Under a ceiling on memory the checker could stop early without the build seeing it. The verifier refused every such program that was found, with `K0410`, so none of them ran. Now the build says that the memory ran out.
+
+**How it was tried.** All suites. 916 programs under ceilings on work and memory with the sanitizers, among them every kind of statement inside every other and functions at the limits of the language: none crashes. 24,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 4,302 run as they do without their blocks, 19,698 are refused, none is wrong.
+
+### What to do when taking it
+
+- **Update soon where scripts come from outside.** An older version is only safe if it compiles them in a process of its own, with a limit on the processor's time.
+- **A ceiling on memory that was set to the last byte needs a little more:** 0.12% for the middle one of 54 programs, 1.1% at the most. Working out what a machine needs takes 37 bytes for each function where it took 21.
+- **A test that compares the words of a broken promise** may see other calls named, since they are the fewest now that lead to what breaks it, and `K0402` where it saw `K0401`.
+
+The profile is `kest-det 13`, the ABI version 5, the JSON schema 4 and the edition 2026, all as in 0.24.0. C written by another release is refused with `K0673`, as always: generate it again.
 
 ## [0.24.0](https://github.com/Rawframe-Project/kest/compare/v0.23.3...v0.24.0) (2026-12-26)
 
