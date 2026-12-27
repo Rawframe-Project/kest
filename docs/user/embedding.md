@@ -11,6 +11,7 @@ A host is any C or C++ program that runs Kest: an engine, a tool, a server. It i
 - [When a call fails](#when-a-call-fails)
 - [Budgets, cancelling and threads](#budgets-cancelling-and-threads)
 - [Versions](#versions)
+- [What to pass on with a game](#what-to-pass-on-with-a-game)
 - [The example hosts](#the-example-hosts)
 
 ## The shape of a host
@@ -187,6 +188,10 @@ A build may be shared by any number of threads. A machine belongs to one thread 
 ## Versions
 
 `kest_version()` is the version string `kest --version` prints. `KEST_ABI_VERSION` is the shape of the header; a host compares it with `kest_abi_version()` before calling anything else and stops if they differ, because a header and a library from two versions disagree about memory in ways C cannot see. `kest_profile()` names the deterministic profile. `kest_checked()` says whether the library was built with its own checks and sanitizers, which catch host mistakes a release build cannot. See [Versions and editions](editions.md).
+
+## What to pass on with a game
+
+A game that holds the library, or C that `kest emit --c` or `kest build --release` wrote, passes on `LICENSE`, which is Kest's MIT license, and the texts in `LICENSES`: the notices of Sun's fdlibm and of musl, which parts of `std.fdlibm` follow. Both are at the root of every release, and `cmake --install` puts them in `share/licenses/kest`. A file of licenses in the game or a page of its credits is enough. C written from a program that imports `std.math` carries those notices as a comment, for whoever passes the C itself on. Your own scripts, and the C written from them, are yours.
 
 ## The example hosts
 

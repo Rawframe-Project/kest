@@ -2080,6 +2080,12 @@ elif ! ran=$(cd "$elsewhere" &&
     complain "install: what was installed cannot find the library it was installed with"
     printf '%s\n' "$ran" | sed 's/^/    /' | head -4
 else
+    # The licences go with it: a game that ships this passes them on.
+    for text in LICENSE MIT-musl.txt SunPro-fdlibm.txt; do
+        if [ ! -s "$put/usr/local/share/licenses/kest/$text" ]; then
+            complain "install: \`$text\` is not in \`share/licenses/kest\`"
+        fi
+    done
     # And a release made by what was installed, which is a binary carrying
     # its program: moved to a room with nothing else in it and run there, it
     # answers what the program answers read from its file.
@@ -10162,6 +10168,25 @@ if [ "$irsay_said" = 0 ] || [ "$csay_said" = 0 ] || [ "$unasked_said" != 0 ]; th
     complain "run: KEST_IRSAY said $irsay_said bodies, KEST_CSAY said \
 $csay_said, and $unasked_said were said with neither set"
 fi
+
+# C written from a program that imports `std.math` holds what others wrote, and
+# says their notices. `summed` imports nothing, so its C says none.
+cat > "$scratch"/marking/length.kest <<'KEST'
+import std.math
+
+fn main() -> i32 {
+    return i32(math.hypot(3.0, 4.0))
+}
+KEST
+for asked in "length 3" "summed 0"; do
+    noticed=$("$kest" emit --c "$scratch"/marking/"${asked% *}".kest \
+              2>/dev/null </dev/null |
+              grep -c '^// Copyright (C) .* \(Sun\|Rich Felker\)' || true)
+    if [ "$noticed" != "${asked#* }" ]; then
+        complain "emit --c: the C of ${asked% *} carries $noticed of the \
+lines that say whose fdlibm and musl are, and not ${asked#* }"
+    fi
+done
 
 # And the machine the command line makes for the names it drives, which is
 # sized from those names and not from the file they are in. One entry with no
