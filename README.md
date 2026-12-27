@@ -23,7 +23,7 @@ Kest writes the part of a game that changes every day: the rules, the AI, the qu
 
 <table>
 <tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/Rawframe-Project/kest/main/docs/media/tetris.webp" width="100%" alt="A game of falling blocks plays itself. When a row fills up and disappears, the function that found it lights up in the code beside the board."><br><b>A whole game.</b> <a href="examples/tetromino.kest">The rules</a> are one file, brought over from a game in Lua. The player is Kest too.</td>
+<td width="50%"><img src="https://raw.githubusercontent.com/Rawframe-Project/kest/main/docs/media/tetromino.webp" width="100%" alt="A game of falling blocks plays itself. When a row fills up and disappears, the function that found it lights up in the code beside the board."><br><b>A whole game.</b> <a href="examples/tetromino.kest">The rules</a> are one file, brought over from a game in Lua. The player is Kest too.</td>
 <td width="50%"><img src="https://raw.githubusercontent.com/Rawframe-Project/kest/main/docs/media/mistake.webp" width="100%" alt="A ship shoots at a swarm. In the code beside it, fire is misspelled as fier. An error asks: did you mean fire? The game plays on. The word is corrected, and the ship fires five shots at once."><br><b>A mistake does not stop it.</b> The error says what to fix, and the old rules keep running until you do.</td>
 </tr>
 <tr>
