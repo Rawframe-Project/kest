@@ -1,63 +1,73 @@
-# taken	2026-12-20
-# commit	3ee6e69a
+# taken	2026-12-27
+# commit	614d59ad
 # machine	AMD Ryzen 9 9950X 16-Core Processor
-# load	1.91
-# load after	1.39
-# busy	the whole machine 60% busy as Windows counts it, the host of this WSL distribution, sampled every ten seconds over the rounds
+# load	2.25
+# load after	2.90
+# busy	the whole PC 61% busy by Windows' count
+# engines	Kest 0.25.0, Luau 0.751, Lua 5.4.9, LuaJIT 2.1 at b82d612f, daslang 0.6.5, wasm3 0.9.0, all by cc (Ubuntu 14.2.0-4ubuntu2~24.04.2) 14.2.0
 # best of	15
 workload	engine	ms	instructions
-kernel	Kest	20.51	523205805
-kernel	Kest, compiled	3.09	58201162
-kernel	C++	2.60	41204065
-kernel	wasm3	42.27	887484128
-kernel	Luau	34.16	993248620
-kernel	Luau, native	16.47	324405662
-kernel	Lua 5.4	36.48	1256014054
-kernel	LuaJIT, interpreted	31.81	776585121
-kernel	LuaJIT	2.79	54728008
-kernel	daslang	61.86	910850418
-kernel	daslang, AOT	10.18	115022550
-control	Kest	29.84	750415618
-control	Kest, compiled	5.42	118564264
-control	C++	2.75	50514523
-control	wasm3	28.99	427648958
-control	Luau	49.27	956596243
-control	Luau, native	19.65	312378533
-control	Lua 5.4	45.02	1105607305
-control	LuaJIT, interpreted	36.28	639865643
-control	LuaJIT	6.41	126353876
-control	daslang	69.86	754137256
-control	daslang, AOT	11.41	105983283
-graph	Kest	4.65	93594935
-graph	Kest, compiled	2.40	28155759
-graph	C++	1.08	8861954
-graph	wasm3	6.02	99281112
-graph	Luau	6.02	114887142
-graph	Luau, native	5.66	43519809
-graph	Lua 5.4	7.39	221769052
-graph	LuaJIT, interpreted	5.94	109048992
-graph	LuaJIT	1.97	14429971
-graph	daslang	33.66	305144263
-graph	daslang, AOT	7.95	50034856
-words	Kest	5.89	124063201
-words	Kest, compiled	4.59	82361417
-words	C++	3.97	89514966
-words	wasm3	48.54	843257476
-words	Luau	13.44	237962025
-words	Luau, native	13.37	220166430
-words	Lua 5.4	13.61	334147671
-words	LuaJIT, interpreted	8.08	135536082
-words	LuaJIT	4.90	69420056
-words	daslang	40.87	398362508
-words	daslang, AOT	17.68	227561067
-rules	Kest	146.32	2813910873
-rules	Kest, compiled	25.43	579842378
-rules	C++	19.38	538109409
-rules	wasm3	339.12	5868678435
-rules	Luau	155.36	3292528738
-rules	Luau, native	79.64	1270570722
-rules	Lua 5.4	226.72	5533011959
-rules	LuaJIT, interpreted	156.78	2825805294
-rules	LuaJIT	63.54	980917988
-rules	daslang	185.47	2257093411
-rules	daslang, AOT	16.18	228813333
+kernel	Kest	18.27	420637870
+kernel	Kest, compiled	2.97	57327676
+kernel	C++	2.61	41201900
+kernel	wasm3	43.28	887481808
+kernel	Luau	34.10	993248874
+kernel	Luau, native	16.66	324460134
+kernel	Lua 5.4	36.75	1256011724
+kernel	LuaJIT, interpreted	31.74	776583174
+kernel	LuaJIT	2.69	54725509
+kernel	daslang	61.56	910806941
+kernel	daslang, AOT	10.26	115020043
+control	Kest	24.42	557676619
+control	Kest, compiled	4.42	93423716
+control	C++	2.77	50512364
+control	wasm3	29.48	427646716
+control	Luau	50.48	954593493
+control	Luau, native	19.52	309421742
+control	Lua 5.4	47.01	1105605645
+control	LuaJIT, interpreted	37.23	639864213
+control	LuaJIT	6.37	126350472
+control	daslang	69.28	754107705
+control	daslang, AOT	11.23	105980736
+graph	Kest	3.25	78096047
+graph	Kest, compiled	2.34	30329379
+graph	C++	0.93	8859611
+graph	wasm3	6.26	99278691
+graph	Luau	6.18	114890327
+graph	Luau, native	5.89	43709966
+graph	Lua 5.4	7.42	221766471
+graph	LuaJIT, interpreted	6.11	109046773
+graph	LuaJIT	2.01	14427775
+graph	daslang	31.86	305089775
+graph	daslang, AOT	7.79	50032309
+words	Kest	6.33	106597779
+words	Kest, compiled	5.32	81369288
+words	C++	4.05	89512625
+words	wasm3	49.51	843255145
+words	Luau	13.57	237772389
+words	Luau, native	13.68	220015754
+words	Lua 5.4	13.77	334133512
+words	LuaJIT, interpreted	8.13	135869055
+words	LuaJIT	5.06	69620065
+words	daslang	40.55	398252478
+words	daslang, AOT	17.92	227550825
+rules	Kest	119.04	2460239094
+rules	Kest, compiled	20.85	481702886
+rules	C++	20.13	538106885
+rules	wasm3	350.52	5868676027
+rules	Luau	155.92	3291084391
+rules	Luau, native	82.95	1269370444
+rules	Lua 5.4	233.09	5557881247
+rules	LuaJIT, interpreted	160.10	2825777643
+rules	LuaJIT	77.31	1264992379
+rules	daslang	186.60	2257017755
+rules	daslang, AOT	16.23	228812386
+bodies	Kest	34.56	880970562
+bodies	Kest, compiled	6.07	115185823
+bodies	C++	4.63	60066854
+bodies	wasm3	45.30	774874769
+bodies	Luau	77.24	1633634110
+bodies	Luau, native	38.24	508472670
+bodies	Lua 5.4	95.51	2600928546
+bodies	LuaJIT, interpreted	71.75	1335534541
+bodies	LuaJIT	21.92	337106418

@@ -1,60 +1,61 @@
-# taken	2026-12-20
-# commit	3ee6e69a
+# taken	2026-12-27
+# commit	614d59ad
 # machine	AMD Ryzen 9 9950X 16-Core Processor
-# load	1.36
-# load after	1.13
-# busy	the whole machine 63% busy as Windows counts it, the host of this WSL distribution, sampled every ten seconds over the rounds
-# best of	7
+# load	0.75
+# load after	1.57
+# busy	the whole PC 49% busy by Windows' count
+# engines	Kest 0.25.0, Luau 0.751, Lua 5.4.9, LuaJIT 2.1 at b82d612f, daslang 0.6.5, wasm3 0.9.0, all by cc (Ubuntu 14.2.0-4ubuntu2~24.04.2) 14.2.0
+# best of	15
 engine	measure	ms	answer
-Luau	binary-trees	12.365710000040053	0
-Luau, native	binary-trees	10.740517000158434	0
-Lua 5.4	binary-trees	17.477	0
-LuaJIT	binary-trees	7.257	0
-Kest	binary-trees	20.171	0
-Kest, compiled	binary-trees	15.142	0
-Luau	fannkuch-redux	5.8110800000577	0
-Luau, native	fannkuch-redux	2.8409439998995367	0
-Lua 5.4	fannkuch-redux	6.084	0
-LuaJIT	fannkuch-redux	1.661	0
-Kest	fannkuch-redux	7.956	0
-Kest, compiled	fannkuch-redux	1.238	0
-Luau	life	36.23736400004418	0
-Luau, native	life	12.615549000202009	0
-Lua 5.4	life	38.53	0
-LuaJIT	life	4.719	0
-Kest	life	35.667	0
-Kest, compiled	life	7.192	0
-Luau	mandel	24.527546000058464	0
-Luau, native	mandel	18.82667399991078	0
-Lua 5.4	mandel	47.331	0
-LuaJIT	mandel	5.468	0
-Kest	mandel	5.748	0
-Kest, compiled	mandel	2.413	0
-Luau	matrixmult	9.554900000011912	0
-Luau, native	matrixmult	4.527295000002596	0
-Kest	matrixmult	10.418	0
-Kest, compiled	matrixmult	2.191	0
-Luau	n-body	15.621346999978414	0
-Luau, native	n-body	4.7797149999269095	0
-Lua 5.4	n-body	18.79	0
-LuaJIT	n-body	1.628	0
-Kest	n-body	15.061	0
-Kest, compiled	n-body	2.788	0
-Luau	pcmmix	4.587297999933071	0
-Luau, native	pcmmix	0.31309299993154127	0
-Kest	pcmmix	3.884	0
-Kest, compiled	pcmmix	0.624	0
-Luau	qsort	41.35656200003268	0
-Luau, native	qsort	28.1927099999848	0
-Kest	qsort	53.269	0
-Kest, compiled	qsort	19.158	0
-Luau	spectral-norm	5.730048000032184	0
-Luau, native	spectral-norm	1.0955230000035954	0
-Lua 5.4	spectral-norm	8.439	0
-LuaJIT	spectral-norm	0.324	0
-Kest	spectral-norm	6.966	0
-Kest, compiled	spectral-norm	0.8	0
-Luau	trig	11.029406000034214	0
-Luau, native	trig	4.169052999941414	0
-Kest	trig	9.785	0
-Kest, compiled	trig	8.418	0
+Luau	binary-trees	12.067543000739533	0
+Luau, native	binary-trees	10.521735999645898	0
+Lua 5.4	binary-trees	18.721	0
+LuaJIT	binary-trees	7.158	0
+Kest	binary-trees	12.71	0
+Kest, compiled	binary-trees	7.564	0
+Luau	fannkuch-redux	5.70521899862797	0
+Luau, native	fannkuch-redux	2.8069219988537952	0
+Lua 5.4	fannkuch-redux	6.099	0
+LuaJIT	fannkuch-redux	1.643	0
+Kest	fannkuch-redux	4.808	0
+Kest, compiled	fannkuch-redux	1.098	0
+Luau	life	35.04587200222886	0
+Luau, native	life	12.085188998753438	0
+Lua 5.4	life	38.258	0
+LuaJIT	life	4.705	0
+Kest	life	18.23	0
+Kest, compiled	life	6.257	0
+Luau	mandel	24.02379300110624	0
+Luau, native	mandel	18.463552001776407	0
+Lua 5.4	mandel	49.224	0
+LuaJIT	mandel	5.443	0
+Kest	mandel	2.383	0
+Kest, compiled	mandel	1.652	0
+Luau	matrixmult	9.181772998999804	0
+Luau, native	matrixmult	4.327841998019721	0
+Kest	matrixmult	4.601	0
+Kest, compiled	matrixmult	2.003	0
+Luau	n-body	15.147124999202788	0
+Luau, native	n-body	4.630270999768982	0
+Lua 5.4	n-body	19.021	0
+LuaJIT	n-body	1.603	0
+Kest	n-body	8.894	0
+Kest, compiled	n-body	0.831	0
+Luau	pcmmix	4.449632000614656	0
+Luau, native	pcmmix	0.3054730004805606	0
+Kest	pcmmix	3.071	0
+Kest, compiled	pcmmix	0.192	0
+Luau	qsort	37.8777629994147	0
+Luau, native	qsort	26.887823001743527	0
+Kest	qsort	28.53	0
+Kest, compiled	qsort	10.081	0
+Luau	spectral-norm	5.585046998021426	0
+Luau, native	spectral-norm	1.0722959996201098	0
+Lua 5.4	spectral-norm	8.446	0
+LuaJIT	spectral-norm	0.323	0
+Kest	spectral-norm	4.826	0
+Kest, compiled	spectral-norm	0.852	0
+Luau	trig	10.702813997340854	0
+Luau, native	trig	4.009174001112115	0
+Kest	trig	9.065	0
+Kest, compiled	trig	1.902	0

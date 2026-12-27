@@ -187,6 +187,9 @@ done
     if [ -n "${KEST_BENCH_BUSY:-}" ]; then
         printf '# busy\t%s\n' "$(sh -c "$KEST_BENCH_BUSY")"
     fi
+    printf '# engines\t%s\n' "$("$kest" --version | cut -d, -f1 |
+        sed 's/^kest/Kest/')${KEST_BENCH_RIVALS:+, $KEST_BENCH_RIVALS}, all by $(
+        ${CC:-cc} --version | sed -n 1p)"
     printf '# best of\t%s\n' "$best"
     printf 'workload\tengine\tms\tinstructions\n'
 } >"$out"

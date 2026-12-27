@@ -90,8 +90,14 @@ rival() {
 }
 # Built before the rounds, because building is not what is measured.
 for program in "$here"/bench/luau/*.kest; do
-    (cd "$room" && "$room/kest/bin/kest" build --release \
-        "$program" >/dev/null 2>&1)
+    # The library is the installed one's: `KEST_LIB` names a place that has no
+    # `kest.h` and `libkest.a` beside it, and a release is built with those.
+    if ! (cd "$room" && unset KEST_LIB && "$room/kest/bin/kest" build \
+        --release "$program" >"$room/said" 2>&1); then
+        echo "luau: $program was not compiled:"
+        cat "$room/said"
+        exit 2
+    fi
 done
 loaded=$(cut -d' ' -f1 /proc/loadavg)
 round=0
@@ -122,6 +128,9 @@ done
     if [ -n "${KEST_BENCH_BUSY:-}" ]; then
         printf '# busy\t%s\n' "$(sh -c "$KEST_BENCH_BUSY")"
     fi
+    printf '# engines\t%s\n' "$("$kest" --version | cut -d, -f1 |
+        sed 's/^kest/Kest/')${KEST_BENCH_RIVALS:+, $KEST_BENCH_RIVALS}, all by $(
+        ${CC:-cc} --version | sed -n 1p)"
     printf '# best of\t%s\n' "$best"
     printf 'engine\tmeasure\tms\tanswer\n'
 } >"$out"
