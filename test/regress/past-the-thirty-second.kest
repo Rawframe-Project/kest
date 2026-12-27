@@ -1,0 +1,622 @@
+// Guards against an arm of a `match` past the thirty-second running on into the arms after it, a function that takes a block losing its arguments past the sixteenth, a block losing what it is called with past the sixteenth, and an arm of `else` not counting where the cases go together in 256 ways.
+
+module test.regress.pastthethirtysecond
+
+enum Tile {
+    t0
+    t1
+    t2
+    t3
+    t4
+    t5
+    t6
+    t7
+    t8
+    t9
+    t10
+    t11
+    t12
+    t13
+    t14
+    t15
+    t16
+    t17
+    t18
+    t19
+    t20
+    t21
+    t22
+    t23
+    t24
+    t25
+    t26
+    t27
+    t28
+    t29
+    t30
+    t31
+    t32
+    t33
+    t34
+    t35
+    t36
+    t37
+    t38
+    t39
+}
+
+enum Side {
+    s0
+    s1
+    s2
+    s3
+    s4
+    s5
+}
+
+enum Wide {
+    w0
+    w1
+    w2
+    w3
+    w4
+    w5
+    w6
+    w7
+    w8
+    w9
+    w10
+    w11
+    w12
+    w13
+    w14
+    w15
+}
+
+const TILES: [Tile; 40] = [
+    Tile.t0,
+    Tile.t1,
+    Tile.t2,
+    Tile.t3,
+    Tile.t4,
+    Tile.t5,
+    Tile.t6,
+    Tile.t7,
+    Tile.t8,
+    Tile.t9,
+    Tile.t10,
+    Tile.t11,
+    Tile.t12,
+    Tile.t13,
+    Tile.t14,
+    Tile.t15,
+    Tile.t16,
+    Tile.t17,
+    Tile.t18,
+    Tile.t19,
+    Tile.t20,
+    Tile.t21,
+    Tile.t22,
+    Tile.t23,
+    Tile.t24,
+    Tile.t25,
+    Tile.t26,
+    Tile.t27,
+    Tile.t28,
+    Tile.t29,
+    Tile.t30,
+    Tile.t31,
+    Tile.t32,
+    Tile.t33,
+    Tile.t34,
+    Tile.t35,
+    Tile.t36,
+    Tile.t37,
+    Tile.t38,
+    Tile.t39
+]
+
+const SIDES: [Side; 6] = [Side.s0, Side.s1, Side.s2, Side.s3, Side.s4, Side.s5]
+
+// 34 arms and an `else`, each adding, so that one that runs on shows.
+fn added(tile: Tile) -> i32 {
+    let sum = 0
+    match tile {
+        t0 {
+            sum += 1
+        }
+        t1 {
+            sum += 2
+        }
+        t2 {
+            sum += 3
+        }
+        t3 {
+            sum += 4
+        }
+        t4 {
+            sum += 5
+        }
+        t5 {
+            sum += 6
+        }
+        t6 {
+            sum += 7
+        }
+        t7 {
+            sum += 8
+        }
+        t8 {
+            sum += 9
+        }
+        t9 {
+            sum += 10
+        }
+        t10 {
+            sum += 11
+        }
+        t11 {
+            sum += 12
+        }
+        t12 {
+            sum += 13
+        }
+        t13 {
+            sum += 14
+        }
+        t14 {
+            sum += 15
+        }
+        t15 {
+            sum += 16
+        }
+        t16 {
+            sum += 17
+        }
+        t17 {
+            sum += 18
+        }
+        t18 {
+            sum += 19
+        }
+        t19 {
+            sum += 20
+        }
+        t20 {
+            sum += 21
+        }
+        t21 {
+            sum += 22
+        }
+        t22 {
+            sum += 23
+        }
+        t23 {
+            sum += 24
+        }
+        t24 {
+            sum += 25
+        }
+        t25 {
+            sum += 26
+        }
+        t26 {
+            sum += 27
+        }
+        t27 {
+            sum += 28
+        }
+        t28 {
+            sum += 29
+        }
+        t29 {
+            sum += 30
+        }
+        t30 {
+            sum += 31
+        }
+        t31 {
+            sum += 32
+        }
+        t32 {
+            sum += 33
+        }
+        t33 {
+            sum += 34
+        }
+        else {
+            sum += 1000
+        }
+    }
+    return sum
+}
+
+// Every case, and no `else`.
+fn every(tile: Tile) -> i32 {
+    let sum = 0
+    match tile {
+        t0 {
+            sum += 1
+        }
+        t1 {
+            sum += 2
+        }
+        t2 {
+            sum += 3
+        }
+        t3 {
+            sum += 4
+        }
+        t4 {
+            sum += 5
+        }
+        t5 {
+            sum += 6
+        }
+        t6 {
+            sum += 7
+        }
+        t7 {
+            sum += 8
+        }
+        t8 {
+            sum += 9
+        }
+        t9 {
+            sum += 10
+        }
+        t10 {
+            sum += 11
+        }
+        t11 {
+            sum += 12
+        }
+        t12 {
+            sum += 13
+        }
+        t13 {
+            sum += 14
+        }
+        t14 {
+            sum += 15
+        }
+        t15 {
+            sum += 16
+        }
+        t16 {
+            sum += 17
+        }
+        t17 {
+            sum += 18
+        }
+        t18 {
+            sum += 19
+        }
+        t19 {
+            sum += 20
+        }
+        t20 {
+            sum += 21
+        }
+        t21 {
+            sum += 22
+        }
+        t22 {
+            sum += 23
+        }
+        t23 {
+            sum += 24
+        }
+        t24 {
+            sum += 25
+        }
+        t25 {
+            sum += 26
+        }
+        t26 {
+            sum += 27
+        }
+        t27 {
+            sum += 28
+        }
+        t28 {
+            sum += 29
+        }
+        t29 {
+            sum += 30
+        }
+        t30 {
+            sum += 31
+        }
+        t31 {
+            sum += 32
+        }
+        t32 {
+            sum += 33
+        }
+        t33 {
+            sum += 34
+        }
+        t34 {
+            sum += 35
+        }
+        t35 {
+            sum += 36
+        }
+        t36 {
+            sum += 37
+        }
+        t37 {
+            sum += 38
+        }
+        t38 {
+            sum += 39
+        }
+        t39 {
+            sum += 40
+        }
+    }
+    return sum
+}
+
+fn worth(tile: Tile) -> i32 {
+    return match tile {
+        t0 -> 1
+        t1 -> 2
+        t2 -> 3
+        t3 -> 4
+        t4 -> 5
+        t5 -> 6
+        t6 -> 7
+        t7 -> 8
+        t8 -> 9
+        t9 -> 10
+        t10 -> 11
+        t11 -> 12
+        t12 -> 13
+        t13 -> 14
+        t14 -> 15
+        t15 -> 16
+        t16 -> 17
+        t17 -> 18
+        t18 -> 19
+        t19 -> 20
+        t20 -> 21
+        t21 -> 22
+        t22 -> 23
+        t23 -> 24
+        t24 -> 25
+        t25 -> 26
+        t26 -> 27
+        t27 -> 28
+        t28 -> 29
+        t29 -> 30
+        t30 -> 31
+        t31 -> 32
+        t32 -> 33
+        t33 -> 34
+        t34 -> 35
+        t35 -> 36
+        t36 -> 37
+        t37 -> 38
+        t38 -> 39
+        t39 -> 40
+    }
+}
+
+fn both(left: Side, right: Side) -> i32 {
+    let sum = 0
+    match left, right {
+        s0, s0 {
+            sum += 1
+        }
+        s0, s1 {
+            sum += 2
+        }
+        s0, s2 {
+            sum += 3
+        }
+        s0, s3 {
+            sum += 4
+        }
+        s0, s4 {
+            sum += 5
+        }
+        s0, s5 {
+            sum += 6
+        }
+        s1, s0 {
+            sum += 7
+        }
+        s1, s1 {
+            sum += 8
+        }
+        s1, s2 {
+            sum += 9
+        }
+        s1, s3 {
+            sum += 10
+        }
+        s1, s4 {
+            sum += 11
+        }
+        s1, s5 {
+            sum += 12
+        }
+        s2, s0 {
+            sum += 13
+        }
+        s2, s1 {
+            sum += 14
+        }
+        s2, s2 {
+            sum += 15
+        }
+        s2, s3 {
+            sum += 16
+        }
+        s2, s4 {
+            sum += 17
+        }
+        s2, s5 {
+            sum += 18
+        }
+        s3, s0 {
+            sum += 19
+        }
+        s3, s1 {
+            sum += 20
+        }
+        s3, s2 {
+            sum += 21
+        }
+        s3, s3 {
+            sum += 22
+        }
+        s3, s4 {
+            sum += 23
+        }
+        s3, s5 {
+            sum += 24
+        }
+        s4, s0 {
+            sum += 25
+        }
+        s4, s1 {
+            sum += 26
+        }
+        s4, s2 {
+            sum += 27
+        }
+        s4, s3 {
+            sum += 28
+        }
+        s4, s4 {
+            sum += 29
+        }
+        s4, s5 {
+            sum += 30
+        }
+        s5, s0 {
+            sum += 31
+        }
+        s5, s1 {
+            sum += 32
+        }
+        s5, s2 {
+            sum += 33
+        }
+        s5, s3 {
+            sum += 34
+        }
+        s5, s4 {
+            sum += 35
+        }
+        s5, s5 {
+            sum += 36
+        }
+    }
+    return sum
+}
+
+fn corner(left: Wide, right: Wide) -> i32 {
+    match left, right {
+        w0, w0 {
+            return 1
+        }
+        else, else {
+            return 2
+        }
+    }
+}
+
+fn summed(a0: i32, a1: i32, a2: i32, a3: i32, a4: i32, a5: i32, a6: i32, a7: i32, a8: i32, a9: i32, a10: i32, a11: i32, a12: i32, a13: i32, a14: i32, a15: i32, a16: i32, a17: i32, body: block(i32) -> i32) -> i32 {
+    return body(a0 +
+        a1 +
+        a2 +
+        a3 +
+        a4 +
+        a5 +
+        a6 +
+        a7 +
+        a8 +
+        a9 +
+        a10 +
+        a11 +
+        a12 +
+        a13 +
+        a14 +
+        a15 +
+        a16 +
+        a17)
+}
+
+fn handed(body: block(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) -> i32) -> i32 {
+    return body(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)
+}
+
+fn main() -> i32 {
+    for i in 0..40 {
+        let wanted = if i < 34 -> i + 1 else -> 1000
+        if added(TILES[i]) != wanted {
+            return 1
+        }
+        if every(TILES[i]) != i + 1 || worth(TILES[i]) != i + 1 {
+            return 2
+        }
+    }
+    for i in 0..6 {
+        for j in 0..6 {
+            if both(SIDES[i], SIDES[j]) != i * 6 + j + 1 {
+                return 3
+            }
+        }
+    }
+    if corner(Wide.w0, Wide.w0) != 1 || corner(Wide.w15, Wide.w15) != 2 {
+        return 4
+    }
+    if summed(
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        |n| n * 2
+    ) != 342 {
+        return 5
+    }
+    if handed(|a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17| a0 +
+        a1 +
+        a2 +
+        a3 +
+        a4 +
+        a5 +
+        a6 +
+        a7 +
+        a8 +
+        a9 +
+        a10 +
+        a11 +
+        a12 +
+        a13 +
+        a14 +
+        a15 +
+        a16 +
+        a17) != 171 {
+        return 6
+    }
+    return 0
+}
