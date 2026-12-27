@@ -1,16 +1,20 @@
 /* A host that builds one program under many ceilings, each of which may end
    the build anywhere, for `tools/starved.py`:
  *
- *     starved FILE work|room COUNT SEED
+ *     starved FILE work|room COUNT SECONDS SEED
  *
  * A build has to be refused with something said, or be the one there is
  * without a ceiling. What may be said against the program is what is said
  * without a ceiling, and that the work or the room ran out: of one that builds,
  * that alone. And a mistake that is said under one ceiling is said under every
- * higher one, which gets at least as far. The ceiling it is under is written to
- the standard error stream
- * first, so that the last one there is where a build that ends the process
- * was. What it prints is the seconds of the processor the longest build took.
+ * higher one, which gets at least as far. The ceiling it is under is written
+ * to the standard error stream first, so that the last one there is where a
+ * build that ends the process was.
+ *
+ * After SECONDS of the processor no other build is begun: a program that is
+ * slow to build is under fewer ceilings on a slow machine, and what does not
+ * end is one build. What it prints is how many ceilings the program was under
+ * and the seconds the longest build took.
  */
 
 #include <stdio.h>
@@ -82,16 +86,22 @@ static uint64_t drawn(uint64_t *state, uint64_t below) {
     return *state % below;
 }
 
-// The least memory the program builds in, or where to begin for one that is
-// refused.
-static uint64_t least_room(const char *path, bool builds, clock_t *longest) {
+// Whether the process has had its seconds.
+static bool over(unsigned long seconds) {
+    return (double)clock() / CLOCKS_PER_SEC >= (double)seconds;
+}
+
+// The least memory the program builds in, as near as the seconds allow, or
+// where to begin for one that is refused.
+static uint64_t least_room(const char *path, bool builds, unsigned long seconds,
+                           clock_t *longest) {
     if (!builds) {
         return 400000;
     }
     Said said;
     uint64_t under = 1000;
     uint64_t enough = 64u << 20;
-    while (enough - under > 256) {
+    while (enough - under > 256 && !over(seconds)) {
         uint64_t middle = (under + enough) / 2;
         KestBuild *build = build_under(path, 0, (size_t)middle, &said, longest);
         if (build != NULL) {
@@ -105,14 +115,15 @@ static uint64_t least_room(const char *path, bool builds, clock_t *longest) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 5) {
-        fprintf(stderr, "usage: starved FILE work|room COUNT SEED\n");
+    if (argc != 6) {
+        fprintf(stderr, "usage: starved FILE work|room COUNT SECONDS SEED\n");
         return 2;
     }
     const char *path = argv[1];
     bool rooms = strcmp(argv[2], "room") == 0;
     unsigned long count = strtoul(argv[3], NULL, 10);
-    uint64_t state = strtoull(argv[4], NULL, 10) * 2 + 1;
+    unsigned long seconds = strtoul(argv[4], NULL, 10);
+    uint64_t state = strtoull(argv[5], NULL, 10) * 2 + 1;
     Said said;
     clock_t longest = 0;
     Said alone;
@@ -125,10 +136,11 @@ int main(int argc, char **argv) {
     bool builds = whole != NULL;
     kest_build_free(whole);
     // Past what a program that is refused takes too, which nothing says.
-    uint64_t most = rooms    ? least_room(path, builds, &longest)
+    uint64_t most = rooms    ? least_room(path, builds, seconds, &longest)
                     : builds ? took
                              : 200000;
-    for (unsigned long i = 0; i < count; i++) {
+    unsigned long tried = 0;
+    for (; tried < count && (tried == 0 || !over(seconds)); tried++) {
         uint64_t under = 1 + drawn(&state, most);
         fprintf(stderr, "%s %llu\n", argv[2], (unsigned long long)under);
         KestBuild *build =
@@ -165,6 +177,6 @@ int main(int argc, char **argv) {
             kest_build_free(build);
         }
     }
-    printf("%.3f\n", (double)longest / CLOCKS_PER_SEC);
+    printf("%lu %.3f\n", tried, (double)longest / CLOCKS_PER_SEC);
     return 0;
 }
