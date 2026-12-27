@@ -227,34 +227,50 @@ def drawn(seed):
     return text, draw.choice(["work", "room"])
 
 
-# The seconds the ceilings of one program may take, and how many there are.
-LONGEST = 120
+# How many ceilings there are, and the seconds of the processor after which a
+# program is under no more of them.
 CEILINGS = 40
+ENOUGH = 20
+# How many a program has to be under in the middle of a run: fewer is a compiler
+# that got slow, and a sweep that looks at less. Most programs are built in
+# milliseconds, so it stays near 40: it is 39.9 on a runner six times slower than
+# a desktop, and 38.7 there with a compiler ten times slower.
+LEAST = 39
+# The seconds of the processor that one build may take. The longest known takes
+# six here and eleven on a slow runner.
+SLOW = 60
+# And the seconds by the clock after which one does not end. Nearly all of them
+# are for the one build that is running then. Work cannot say it: a build that
+# has a ceiling on that and does not end is one that does not count it.
+LONGEST = 200
 LATE = "does not end"
 
 
 def one(starved, seed, scratch):
     """What is wrong with one program under its ceilings, or nothing, the
-    ceiling it was under then, and the seconds its longest build took."""
+    ceiling it was under then, how many it was under, and the seconds its
+    longest build took."""
     text, what = drawn(seed)
     path = os.path.join(scratch, "starved%d.kest" % seed)
     with open(path, "w", encoding="utf-8", newline="\n") as file:
         file.write(text)
     try:
         done = subprocess.run(
-            [starved, path, what, str(CEILINGS), str(seed)],
+            [starved, path, what, str(CEILINGS), str(ENOUGH), str(seed)],
             capture_output=True, text=True, errors="replace", timeout=LONGEST,
             check=False)
         said, code = done.stderr, done.returncode
-        took = float(done.stdout) if code == 0 else 0.0
+        tried, took = done.stdout.split() if code == 0 else (0, 0)
+        tried, took = int(tried), float(took)
     except subprocess.TimeoutExpired as late:
         said, code = (late.stderr or b"").decode(errors="replace"), LATE
-        took = 0.0
+        tried, took = 0, 0.0
     finally:
         os.remove(path)
     under = re.findall(r"^(?:work|room) \d+$", said, re.M)
-    if code == 0 and len(under) == CEILINGS:
-        return "", "", took
+    if code == 0 and len(under) == tried > 0:
+        why = "a build takes %.0f seconds" % took if took > SLOW else ""
+        return why, under[-1].replace(" ", "-") if why else "", tried, took
     why = LATE if code == LATE else "ends the process"
     for line in said.split("\n"):
         if line.startswith(("refused", "built")):
@@ -263,19 +279,27 @@ def one(starved, seed, scratch):
             why = line.split("ERROR: ")[-1].split(" on ")[0]
             why = why.split("runtime error: ")[-1]
             break
-    return why, under[-1].replace(" ", "-") if under else "none", took
+    return why, under[-1].replace(" ", "-") if under else "none", tried, took
+
+
+def too_few(ran, tried):
+    """Whether the programs of a run were under too few ceilings, said."""
+    if ran == 0 or tried >= ran * LEAST:
+        return False
+    print("%.1f ceilings a program are too few to say much: %d are asked for, "
+          "and a build that got slow is what takes them" %
+          (tried / ran, LEAST))
+    return True
 
 
 def fuzzed(asked_for, given):
     """Runs programs from `-seed` on until `-max_total_time` is over, and ends
     at once where enough are wrong, so that the job has time to seal them."""
-    global LONGEST
-    LONGEST = 40
     starved = os.path.abspath(given[0])
     seed = int(asked_for["-seed"])
     until = time.monotonic() + int(asked_for["-max_total_time"])
     jobs = int(os.environ.get("JOBS", "4"))
-    ran = wrong = slow = 0
+    ran = wrong = slow = ceilings = 0
     longest = 0.0
 
     def tried(which):
@@ -299,7 +323,8 @@ def fuzzed(asked_for, given):
                             time.monotonic() < until):
                         came = one(starved, which, scratch)
                         slow += not came[0]
-                    why, under, took = came
+                    why, under, tried_under, took = came
+                    ceilings += tried_under
                     longest = max(longest, took)
                     if not why:
                         continue
@@ -311,10 +336,10 @@ def fuzzed(asked_for, given):
                     with open(path, "w", encoding="utf-8",
                               newline="\n") as file:
                         file.write(drawn(which)[0])
-    print("%d programs under %d ceilings each, %d are wrong, %d were late and "
-          "then in time by themselves; the longest build took %.1f seconds" %
-          (ran, CEILINGS, wrong, slow, longest))
-    return 1 if wrong else 0
+    print("%d programs under %d ceilings, %d are wrong, %d were late and then "
+          "in time by themselves; the longest build took %.1f seconds" %
+          (ran, ceilings, wrong, slow, longest))
+    return 1 if too_few(ran, ceilings) or wrong else 0
 
 
 def main():
@@ -325,7 +350,7 @@ def main():
     starved = os.path.abspath(sys.argv[1])
     count = int(sys.argv[2]) if len(sys.argv) > 2 else 100
     first = int(sys.argv[3]) if len(sys.argv) > 3 else 1
-    wrong = 0
+    wrong = ceilings = 0
     longest = 0.0
     with tempfile.TemporaryDirectory() as scratch:
         with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
@@ -336,16 +361,17 @@ def main():
                     came = one(starved, seed, scratch)
                     print("starved: program %d was late, and is built again" %
                           seed)
-                why, under, took = came
+                why, under, tried, took = came
+                ceilings += tried
                 longest = max(longest, took)
                 if why:
                     wrong += 1
                     print("starved: program %d: %s, under %s" %
                           (seed, why, under))
-    print("%d programs from %d, each built under %d ceilings: %d are wrong; "
-          "the longest build took %.1f seconds" %
-          (count, first, CEILINGS, wrong, longest))
-    return 1 if wrong or count < 1 else 0
+    print("%d programs from %d, built under %d ceilings: %d are wrong; the "
+          "longest build took %.1f seconds" %
+          (count, first, ceilings, wrong, longest))
+    return 1 if too_few(count, ceilings) or wrong or count < 1 else 0
 
 
 if __name__ == "__main__":
