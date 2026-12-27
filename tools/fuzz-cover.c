@@ -17,6 +17,11 @@
 // was sent gives: an input that takes all of either is refused, and that is an
 // answer. What is looked for is anything else -- a report from the sanitisers,
 // a hang, a crash.
+//
+// A hang is told by the clock, 25 seconds in CI, so the ceilings are as low as
+// they have to be for no input to come near it on the slowest runner. That one
+// takes six times as long as a desktop, where the slowest input kept takes
+// about two seconds with these.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,7 +75,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 
     KestBuild *build = kest_build(
         where, KEST_BUILD_OPTIONS(.library = library, .room = (size_t)64 << 20,
-                                  .work = 20000000));
+                                  .work = 2000000));
     if (build == NULL) {
         return 0;
     }
@@ -83,8 +88,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
                                              kest_emitc_done, kest_emitc_drop};
         kest_build_writes_c(build, &WRITES_C);
     }
-    KestLimits bounded = {sizeof(KestLimits), 4096, 64, (size_t)8 << 20,
-                          200000};
+    KestLimits bounded = {sizeof(KestLimits), 4096, 64, (size_t)8 << 20, 50000};
     KestRuntime *runtime =
         kest_start(build, NULL, KEST_START_OPTIONS(.limits = &bounded));
     if (runtime != NULL) {

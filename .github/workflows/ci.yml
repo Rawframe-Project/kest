@@ -124,8 +124,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    # A dispatch may ask for an hour, and the night makes the corpus smaller.
-    timeout-minutes: ${{ inputs.fuzz-seconds && 90 || github.event_name == 'schedule' && 40 || 20 }}
+    # A dispatch may ask for an hour, and the night makes the corpus smaller. On
+    # `main` it takes 15 to 19 minutes, by the runner.
+    timeout-minutes: ${{ inputs.fuzz-seconds && 90 || github.event_name == 'schedule' && 40 || 30 }}
     container:
       image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
       options: --init
