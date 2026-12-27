@@ -11,12 +11,18 @@ to find one could hold the machine that compiles it, which is a player's where a
 server sent the program. `--work` bounds what is counted, so what it counts has
 to grow as the time does: ten times too.
 
+One is compiled under a ceiling that is passed in the middle of a walk of
+walks, which has to end there and not go on to its end.
+
 Some shapes are long in two ways at once, a wide frame or table and many places
 that touch it. What is held of those is the memory, which the product of the two
 is not to take.
 
-Processor time, not the clock's, and the least of three when the first says too
-much, so that a busy machine does not answer for the compiler. Each compile has
+`shapes.py` has many more, for the hand.
+
+Processor time, not the clock's, and the least of three and then of nine when
+the first says too much, so that a busy machine does not answer for the
+compiler. Each compile has
 a limit on its time and its memory.
 """
 
@@ -25,6 +31,8 @@ import os
 import subprocess
 import sys
 import tempfile
+
+import shapes
 
 try:
     import resource
@@ -36,6 +44,8 @@ TIMES = 10
 # How many times the time of the short one the long one may take, once what an
 # empty program takes is off both.
 MOST = 25
+# The seconds below which a time is not measured but guessed at.
+LEAST = 0.004
 SECONDS = 30
 BYTES = 2 << 30
 # The room a shape long in two ways has, and how long it is.
@@ -160,6 +170,9 @@ SHAPES = {
         "        n = len(\"{n}\")\n    }\n    return n\n}\n"
         % (", ".join(["[Node]"] * 250),
            ("    f(" + ", ".join(["x"] * 250) + ")\n") * (n // 20))),
+    "promises in a chain": lambda n: "module growth\n\n" + "".join(
+        "fn step%d() no.alloc {\n    step%d()\n}\n" % (at, at + 1)
+        for at in range(n)) + "fn step%d() no.alloc {\n}\n%s" % (n, MAIN[2:]),
     "constants": lambda n: listed("", "const C%d: i32 = 2", "\n")(n) + (
         "\nstruct S {\n" + "".join(
             "    a%d: [i32; C%d]\n" % (i, i) for i in range(n))) + MAIN[1:],
@@ -244,6 +257,23 @@ def among_many(n, wide):
                 wide // 8 - 1, wide // 8, wide // 8, "    g(a)\n" * n, MAIN[2:]))
 
 
+def many_files(n):
+    """Files whose modules have one last part and one function, each called by
+    the file that imports it."""
+    files = {"growth.kest": "module growth\n\n" + "".join(
+        f"import by{at}\n" for at in range(n // 20)) + MAIN[2:]}
+    for at in range(n // 20):
+        files[f"in{at}/one.kest"] = (
+            f"module in{at}.one\n\nfn f() {{\n}}\n")
+        files[f"by{at}.kest"] = (
+            f"module by{at}\n\nimport in{at}.one\n\nfn g() {{\n" +
+            "    one.f()\n" * 10 + "}\n")
+    return files
+
+
+SHAPES["files"] = many_files
+
+
 LINES = 300
 NARROW = 2000
 WIDER = 4
@@ -264,8 +294,44 @@ OVER = {
     "a field in place": a_field_of,
     "arrays of many types": among_many,
 }
+# The worst of `shapes.py`, and whether each is refused, which takes as long and
+# has to count as much.
+WORST = {
+    "functions of one name": False,
+    "functions of one name as a value": False,
+    "methods of one name": False,
+    "functions of one name that take much": False,
+    "functions that share a place": False,
+    "imports": False,
+    "a lost name behind imports": True,
+    "a lost name in copies": True,
+    "a field with a long name in copies": True,
+    "a local with a long name in copies": True,
+}
+for worst in WORST:
+    OVER[worst] = (lambda name: lambda n, wide: shapes.program(
+        name, wide, n * 4))(worst)
+WRONG = [worst for worst, refused in WORST.items() if refused]
 # Those whose lines do not take longer for it.
 FLAT = ("a field in place",)
+
+
+def near_names(n):
+    """As many names in another file as this one imports, and one that is
+    nearly each of them: what it may have been is asked of every import, once
+    for every name."""
+    return {
+        "growth.kest": "module growth\n\n" + "import std.math\n" * n +
+        "import names\n\nfn main() -> i32 {\n    return nearly_a_name_x()\n}\n",
+        "names.kest": "module names\n\n" + "".join(
+            f"fn nearly_a_name_{at}() {{\n}}\n" for at in range(n))}
+
+
+# How long it is, and the units it is given, which are what reading it takes
+# and a little of what comes after.
+NEAR = 16000
+GIVEN = 400000
+AFTER = {"near names behind imports": near_names}
 
 
 def limits(room):
@@ -277,12 +343,13 @@ def limits(room):
         pass
 
 
-def compiled(kest, how, path, room=BYTES, right=False):
-    """The seconds it took, and the work it says it did. One that has to be
-    `right` and is refused did neither."""
+def compiled(kest, how, path, room=BYTES, right=False, given=0):
+    """The seconds it took, and the work it says it did, which is no more than
+    was `given`. One that has to be `right` and is refused did neither."""
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
-    ran = subprocess.run([kest, "emit", how, path], capture_output=True,
-                         text=True, preexec_fn=lambda: limits(room),
+    under = ["--work", str(given)] if given else []
+    ran = subprocess.run([kest, "emit", how, *under, path],
+                         capture_output=True, text=True, preexec_fn=lambda: limits(room),
                          check=False)
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     took = (after.ru_utime + after.ru_stime - before.ru_utime -
@@ -304,15 +371,20 @@ def main():
         print("growth: nothing here measures what a program took")
         return 0
     kest = os.path.abspath(sys.argv[1])
-    asked = sys.argv[2:] or list(SHAPES) + list(WIDE) + list(OVER)
+    asked = sys.argv[2:] or [
+        *SHAPES, *WIDE, *OVER, *AFTER]
     failed = 0
     with tempfile.TemporaryDirectory() as room:
         path = os.path.join(room, "growth.kest")
 
-        def least(how, text, times, bytes_given=BYTES, right=False):
-            with open(path, "w", encoding="utf-8") as out:
-                out.write(text)
-            runs = [compiled(kest, how, path, bytes_given, right)
+        def least(how, text, times, bytes_given=BYTES, right=False, given=0):
+            files = text if isinstance(text, dict) else {"growth.kest": text}
+            for name, held in files.items():
+                one = os.path.join(room, name)
+                os.makedirs(os.path.dirname(one), exist_ok=True)
+                with open(one, "w", encoding="utf-8") as out:
+                    out.write(held)
+            runs = [compiled(kest, how, path, bytes_given, right, given)
                     for _ in range(times)]
             if any(took is None for took, _ in runs):
                 return None, None
@@ -322,14 +394,13 @@ def main():
             nothing, _ = least(how, BEGINS + ENDS, 5)
             for name in (name for name in asked if name in SHAPES):
                 short, long = (SHAPES[name](n) for n in (SHORT, SHORT * TIMES))
-                for times in (1, 3):
+                for times in (1, 3, 9):
                     few, little = least(how, short, times + 2)
                     many, much = least(how, long, times)
                     if few is None or many is None:
                         grew = float("inf")
                         continue
-                    # What takes less than this is not measured but guessed at.
-                    grew = (many - nothing) / max(few - nothing, 0.002)
+                    grew = (many - nothing) / max(few - nothing, LEAST)
                     if grew <= MOST:
                         break
                 worked = 0 if not little else much / little
@@ -346,11 +417,12 @@ def main():
                       f"compiled in {WIDE_BYTES >> 20} MB")
         for name in (name for name in asked if name in OVER):
             _, narrow = least("--json", OVER[name](LINES, NARROW), 1,
-                              right=True)
+                              right=name not in WRONG)
             slower = float("inf")
             wide = OVER[name](LINES, NARROW * WIDER)
             for times in (1, 3, 5):
-                took, wider = least("--json", wide, times, right=True)
+                took, wider = least("--json", wide, times,
+                                    right=name not in WRONG)
                 usual, ordinary = least("--json", SHAPES["index"](LINES * 10),
                                         times)
                 if took is None or usual is None:
@@ -366,6 +438,23 @@ def main():
                       f"over {NARROW} wide and {wider} over {WIDER} times "
                       f"that, each {slower:.0f} times as long as one of "
                       "ordinary lines")
+        for name in (name for name in asked if name in AFTER):
+            slower = float("inf")
+            for times in (1, 3, 5):
+                took, did = least("--json", AFTER[name](NEAR), times,
+                                  given=GIVEN)
+                usual, ordinary = least("--json", SHAPES["index"](LINES * 10),
+                                        times)
+                if took is None or usual is None or did != GIVEN:
+                    break
+                slower = (took / did) / max(usual / ordinary, 1e-9)
+                if slower <= SLOWER:
+                    break
+            if slower > SLOWER:
+                failed += 1
+                print(f"    `{name}`, {NEAR} of each, under {GIVEN} units "
+                      f"takes {slower:.0f} times as long for each as ordinary "
+                      "lines: a walk goes on after the work is out")
     if failed:
         print(f"growth: {failed} shapes take more than their length says")
         return 1

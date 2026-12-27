@@ -5752,6 +5752,35 @@ case "$shared" in
     ;;
 esac
 
+# Two files that say they are one module, which only a command that names both
+# can bring together.
+mkdir "$scratch"/refused/twice/again
+cp "$scratch"/refused/twice/text.kest "$scratch"/refused/twice/again/text.kest
+again=$("$kest" check "$scratch"/refused/twice/text.kest \
+    "$scratch"/refused/twice/again/text.kest 2>&1 </dev/null)
+case "$again" in
+*"K0328"*"reaches two modules called"*) ;;
+*)
+    complain "check: two files of one module said \
+\`$(printf '%s' "$again" | head -1)\`"
+    ;;
+esac
+
+# And two modules of one last part that both have a function of one name, each
+# imported by a file of its own: what the name is there is the one imported.
+mkdir "$scratch"/apart "$scratch"/apart/one "$scratch"/apart/other
+printf 'module one.count\n\nfn up() -> i32 {\n    return 1\n}\n' \
+    > "$scratch"/apart/one/count.kest
+printf 'module other.count\n\nfn up() -> i32 {\n    return 2\n}\n' \
+    > "$scratch"/apart/other/count.kest
+printf 'module by\n\nimport other.count\n\nfn up() -> i32 {\n    return count.up()\n}\n' \
+    > "$scratch"/apart/by.kest
+printf 'module main\n\nimport one.count\nimport by\n\nfn main() -> i32 {\n    return count.up() * 10 + by.up() - 12\n}\n' \
+    > "$scratch"/apart/main.kest
+apart=$("$kest" run "$scratch"/apart/main.kest 2>&1 </dev/null) ||
+    complain "run: two modules of one last part, each imported by its own \
+file, said \`$(printf '%s' "$apart" | head -1)\`"
+
 # A field the module that declared it keeps to itself, reached from outside it.
 # Both halves of the refusal are here because they are one rule seen from two
 # sides: naming the field, and building the shape that holds it, which is
