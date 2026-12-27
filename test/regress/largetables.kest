@@ -1,0 +1,391 @@
+// Guards the copies a large table is moved with in the C: one of 256 values or more was written a line a value, which took the compiler of the host a minute for 32,768, and is copied as one. Every way it is moved has to give what the machine gives.
+
+module test.regress.largetables
+
+struct Pair {
+    whole: i32
+    part: f32
+}
+
+struct Named {
+    name: text
+    rows: [[i32; 20]; 15]
+}
+
+const COUNTS_ROW: [i32; 20] = [
+    0,
+    7,
+    14,
+    21,
+    28,
+    35,
+    42,
+    49,
+    56,
+    63,
+    70,
+    77,
+    84,
+    91,
+    1,
+    8,
+    15,
+    22,
+    29,
+    36
+]
+const COUNTS: [[i32; 20]; 15] = [
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW,
+    COUNTS_ROW
+]
+const PAIRS_ROW: [Pair; 20] = [
+    Pair(0, 0.5),
+    Pair(1, 1.5),
+    Pair(2, 2.5),
+    Pair(3, 3.5),
+    Pair(4, 4.5),
+    Pair(5, 5.5),
+    Pair(6, 6.5),
+    Pair(7, 7.5),
+    Pair(8, 8.5),
+    Pair(9, 0.5),
+    Pair(10, 1.5),
+    Pair(11, 2.5),
+    Pair(12, 3.5),
+    Pair(13, 4.5),
+    Pair(14, 5.5),
+    Pair(15, 6.5),
+    Pair(16, 7.5),
+    Pair(17, 8.5),
+    Pair(18, 0.5),
+    Pair(19, 1.5)
+]
+const PAIRS: [[Pair; 20]; 15] = [
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW,
+    PAIRS_ROW
+]
+const NAMES_ROW: [text; 20] = [
+    "n0",
+    "n1",
+    "n2",
+    "n3",
+    "n4",
+    "n5",
+    "n6",
+    "n7",
+    "n8",
+    "n9",
+    "n10",
+    "n11",
+    "n12",
+    "n13",
+    "n14",
+    "n15",
+    "n16",
+    "n17",
+    "n18",
+    "n19"
+]
+const NAMES: [[text; 20]; 15] = [
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW,
+    NAMES_ROW
+]
+const REALS_ROW: [f32; 20] = [
+    0.25,
+    1.25,
+    2.25,
+    3.25,
+    4.25,
+    5.25,
+    6.25,
+    7.25,
+    8.25,
+    9.25,
+    10.25,
+    11.25,
+    12.25,
+    13.25,
+    14.25,
+    15.25,
+    16.25,
+    17.25,
+    18.25,
+    19.25
+]
+const REALS: [[f32; 20]; 15] = [
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW,
+    REALS_ROW
+]
+const ROW: [i32; 64] = [
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    0,
+    1,
+    2,
+    3
+]
+const GRID: [[i32; 64]; 64] = [
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW,
+    ROW
+]
+
+fn changed(at: i32) -> [[i32; 20]; 15] {
+    let own = COUNTS
+    own[at][at] = 1000
+    let other = own
+    own[at][at] = 0
+    return other
+}
+
+fn whole_grid(at: i32) -> [[i32; 64]; 64] {
+    let own = GRID
+    own[at][at] = 40
+    return own
+}
+
+fn whole() -> i32 {
+    let counts = COUNTS
+    counts = counts
+    // Put in one branch and read after both.
+    let either = COUNTS
+    if counts[5][5] == 35 {
+        either = changed(0)
+    }
+    if either[0][0] != 1000 || either[1][0] != 0 || either[14][19] != 36 {
+        return 1
+    }
+    either = counts
+    if either[0][0] != 0 || either[14][19] != 36 {
+        return 2
+    }
+    let grid = whole_grid(3)
+    let copied = grid
+    grid[3][3] = 1
+    if copied[3][3] != 40 || copied[63][63] != 3 || copied[1][2] != 2 {
+        return 3
+    }
+    return 0
+}
+
+fn made() -> i32 {
+    let pairs = PAIRS
+    let more = pairs
+    more[7][2].part = 0.25
+    if pairs[7][2].part != 2.5 || more[7][2].part != 0.25 {
+        return 4
+    }
+    if more[14][19].whole != 19 {
+        return 5
+    }
+    let names = NAMES
+    let again = names
+    if again[14][1] != "n1" || names[3][19] != "n19" {
+        return 6
+    }
+    let held = Named("row", COUNTS)
+    let kept = held
+    kept.rows[0][1] = 9
+    if held.rows[0][1] != 7 || kept.rows[0][1] != 9 || kept.name != "row" {
+        return 7
+    }
+    let reals = REALS
+    let halves = reals
+    halves[2][2] = 0.5
+    if reals[2][2] != 2.25 || halves[2][2] + halves[14][19] != 19.75 {
+        return 8
+    }
+    return 0
+}
+
+// And in a loop, where the table is there again at each turn.
+fn afresh() -> i32 {
+    let sum = 0
+    for i in 0..4 {
+        let fresh = COUNTS
+        fresh[i][i] += 1
+        for k in 0..15 {
+            sum += fresh[k][k]
+        }
+    }
+    return if sum == 4 * 638 + 4 -> 0 else -> 9
+}
+
+fn main() -> i32 {
+    let wrong = whole()
+    if wrong == 0 {
+        wrong = made()
+    }
+    return if wrong == 0 -> afresh() else -> wrong
+}
