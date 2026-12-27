@@ -39,6 +39,8 @@ kest_check(passes fast ${Python3_EXECUTABLE} tools/passes.py $<TARGET_FILE:kest>
 if(TARGET kest-debug)
   kest_check(blocks fast ${Python3_EXECUTABLE} tools/blocks.py $<TARGET_FILE:kest-debug>
              $<TARGET_FILE:keeper-debug>)
+  # And that a build ends well wherever a ceiling ends it.
+  kest_check(starved fast ${Python3_EXECUTABLE} tools/starved.py $<TARGET_FILE:starved-debug>)
   # And that an array which a call puts in two places is one to both judges.
   kest_check(twice gate ${Python3_EXECUTABLE} tools/twice.py $<TARGET_FILE:kest-debug>)
   # And that a body which says less of itself than it does is found out.
@@ -109,6 +111,13 @@ endif()
 # WebAssembly builds its own module from the sources with clang and wasi-libc,
 # so every gate asks it, as the Makefile's did; KEST_WASM is the playground.
 kest_check(wasm gate ${KEST_SH} tools/check-wasm.sh)
+# The longest first, where nobody has measured them on this machine yet: one of
+# them begun last runs on by itself when every other test is done.
+foreach(long gate ceilings backend passes-as-c regressions-3 less)
+  if(TEST ${long})
+    set_tests_properties(${long} PROPERTIES COST 100)
+  endif()
+endforeach()
 # Skipped where what they need is not on this machine and CI is not set: the
 # WebAssembly tools for wasm, an enforced `ulimit -v` for ceilings.
 set_tests_properties(wasm ceilings PROPERTIES SKIP_RETURN_CODE 77)

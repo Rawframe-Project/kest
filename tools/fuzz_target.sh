@@ -202,9 +202,16 @@ elif [ "$mode" = times ]; then
 else
   seed=$(($(od -An -N4 -tu4 /dev/urandom) % 2147483647 + 1))
   echo "seed $seed" >"$log"
-  if "$target" -seed="$seed" -artifact_prefix="$crashes/" "$@" >>"$log" 2>&1; then
+  code=0
+  "$target" -seed="$seed" -artifact_prefix="$crashes/" "$@" >>"$log" 2>&1 || code=$?
+  if [ "$code" = 0 ]; then
     echo "$name: no finding"
     exit 0
+  fi
+  # What the shell answers for one that was not started: nothing was found.
+  if [ "$code" = 126 ] || [ "$code" = 127 ]; then
+    echo "::error::$name did not start"
+    exit 2
   fi
 fi
 

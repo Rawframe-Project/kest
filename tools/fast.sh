@@ -121,6 +121,24 @@ if command -v git >/dev/null 2>&1 &&
     else
         say endings "every line of every file committed ends in LF"
     fi
+    # And one that says what runs it may be run: the night's job starts its
+    # tools by name, and one committed without the right is refused there and
+    # nowhere before.
+    git grep --cached -nI '^#!' | sed -n 's/^\([^:]*\):1:.*/\1/p' \
+        >"$scratch"/begins
+    git ls-files -s | awk '
+        NR == FNR { run[$0] = 1; next }
+        { mode = $1; sub(/^[^\t]*\t/, "") }
+        mode == "100644" && $0 in run { print "    " $0 }' \
+        "$scratch"/begins - >"$scratch"/refused
+    if [ -s "$scratch"/refused ]; then
+        say running "these begin with \`#!\` and are committed as files that" \
+            "are not run (git update-index --chmod=+x):"
+        cat "$scratch"/refused
+        failed=1
+    else
+        say running "every file that says what runs it may be run"
+    fi
 fi
 
 # A diagnostic, said both ways. What is held here is that the compiler still

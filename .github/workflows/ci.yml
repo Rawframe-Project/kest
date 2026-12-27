@@ -143,7 +143,8 @@ jobs:
           cmake --preset linux-clang
           cmake --build --preset linux-clang --target fuzz-cover fuzz-forge
           if [ "$NIGHT" = true ]; then
-            cmake --build --preset linux-clang --target kest-debug keeper-debug
+            cmake --build --preset linux-clang --target kest-debug keeper-debug \
+              starved-debug
           fi
       - if: github.event_name != 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -181,18 +182,23 @@ jobs:
             -max_total_time="$SECONDS_EACH" -max_len=20 -len_control=0 \
             -rss_limit_mb=4096 -timeout=25 &
           forge=$!
-          # Random programs of blocks, with others each time. A request has the
-          # same six hundred in its tests.
+          # Random programs of blocks, and programs under random ceilings, with
+          # others each time. A request has the same of each in its tests.
           blocks=
+          starved=
           if [ "$NIGHT" = true ]; then
             JOBS=2 tools/fuzz_target.sh tools/blocks.py out/linux-clang/kest-debug \
               out/linux-clang/tools/keeper-debug -max_total_time="$SECONDS_EACH" &
             blocks=$!
+            JOBS=2 tools/fuzz_target.sh tools/starved.py \
+              out/linux-clang/tools/starved-debug -max_total_time="$SECONDS_EACH" &
+            starved=$!
           fi
           wait "$cover" || status=$?
           wait "$forge" || status=$?
           if [ -n "$blocks" ]; then
             wait "$blocks" || status=$?
+            wait "$starved" || status=$?
           fi
           cat out/fuzz-reports/*.txt 2>/dev/null || true
           echo "fuzz-cover: $before input(s) kept before," \
@@ -232,7 +238,8 @@ jobs:
 
   # Every cell builds with warnings as errors and runs its test preset: the
   # Linux GCC cell the whole gate but what the Linux Clang cell runs, which is
-  # the C backend, the doors, WebAssembly and the fuzzers; arm64 the C backend,
+  # the C backend, the doors, WebAssembly, the fuzzers, the ceilings and what
+  # `twice.py` asks, so that each takes about as long; arm64 the C backend,
   # where every processor fuses a multiply and an add; every Unix cell the fast
   # tests; and every cell the conformance trace every platform has to print
   # byte for byte.
