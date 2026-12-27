@@ -42,7 +42,7 @@ fn main() -> i32 {
     for turn in 0..5 {
         if let one = get(world, hero) {
             one.task = next(one)
-            set(world, hero, one)
+            let _ = set(world, hero, one)
             io.print("turn {turn}: {one.name} is {one.task}")
         }
     }
