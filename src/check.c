@@ -5637,7 +5637,9 @@ static KestType *check_match(Checker *checker, KestExpr *expr,
 
         // Which combinations this arm answers: each `else` position widens it
         // to every case there, so one arm may cover many.
-        uint32_t covered[MAX_COMBINATIONS];
+        // Those of the positions before this one, and after them those with
+        // this one, which take their place.
+        uint32_t covered[2 * MAX_COMBINATIONS];
         uint32_t covered_count = 0;
         if (countable && !blanket) {
             covered[covered_count++] = 0;
@@ -5666,9 +5668,7 @@ static KestType *check_match(Checker *checker, KestExpr *expr,
                         continue;
                     }
                     for (uint32_t k = 0; k < was; k++) {
-                        if (covered_count < MAX_COMBINATIONS) {
-                            covered[covered_count++] = covered[k] + c * stride;
-                        }
+                        covered[covered_count++] = covered[k] + c * stride;
                     }
                 }
                 // The first `was` entries were the prefixes, now replaced.
