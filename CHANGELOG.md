@@ -2,6 +2,16 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.24.1](https://github.com/Rawframe-Project/kest/compare/v0.24.0...v0.24.1) (2026-12-27)
+
+
+### Fixed
+
+* **compiler:** compile no body the checker did not finish ([#648](https://github.com/Rawframe-Project/kest/issues/648)) ([8486d1b](https://github.com/Rawframe-Project/kest/commit/8486d1bf3ecbda6fbe271f09e7e503f530d2692e)), refs [#647](https://github.com/Rawframe-Project/kest/issues/647)
+* **compiler:** refuse three programs that end the process ([#651](https://github.com/Rawframe-Project/kest/issues/651)) ([7861ea9](https://github.com/Rawframe-Project/kest/commit/7861ea98fb908ce104b1688208b2bb25c051b286)), refs [#650](https://github.com/Rawframe-Project/kest/issues/650)
+* **promises:** find what breaks a promise in one walk ([#643](https://github.com/Rawframe-Project/kest/issues/643)) ([ed146a6](https://github.com/Rawframe-Project/kest/commit/ed146a664ee72215dc4266b924be106997b89326)), refs [#642](https://github.com/Rawframe-Project/kest/issues/642)
+* **verifier:** walk rows of calls and of files on lists of their own ([#646](https://github.com/Rawframe-Project/kest/issues/646)) ([3112817](https://github.com/Rawframe-Project/kest/commit/3112817c64bbc8a17a892608aa0fa13b40101b3f)), refs [#645](https://github.com/Rawframe-Project/kest/issues/645)
+
 ## [0.24.0](https://github.com/Rawframe-Project/kest/compare/v0.23.3...v0.24.0) (2026-12-26)
 
 **Take this release if a function of your host calls the program again with `kest_call` before it returns.** Two faults are closed by which a script could then read memory that was given back. Such a host has something to look at: see the end. A host that never calls back in, and every script, goes on as it is.
