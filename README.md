@@ -141,12 +141,12 @@ On Windows, with Visual Studio, use the `windows-msvc` preset and `out\windows-m
 
 <img src="docs/media/benchmark.svg" width="100%" alt="Kest against Luau 0.747, our five tests, interpreted: words 5.89 to 13.4 ms, kernel 20.5 to 34.2 ms, control 29.8 to 49.3 ms, graph 4.65 to 6.02 ms, rules 146 to 155 ms. Kest against Luau 0.747, luau&#x27;s own tests, interpreted: mandel 5.75 to 24.5 ms, pcmmix 3.88 to 4.59 ms, trig 9.79 to 11 ms, n-body 15.1 to 15.6 ms, life 35.7 to 36.2 ms, matrixmult 10.4 to 9.55 ms, spectral-norm 6.97 to 5.73 ms, qsort 53.3 to 41.4 ms, fannkuch-redux 7.96 to 5.81 ms, binary-trees 20.2 to 12.4 ms.">
 
-Each heading is one match. The bar runs to the side of the winner, orange for Kest and grey for the rival, and the two times stand on the right.
+Each heading is one match. The bar runs to the side of the winner, orange for Kest and grey for the rival, and the two times stand on the right. The bars are on a logarithmic scale: read the factors, not the lengths.
 
 - **Ahead:** all five of our own programs, and four of the ten that Luau is tested with. `mandel` wins partly by the language: a complex number is a plain value in Kest, where Luau's program makes a table for each.
 - **Behind:** programs that make many small arrays, sorting, and walks over plain arrays of numbers.
 
-The times are from one sitting, while the PC was busy with other work. For a release, Kest can also write your program as C and have it compiled: our five then take 3 to 27 ms. [Performance](docs/internals/performance.md) has every engine measured, and what Kest does not win.
+The times are from one sitting, while the PC was busy with other work, so take a small factor as even. `life` is even. For a release, Kest can also write your program as C and have it compiled: our five then take 3 to 27 ms. [Performance](docs/internals/performance.md) has every engine measured, and what Kest does not win.
 
 ## Kest or Luau?
 
