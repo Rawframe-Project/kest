@@ -446,7 +446,7 @@ install(DIRECTORY lib/std DESTINATION lib/kest
 if(KEST_RELEASE)
   install(DIRECTORY src/ DESTINATION src FILES_MATCHING PATTERN "*.[ch]")
   install(DIRECTORY editors/vscode DESTINATION editors)
-  install(DIRECTORY docs DESTINATION .)
+  install(DIRECTORY docs DESTINATION . PATTERN "media" EXCLUDE)
   install(FILES README.md CHANGELOG.md LICENSE DESTINATION .)
   install(CODE "
     execute_process(COMMAND \"\${CMAKE_INSTALL_PREFIX}/bin/kest${CMAKE_EXECUTABLE_SUFFIX}\" --version

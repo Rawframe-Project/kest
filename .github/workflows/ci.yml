@@ -37,14 +37,14 @@ defaults:
 
 jobs:
   # Whether anything beyond documentation changed; the builds skip when not.
-  # docs/user is not documentation only here: tools/check_guide.py runs every
-  # program on those pages.
+  # docs/user and README.md are not documentation only here:
+  # tools/check_guide.py runs every program on those pages.
   changes:
     uses: Rawframe-Project/.github/.github/workflows/changes.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72
     permissions:
       pull-requests: read
     with:
-      docs: '^(docs/(internals|operations)/|docs/README\.md$|\.github/ISSUE_TEMPLATE/)|^[A-Z]+\.md$'
+      docs: '^(docs/(internals|operations)/|docs/README\.md$|\.github/ISSUE_TEMPLATE/)|^(AGENTS|CHANGELOG|CLAUDE)\.md$'
 
   zizmor:
     uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@ef02237a814935727577e0854a58554434f11f6c # v0.0.72

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Hold the user guide to the compiler.
+"""Hold the user guide and the README to the compiler.
 
-Every ```kest block in docs/user is a whole file, and `kest check` accepts it
-with nothing to say. A ```kest block followed directly by a ```text block is a
-program: `kest run` answers nought and prints exactly the text. A ```c block
-with a `main` in it is a whole host, and it compiles against include/kest.h and
-links against libkest.a.
+Every ```kest block in docs/user and in README.md is a whole file, and `kest
+check` accepts it with nothing to say. A ```kest block followed directly
+by a ```text block is a program: `kest run` answers nought and prints exactly
+the text. A ```c block with a `main` in it is a whole host, and it compiles
+against include/kest.h and links against libkest.a.
 
 Run from the root of the tree after a build (`cmake --build --preset dev`); KEST_BUILD
 names the build directory, out/dev by default.
@@ -66,11 +66,13 @@ def main():
     if not pages:
         print("guide: nothing was given: docs/user has no pages")
         return 1
+    pages.append("README.md")
     failed = 0
     checked = ran = hosts = 0
     with tempfile.TemporaryDirectory() as scratch:
         for page in pages:
             text = open(page).read()
+            before = checked
             for at, (language, body, line, after) in enumerate(blocks(text)):
                 where = "%s:%u" % (page, line)
                 if language == "kest":
@@ -113,9 +115,14 @@ def main():
                         print("%s: the host does not build:\n%s" % (
                             where, built.stderr.strip()))
                         failed = 1
-    if checked == 0:
-        print("guide: docs/user has no ```kest blocks, so nothing was checked")
-        return 1
+            if page == "README.md" and checked == before:
+                print("guide: README.md has no ```kest block, so nothing on "
+                      "it was checked")
+                failed = 1
+            if page == "README.md" and before == 0:
+                print("guide: docs/user has no ```kest block, so nothing on "
+                      "it was checked")
+                failed = 1
     if not failed:
         print("guide: %u Kest file(s) checked, %u of them run for what the "
               "page says they print, and %u host(s) built, over %u page(s)"
