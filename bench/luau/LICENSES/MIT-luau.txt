@@ -1,5 +1,6 @@
 Luau, https://github.com/luau-lang/luau, whose bench/tests every program in
-bench/luau follows
+bench/luau follows. Its life.lua, which life follows, says that the original is
+by Dave Bollinger.
 
 MIT License
 
