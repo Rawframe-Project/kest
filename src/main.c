@@ -353,6 +353,9 @@ static void help(FILE *out) {
         "                    is outside the deterministic profile, and\n"
         "                    which promise it keeps and does not make.\n"
         "                    The same facts are in --json either way\n"
+        "  --reaches <fn>    check says which of the host's functions this\n"
+        "                    one can reach, itself or through what it calls,\n"
+        "                    where each is called and the way there\n"
         "  --room <amount>   the most this command may ask this machine for,\n"
         "                    all of it: reading and compiling the program and\n"
         "                    the heap it runs on. A number of bytes, or one\n"
@@ -3234,10 +3237,98 @@ static char *made_release(const char *executable, const char *program,
     return out;
 }
 
+// Whether what `name` reaches of the host can be said, which is asked before
+// anything is written, so that a refusal stands with the others.
+static bool can_reach(KestBuild *build, const char *name) {
+    KestReached first = {.size = sizeof(KestReached)};
+    KestReason why = {KEST_REACH_UNASKED, NULL};
+    (void)kest_reaches(build, name, 0, &first, &why);
+    KestSpan nowhere = {0, 0};
+    switch (why.reach) {
+    case KEST_REACH_KNOWN:
+    case KEST_REACH_VALUE:
+        return true;
+    case KEST_REACH_NO_NAME:
+        kest_diags_in(&build->diags, NULL);
+        kest_diags_add(&build->diags, KEST_SEVERITY_ERROR, "K0624", nowhere,
+                       "no one function is `%s`", name);
+        kest_diags_suggest(&build->diags,
+                           "`kest emit` prints the whole name of each, with "
+                           "what it takes where several share one");
+        return false;
+    case KEST_REACH_NO_ROOM:
+        kest_diags_starve(&build->diags);
+        return false;
+    case KEST_REACH_ITSELF:
+    case KEST_REACH_UNASKED:
+        return false;
+    }
+    return false;
+}
+
+// What `name` reaches of the host, to a person: each with where it is called
+// and the way there, and what is not known.
+static void say_reached(KestBuild *build, const char *name, FILE *out) {
+    KestReached one = {.size = sizeof(KestReached)};
+    KestReason why = {KEST_REACH_UNASKED, NULL};
+    uint32_t count = 0;
+    while (kest_reaches(build, name, count, &one, &why)) {
+        count++;
+    }
+    fprintf(out, "`%s` can reach %u of the host's functions\n", name, count);
+    for (uint32_t i = 0; kest_reaches(build, name, i, &one, NULL); i++) {
+        fprintf(out, "  %s at %s:%u:%u, through", one.name, one.file, one.line,
+                one.column);
+        for (uint32_t t = 0; t < one.through_count; t++) {
+            fprintf(out, "%s `%s`", t == 0 ? "" : ",", one.through[t]);
+        }
+        fputc('\n', out);
+    }
+    if (why.reach == KEST_REACH_VALUE) {
+        fprintf(
+            out,
+            "  and what a function reaches that `%s` is handed by the host, "
+            "or hands to it\n",
+            why.where);
+    }
+}
+
+// The same for a tool.
+static void write_reached(KestBuild *build, const char *name, FILE *out) {
+    KestReached one = {.size = sizeof(KestReached)};
+    KestReason why = {KEST_REACH_UNASKED, NULL};
+    fputs("{\"name\":", out);
+    kest_json_text(name, out);
+    fputs(",\"hosts\":[", out);
+    for (uint32_t i = 0; kest_reaches(build, name, i, &one, &why); i++) {
+        fputs(i == 0 ? "{\"name\":" : ",{\"name\":", out);
+        kest_json_text(one.name, out);
+        fputs(",\"file\":", out);
+        kest_json_text(one.file, out);
+        fprintf(out, ",\"line\":%u,\"column\":%u,\"through\":[", one.line,
+                one.column);
+        for (uint32_t t = 0; t < one.through_count; t++) {
+            fputs(t == 0 ? "" : ",", out);
+            kest_json_text(one.through[t], out);
+        }
+        fputs("]}", out);
+    }
+    fputs("],\"why\":", out);
+    kest_json_text(kest_reach_name(why.reach), out);
+    fputs(",\"where\":", out);
+    if (why.where == NULL) {
+        fputs("null", out);
+    } else {
+        kest_json_text(why.where, out);
+    }
+    fputc('}', out);
+}
+
 static int run(const char *command, const char *executable, char **paths,
                int path_count, bool json, int32_t count, const int32_t *given,
                bool reset, size_t room, uint64_t work, uint64_t fuel,
-               bool costing, bool writing_c, bool releasing) {
+               bool costing, const char *reaching, bool writing_c,
+               bool releasing) {
     // Asked once, because a compiler that asked the environment twice could
     // give two answers about one run.
     static int weighing = -1;
@@ -3797,6 +3888,8 @@ static int run(const char *command, const char *executable, char **paths,
                            "gone");
     }
 
+    bool reached = reaching != NULL && build->diags.error_count == 0 &&
+                   can_reach(build, reaching);
     kest_diags_sort(&build->diags);
     if (json) {
         // What reading and checking this program cost the compiler, which is
@@ -3969,6 +4062,14 @@ static int run(const char *command, const char *executable, char **paths,
             fputc(',', stdout);
             listing_handed_on(&listing, listing_whole, listing_missing);
         }
+        if (reaching != NULL) {
+            fputs(",\"reaches\":", stdout);
+            if (reached) {
+                write_reached(build, reaching, stdout);
+            } else {
+                fputs("null", stdout);
+            }
+        }
         if (emitting && !building && build->compiled) {
             // And what the machine will run, as one number. Said where the
             // instructions are said, because it is those and not the file they
@@ -4117,6 +4218,9 @@ static int run(const char *command, const char *executable, char **paths,
         if (costing && checking && build->program != NULL &&
             build->diags.error_count == 0) {
             kest_program_costs(build->program, stdout);
+        }
+        if (reached) {
+            say_reached(build, reaching, stdout);
         }
     }
 
@@ -4471,7 +4575,7 @@ static int run_tests(const char *executable, char **paths, int path_count,
         // Each on its own, because a program that will not compile is one
         // program that will not compile and the rest still run.
         int status = run("run", executable, one, 1, false, 0, NULL, false, room,
-                         work, fuel, false, false, false);
+                         work, fuel, false, NULL, false, false);
         if (status != 0) {
             failed++;
         }
@@ -4665,6 +4769,8 @@ int main(int argc, char **argv) {
     // person. The same facts are in `--json` whether this was asked for or
     // not, because a tool reads one shape.
     bool costing = false;
+    // `check --reaches`: the function to say what it reaches of the host.
+    const char *reaching = NULL;
     // `emit --c`: the same bodies written as C rather than as instructions,
     // for the compiler a release is built with.
     bool writing_c = false;
@@ -4704,6 +4810,16 @@ int main(int argc, char **argv) {
             reset = true;
         } else if (strcmp(argv[i], "--cost") == 0) {
             costing = true;
+        } else if (strcmp(argv[i], "--reaches") == 0) {
+            if (i + 1 >= argc) {
+                free(paths);
+                free(given);
+                return refused_at_the_words(json, "K0649",
+                                            "`--reaches` says of which "
+                                            "function, and there is nothing "
+                                            "after it");
+            }
+            reaching = argv[++i];
         } else if (strcmp(argv[i], "--c") == 0) {
             writing_c = true;
         } else if (strcmp(argv[i], "--release") == 0) {
@@ -4962,6 +5078,15 @@ int main(int argc, char **argv) {
                                         "has no JSON; `dap` is the debugger "
                                         "an editor drives");
         }
+        if (reaching != NULL && strcmp(argv[1], "check") != 0) {
+            free(from_project);
+            free(paths);
+            free(given);
+            return refused_at_the_words(json, "K0649",
+                                        "`--reaches` is asked of `check`, and "
+                                        "`%s` does not say it",
+                                        argv[1]);
+        }
         if (releasing && strcmp(argv[1], "build") != 0) {
             free(from_project);
             free(paths);
@@ -4971,9 +5096,9 @@ int main(int argc, char **argv) {
                                         "`build` does and `%s` does not",
                                         argv[1]);
         }
-        int status =
-            run(argv[1], argv[0], paths, path_count, json, count, given, reset,
-                room, work, fuel, costing, writing_c || releasing, releasing);
+        int status = run(argv[1], argv[0], paths, path_count, json, count,
+                         given, reset, room, work, fuel, costing, reaching,
+                         writing_c || releasing, releasing);
         free(from_project);
         free(paths);
         free(given);

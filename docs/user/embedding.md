@@ -126,6 +126,21 @@ A program reaches the outside only through `extern` functions, and a host provid
 
 A host that did not write the program reads what it asks for before deciding: `kest_build_extern(build, i)` walks every door the program can call (from 0 until it answers `NULL`), `kest_build_capability(build, i)` walks the capabilities, and `kest_extern_takes`, `kest_extern_layout` and `kest_extern_gives` say what crosses at each door. A door is bound once; binding a name again is refused. A door nothing in the program calls is not on the list, and the compiler warns about it (`K0506`).
 
+`kest_reaches(build, name, i, &reached, &why)` asks the same of one function: which doors it can reach, itself or through what it calls. A host that gives each entry its own set of doors learns before anything runs that a set lacks one. `KestReached` has the door's name, the file, line and column of a call to it, and the functions on the shortest way there. A call on one branch counts, and a call through a function value counts every function of that type the program makes a value of. Where the program calls a function value, which a host may have handed in, or hands a function to a door, `why.reach` is `KEST_REACH_VALUE` instead of `KEST_REACH_KNOWN`, and that function has to be asked about too. A door that calls back in with `kest_call` reaches what that entry does, which only the host knows. Ask before other threads use the build, and with no breakpoint in it:
+
+```c
+KestReached door = {.size = sizeof(KestReached)};
+KestReason why;
+for (uint32_t i = 0; kest_reaches(build, "puff", i, &door, &why); i++) {
+    if (!granted(door.name)) {
+        fprintf(stderr, "`puff` asks for `%s` at %s:%u, in `%s`\n", door.name,
+                door.file, door.line, door.through[door.through_count - 1]);
+    }
+}
+```
+
+`kest check --reaches puff` prints the same.
+
 A bound function receives the frame: its arguments laid out in slots, which it overwrites with its answer. A door that cannot do what it was asked calls `kest_native_failed(runtime, why)` and returns; the call in the program then fails with the host's words (`K0662`) and whatever the door wrote is not read. It has to return: one that leaves by `longjmp` or by a C++ exception leaves the machine as if it still ran, so nothing can be collected and the machine cannot be freed (`K0613`).
 
 `std.io` and `std.os` declare doors too. `std.math` declares none, so a program that only works things out asks a host for nothing.
