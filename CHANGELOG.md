@@ -4,15 +4,27 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.26.0](https://github.com/Rawframe-Project/kest/compare/v0.25.1...v0.26.0) (2026-12-27)
 
+**Take this release if you build your game's scripts with `kest build --release` or `kest emit --c`.** Since 0.14.0 a loop that reads an array and a table of constants together could write C that no C compiler takes, with "redefinition of kr_...". It builds now. New is a question a host can ask: which of its functions one function of the program can reach.
 
 ### Added
 
-* **api:** say which host functions one function reaches ([#666](https://github.com/Rawframe-Project/kest/issues/666)) ([4c6d183](https://github.com/Rawframe-Project/kest/commit/4c6d1838049fd69a769a205439b70ecd9da0d65f)), refs [#649](https://github.com/Rawframe-Project/kest/issues/649)
+- **`kest_reaches`: which host functions a function can reach** ([#666](https://github.com/Rawframe-Project/kest/pull/666), [#649](https://github.com/Rawframe-Project/kest/issues/649)). Asked of a build, before a machine is started. For each it gives the name, the line of a call to it and the functions on the shortest way there. A host that gives each entry its own set of functions can see at load that a set lacks one. `kest check --reaches NAME` prints the same, and `--json` has it as `reaches`. It says what may be called, not what will be: a call on one branch counts.
 
+### Fixed
+
+- **A release builds where a loop reads an array and a table of constants** ([#679](https://github.com/Rawframe-Project/kest/pull/679), [#681](https://github.com/Rawframe-Project/kest/issues/681)). Such a loop is written twice in the C, and the table was written with each of the two under one name. The machine ran these programs right. In every release from 0.14.0 to 0.25.1.
 
 ### Changed
 
-* **backend:** copy a large table as one in the C ([#679](https://github.com/Rawframe-Project/kest/issues/679)) ([dcf2d17](https://github.com/Rawframe-Project/kest/commit/dcf2d17726480119cd1f064863dad1b1521ed31f)), refs [#678](https://github.com/Rawframe-Project/kest/issues/678) [#681](https://github.com/Rawframe-Project/kest/issues/681)
+- **The C of a large table compiles fast** (the same request, [#678](https://github.com/Rawframe-Project/kest/issues/678)). A table of 256 values or more was a line of C for each value, and is one table and one copy now. For 32,768 values gcc 14 takes 1.8 seconds where it took 27, and clang 20 takes 0.2 where it took 56. The program is faster as well: a function that copies such a table and changes it takes 10 to 80 percent fewer cycles. Smaller tables are written as before.
+
+**How it was tried.** All suites. 24,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 4,376 run as they do without their blocks, 19,624 are refused, none is wrong. 2,200 random programs under 88,000 ceilings on work and memory: each is refused in words or is the whole program. The C of 239 programs was compared with that of 0.25.1: one is written otherwise, for its large table.
+
+### What to do when taking it
+
+- **Generate your C again.** C written by another release is refused with `K0673`, as always.
+
+The profile `kest-det 14`, the ABI version 5, the JSON schema 4 and the edition 2026 are as in 0.25.1.
 
 ## [0.25.1](https://github.com/Rawframe-Project/kest/compare/v0.25.0...v0.25.1) (2026-12-27)
 
