@@ -1,0 +1,21 @@
+// Guards against a table read at an index inside a loop that the C holds twice, once with every place asked beforehand: the table was written twice under one name, which no C compiler takes.
+
+module test.regress.tabletwice
+
+const WEIGHTS: [i32; 4] = [3, 1, 4, 1]
+
+fn weighed(all: [i32], count: i32) -> i32 {
+    let sum = 0
+    for i in 0..count {
+        sum += all[i] * WEIGHTS[i % 4]
+    }
+    return sum
+}
+
+fn main() -> i32 {
+    let all: [i32] = array()
+    for i in 0..9 {
+        push(all, i)
+    }
+    return weighed(all, 9) - 84
+}
