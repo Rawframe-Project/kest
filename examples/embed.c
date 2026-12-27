@@ -5550,6 +5550,25 @@ int main(int argc, char **argv) {
             fprintf(stderr, "nothing says where a call back in starts\n");
             return 1;
         }
+        // And of which functions of this host's. Every one the program asks for
+        // is asked for somewhere, and each says where.
+        uint32_t reached = 0;
+        KestReached door = {.size = sizeof(KestReached)};
+        KestReason whole = {KEST_REACH_UNASKED, NULL};
+        while (kest_reaches(build, NULL, reached, &door, &whole)) {
+            if (door.at != reached || door.line == 0 ||
+                strcmp(door.name, kest_build_extern(build, reached)) != 0) {
+                fprintf(stderr, "`%s` is reached at line %u as number %u\n",
+                        door.name, door.line, door.at);
+                return 1;
+            }
+            reached++;
+        }
+        if (kest_build_extern(build, reached) != NULL) {
+            fprintf(stderr, "nothing reaches `%s`\n",
+                    kest_build_extern(build, reached));
+            return 1;
+        }
         // Naming them is less than the program wants, and the call back in is
         // more than either: a host that binds a function the program calls
         // from deep inside pays for where that is, whichever functions it
@@ -11457,6 +11476,7 @@ int main(int argc, char **argv) {
         KestLimits least = {.size = sizeof(KestLimits)};
         KestReason why = {0, NULL};
         const KestLayout *laid = NULL;
+        KestReached reached = {.size = sizeof(KestReached)};
         bool quiet =
             !kest_needs(NULL, &least, &why) &&
             !kest_needs_of(NULL, "main", &least, &why) &&
@@ -11464,6 +11484,7 @@ int main(int argc, char **argv) {
             !kest_bound_of(NULL, "main", 4, &least, &why) &&
             !kest_needs_from(NULL, NULL, &least, &why) &&
             !kest_bound_from(NULL, NULL, 4, &least, &why) &&
+            !kest_reaches(NULL, NULL, 0, &reached, &why) &&
             !kest_host_bind(NULL, "a", NULL, NULL) &&
             kest_host_find(NULL, "a", NULL) == NULL && kest_build_free(NULL) &&
             kest_build_cost(NULL) == 0 && kest_build_held(NULL) == 0 &&

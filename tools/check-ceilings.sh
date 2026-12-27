@@ -2406,6 +2406,7 @@ for aimed_at in "check examples/inventory.kest" "run examples/queue.kest" \
                 "emit examples/boxes.kest" "machine examples/words.kest" \
                 "machine examples/pieces.kest" "tail emit examples/boxes.kest" \
                 "tail call --json examples/vectors.kest steps" \
+                "tail check --json examples/host.kest --reaches main" \
                 "emit --c examples/boxes.kest" "every run examples/chores.kest" \
                 "every check examples/borrow.kest" \
                 "every check --json $scratch/two/main.kest" \

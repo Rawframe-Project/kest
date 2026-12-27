@@ -10515,6 +10515,121 @@ rm -rf "$scratch"/fused
 seen_said="$seen_said, a stop in arithmetic fused into its store said where \
 the two apart say it in $fused_said program(s)"
 
+# What one function reaches of the host: a door two calls down and in one branch,
+# two functions that call each other, a call through a value, which reaches the
+# functions of its type and no other, one handed to the host, by itself and inside
+# of what it is handed, and over the whole program every door that
+# something calls and none that nothing does.
+cat >"$scratch"/reaches.kest <<'KEST'
+module reaches
+
+struct Io {
+}
+
+struct Clock {
+}
+
+extern fn Io.write(s: text)
+extern fn Io.shut()
+extern fn Clock.now() -> i64
+extern fn Clock.never() -> i64
+extern fn Engine.each(f: fn(i32) -> i32)
+extern fn Engine.all(jobs: [Job])
+
+struct Job {
+    n: i32
+    run: fn(i32) -> i32
+}
+
+fn effort(n: i32) {
+    if n > 3 {
+        Io.write("x")
+    }
+}
+
+fn puff(n: i32) {
+    effort(n)
+}
+
+fn even(n: i32) -> bool {
+    if n == 0 {
+        return true
+    }
+    return odd(n - 1)
+}
+
+fn odd(n: i32) -> bool {
+    if n == 0 {
+        Io.shut()
+        return false
+    }
+    return even(n - 1)
+}
+
+fn tick(n: i32) -> i32 {
+    puff(n)
+    return n
+}
+
+fn other(n: i32) -> i32 {
+    return n
+}
+
+fn wide(a: i64) -> i64 {
+    return a + Clock.now()
+}
+
+fn through(step: fn(i32) -> i32) -> i32 {
+    return step(1)
+}
+
+fn quiet() -> i32 {
+    return 2
+}
+
+fn hands() {
+    Engine.each(tick)
+}
+
+fn hands_inside(jobs: [Job]) {
+    Engine.all(jobs)
+}
+
+fn main() -> i32 {
+    let far: fn(i64) -> i64 = wide
+    if far(1) > 0 && even(4) {
+        return through(tick) + through(other)
+    }
+    return 0
+}
+KEST
+reaches() {
+    "$kest" check --json --reaches "$1" "$scratch"/reaches.kest 2>/dev/null |
+        python3 -c '
+import json, sys
+said = json.load(sys.stdin)["reaches"]
+print("; ".join("%s:%d %s" % (h["name"], h["line"], ">".join(
+    t.split("#")[0].split(".")[-1] for t in h["through"]))
+    for h in said["hosts"]), "|", said["why"], said["where"])'
+}
+reached=0
+while IFS='=' read -r name wanted; do
+    said=$(reaches "$name")
+    if [ "$said" != "$wanted" ]; then
+        complain "check --reaches $name: said \`$said\` and not \`$wanted\`"
+    fi
+    reached=$((reached + 1))
+done <<'WANTED'
+puff=Io.write:23 puff>effort | worked out None
+even=Io.shut:40 even>odd | worked out None
+quiet= | worked out None
+through=Io.write:23 through>tick>puff>effort | calls through a value reaches.through#fn(i32) -> i32
+hands=Engine.each:68 hands | calls through a value reaches.hands
+hands_inside=Engine.all:72 hands_inside | calls through a value reaches.hands_inside#[reaches.Job]
+main=Io.write:23 main>through>tick>puff>effort; Io.shut:40 main>even>odd; Clock.now:56 main>wide | calls through a value reaches.main
+WANTED
+seen_said="$seen_said, what the host is asked for by $reached function(s)"
+
 rm -f "$scratch"/cmd-err
 if [ $failed -eq 0 ]; then
     echo "every command does something on $# file(s), and $seen_said"
