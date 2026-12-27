@@ -2,6 +2,20 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.25.1](https://github.com/Rawframe-Project/kest/compare/v0.25.0...v0.25.1) (2026-12-27)
+
+
+### Fixed
+
+* **api:** let the first machines of a build start on any thread at once ([#669](https://github.com/Rawframe-Project/kest/issues/669)) ([6b108d0](https://github.com/Rawframe-Project/kest/commit/6b108d02126fa2b5e2ec8def93c7c1e4b8d1c5cd)), refs [#668](https://github.com/Rawframe-Project/kest/issues/668)
+* carry the notices of fdlibm and musl, and name other methods ([#672](https://github.com/Rawframe-Project/kest/issues/672)) ([9448f41](https://github.com/Rawframe-Project/kest/commit/9448f4179ecf223c9534d4a3468620135cc9101d)), refs [#665](https://github.com/Rawframe-Project/kest/issues/665)
+* **compiler:** say of a right program only that a ceiling was passed ([#661](https://github.com/Rawframe-Project/kest/issues/661)) ([9bad7c0](https://github.com/Rawframe-Project/kest/commit/9bad7c09f2116203aa38e06cb0d09b58939f768f)), refs [#662](https://github.com/Rawframe-Project/kest/issues/662) [#663](https://github.com/Rawframe-Project/kest/issues/663)
+
+
+### Changed
+
+* **checker:** keep what an arm answers in half the stack ([#658](https://github.com/Rawframe-Project/kest/issues/658)) ([1b35533](https://github.com/Rawframe-Project/kest/commit/1b35533f410c14ac7ef9121b88e47e73c339bbc2))
+
 ## [0.25.0](https://github.com/Rawframe-Project/kest/compare/v0.24.1...v0.25.0) (2026-12-27)
 
 **Take this release if a `match` of yours has more than 33 arms, or matches two enums together in more than 33 ways.** In every version before it such a `match` can run a second arm without a word. The determinism profile moves to 14 for it: read the end before you load replays or saves.
