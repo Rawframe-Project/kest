@@ -437,8 +437,9 @@ elseif(kest_processor STREQUAL "arm64" AND NOT APPLE)
 endif()
 
 # Where another project looks: the command line, the header, the library and
-# the standard library. A release archive adds the sources, the documentation
-# and the editor extension, and says what it is in VERSION.
+# the standard library, with the licences under `share/licenses/kest`. A release
+# archive has those at its root, adds the sources, the documentation and the
+# editor extension, and says what it is in VERSION.
 install(TARGETS kest RUNTIME DESTINATION bin)
 install(TARGETS libkest ARCHIVE DESTINATION lib)
 install(FILES include/kest.h DESTINATION include)
@@ -449,6 +450,7 @@ if(KEST_RELEASE)
   install(DIRECTORY editors/vscode DESTINATION editors)
   install(DIRECTORY docs DESTINATION . PATTERN "media" EXCLUDE)
   install(FILES README.md CHANGELOG.md LICENSE DESTINATION .)
+  install(DIRECTORY LICENSES DESTINATION .)
   install(CODE "
     execute_process(COMMAND \"\${CMAKE_INSTALL_PREFIX}/bin/kest${CMAKE_EXECUTABLE_SUFFIX}\" --version
                     OUTPUT_VARIABLE said OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
@@ -457,8 +459,11 @@ ${kest_system}-${kest_processor}
 unpack it anywhere; bin/kest finds lib/kest beside it
 what it is and how to build a host against it: README.md
 what changed: CHANGELOG.md. how to use it: docs/README.md
-the licence every file of it is under: LICENSE
+the licence it is under: LICENSE. the notices of what it follows: LICENSES
 \")")
+else()
+  install(FILES LICENSE DESTINATION share/licenses/kest)
+  install(DIRECTORY LICENSES/ DESTINATION share/licenses/kest)
 endif()
 
 # A release archive: `cpack --preset <preset>` after a build with KEST_RELEASE.

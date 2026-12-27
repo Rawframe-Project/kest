@@ -213,6 +213,7 @@ static void write_real(double value, bool narrow) {
 
 static uint64_t state = UINT64_C(0x9e3779b97f4a7c15);
 
+// Marsaglia's xorshift64, multiplied as Sebastiano Vigna does in xorshift64*.
 static uint64_t next(void) {
     state ^= state << 13;
     state ^= state >> 7;

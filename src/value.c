@@ -1069,6 +1069,7 @@ static const KestMoving *walk_of(KestArena *arena, const KestType *type) {
 // a lookup table for short modules and functions.
 #define LAYOUT_INDEX_AT 16
 
+// The last step of MurmurHash3, as `kest_mix` is.
 static uint32_t mix_u64(uint64_t x) {
     x ^= x >> 33;
     x *= 0xff51afd7ed558ccdULL;

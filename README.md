@@ -186,4 +186,4 @@ Issues are welcome. Pull requests are taken for issues a maintainer has approved
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `bench/hosts/tetromino.lua` is a copy of a third party's game under its author's MIT license, which the file carries.
+MIT, see [LICENSE](LICENSE). Parts of the mathematics follow Sun's fdlibm and musl, whose notices are in [LICENSES/](LICENSES). `bench/luau` is Luau's benchmarks written again in Kest, under [their licenses](bench/luau/LICENSES), and `bench/hosts/tetromino.lua` is a copy of a third party's game under its author's MIT license, which the file carries.
