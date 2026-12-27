@@ -2,6 +2,20 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.25.0](https://github.com/Rawframe-Project/kest/compare/v0.24.1...v0.25.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **compiler:** The determinism profile moves to 14, since a `match` of more than 33 arms answers otherwise. Write `profile kest-det 14` in `kest.project` once replays and saves written under 13 were looked at, and write the C of a release build again.
+
+### Fixed
+
+* **checker:** count every walk that a program can make long ([#637](https://github.com/Rawframe-Project/kest/issues/637)) ([e5ae714](https://github.com/Rawframe-Project/kest/commit/e5ae7146995fc2c655a6148c3c6966fe2cbc4fbb)), refs [#636](https://github.com/Rawframe-Project/kest/issues/636) [#655](https://github.com/Rawframe-Project/kest/issues/655)
+* **compiler:** run one arm of a match, however many there are ([#653](https://github.com/Rawframe-Project/kest/issues/653)) ([6a30f70](https://github.com/Rawframe-Project/kest/commit/6a30f70d74020c3657b87e1d7113bc94682c2a3a)), refs [#652](https://github.com/Rawframe-Project/kest/issues/652)
+* **doc:** compile the README's program, and run it in the checks ([#654](https://github.com/Rawframe-Project/kest/issues/654)) ([7b2ec66](https://github.com/Rawframe-Project/kest/commit/7b2ec661f00633fdf0e189e42a0d83965061fefd))
+* **lsp:** show a file's mistakes however many files a program has ([#660](https://github.com/Rawframe-Project/kest/issues/660)) ([ba66ff6](https://github.com/Rawframe-Project/kest/commit/ba66ff6899b50dbc92ac083bf8467ca26620a7aa)), refs [#659](https://github.com/Rawframe-Project/kest/issues/659)
+
 ## [0.24.1](https://github.com/Rawframe-Project/kest/compare/v0.24.0...v0.24.1) (2026-12-27)
 
 **Take this release if you compile scripts that others wrote.** In every version before it a small script could end the process that compiles it, or keep the compiler busy for hours. Nothing has to be changed to take it, unless you set a ceiling on memory to the last byte: see the end.
