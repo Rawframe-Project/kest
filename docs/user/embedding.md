@@ -180,7 +180,7 @@ With `write` as `NULL` what was said is let go unwritten.
 
 `kest_cancel(vm)` asks a running machine to stop. It is a single store, safe from a signal handler or another thread, and the machine stops at its next step with `K0660`.
 
-A build may be shared by any number of threads. A machine belongs to one thread while it runs: two machines of one build run on two threads at once without seeing each other, but two threads calling into one machine is undefined, and nothing locks. Start machines from any thread, but handle a failed `kest_start` on one thread at a time, since a failed start writes the build's report. A breakpoint written by the debugger is written into the build, so debug a build no other machine is running.
+A build may be shared by any number of threads. A machine belongs to one thread while it runs: two machines of one build run on two threads at once without seeing each other, but two threads calling into one machine is undefined, and nothing locks. Start machines from any thread. A few calls write the build itself, among them a start that fails, a question about one function by its name and the binding of compiled bodies: `kest.h` lists them all under "Who owns what", with how to keep them apart.
 
 **Stack.** The thread that builds a program needs at most 512 KB of stack in a release build, whatever the source is: how deep a program may go is [bounded](diagnostics.md#limits). That is what another thread has on macOS. A build with sanitizers and no optimization takes up to 4 MB for the deepest programs, so give its thread 8 MB. For WebAssembly, link with `-Wl,-z,stack-size=1048576 -Wl,--stack-first`: the linker gives 64 KB otherwise, over the module's data, and a program that needs more writes over it.
 

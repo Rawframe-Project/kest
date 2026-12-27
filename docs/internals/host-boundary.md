@@ -52,7 +52,7 @@ Every layout has a mark: an FNV-1a fold of its size, alignment, whether it holds
 
 ## Threads
 
-A build is read-only once built, with two exceptions: a failed start writes the build's report (so failed starts are serialized by the host), and a debugger writes breakpoints into the build's code. The count of machines standing on a build is an atomic. A machine's heap, stack, stamps and report are its own, so machines of one build run on separate threads freely; two threads in one machine is undefined and nothing locks. `kest_cancel` is a single store, safe from any thread or a signal handler. The gate runs four starts at once and two machines of one build on two threads under the thread sanitizer.
+A build is read-only once built, but for the calls `kest.h` lists under "Who owns what": those that write its report, those that take memory of it, and those that write the program. The host keeps them apart. What every start reads, the walk of the whole program, is taken as the build is finished. The count of machines standing on a build is an atomic. A machine's heap, stack, stamps and report are its own, so machines of one build run on separate threads freely; two threads in one machine is undefined and nothing locks. `kest_cancel` is a single store, safe from any thread or a signal handler. The gate runs the first four starts of a build at once and two machines of one build on two threads under the thread sanitizer.
 
 ## Two hosts share nothing
 
