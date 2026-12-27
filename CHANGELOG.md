@@ -2,6 +2,32 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.25.0](https://github.com/Rawframe-Project/kest/compare/v0.24.1...v0.25.0) (2026-12-27)
+
+**Take this release if a `match` of yours has more than 33 arms, or matches two enums together in more than 33 ways.** In every version before it such a `match` can run a second arm without a word. The determinism profile moves to 14 for it: read the end before you load replays or saves.
+
+### Fixed
+
+- **Exactly one arm of a `match` runs, however many there are** ([#653](https://github.com/Rawframe-Project/kest/pull/653), [#652](https://github.com/Rawframe-Project/kest/issues/652)). From the 33rd arm on, every arm but the last ran on into the arms after it, and so an `else` ran too. The machine and the compiled program both did it. With every case written out and no `else` the program stopped with `K0670`, and with arms that give a value it was refused with `K0410`. The fault was there since v0.0.1.
+- **Three limits that ended without a word are gone** (the same request). They refused right programs: a function that takes a block and more than 15 other things, a block that takes more than 16, and a `match` of 16 cases by 16 that ends in `else, else`.
+- **An editor shows the mistakes of a program with nine files or more** ([#660](https://github.com/Rawframe-Project/kest/pull/660), [#659](https://github.com/Rawframe-Project/kest/issues/659)). Where a file could not be parsed, `kest lsp` told the editor that it is clean, and the file that imports it too. `kest check` was right. Since v0.0.4.
+- **Two modules whose names end alike may have a function of one name** ([#637](https://github.com/Rawframe-Project/kest/pull/637), [#655](https://github.com/Rawframe-Project/kest/issues/655)). A right program with `a.util` and `b.util` was refused with `K0325`.
+- **A warning for an import that nothing writes is at its own line** (the same request). Where one module was imported more than once, every warning pointed at the last.
+- **The program on the first page of the README compiles** ([#654](https://github.com/Rawframe-Project/kest/pull/654)), and the checks run it from now on.
+
+### Security
+
+- **A ceiling on work holds the time it stands for** ([#637](https://github.com/Rawframe-Project/kest/pull/637), [#636](https://github.com/Rawframe-Project/kest/issues/636)). The compiler went over imports, functions, types and long names without counting them, and some walks went on after the ceiling was passed. A script of 240 KB took more than 12 seconds under a ceiling that others use up in half a second. Every such walk counts now, and ends where the work does. The slowest of 102 shapes of programs takes 0.4 seconds under 2,000,000 units.
+
+**How it was tried.** All suites. A build that counts every step of the compiler, over 1,930 programs with long lists, each under 12 ceilings: nothing long is left that is not counted or goes on after the ceiling. 24,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 4,302 run as they do without their blocks, 19,698 are refused, none is wrong.
+
+### What to do when taking it
+
+- **Replays and saves written under `kest-det 13`.** A program whose matches have 33 arms or fewer, an `else` counted, answers as before, and what it wrote is still good. Where one has more, a replay may come out otherwise and a save may hold what the wrong arm did. Look at those, then change the profile's line in `kest.project`.
+- **Look at your ceiling on work.** The same script counts more than before: 0.4% for the middle one of our own programs and less than 3.5% for nine of ten, and 54% for the one that gained most. Take `kest_build_work` of your largest script and leave several times that.
+
+The profile is `kest-det 14`. The ABI version 5, the JSON schema 4 and the edition 2026 are as in 0.24.1. C written by another release is refused with `K0673`, as always: generate it again.
+
 ## [0.24.1](https://github.com/Rawframe-Project/kest/compare/v0.24.0...v0.24.1) (2026-12-27)
 
 **Take this release if you compile scripts that others wrote.** In every version before it a small script could end the process that compiles it, or keep the compiler busy for hours. Nothing has to be changed to take it, unless you set a ceiling on memory to the last byte: see the end.
