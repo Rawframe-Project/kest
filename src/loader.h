@@ -13,8 +13,10 @@
 // never has to ask whether a field was reached.
 typedef struct {
     // The path as it will be reported and the text as it was read. Always
-    // both: a file that could not be read is not a unit.
-    KestSource source;
+    // both: a file that could not be read is not a unit. In a place of its own
+    // that never moves, as this does when more files are read: what is said of
+    // a file names it by where its source is.
+    KestSource *source;
     // What parsed, which is everything the parser could make of the file
     // rather than everything the file holds: a parse error is reported and the
     // walk goes on, so this is filled in for a file with mistakes in it.

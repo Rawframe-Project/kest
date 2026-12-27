@@ -125,7 +125,7 @@ static const char *qualified(KestProgram *program, KestSpan span) {
 
 void kest_program_in(KestProgram *program, const KestUnitInfo *unit) {
     program->unit = unit;
-    program->source = &unit->source;
+    program->source = unit->source;
     program->alias = unit->alias;
     program->module = unit->module;
 }
@@ -886,7 +886,7 @@ constants_of(KestProgram *program, const KestUnitInfo *info, uint32_t *count) {
         for (uint32_t i = 0; going && i < many; i++) {
             KestSpan name = found[i]->name;
             uint32_t slot =
-                name_hash(kest_span_text(&info->source, name), name.length) &
+                name_hash(kest_span_text(info->source, name), name.length) &
                 names.mask;
             uint32_t looked = 0;
             while (going && names.slots[slot] != 0) {
@@ -965,9 +965,9 @@ static const KestDecl *constant_in_module(KestProgram *program,
             continue;
         }
         const KestDecl *found =
-            constant_called(program, info, &info->source, name, length);
+            constant_called(program, info, info->source, name, length);
         if (found != NULL) {
-            *read_in = &info->source;
+            *read_in = info->source;
             return found;
         }
     }
@@ -7018,7 +7018,7 @@ static KestSpan where_imported(const KestUnitInfo *file,
         if (decl->kind != KEST_DECL_IMPORT && decl->kind != KEST_DECL_MODULE) {
             continue;
         }
-        const char *written = kest_span_text(&file->source, decl->name);
+        const char *written = kest_span_text(file->source, decl->name);
         if (decl->name.length == strlen(named->module) &&
             strncmp(written, named->module, decl->name.length) == 0) {
             return decl->name;
@@ -7113,7 +7113,7 @@ bool kest_check(KestArena *arena, KestDiags *diags, const KestUnits *units,
             // last part are fine everywhere else.
             KestSpan at_first = where_imported(reaching, first);
             KestSpan at_second = where_imported(reaching, second);
-            kest_diags_in(diags, &reaching->source);
+            kest_diags_in(diags, reaching->source);
             kest_diags_add(diags, KEST_SEVERITY_ERROR, "K0328",
                            at_first.length > 0 ? at_first : module_span(first),
                            "this file reaches two modules called `%s`",
@@ -7127,7 +7127,7 @@ bool kest_check(KestArena *arena, KestDiags *diags, const KestUnits *units,
                                      "either of them, so one of the two has "
                                      "to be called something else",
                                first->alias);
-            kest_diags_note(diags, &reaching->source,
+            kest_diags_note(diags, reaching->source,
                             at_second.length > 0 ? at_second
                                                  : module_span(second),
                             "the other one");

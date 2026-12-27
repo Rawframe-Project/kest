@@ -424,16 +424,15 @@ static bool already_loaded(const KestUnits *units, const char *path) {
 // `read` already says it file by file.
 void kest_units_hold(const KestUnits *units, uint32_t *files, uint32_t *lines,
                      uint32_t *paths, uint32_t *names) {
-    *files = (uint32_t)(units->capacity * sizeof(KestUnitInfo));
+    *files = (uint32_t)(units->capacity * sizeof(KestUnitInfo) +
+                        units->count * sizeof(KestSource));
     *lines = 0;
     *paths = 0;
     *names = 0;
     for (uint32_t i = 0; i < units->count; i++) {
         const KestUnitInfo *one = &units->items[i];
-        *lines += (uint32_t)(one->source.line_count * sizeof(uint32_t));
-        if (one->source.path != NULL) {
-            *paths += (uint32_t)(strlen(one->source.path) + 1);
-        }
+        *lines += (uint32_t)(one->source->line_count * sizeof(uint32_t));
+        *paths += (uint32_t)(strlen(one->source->path) + 1);
         if (one->alias != NULL) {
             *names += (uint32_t)(strlen(one->alias) + 1);
         }
@@ -743,7 +742,15 @@ static bool read_one(Loading *loading, const char *given, KestSpan blame,
         return blamed_in != NULL;
     }
 
-    KestUnitInfo *info = reserve(arena, units);
+    // Its path and its source first, so that a file that is counted has both:
+    // a host asks a build that was refused for what it read too.
+    const char *owned = kest_arena_strndup(arena, path, strlen(path));
+    KestSource *source = KEST_ARENA_NEW(arena, KestSource);
+    KestUnitInfo *info =
+        owned == NULL || source == NULL ||
+                !kest_source_init(source, arena, owned, text, length)
+            ? NULL
+            : reserve(arena, units);
     if (info == NULL) {
         // Nowhere to write the file down, which is this build having no room
         // left rather than anything about the file. Said here because what the
@@ -757,16 +764,13 @@ static bool read_one(Loading *loading, const char *given, KestSpan blame,
     memset(info, 0, sizeof(*info));
     info->alias = "";
     info->module = "";
-
-    const char *owned = kest_arena_strndup(arena, path, strlen(path));
-    if (owned == NULL ||
-        !kest_source_init(&info->source, arena, owned, text, length) ||
-        !path_put(arena, &units->loaded, owned)) {
+    info->source = source;
+    if (!path_put(arena, &units->loaded, owned)) {
         kest_diags_starve(diags);
         return false;
     }
 
-    kest_diags_in(diags, &info->source);
+    kest_diags_in(diags, info->source);
     // The tree goes where the trees go, and what it costs is charged here
     // rather than when they are given back: a ceiling refuses against what a
     // build asked for, and a build that asked while reading its fourth file
@@ -781,7 +785,7 @@ static bool read_one(Loading *loading, const char *given, KestSpan blame,
     if (left != 0) {
         kest_arena_cap(units->trees, was + left);
     }
-    bool read = kest_parse(into, &info->source, diags, &info->unit);
+    bool read = kest_parse(into, info->source, diags, &info->unit);
     if (units->trees != NULL) {
         // What reading the file asked for, and how much of that it has already
         // given back: the tokens go in an arena of their own inside the trees'
@@ -819,14 +823,14 @@ static bool read_one(Loading *loading, const char *given, KestSpan blame,
         if (units->items[self].unit.items[i]->kind == KEST_DECL_MODULE) {
             module = units->items[self].unit.items[i];
             units->items[self].alias = last_segment(
-                arena, kest_span_text(&units->items[self].source, module->name),
+                arena, kest_span_text(units->items[self].source, module->name),
                 module->name.length);
             const char *whole = kest_arena_strndup(
-                arena, kest_span_text(&units->items[self].source, module->name),
+                arena, kest_span_text(units->items[self].source, module->name),
                 module->name.length);
             units->items[self].module = whole == NULL ? "" : whole;
             units->items[self].from_library = is_library(
-                kest_span_text(&units->items[self].source, module->name),
+                kest_span_text(units->items[self].source, module->name),
                 module->name.length);
         }
     }
@@ -855,7 +859,7 @@ static bool read_one(Loading *loading, const char *given, KestSpan blame,
     // at every use of one, in the file that did nothing wrong.
     if (blamed_in != NULL && module != NULL) {
         const char *called =
-            kest_span_text(&units->items[self].source, module->name);
+            kest_span_text(units->items[self].source, module->name);
         const char *asked = kest_span_text(blamed_in, blame);
         if (module->name.length != blame.length ||
             memcmp(called, asked, blame.length) != 0) {
@@ -869,7 +873,7 @@ static bool read_one(Loading *loading, const char *given, KestSpan blame,
                                (int)blame.length, asked);
             // The line somebody has to change is in the other file, and the
             // reader of this message is looking at their own.
-            kest_diags_note(diags, &units->items[self].source, module->name,
+            kest_diags_note(diags, units->items[self].source, module->name,
                             "this is the name it says");
             return true;
         }
@@ -879,7 +883,7 @@ static bool read_one(Loading *loading, const char *given, KestSpan blame,
         loading->root =
             root_of(arena, path,
                     module == NULL ? NULL
-                                   : kest_span_text(&units->items[self].source,
+                                   : kest_span_text(units->items[self].source,
                                                     module->name),
                     module == NULL ? 0 : module->name.length);
     }
@@ -908,7 +912,7 @@ static bool next_import(Loading *loading, Following *of, const char **path,
     while (loading->follow && of->next < units->items[self].unit.count) {
         const KestDecl *decl = units->items[self].unit.items[of->next++];
         const char *name =
-            kest_span_text(&units->items[self].source, decl->name);
+            kest_span_text(units->items[self].source, decl->name);
 
         if (decl->kind != KEST_DECL_IMPORT) {
             continue;
@@ -945,7 +949,7 @@ static bool next_import(Loading *loading, Following *of, const char **path,
                 }
             }
             if (twice != NULL) {
-                kest_diags_in(diags, &units->items[self].source);
+                kest_diags_in(diags, units->items[self].source);
                 kest_diags_add(diags, KEST_SEVERITY_ERROR, "K0707", decl->name,
                                "`%.*s` is under two of this project's sources",
                                (int)decl->name.length, name);
@@ -996,7 +1000,7 @@ static bool keep_imports(KestArena *arena, KestDiags *diags,
     for (uint32_t i = 0; i < loaded->unit.count; i++) {
         const KestDecl *decl = loaded->unit.items[i];
         if (decl->kind == KEST_DECL_IMPORT) {
-            const char *written = kest_span_text(&loaded->source, decl->name);
+            const char *written = kest_span_text(loaded->source, decl->name);
             const char *whole =
                 kest_arena_strndup(arena, written, decl->name.length);
             loaded->import_paths[loaded->import_count] =
@@ -1056,7 +1060,7 @@ static bool load_one(Loading *loading, const char *given, bool first) {
                          &from_library, &refused)) {
             return false;
         }
-        asked_in = &units->items[self].source;
+        asked_in = units->items[self].source;
         if (path == NULL) {
             depth--;
             if (!refused &&
