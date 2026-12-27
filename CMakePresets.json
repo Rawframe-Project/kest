@@ -177,7 +177,7 @@
       "configurePreset": "linux-gcc",
       "filter": {
         "exclude": {
-          "name": "^(backend|doors|fuzzing|wasm)$"
+          "name": "^(backend|doors|fuzzing|wasm|ceilings|twice|less)$"
         }
       }
     },
@@ -187,7 +187,7 @@
       "configurePreset": "linux-clang",
       "filter": {
         "include": {
-          "name": "^(conformance|reckoned|fast|guide|regressions-[1-4]|header|backend|doors|fuzzing|wasm)$"
+          "name": "^(conformance|reckoned|fast|guide|regressions-[1-4]|header|backend|doors|fuzzing|wasm|ceilings|twice|less)$"
         }
       }
     },

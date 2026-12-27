@@ -2394,8 +2394,13 @@ aimed=0
 # comment out. The file `fmt --json` is asked about is one with something to
 # change. `check --json` lists the files a build read by the doors a host has
 # for it, after a refusal too: a file that was counted before it had a source
-# was read there through nothing.
+# was read there through nothing. Two small files are enough for that.
 sed 's/^    /  /' examples/blocks.kest >"$scratch"/unformed.kest
+mkdir "$scratch"/two
+printf 'module main\n\nimport other\n\nfn main() -> i32 {\n    return other.n()\n}\n' \
+    >"$scratch"/two/main.kest
+printf 'module other\n\nfn n() -> i32 {\n    return 0\n}\n' \
+    >"$scratch"/two/other.kest
 for aimed_at in "check examples/inventory.kest" "run examples/queue.kest" \
                 "check lib/std/text.kest" "run examples/flags.kest" \
                 "emit examples/boxes.kest" "machine examples/words.kest" \
@@ -2403,7 +2408,7 @@ for aimed_at in "check examples/inventory.kest" "run examples/queue.kest" \
                 "tail call --json examples/vectors.kest steps" \
                 "emit --c examples/boxes.kest" "every run examples/chores.kest" \
                 "every check examples/borrow.kest" \
-                "every check --json examples/borrow.kest" \
+                "every check --json $scratch/two/main.kest" \
                 "every parse examples/blocks.kest" \
                 "every fmt examples/blocks.kest" \
                 "every lex examples/chores.kest" \
@@ -2633,7 +2638,8 @@ walks_beside() {
 walks_beside 0 >"$scratch"/walks.kest
 ended=0
 for program in "$scratch"/tries.kest "$scratch"/walks.kest \
-               test/regress/given-back-and-put.kest; do
+               test/regress/given-back-and-put.kest \
+               test/regress/turned.kest; do
     takes=$($build_dir/kest emit --json "$program" 2>/dev/null |
             grep -o '"work":[0-9]*' | cut -d: -f2)
     if [ "${takes:-0}" -lt 100 ]; then
@@ -2642,22 +2648,44 @@ for program in "$scratch"/tries.kest "$scratch"/walks.kest \
         continue
     fi
     given=1
+    step=$((takes > 10000 ? takes / 200 : takes > 1000 ? 5 : 1))
     while [ $given -lt "$takes" ]; do
         said=$($build_dir/kest-debug emit --work $given "$program" 2>&1 \
                >/dev/null </dev/null)
         answered=$?
         case "$answered $said" in
-        "1 "*K0666*) ;;
-        *)
+        # Nothing is wrong with the program, so that is all there is to say.
+        # A loop is tried in a form that may not fit, and what that form was
+        # told goes with it, where the work runs out in it too.
+        "1 "*error?K*error?K*) wrong=yes ;;
+        "1 "*K0666*) wrong= ;;
+        *) wrong=yes ;;
+        esac
+        if [ -n "$wrong" ]; then
             echo "ceilings: \`kest emit --work $given\` of" \
                  "\`$(basename "$program")\` came back $answered saying" \
                  "\`$(printf '%s' "$said" | grep -m1 '[a-z]')\`"
             failed=1
-            ;;
-        esac
+        fi
         ended=$((ended + 1))
-        given=$((given + (takes > 1000 ? 5 : 1)))
+        given=$((given + step))
     done
+done
+
+# The mistakes that are counted are the ones that are listed, where a form was
+# taken back with what it was told and the work ended in it.
+for given in 7000 8000 8500 9000; do
+    if ! $build_dir/kest-debug check --json --work $given \
+            test/regress/turned.kest 2>/dev/null </dev/null |
+            python3 -c '
+import json, sys
+said = json.load(sys.stdin)
+listed = sum(one["severity"] == "error" for one in said["diagnostics"])
+sys.exit(listed != said["errors"])'; then
+        echo "ceilings: \`check --json --work $given\` of \`turned.kest\`" \
+             "counts other errors than it lists"
+        failed=1
+    fi
 done
 
 # The same walk with no name left for it, which no ceiling has a part in: as
