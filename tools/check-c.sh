@@ -3931,6 +3931,25 @@ not stop" >>"$said"
     fi
 done
 
+# And the program whose calls stand in both frames there are past what calls may
+# nest, beside the library that checks itself: a frame more would be written into
+# what follows them, and the program answers right all the same.
+if [ -f $build_dir/libkest-checked.a ] && [ -n "$sanitisers" ]; then
+    # shellcheck disable=SC2086
+    if ! $build_dir/kest emit --c test/regress/wide-calls.kest \
+            >"$work"/wide-calls.c 2>"$work"/why ||
+            ! $cc -O0 -g $sanitisers -Iinclude -o "$work"/wide-calls \
+                "$work"/wide-calls.c $build_dir/libkest-checked.a -lm \
+                2>>"$work"/why ||
+            ! KEST_LIB=lib/ "$work"/wide-calls test/regress/wide-calls.kest \
+                >>"$work"/why 2>&1 </dev/null; then
+        echo "    wide-calls.kest did not run beside the library that checks \
+itself:" >>"$said"
+        grep . "$work"/why | head -5 | sed 's/^/        /' >>"$said"
+        wrong=$((wrong + 1))
+    fi
+fi
+
 # And a host this writes, starting a program that asks for a door it does not
 # provide, with every allocation refused in turn. A machine that cannot start
 # hands what it said to the build and gives its own memory back, and a sentence
