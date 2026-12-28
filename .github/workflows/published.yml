@@ -69,7 +69,10 @@ jobs:
             echo "$file is ${got%% *} and SHA256SUMS says '$want'"
             exit 1
           fi
-          gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"
+          # By the workflow that makes releases, and not by any other of this
+          # repository that may sign.
+          gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
           cd "$RUNNER_TEMP/unpacked"
           if [ "$RUNNER_OS" = Windows ]; then
             # Windows' own tar is bsdtar, which reads a zip.
