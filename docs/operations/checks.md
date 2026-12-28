@@ -75,6 +75,7 @@ Other workflows:
 - `codeql.yml` analyzes the C sources on every pull request, on `main` and weekly, then deletes the trap caches of `main` a newer one replaced, as `prune-caches` does.
 - `scorecard.yml` grades the repository's supply chain weekly for the README badge.
 - `release.yml` keeps the release pull request and builds a release's files, see [Release](release.md).
+- `published.yml` (run by hand) takes the archives of a published release and runs each on a machine of its own kind, see [Release](release.md).
 - `pages.yml` publishes the playground and the documentation site from `main`.
 - `determinism.yml` (run by hand, or when its files change) compares one simulation across languages and platforms.
 

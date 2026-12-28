@@ -1,0 +1,127 @@
+name: published
+
+# Whether the archives of a published release are what they say and run where
+# they are for: each is taken from the release as anybody takes it, held to
+# `SHA256SUMS` and to its attestation, and run on a machine of its own kind over
+# the programs of its tag. It is run by hand once a release's files are there:
+# `gh workflow run published.yml -f tag=v1.2.3`.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of the release, as v1.2.3
+        required: true
+        type: string
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # git waits for ever for a server that has gone silent, and actions/checkout
+  # tries again only when git fails.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
+jobs:
+  archive:
+    permissions:
+      attestations: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, kind: linux-x86_64 }
+          - { runner: ubuntu-24.04-arm, kind: linux-aarch64 }
+          - { runner: macos-15, kind: darwin-arm64 }
+          - { runner: windows-2025, kind: windows-x86_64 }
+    name: ${{ matrix.kind }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        if: runner.os == 'Windows'
+      - name: The archive as it is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ matrix.kind }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/published" "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP/published"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "kest-*-$KIND.*" --pattern SHA256SUMS
+          file=$(ls kest-*)
+          want=$(tr -d '\r' < SHA256SUMS | awk -v file="$file" '$2 == file || $2 == "*" file {print $1}')
+          if command -v sha256sum >/dev/null; then
+            got=$(sha256sum "$file")
+          else
+            got=$(shasum -a 256 "$file")
+          fi
+          if [ -z "$want" ] || [ "${got%% *}" != "$want" ]; then
+            echo "$file is ${got%% *} and SHA256SUMS says '$want'"
+            exit 1
+          fi
+          gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"
+          cd "$RUNNER_TEMP/unpacked"
+          if [ "$RUNNER_OS" = Windows ]; then
+            # Windows' own tar is bsdtar, which reads a zip.
+            "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$RUNNER_TEMP/published/$file")"
+          else
+            tar xzf "$RUNNER_TEMP/published/$file"
+          fi
+      - name: Run over the programs of its tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set +e +o pipefail
+          tree=$PWD
+          PATH="$(cd "$RUNNER_TEMP"/unpacked/kest-*/bin && pwd):$PATH"
+          mkdir -p "$RUNNER_TEMP/elsewhere"
+          cd "$RUNNER_TEMP/elsewhere"
+          wrong=0
+          bad() { echo "::error::$*"; wrong=$((wrong + 1)); }
+          said=$(kest --version | tr -d '\r')
+          echo "$said"
+          case "$said" in
+          "kest ${TAG#v},"*) ;;
+          *) bad "the archive of $TAG is another version" ;;
+          esac
+          # Each answers nought in the machine and as a release that the
+          # platform's own compiler makes, and says the same.
+          ran=0
+          for file in "$tree"/test/regress/*.kest; do
+            name=$(basename "$file" .kest)
+            ran=$((ran + 1))
+            kest run "$file" >ran.txt 2>&1 </dev/null || bad "$name does not run right"
+            if ! kest build --release "$file" >built.txt 2>&1 </dev/null; then
+              bad "$name does not build as a release"
+              head -5 built.txt
+              continue
+            fi
+            "./$name" >released.txt 2>&1 </dev/null || bad "$name does not run right as a release"
+            cmp ran.txt released.txt || bad "$name says something else as a release"
+            rm -f "$name" "$name.exe"
+          done
+          refused=0
+          for file in "$tree"/test/refused/*.kest; do
+            code=$(sed -n '1s|^// Refused with \(K[0-9]\{4\}\)[. ].*|\1|p' "$file")
+            refused=$((refused + 1))
+            first=$(kest run "$file" 2>&1 </dev/null | grep -m 1 '^error\[')
+            case "$first" in
+            "error[$code]"*) ;;
+            *) bad "$(basename "$file") is not refused with $code: $first" ;;
+            esac
+          done
+          if [ "$ran" -eq 0 ] || [ "$refused" -eq 0 ]; then
+            bad "$ran programs ran and $refused were refused, which is a tree with none"
+          fi
+          echo "$ran programs run and built as releases, $refused refused, $wrong wrong"
+          [ "$wrong" -eq 0 ]
