@@ -835,6 +835,10 @@ static bool room_for_calling(KestBuild *build, const char *const *names,
                 into);
         return false;
     }
+    if (from_there.stack_slots > UINT32_MAX - back_in.stack_slots) {
+        fprintf(stderr, "`%s` needs more stack than there can be\n", into);
+        return false;
+    }
     limits->stack_slots = back_in.stack_slots + from_there.stack_slots;
     limits->call_depth = back_in.call_depth + from_there.call_depth;
     for (uint32_t i = 0; names[i] != NULL; i++) {

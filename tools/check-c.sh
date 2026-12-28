@@ -1530,6 +1530,73 @@ for flags in $fast_flags; do
     done
 done
 
+# A body carried into its caller is still called in the C, which asks the stack
+# for its slots above the caller's, and for those of what it carries itself above
+# them. A machine made by what `kest_bound_of` says has room for all of them
+# where the frame that carries is the only one there may be.
+cat >"$work"/bounded.kest <<'PROGRAM'
+module bounded
+
+fn inner(a: f64, b: f64, c: f64) -> f64 {
+    return a * b + (b * c + (c * a + (a + b)))
+}
+
+fn outer(a: f64, b: f64, c: f64) -> f64 {
+    return inner(a, b, c) + a
+}
+
+fn round(n: i32, a: f64, b: f64, c: f64) -> f64 {
+    if n <= 0 {
+        return outer(a, b, c)
+    }
+    return round(n - 1, a, b, c)
+}
+PROGRAM
+cat >"$work"/bounded.c <<'HOST'
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "kest.h"
+
+bool kest_natives_here(KestRuntime *rt);
+
+int main(int argc, char **argv) {
+    (void)argc;
+    KestBuild *build =
+        kest_build(argv[1], KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"),
+                                               .errors = stdout));
+    KestLimits limits = {.size = sizeof limits};
+    if (!kest_bound_of(build, "bounded.round", 1, &limits, NULL)) {
+        puts("no bound");
+        return 1;
+    }
+    KestStartOptions options = kest_start_options();
+    options.limits = &limits;
+    KestRuntime *rt = kest_start(build, NULL, &options);
+    int32_t round = -1;
+    KestValue frame[4] = {
+        {.integer = 0}, {.real = 3.0}, {.real = 4.0}, {.real = 3.0}};
+    if (rt == NULL || !kest_natives_here(rt) ||
+        !kest_entry(rt, "bounded.round", &round) ||
+        !kest_call(rt, round, frame, 4)) {
+        kest_report(rt, stdout, KEST_FORM_TEXT);
+        return 1;
+    }
+    puts(frame[0].real == 43.0 ? "right" : "wrong");
+    return 0;
+}
+HOST
+$build_dir/kest emit --c "$work"/bounded.kest >"$work"/bodies.c 2>"$work"/why
+if ! $cc -std=gnu11 -O1 -Iinclude -DKEST_NO_MAIN -o "$work"/bounded \
+        "$work"/bounded.c "$work"/bodies.c \
+        $build_dir/libkest.a -lm 2>"$work"/why ||
+        ! KEST_LIB=lib/ "$work"/bounded "$work"/bounded.kest >"$work"/why 2>&1 ||
+        ! grep -qx right "$work"/why; then
+    echo "    a compiled body was not run in the stack its bound gives" >>"$said"
+    sed 's/^/        /' "$work"/why | head -3 >>"$said"
+    wrong=$((wrong + 1))
+fi
+
 # And the flags no file can see, on the machine's own source and on compiled C:
 # where a processor has one instruction for a product and a sum, clang uses it
 # under `-ffp-contract=fast` whatever the file asks for, and it has no name for a
