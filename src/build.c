@@ -516,7 +516,7 @@ KestBuild *kest_build_from(const KestFile *files, uint32_t count,
 // is finished: machines start on any thread, and what the first of them worked
 // out in the build was two threads writing it where two were first at once. A
 // build made a stage at a time, as the command line makes one, has it the first
-// time it is asked. What it takes is scratch, seven arrays, 37 bytes a
+// time it is asked. What it takes is scratch, seven arrays, 33 bytes a
 // function, which goes back.
 //
 // Where there is no room for it the build says that it ran out and nothing

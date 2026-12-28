@@ -192,6 +192,21 @@ SHAPES = {
 }
 
 
+# What is looked at of the calls of a program before a machine is made for it,
+# which `emit` does not do and `run` does.
+RUN = {
+    "calls through a value": lambda n: "module growth\n\n" + "".join(
+        "fn step%d(f: fn()) {\n    f()\n}\n" % at for at in range(n)) + (
+            "fn ends() {\n}\n\nfn main() -> i32 {\n    step0(ends)\n"
+            "    return 0\n}\n"),
+    "calls back into a ring": lambda n: "module growth\n\n" + "".join(
+        "fn step%d(go: bool) {\n    if go {\n        step%d(false)\n%s"
+        "    }\n}\n" % (at, (at + 1) % n, "        step0(false)\n" * 24)
+        for at in range(n)) + (
+            "\nfn main() -> i32 {\n    step0(true)\n    return 0\n}\n"),
+}
+
+
 # What is long in two ways at once: the lines, and what each one goes over.
 
 
@@ -375,7 +390,7 @@ def compiled(kest, how, text, counts=True, right=True, given=0):
                    "--cachegrind-out-file=/dev/null"] if counts else []
         try:
             ran = subprocess.run(
-                [*counter, kest, "emit", how,
+                [*counter, kest, *(["run"] if how == "run" else ["emit", how]),
                  *(["--work", str(given)] if given else []),
                  os.path.join(room, "growth.kest")],
                 capture_output=True, text=True, timeout=SECONDS, check=False,
@@ -397,16 +412,18 @@ def compiled(kest, how, text, counts=True, right=True, given=0):
 
 
 def longer(kest, name, how):
-    """What is wrong with how one of `SHAPES` grows, or None."""
-    took = [compiled(kest, how, SHAPES[name](n), right=False)
+    """What is wrong with how one of `SHAPES` or `RUN` grows, or None."""
+    shape = RUN[name] if how == "run" else SHAPES[name]
+    took = [compiled(kest, how, shape(n), right=how == "run")
             for n in (SHORT, TWICE, LONG)]
+    under = "run" if how == "run" else f"emit {how}"
     if None in took:
-        return f"`{name}` under `emit {how}` is not compiled"
+        return f"`{name}` under `{under}` is not compiled"
     grew, worked = ((long - twice) / max(twice - short, 1)
                     for short, twice, long in zip(*took))
     if max(grew, worked) <= MOST:
         return None
-    return (f"`{name}` under `emit {how}`: {TIMES} times as many lines more "
+    return (f"`{name}` under `{under}`: {TIMES} times as many lines more "
             f"take {grew:.1f} times the instructions and {worked:.1f} times "
             "the work")
 
@@ -454,7 +471,7 @@ def main():
         print("growth: nothing here counts the instructions of a program")
         return 1 if platform.system() == "Linux" and os.environ.get("CI") else 77
     kest = os.path.abspath(sys.argv[1])
-    asked = sys.argv[2:] or [*SHAPES, *WIDE, *OVER, *AFTER]
+    asked = sys.argv[2:] or [*SHAPES, *RUN, *WIDE, *OVER, *AFTER]
     nothing = compiled(kest, "--json", BEGINS + ENDS)[0]
     lines_of = compiled(kest, "--json", SHAPES["index"](LINES * 10))
     ordinary = (lines_of[0] - nothing) / lines_of[1]
@@ -464,6 +481,8 @@ def main():
         asks = [beside.submit(longer, kest, name, how)
                 for name in asked if name in SHAPES
                 for how in ("--json", "--c")]
+        asks += [beside.submit(longer, kest, name, "run")
+                 for name in asked if name in RUN]
         asks += [beside.submit(counted, kest, name, nothing, ordinary)
                  for name in asked if name in OVER]
         asks += [beside.submit(ended, kest, name, nothing, ordinary)
