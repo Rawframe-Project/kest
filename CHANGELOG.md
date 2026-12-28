@@ -2,6 +2,14 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.27.1](https://github.com/Rawframe-Project/kest/compare/v0.27.0...v0.27.1) (2026-12-28)
+
+
+### Fixed
+
+* **backend:** give a carried body the machine runs its frame ([#704](https://github.com/Rawframe-Project/kest/issues/704)) ([ae44e5e](https://github.com/Rawframe-Project/kest/commit/ae44e5e28318c5c0aae69e9b53cf8ac38029fbe7)), refs [#703](https://github.com/Rawframe-Project/kest/issues/703)
+* **compiler:** say too many types, not that memory ran out ([#707](https://github.com/Rawframe-Project/kest/issues/707)) ([6bdd7ca](https://github.com/Rawframe-Project/kest/commit/6bdd7ca9c0244a063fae7247d920d632f1a659fd)), refs [#706](https://github.com/Rawframe-Project/kest/issues/706)
+
 ## [0.27.0](https://github.com/Rawframe-Project/kest/compare/v0.26.0...v0.27.0) (2026-12-28)
 
 **Take this release if you compile Kest source you do not trust, or if your scripts have functions that call each other in a ring.** Some sources made the compiler write past its own memory, and a right program with such a ring could be stopped for want of stack. Some things are refused that were not: see "What to do".
