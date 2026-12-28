@@ -72,8 +72,10 @@ int kest_write_whole(char *buffer, uint64_t bits, bool is_signed) {
 
 static void *grow_from(KestArena *arena, void *items, uint32_t count,
                        uint32_t *capacity, size_t size, uint32_t floor) {
-    uint32_t grown = *capacity == 0 ? (floor == 0 ? 1 : floor) : *capacity * 2;
-    void *moved = kest_arena_alloc(arena, kest_room(size, grown, 0), 16);
+    uint32_t grown = kest_more(*capacity, floor == 0 ? 1 : floor, UINT32_MAX);
+    void *moved = grown == 0
+                      ? NULL
+                      : kest_arena_alloc(arena, kest_room(size, grown, 0), 16);
     if (moved == NULL) {
         return NULL;
     }
@@ -1662,10 +1664,9 @@ bool kest_chunk_names(KestModule *module, KestChunk *chunk, const char *name,
         return false;
     }
     if (chunk->named_count == chunk->named_capacity) {
-        uint16_t grown = chunk->named_capacity == 0
-                             ? 8
-                             : (uint16_t)(chunk->named_capacity * 2);
-        if (grown <= chunk->named_capacity) {
+        uint16_t grown =
+            (uint16_t)kest_more(chunk->named_capacity, 8, UINT16_MAX);
+        if (grown == 0) {
             return false;
         }
         KestNamed *moved = KEST_ARENA_ARRAY(module->arena, KestNamed, grown);
@@ -2356,7 +2357,7 @@ static void measure_one(const Measuring *m, uint32_t which) {
     // And the bodies carried here rather than called: the other backend
     // still calls them, above this body's own slots, and neither engine gives
     // one a frame.
-    for (uint16_t i = 0; i < chunk->carried_count; i++) {
+    for (uint32_t i = 0; i < chunk->carried_count; i++) {
         count_the_call(m, chunk->carried[i], &sums, false);
     }
 

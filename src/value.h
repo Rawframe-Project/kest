@@ -668,15 +668,15 @@ typedef struct {
     // does: a machine is sized for both engines, so a walk of what a body
     // needs counts each of these as the call it would have been.
     uint16_t *carried;
-    uint16_t carried_count;
-    uint16_t carried_room;
+    uint32_t carried_count;
+    uint32_t carried_room;
     // And where in this body's code each one that can stop the program was
     // written, so that a stop inside it is said the way the call would have
     // said it: from the body it was written in, with the call it stands for
     // as one more place on the way in.
     KestCarriedRange *stopping;
-    uint16_t stopping_count;
-    uint16_t stopping_room;
+    uint32_t stopping_count;
+    uint32_t stopping_room;
     // Where values of an enum are made, in the order the code is.
     KestMadeCase *made;
     uint32_t made_count;
