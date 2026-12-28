@@ -2990,7 +2990,10 @@ static KestType *check_overloaded(Checker *checker, KestExpr *expr,
             for (uint32_t c = 0;
                  going && c < count && kest_diags_step(diags, &looked); c++) {
                 const KestType *type = candidates[c]->type;
-                if (type->param_count != expr->call.arg_count) {
+                // A generic settles what its names stand for from the one
+                // call, so it is never among several to choose from.
+                if (type->param_count != expr->call.arg_count ||
+                    candidates[c]->decl->type_param_count > 0) {
                     continue;
                 }
                 if (takes_these(checker, expr, type, given, pass == 1,
@@ -3112,8 +3115,13 @@ static KestType *check_overloaded(Checker *checker, KestExpr *expr,
             }
             const char *shape = comma_list(checker, taking, takes);
             if (shape != NULL) {
+                bool generic = one->decl->type_param_count > 0;
                 kest_diags_note(diags, one->source, one->span,
-                                "this one takes (%s)", shape);
+                                generic ? "this one takes (%s), and a call by "
+                                          "name chooses no generic among "
+                                          "several"
+                                        : "this one takes (%s)",
+                                shape);
             }
         }
         for (uint32_t i = 0; i < expr->call.arg_count; i++) {
