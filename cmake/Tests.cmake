@@ -119,5 +119,6 @@ foreach(long gate ceilings backend passes-as-c regressions-3 less)
   endif()
 endforeach()
 # Skipped where what they need is not on this machine and CI is not set: the
-# WebAssembly tools for wasm, an enforced `ulimit -v` for ceilings.
+# WebAssembly tools for wasm, an enforced `ulimit -v` for ceilings, valgrind for
+# growth.
 set_tests_properties(wasm ceilings growth PROPERTIES SKIP_RETURN_CODE 77)

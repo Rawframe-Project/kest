@@ -2240,7 +2240,9 @@ typedef struct {
 
 // What the walk over the calls writes down, each a place for every function.
 // `state` says of one whether nothing has been asked of it, whether the walk is
-// inside it, or whether its answer is known: nought, one and two.
+// inside it, whether its answer is known or whether it is known to have none:
+// nought to three. One that has none is not walked again, or a long ring of
+// calls would be gone round once for each function on it.
 typedef struct {
     const KestModule *module;
     uint8_t *state;
@@ -2436,8 +2438,8 @@ static Calls calls_next(const Measuring *m, Within *in, uint32_t *callee) {
 // program that can reach itself has no answer and neither has one that calls
 // through a value, because what a value points at is not known until it runs.
 static bool measure_chunk(const Measuring *m, uint32_t which) {
-    if (m->state[which] == 2) {
-        return true;
+    if (m->state[which] >= 2) {
+        return m->state[which] == 2;
     }
     const KestModule *module = m->module;
     uint32_t inside = 0;
@@ -2462,12 +2464,15 @@ static bool measure_chunk(const Measuring *m, uint32_t which) {
 
         // There is no answer: the one that is called is one the walk is
         // inside, which is where the run of calls closes and so the one to
-        // name, or nobody knows which it is.
+        // name, or nobody knows which it is. Or it is one known to have none,
+        // whose reason was written down then.
+        bool told = calls == CALLS_ONE && callee < module->count &&
+                    m->state[callee] == 3;
         if (calls == CALLS_NOBODY) {
-            m->state[callee] = 0;
+            m->state[callee] = 3;
             inside--;
         }
-        if (callee < module->count) {
+        if (callee < module->count && !told) {
             m->why->reach =
                 calls == CALLS_NOBODY ? KEST_REACH_VALUE : KEST_REACH_ITSELF;
             m->why->where = module->functions[callee]->name;
@@ -2484,7 +2489,7 @@ static bool measure_chunk(const Measuring *m, uint32_t which) {
         // a value, and the one that does is the one to look at.
         while (inside > 0) {
             uint32_t caller = m->within[--inside].which;
-            m->state[caller] = 0;
+            m->state[caller] = 3;
             if (m->reasons != NULL && callee < module->count) {
                 m->reasons[caller].reach = m->reasons[callee].reach;
                 m->reasons[caller].from = m->reasons[callee].from;

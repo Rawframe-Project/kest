@@ -179,6 +179,13 @@ SHAPES = {
     "promises in a chain": lambda n: "module growth\n\n" + "".join(
         "fn step%d() no.alloc {\n    step%d()\n}\n" % (at, at + 1)
         for at in range(n)) + "fn step%d() no.alloc {\n}\n%s" % (n, MAIN[2:]),
+    # None of which has an end to how deep it calls.
+    "a ring of calls": lambda n: "module growth\n\n" + "".join(
+        "fn step%d() {\n    step%d()\n}\n" % (at, (at + 1) % n)
+        for at in range(n)) + MAIN[2:],
+    # Each is refused, and where it stands is far into one line.
+    "refused on one line": lambda n: "module growth\n\nfn f(" + ", ".join(
+        ["a: i32"] * n) + ") {" + MAIN,
     "constants": lambda n: listed("", "const C%d: i32 = 2", "\n")(n) + (
         "\nstruct S {\n" + "".join(
             "    a%d: [i32; C%d]\n" % (i, i) for i in range(n))) + MAIN[1:],
@@ -313,9 +320,13 @@ WORST = {
     "a field with a long name in copies": True,
     "a local with a long name in copies": True,
 }
+# Those where each function of a name is held against all the others, which is
+# the square of how many: a quarter as many say as much.
+SQUARES = ("functions of one name", "functions of one name as a value",
+           "methods of one name", "functions of one name that take much")
 for worst in WORST:
     OVER[worst] = (lambda name: lambda n, wide: shapes.program(
-        name, wide, n * 4))(worst)
+        name, wide // 4 if name in SQUARES else wide, n * 4))(worst)
 WRONG = [worst for worst, refused in WORST.items() if refused]
 # Those whose lines do not take longer for it.
 FLAT = ("a field in place",)
@@ -447,17 +458,18 @@ def main():
     nothing = compiled(kest, "--json", BEGINS + ENDS)[0]
     lines_of = compiled(kest, "--json", SHAPES["index"](LINES * 10))
     ordinary = (lines_of[0] - nothing) / lines_of[1]
+    # Before the threads: a child of one of several is bounded at its risk.
+    wrong = [wider(kest, name) for name in asked if name in WIDE]
     with ThreadPoolExecutor(BESIDE) as beside:
         asks = [beside.submit(longer, kest, name, how)
                 for name in asked if name in SHAPES
                 for how in ("--json", "--c")]
-        asks += [beside.submit(wider, kest, name)
-                 for name in asked if name in WIDE]
         asks += [beside.submit(counted, kest, name, nothing, ordinary)
                  for name in asked if name in OVER]
         asks += [beside.submit(ended, kest, name, nothing, ordinary)
                  for name in asked if name in AFTER]
-        wrong = [said for said in (ask.result() for ask in asks) if said]
+        wrong = [said for said in
+                 [*wrong, *(ask.result() for ask in asks)] if said]
     for said in wrong:
         print(f"    {said}")
     if wrong:
