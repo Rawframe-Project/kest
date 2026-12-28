@@ -49,9 +49,14 @@ sources=$(find examples lib -name '*.kest' | sort)
 # for as long as anybody had run it -- past a walk that asks what a compiler
 # made and a walk that asks whether a name has a space in it, because it is
 # neither. What catches the next one is the difference between the tree now
-# and the tree afterwards. `out` is left out because the builds fill it.
-tree_before=$(find . -type f -not -path './out/*' -not -path './.git/*' |
-              sort)
+# and the tree afterwards. `out` is left out because the builds fill it, and
+# `.cache` because CI keeps the compiler's cache there: thousands of files, each
+# of which the walks below would open.
+files_in() {
+    (cd "$1" && find . -type f -not -path './out/*' -not -path './.git/*' \
+        -not -path './.cache/*' | sort)
+}
+tree_before=$(files_in .)
 
 # Kest under `tools` is an instrument rather than a program: it is held to
 # resolving and to formatting, and not to running, because what it does is
@@ -2836,8 +2841,7 @@ fi
 # nobody meant to keep.
 what_a_compiler_made() {
     found=""
-    for file in $(cd "$1" && find . -type f \
-            -not -path './out/*' -not -path './.git/*' | sort); do
+    for file in $(files_in "$1"); do
         here=${file#./}
         case "$here" in
         *.o|*.a|*.obj|*.lib|*.pdb|*.exe|*.dll|*.so|*.dylib|*.dascache|core|core.*)
@@ -2875,8 +2879,7 @@ a_name_nobody_meant() {
     $here" ;;
         esac
     done <<INNER
-$(cd "$1" && find . -type f -not -path './out/*' -not -path './.git/*' |
-      sort)
+$(files_in "$1")
 INNER
     if [ -n "$found" ]; then
         printf 'a file with a space in its name is in the tree, which is '
@@ -2925,7 +2928,7 @@ $file
         found="$found
     $here"
     done <<LEFT
-$(find . -type f -not -path './out/*' -not -path './.git/*' | sort)
+$(files_in .)
 LEFT
     if [ -n "$found" ]; then
         printf 'a run left a file in the tree that .gitignore does not '
