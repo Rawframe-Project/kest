@@ -2,6 +2,38 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.27.0](https://github.com/Rawframe-Project/kest/compare/v0.26.0...v0.27.0) (2026-12-28)
+
+**Take this release if you compile Kest source you do not trust, or if your scripts have functions that call each other in a ring.** Some sources made the compiler write past its own memory, and a right program with such a ring could be stopped for want of stack. Some things are refused that were not: see "What to do".
+
+### Security
+
+- **Some sources made the compiler write past the end of its own lists** ([#701](https://github.com/Rawframe-Project/kest/pull/701), [#700](https://github.com/Rawframe-Project/kest/issues/700)). This matters to whoever compiles source they do not trust, a server's mods or a downloaded game among it: the limits a host gives on memory and work did not stop it. An ordinary program could meet it too, and could then be compiled wrong. No program of the engine's games did. In 0.26.0 and before.
+- **A call depth of 4,294,967,295 is refused** ([#699](https://github.com/Rawframe-Project/kest/pull/699), [#698](https://github.com/Rawframe-Project/kest/issues/698)). Before, a 32-bit host, WebAssembly among them, wrote past its memory. Only the host chooses this number, never a program. In 0.26.0 and before.
+- **A host that compiles source it does not trust could be held for seconds** ([#695](https://github.com/Rawframe-Project/kest/pull/695), [#694](https://github.com/Rawframe-Project/kest/issues/694), [#697](https://github.com/Rawframe-Project/kest/pull/697)). Some walks of a build took the square of what they went over and counted none of it, so the ceiling on work a host gives did not hold them: finding the column of many mistakes on one long line, and the walks of a program's calls, for rings, for calls through a value and for what reaches the host. A source of 240 KB took 3.6 seconds and one of 1.1 MB took 6.7; both take less than 0.2 now. Nothing was read or written wrongly. In 0.26.0 and before.
+
+### Fixed
+
+- **A right program is no longer stopped with `K0602` for a ring of calls** ([#697](https://github.com/Rawframe-Project/kest/pull/697), [#696](https://github.com/Rawframe-Project/kest/issues/696)). Where functions call each other in a ring, a machine is sized from a bound, unless the host gives the sizes. A function on two rings could be missed, and with a wide frame the machine was far too small: `kest run` stopped such a program a few hundred calls deep. `kest_bound`, `kest_bound_of` and `kest_bound_from` gave the same small number. In 0.26.0 and before. Two rarer cases of the same are mended with it ([#699](https://github.com/Rawframe-Project/kest/pull/699), [#698](https://github.com/Rawframe-Project/kest/issues/698)): frames that add up past 32 bits, and a small function compiled to C at the last frame a bound allows.
+- **Writing C for a wide struct takes as long as the struct is** ([#692](https://github.com/Rawframe-Project/kest/pull/692), [#691](https://github.com/Rawframe-Project/kest/issues/691)). It took the square of its fields. For one of 3,000 arrays `kest emit --c` runs 88 million processor instructions where it ran 196. The C is the same.
+- **A program of more than 65,536 functions, or of values of more types than that, is refused** ([#701](https://github.com/Rawframe-Project/kest/pull/701)). An instruction has no more room for the number, and a call went to another function.
+
+### Changed
+
+- **A call by name never chooses a generic function among several of that name** ([#688](https://github.com/Rawframe-Project/kest/pull/688), [#687](https://github.com/Rawframe-Project/kest/issues/687)). It nearly never did, and the error now says so. In one shape it did and the compiler ended in a fault of its own (`K0505`). In another it was accepted only because two type names were spelled alike, and that is refused now. `x.f(a)` is as it was.
+- **A generic that asks for copies of itself without end is refused at once** ([#686](https://github.com/Rawframe-Project/kest/pull/686), [#684](https://github.com/Rawframe-Project/kest/issues/684)). After 256 copies of one function from within its own copies (`K0378`), in 5 milliseconds where it took 100 to 150. An editor asks at every key.
+
+**How it was tried.** All suites. 24,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 4,373 run as they do without their blocks, 19,627 are refused, none is wrong. 2,200 random programs under 88,000 ceilings on work and memory: each is refused in words or is the whole program. 1,000 random programs with a ring of calls and small functions inside each other, compiled to C and run in exactly the stack `kest_bound_of` gives: 999 ran, and one needed a frame more, in the machine too. The published archives for Windows, Linux x86-64 and macOS arm64 are unpacked and run after the release; the one for Linux arm64 is not.
+
+### What to do when taking it
+
+- **If you stored a number from `kest_bound`, `kest_bound_of` or `kest_bound_from`,** ask again. A machine sized while it starts needs nothing.
+- **If a generic function calls a name that a generic one and others have,** and both spelled their type name alike, it is refused now with `K0329`. What ran there was the function that is not generic. To keep that answer, write the calling function for the types it is used with, or hand it the function: `twice<T>(x: T, put: fn(T) -> i32)`. Giving the generic a name of its own and calling that runs the generic instead, which is another answer.
+- **If a generic function asks for more than 256 copies of itself and still ends,** such as one of six types that hands them on in every order, it is refused now with `K0378`. None is known.
+- **Generate your C again.** C written by another release is refused with `K0673`, as always.
+
+The profile `kest-det 14`, the ABI version 5, the JSON schema 4 and the edition 2026 are as in 0.26.0.
+
 ## [0.26.0](https://github.com/Rawframe-Project/kest/compare/v0.25.1...v0.26.0) (2026-12-27)
 
 **Take this release if you build your game's scripts with `kest build --release` or `kest emit --c`.** Since 0.14.0 a loop that reads an array and a table of constants together could write C that no C compiler takes, with "redefinition of kr_...". It builds now. New is a question a host can ask: which of its functions one function of the program can reach.
