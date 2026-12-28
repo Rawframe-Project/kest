@@ -2,6 +2,23 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.27.1](https://github.com/Rawframe-Project/kest/compare/v0.27.0...v0.27.1) (2026-12-28)
+
+**Take this release if you compile Kest to C and have a function that takes more than 32 numbers, one by one or in structs.** A right program could end without a word.
+
+### Fixed
+
+- **A compiled program no longer ends without a word for a function of many arguments** ([#704](https://github.com/Rawframe-Project/kest/pull/704), [#703](https://github.com/Rawframe-Project/kest/issues/703)). It took a function with more than 32 argument slots, a small one that calls it and cannot stop the program, and a third that calls the small one more than once. A number is one slot, a text two, and a struct as many as its fields. Built by `kest build` or from `kest emit --c`, such a program ended with 1 and printed nothing. `kest run` ran it right. A fault after such a call was silent for the same reason. A host that compiles nothing to C was not touched. Seen in 0.26.0 and 0.27.0, the two it was tried on.
+- **A program of too many types is told so** ([#707](https://github.com/Rawframe-Project/kest/pull/707), [#706](https://github.com/Rawframe-Project/kest/issues/706)). A program may hold values of 65,536 types. One with more is refused with `K0502` and that number, but some were told that memory had run out (`K0639`).
+
+**How it was tried.** All suites. 24,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 4,392 run as they do without their blocks, 19,608 are refused, none is wrong. 2,200 random programs under 88,000 ceilings on work and memory: each is refused in words or is the whole program. 2,200 random programs of small functions that call one another, some with 33 to 40 arguments, compiled to C beside the library that checks itself: each gives the answer, or the words, that `kest run` gives. The published archives for Windows, Linux x86-64 and macOS arm64 are unpacked and run after the release; the one for Linux arm64 is not.
+
+### What to do when taking it
+
+- **Generate your C again.** C written by another release is refused with `K0673`, as always.
+
+The profile `kest-det 14`, the ABI version 5, the JSON schema 4 and the edition 2026 are as in 0.27.0.
+
 ## [0.27.0](https://github.com/Rawframe-Project/kest/compare/v0.26.0...v0.27.0) (2026-12-28)
 
 **Take this release if you compile Kest source you do not trust, or if your scripts have functions that call each other in a ring.** Some sources made the compiler write past its own memory, and a right program with such a ring could be stopped for want of stack. Some things are refused that were not: see "What to do".
