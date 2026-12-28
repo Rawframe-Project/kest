@@ -30,14 +30,6 @@ TMPDIR="$scratch"/room
 export TMPDIR
 mkdir "$TMPDIR"
 
-# Every example runs in a room of this run's own rather than in the tree:
-# `examples/settlement.kest` writes its day where it is run and reads it back,
-# and two checks running it in one directory at once read each other's day
-# half written and answered 12.
-here=$(pwd)
-runs="$scratch"/runs
-mkdir "$runs"
-
 failed=0
 say() { printf '%-34s %s\n' "$1" "$2"; }
 complain() { say "$1" "$2"; failed=1; }
@@ -50,7 +42,6 @@ rewrite() {
 }
 
 sources=$(find examples lib -name '*.kest' | sort)
-count=$(printf '%s\n' "$sources" | grep -c .)
 
 # What is in the tree before any of this runs. A program that writes a file
 # beside whatever is running it leaves it in the repository, and
@@ -58,9 +49,14 @@ count=$(printf '%s\n' "$sources" | grep -c .)
 # for as long as anybody had run it -- past a walk that asks what a compiler
 # made and a walk that asks whether a name has a space in it, because it is
 # neither. What catches the next one is the difference between the tree now
-# and the tree afterwards. `out` is left out because the builds fill it.
-tree_before=$(find . -type f -not -path './out/*' -not -path './.git/*' |
-              sort)
+# and the tree afterwards. `out` is left out because the builds fill it, and
+# `.cache` because CI keeps the compiler's cache there: thousands of files, each
+# of which the walks below would open.
+files_in() {
+    (cd "$1" && find . -type f -not -path './out/*' -not -path './.git/*' \
+        -not -path './.cache/*' | sort)
+}
+tree_before=$(files_in .)
 
 # Kest under `tools` is an instrument rather than a program: it is held to
 # resolving and to formatting, and not to running, because what it does is
@@ -103,105 +99,6 @@ fi
 say "build" "release, sanitised, and every host, and the two command lines \
 answer"
 
-# A file with a `main` has to run and answer nought; one without has to
-# resolve. Which it is comes from the file rather than from a list here -- read
-# out of it, because a program whose doors this command line does not bind says
-# why it could not start rather than that there was nothing to run, and the two
-# are not the same news.
-ran=0
-resolved=0
-every_walked=0
-not_walked=0
-for file in $sources; do
-    if ! grep -q '^fn main(' "$file"; then
-        if $build_dir/kest check "$file" >/dev/null 2>&1; then
-            resolved=$((resolved + 1))
-        else
-            complain "examples" "$file does not resolve"
-        fi
-        continue
-    fi
-    # Nothing on the standard input, so an example that reads gets what it
-    # would get from an empty file rather than what somebody's terminal
-    # happens to have in it. An example is a program that answers the same
-    # thing every time or it is not one.
-    out=$(cd "$runs" && $build_dir/kest run "$here/$file" 2>&1 </dev/null)
-    status=$?
-    case "$out" in
-    *"has no \`main\` to run"*)
-        if $build_dir/kest check "$file" >/dev/null 2>&1; then
-            resolved=$((resolved + 1))
-        else
-            complain "examples" "$file does not resolve"
-        fi
-        ;;
-    *)
-        if [ $status -eq 0 ]; then
-            ran=$((ran + 1))
-            # And the build that checks itself answers what the build that
-            # ships answers. What it checks and the other does not is the
-            # things nothing else can see: an arena that has lost track of
-            # its own blocks, and the one read in this language that does not
-            # ask where it is reading. Neither shows up as a sanitiser
-            # report -- the byte past the end of a piece of text is a byte the
-            # arena handed out for something else -- so a run of each and a
-            # comparison is what there is.
-            checked_said=$(cd "$runs" &&
-                $build_dir/kest-debug run "$here/$file" 2>&1 </dev/null)
-            checked_status=$?
-            if [ "$checked_said" != "$out" ] ||
-               [ $checked_status -ne $status ]; then
-                complain "examples" \
-                    "$file answers differently under the build that checks itself"
-                printf '%s\n' "$checked_said" | sed 's/^/    /' | head -4
-            fi
-            # And again walking the heap before every allocation, which is
-            # what finds a handle held somewhere a walk does not read: the
-            # first allocation after it gives the handle's memory away, and
-            # the sanitised build says so where the program reads it. A store
-            # made one instruction after another was one of those for as long
-            # as nothing walked there. Two examples grow worlds of
-            # tens of thousands of things, and a walk at every one of those
-            # is a walk of all of them each time, so they are left out and
-            # said.
-            case "$file" in
-            examples/churn.kest | examples/holding.kest)
-                not_walked=$((not_walked + 1))
-                ;;
-            *)
-                walked_said=$(cd "$runs" && KEST_WALK_EVERY=1 \
-                    $build_dir/kest-debug run "$here/$file" 2>&1 </dev/null)
-                walked_status=$?
-                if [ "$walked_said" != "$out" ] ||
-                   [ $walked_status -ne $status ]; then
-                    complain "examples" \
-                        "$file answers differently walking before every allocation"
-                    printf '%s\n' "$walked_said" | sed 's/^/    /' | head -4
-                else
-                    every_walked=$((every_walked + 1))
-                fi
-                ;;
-            esac
-        else
-            complain "examples" "$file answered $status"
-            printf '%s\n' "$out" | sed 's/^/    /' | head -6
-            # An example checks itself and says which check failed by the
-            # number it answers with. The number is in the file, so the file
-            # is where the answer is: this shows the check that returned it,
-            # rather than leaving somebody to count the returns.
-            awk -v want="$status" '
-                /^[ \t]*if / { held = $0; line = NR }
-                $0 ~ ("^[ \t]*return " want "[ \t]*$") {
-                    if (line == NR - 1 || line == NR - 2) {
-                        printf "    %s:%d: %s\n", FILENAME, line, held
-                    }
-                    printf "    %s:%d: %s\n", FILENAME, NR, $0
-                }
-            ' "$file" | head -4
-        fi
-        ;;
-    esac
-done
 # A file from a machine that ends its lines with a carriage return and nothing
 # else. It reads and it runs; what this holds is that a message about it points
 # somewhere a reader can find, which means counting those as line ends. The
@@ -1901,74 +1798,6 @@ too narrow for it refused before anything runs, the machine still stopped"
 fi
 rm -f "$resumed" "$resumed".c "$resumed".kest
 
-# What a world costs when it is worked on rather than grown, which is the
-# question a persistent-world language has to answer. `examples/churn.kest` is
-# one round written six ways over a world whose live set never changes: a new
-# piece of text and a new run of numbers for every thing; the same round
-# written into what the thing already holds; a name built in a block of working
-# memory and copied into what the thing holds; a run of things that each hold
-# text, replaced whole at a size that differs every round; half the world taken
-# out at once and made again; and identities going and coming back.
-#
-# What is held here is that every one of them settles. Not that the first is
-# cheaper than the second -- it is not, and it never will be -- but that a
-# world with two hundred things in it costs what two hundred things cost
-# however long it is driven, which is what a program that abandons memory it
-# replaced cannot do.
-#
-# Read as the most the machine ever held at once rather than as what it is
-# holding at the end: what it is holding at the end is wherever the last walk
-# left it, and the most is the number a host has to make room for. Five
-# thousand rounds and fifty thousand have to answer the same figure, under a
-# room tight enough that nothing can hide in it. Five thousand rather than two:
-# the most is reached when the walks fall where they do, and an empty array
-# that takes no place moved them, so `turn` reached it after two thousand
-# rounds and before five.
-memory_most() {
-    $build_dir/kest profile --room 2M examples/churn.kest -- "$2" "$1" 2>&1 >/dev/null |
-        sed -n '1s/.*heap and \([0-9]*\) at most.*/\1/p'
-}
-for shape in replace reuse keep turn nest burst; do
-    ten=$(memory_most "$shape" 5000)
-    hundred=$(memory_most "$shape" 50000)
-    if [ -z "$ten" ] || [ -z "$hundred" ]; then
-        complain "memory" "\`$shape\` would not run in two megabytes at five \
-thousand or fifty thousand rounds"
-        continue
-    fi
-    if [ "$ten" != "$hundred" ]; then
-        # A number rather than a fraction: two figures that differ at all are
-        # two figures, and what a reader wants is both of them.
-        grew=$((hundred - ten))
-        if [ "$grew" -lt 0 ]; then
-            grew=$((0 - grew))
-        fi
-        if [ $((grew * 20)) -gt "$ten" ]; then
-            complain "memory" "\`$shape\` held $ten bytes at most over five \
-thousand rounds and $hundred over fifty thousand"
-        fi
-    fi
-done
-say "memory" "six rounds over a world whose live set never changes -- text \
-replaced, runs replaced, a name built in working memory, a run of things that \
-each hold text, half the world taken out at once, and identities going and \
-coming back -- each hold the same memory at five thousand rounds and at fifty \
-thousand"
-
-# And the same thing said as a ceiling, because a ceiling is what a host gives
-# a machine and `--room` is where a program meets it: a shape that settles runs
-# in the same room however many rounds it is given. Said of the one that used
-# to be the counter-example, in a room a tenth of the one it ran out of.
-for turns in 100 1000 10000; do
-    if ! $build_dir/kest run --room 4M examples/churn.kest -- "$turns" replace \
-            >/dev/null 2>&1; then
-        complain "memory" "$turns rounds of \`replace\` would not run in four \
-megabytes"
-    fi
-done
-say "memory" "the round that replaces what a thing holds runs ten thousand \
-times in four megabytes, where it used to run out of sixty-four"
-
 # Every word this language keeps, written where a name belongs. It has to be
 # refused there -- the parse wants a name and a keyword is not one -- and what
 # this holds is that it is refused *in a moment*. One of them was not: a
@@ -2417,70 +2246,10 @@ is one somebody imports"
     fi
 done
 
-if [ $every_walked -eq 0 ]; then
-    complain "examples" "no example was run walking before every allocation"
-fi
-say "examples" "$ran ran, $resolved resolved, and one that gives nothing \
-back, and $every_walked of them again walking the heap before every \
-allocation, with $not_walked left out for growing worlds a walk at every \
-allocation reads whole each time"
-
-# The same programs compiled the other way. `KEST_PLAIN` turns off the fusions
-# the lowering makes, so the same body comes out as more instructions doing the
-# same thing -- and what holds a fusion to being one is that the program
-# answers what it answered. It is the whole of the differential test a
-# transformation needs: not that the numbers look right, but that two ways of
-# writing the same body down are the same program.
-#
-# Both the answer and everything written, because a program that answers nought
-# either way and prints something else the second time is a program one of the
-# two got wrong.
-plainly=0
-for file in $sources $(find bench -name '*.kest' | sort); do
-    if ! grep -q '^fn main(' "$file"; then
-        continue
-    fi
-    fused_said=$(cd "$runs" && $build_dir/kest run "$here/$file" 2>&1 </dev/null)
-    fused_was=$?
-    plain_said=$(cd "$runs" &&
-        KEST_PLAIN=1 $build_dir/kest run "$here/$file" 2>&1 </dev/null)
-    plain_was=$?
-    # And the same again with the optimizer turned off, which is the other
-    # half of the same test: `KEST_PLAIN` holds the lowering's fusions and
-    # `KEST_NOOPT` holds what the optimizer does to a body before the lowering
-    # reads it. A pass that changes what a program answers is a pass that is
-    # wrong, whatever it saved.
-    bare_said=$(cd "$runs" &&
-        KEST_NOOPT=1 $build_dir/kest run "$here/$file" 2>&1 </dev/null)
-    bare_was=$?
-    case "$fused_said" in
-    *"has no \`main\` to run"*) continue ;;
-    esac
-    if [ "$fused_was" -ne "$plain_was" ]; then
-        complain "optimized" "$file answers $fused_was fused and $plain_was \
-plainly"
-        continue
-    fi
-    if [ "$fused_said" != "$plain_said" ]; then
-        complain "optimized" "$file says something else when it is compiled \
-plainly"
-        continue
-    fi
-    if [ "$fused_was" -ne "$bare_was" ]; then
-        complain "optimized" "$file answers $fused_was optimized and \
-$bare_was with the optimizer off"
-        continue
-    fi
-    if [ "$fused_said" != "$bare_said" ]; then
-        complain "optimized" "$file says something else with the optimizer \
-turned off"
-        continue
-    fi
-    plainly=$((plainly + 1))
-done
-# And one that is not a program at all, to see the two ways differ where they
-# are meant to: what `emit` prints is the instructions, and a body the lowering
-# fused is fewer of them. A differential test that could not tell the two
+# Every program is held to one answer with the lowering's fusions and without
+# them, and with the optimizer and without it, by `check-examples.sh`. Here one
+# is read, to see the two ways differ where they are meant to: what `emit` prints
+# is the instructions, and a body the lowering fused is fewer of them. A differential test that could not tell the two
 # builds apart would be one comparing a thing with itself.
 fused_code=$($build_dir/kest emit bench/kernel.kest 2>/dev/null | grep -c '^ ')
 plain_code=$(KEST_PLAIN=1 $build_dir/kest emit bench/kernel.kest 2>/dev/null | grep -c '^ ')
@@ -2497,8 +2266,7 @@ if [ "$fused_code" -ge "$plain_code" ]; then
     complain "optimized" "the two ways of compiling a body write the same \
 number of instructions, so one of them is not happening"
 else
-    say "optimized" "$plainly program(s) answer the same thing and write the \
-same words compiled either way, and the two read for their instructions are \
+    say "optimized" "the two programs read for their instructions are \
 $fused_code fused against $plain_code plainly and $kept_code optimized \
 against $bare_code not"
 fi
@@ -2941,108 +2709,12 @@ done
 say "host" "every crossing, sanitised and not: the one that asks every door \
 and the engine that drives a world and reloads under it"
 
-# Every command against every file, under the sanitisers, looking at what it
-# said rather than at what it returned: a command that fails for a reason is
-# fine and one that walks off the end of an array is not.
-# One file, every command, under the sanitisers. It says nothing unless
-# something is wrong, which is what lets these run at once and be read back in
-# the order the files were given.
-# The three that read each file on its own can be asked about all of them in
-# one run, which is one mapping of the sanitiser's shadow memory rather than a
-# hundred and fourteen. What that loses is which file, so a run that says
-# anything is asked again file by file, which is the only time the slow way
-# happens.
-alone_at_once() {
-    command=$1
-    out=$($build_dir/kest-debug "$command" $sources 2>&1 </dev/null)
-    case "$out" in
-    *"unknown command"*)
-        complain "sanitisers" "there is no \`$command\`"
-        return
-        ;;
-    *ERROR:*|*"runtime error"*|*Sanitizer*)
-        ;;
-    *)
-        return
-        ;;
-    esac
-    for file in $sources; do
-        out=$($build_dir/kest-debug "$command" "$file" 2>&1 </dev/null)
-        sweep=$((sweep + 1))
-        case "$out" in
-        *ERROR:*|*"runtime error"*|*Sanitizer*)
-            complain "sanitisers" "$command $file"
-            printf '%s\n' "$out" | grep -m2 -E 'ERROR:|runtime error' |
-                sed 's/^/    /'
-            ;;
-        esac
-    done
-}
-
-sanitise_one() {
-    file=$1
-    for command in check run emit; do
-        out=$($build_dir/kest-debug "$command" "$file" 2>&1 </dev/null)
-        case "$out" in
-        *"unknown command"*)
-            echo "there is no \`$command\`"
-            ;;
-        *ERROR:*|*"runtime error"*|*Sanitizer*)
-            echo "$command $file"
-            printf '%s\n' "$out" | grep -m2 -E 'ERROR:|runtime error' |
-                sed 's/^/    /'
-            ;;
-        esac
-    done
-    out=$($build_dir/kest-debug tick "$file" 8 2>&1 </dev/null)
-    case "$out" in
-    *ERROR:*|*"runtime error"*)
-        echo "tick $file"
-        printf '%s\n' "$out" | grep -m2 -E 'ERROR:|runtime error' |
-            sed 's/^/    /'
-        ;;
-    esac
-}
-
-sweep=0
-for command in lex parse fmt; do
-    alone_at_once "$command"
-    sweep=$((sweep + 1))
-done
-
-swept="$scratch"/swept
-mkdir "$swept"
-at=0
-for file in $sources; do
-    at=$((at + 1))
-    sanitise_one "$file" > "$swept/$(printf %04d $at)" 2>&1 &
-    if [ $((at % 8)) -eq 0 ]; then
-        # `jobs` says nothing in a script -- job control is off -- so what
-        # holds the number down is counting them: eight are started and
-        # waited for, and then eight more.
-        wait
-    fi
-    sweep=$((sweep + 4))
-done
-wait
-at=0
-for file in $sources; do
-    at=$((at + 1))
-    mine="$swept/$(printf %04d $at)"
-    if [ -s "$mine" ]; then
-        while IFS= read -r line; do
-            complain "sanitisers" "$line"
-        done < "$mine"
-    fi
-done
-rm -rf "$swept"
-
-# And that the build those ran under is the one that checks itself. Several
-# things in this library are shortcuts held by a walk that only that build
-# does, and the guard they are behind is a name one compiler defines and
-# another answers a question about: a build where it stopped matching would run
-# every file above, find nothing, and print this same line. So the two builds
-# are asked what they are, and each has to give the other's answer back.
+# And that the build `check-examples.sh` runs every file under is the one that
+# checks itself. Several things in this library are shortcuts held by a walk
+# that only that build does, and the guard they are behind is a name one compiler
+# defines and another answers a question about: a build where it stopped matching
+# would run every file and find nothing. So the two builds are asked what they
+# are, and each has to give the other's answer back.
 checked=$($build_dir/kest-debug --version 2>&1)
 shipped=$($build_dir/kest --version 2>&1)
 case "$checked" in
@@ -3057,8 +2729,8 @@ case "$shipped" in
     complain "sanitisers" "the build that ships carries the checks: $shipped"
     ;;
 esac
-say "sanitisers" "$sweep runs over $count file(s), under a build that says it \
-checks itself"
+say "sanitisers" "the sanitised build says that it checks itself, and the \
+one that ships that it does not"
 
 # The checks in `tools` are tests of their own, run beside this one by ctest
 # (cmake/Tests.cmake) through `tools/ask.sh`, which holds each to saying what
@@ -3068,7 +2740,7 @@ checks itself"
 # nought, which reads like a success; nothing in this tree is an empty list, so
 # what this stands for is a caller that lost its own. It is asked here because
 # nothing but the check itself can catch it.
-for tool in check-fmt.sh check-commands.sh check-c.sh; do
+for tool in check-fmt.sh check-commands.sh check-compiled.sh; do
     if tools/"$tool" >"$scratch"/check-none 2>&1; then
         complain "$tool" "was given nothing and looked at nothing"
         sed 's/^/    /' "$scratch"/check-none | head -3
@@ -3169,8 +2841,7 @@ fi
 # nobody meant to keep.
 what_a_compiler_made() {
     found=""
-    for file in $(cd "$1" && find . -type f \
-            -not -path './out/*' -not -path './.git/*' | sort); do
+    for file in $(files_in "$1"); do
         here=${file#./}
         case "$here" in
         *.o|*.a|*.obj|*.lib|*.pdb|*.exe|*.dll|*.so|*.dylib|*.dascache|core|core.*)
@@ -3208,8 +2879,7 @@ a_name_nobody_meant() {
     $here" ;;
         esac
     done <<INNER
-$(cd "$1" && find . -type f -not -path './out/*' -not -path './.git/*' |
-      sort)
+$(files_in "$1")
 INNER
     if [ -n "$found" ]; then
         printf 'a file with a space in its name is in the tree, which is '
@@ -3258,7 +2928,7 @@ $file
         found="$found
     $here"
     done <<LEFT
-$(find . -type f -not -path './out/*' -not -path './.git/*' | sort)
+$(files_in .)
 LEFT
     if [ -n "$found" ]; then
         printf 'a run left a file in the tree that .gitignore does not '

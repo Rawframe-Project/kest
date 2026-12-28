@@ -2256,6 +2256,27 @@ for door_name, door_pair in sorted(doors.items()):
                  ", ".join(door_pair["needs"])))
         failed = 1
 
+# What the cells of a pull request share out. `linux-gcc` runs every test but
+# the ones it names, and each of those stands in another cell: a name in no cell
+# is a test no request runs, and one a cell spells otherwise is the same.
+cells = {one["name"]: one for one in
+         grammar_json.loads(open("CMakePresets.json").read())["testPresets"]}
+
+
+def names_of(cell, way):
+    said = cells[cell]["filter"][way]["name"]
+    return set(said[len("^("):-len(")$")].split("|"))
+
+
+left_out = names_of("linux-gcc", "exclude")
+some("the tests `linux-gcc` leaves to other cells", left_out)
+others = [names_of(cell, "include") for cell in
+          ("linux-gcc-limits", "linux-gcc-generated", "linux-clang")]
+for one in sorted(left_out - set().union(*others)):
+    print("cells: `linux-gcc` leaves `%s` out and no other cell of a pull "
+          "request names it" % one)
+    failed = 1
+
 if not failed:
     print("%u escapes, "
           % len(accepted), end="")

@@ -51,6 +51,11 @@
       }
     },
     {
+      "name": "linux-gcc-generated",
+      "displayName": "The linux-gcc build, for the tests over programs a script writes",
+      "inherits": "linux-gcc-limits"
+    },
+    {
       "name": "linux-gcc-plain",
       "displayName": "The linux-gcc build with its checking build not optimized, on main and at night",
       "inherits": "linux-gcc",
@@ -137,6 +142,10 @@
       "configurePreset": "linux-gcc-limits"
     },
     {
+      "name": "linux-gcc-generated",
+      "configurePreset": "linux-gcc-generated"
+    },
+    {
       "name": "linux-gcc-plain",
       "configurePreset": "linux-gcc-plain"
     },
@@ -210,7 +219,7 @@
       "configurePreset": "linux-gcc",
       "filter": {
         "exclude": {
-          "name": "^(backend|doors|fuzzing|wasm|less|twice|ceilings|refusals-[1-4]|passes-as-c-[1-4]|growth)$"
+          "name": "^(backend|edges|compiled-[1-3]|doors|fuzzing|ceilings|refusals-[1-4]|passes-as-c-[1-4]|blocks|starved|twice|less|passes|growth)$"
         }
       }
     },
@@ -220,7 +229,17 @@
       "configurePreset": "linux-gcc-limits",
       "filter": {
         "include": {
-          "name": "^(ceilings|refusals-[1-4]|passes-as-c-[1-4]|growth|twice)$"
+          "name": "^(ceilings|refusals-[1-4]|passes-as-c-[1-4]|growth)$"
+        }
+      }
+    },
+    {
+      "name": "linux-gcc-generated",
+      "inherits": "base",
+      "configurePreset": "linux-gcc-generated",
+      "filter": {
+        "include": {
+          "name": "^(blocks|starved|twice|less|passes)$"
         }
       }
     },
@@ -230,7 +249,7 @@
       "configurePreset": "linux-gcc-plain",
       "filter": {
         "exclude": {
-          "name": "^(conformance|paths|numbers|reckoned|passes|passes-as-c-[1-4]|fast|guide|tables|header|lends|verifier|growth|formatting|wasm|ceilings|refusals-[1-4]|twice|less|backend)$"
+          "name": "^(conformance|paths|numbers|reckoned|passes|passes-as-c-[1-4]|fast|guide|tables|header|lends|verifier|growth|formatting|memory|edges|compiled-[1-3]|wasm|ceilings|refusals-[1-4]|twice|less|backend)$"
         }
       }
     },
@@ -250,7 +269,7 @@
       "configurePreset": "linux-clang",
       "filter": {
         "include": {
-          "name": "^(conformance|reckoned|fast|guide|regressions-[1-4]|header|backend|doors|fuzzing|wasm|less)$"
+          "name": "^(conformance|reckoned|fast|guide|regressions-[1-4]|header|backend|edges|compiled-[1-3]|doors|fuzzing)$"
         }
       }
     },
@@ -260,7 +279,7 @@
       "configurePreset": "linux-arm64",
       "filter": {
         "include": {
-          "name": "^(conformance|reckoned|fast|regressions-[1-4]|backend)$"
+          "name": "^(conformance|reckoned|fast|regressions-[1-4]|backend|edges|compiled-[1-3])$"
         }
       }
     },

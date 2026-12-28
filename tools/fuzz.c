@@ -1807,7 +1807,8 @@ static void written_into(KestValue *frame, KestRuntime *runtime,
 // lowering's fusions off and with the optimizer off, the fold is the same.
 // What the range walk changes is the C this writes, which needs a compiler
 // this does not have; `where` naming a directory, ending in a slash, keeps
-// every program there for `tools/check-c.sh` to build twice and hold to this.
+// every program there for `tools/check-edges.sh` to build twice and hold to
+// this.
 static int fuzz_edges(uint64_t seed, unsigned long many, const char *where) {
     size_t where_length = strlen(where);
     bool keeping = where_length > 0 && where[where_length - 1] == '/';
