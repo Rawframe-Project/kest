@@ -109,8 +109,12 @@ kest_check(growth gate ${Python3_EXECUTABLE} tools/growth.py $<TARGET_FILE:kest>
 kest_check(formatting gate ${KEST_SH} -c
            "tools/check-fmt.sh ${kest_sources} ${kest_instruments} ${kest_workloads}")
 kest_check(commands gate ${KEST_SH} -c "tools/check-commands.sh ${kest_sources}")
-kest_check(backend gate ${KEST_SH} -c
-           "tools/check-c.sh ${kest_sources} ${kest_workloads}")
+kest_check(backend gate ${KEST_SH} tools/check-c.sh)
+kest_check(edges gate ${KEST_SH} tools/check-edges.sh)
+foreach(part RANGE 1 3)
+  kest_check(compiled-${part} gate ${KEST_SH} -c
+             "tools/check-compiled.sh ${part} 3 ${kest_sources} ${kest_workloads}")
+endforeach()
 kest_check(costs gate ${KEST_SH} tools/check-costs.sh)
 kest_check(memory gate ${KEST_SH} tools/check-memory.sh)
 kest_check(ceilings gate ${KEST_SH} tools/check-ceilings.sh)
@@ -135,7 +139,7 @@ endif()
 kest_check(wasm gate ${KEST_SH} tools/check-wasm.sh)
 # The longest first, where nobody has measured them on this machine yet: one of
 # them begun last runs on by itself when every other test is done.
-foreach(long gate ceilings backend passes-as-c-1 regressions-3 less)
+foreach(long ceilings less twice edges backend gate passes-as-c-1 regressions-3)
   if(TEST ${long})
     set_tests_properties(${long} PROPERTIES COST 100)
   endif()

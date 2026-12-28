@@ -210,7 +210,7 @@
       "configurePreset": "linux-gcc",
       "filter": {
         "exclude": {
-          "name": "^(backend|doors|fuzzing|wasm|twice|ceilings|refusals-[1-4]|passes-as-c-[1-4]|growth)$"
+          "name": "^(backend|edges|compiled-[1-3]|doors|fuzzing|wasm|twice|ceilings|refusals-[1-4]|passes-as-c-[1-4]|growth)$"
         }
       }
     },
@@ -230,7 +230,7 @@
       "configurePreset": "linux-gcc-plain",
       "filter": {
         "exclude": {
-          "name": "^(conformance|paths|numbers|reckoned|passes|passes-as-c-[1-4]|fast|guide|tables|header|lends|verifier|growth|formatting|memory|wasm|ceilings|refusals-[1-4]|twice|less|backend)$"
+          "name": "^(conformance|paths|numbers|reckoned|passes|passes-as-c-[1-4]|fast|guide|tables|header|lends|verifier|growth|formatting|memory|edges|compiled-[1-3]|wasm|ceilings|refusals-[1-4]|twice|less|backend)$"
         }
       }
     },
@@ -250,7 +250,7 @@
       "configurePreset": "linux-clang",
       "filter": {
         "include": {
-          "name": "^(conformance|reckoned|fast|guide|regressions-[1-4]|header|backend|doors|fuzzing|wasm)$"
+          "name": "^(conformance|reckoned|fast|guide|regressions-[1-4]|header|backend|edges|compiled-[1-3]|doors|fuzzing|wasm)$"
         }
       }
     },
@@ -260,7 +260,7 @@
       "configurePreset": "linux-arm64",
       "filter": {
         "include": {
-          "name": "^(conformance|reckoned|fast|regressions-[1-4]|backend)$"
+          "name": "^(conformance|reckoned|fast|regressions-[1-4]|backend|edges|compiled-[1-3])$"
         }
       }
     },

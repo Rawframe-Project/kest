@@ -2735,7 +2735,7 @@ one that ships that it does not"
 # nought, which reads like a success; nothing in this tree is an empty list, so
 # what this stands for is a caller that lost its own. It is asked here because
 # nothing but the check itself can catch it.
-for tool in check-fmt.sh check-commands.sh check-c.sh; do
+for tool in check-fmt.sh check-commands.sh check-compiled.sh; do
     if tools/"$tool" >"$scratch"/check-none 2>&1; then
         complain "$tool" "was given nothing and looked at nothing"
         sed 's/^/    /' "$scratch"/check-none | head -3
