@@ -1,0 +1,86 @@
+// Refused with K0376. Guards against functions that each ask for two bigger copies of the next, none of itself, which are more copies than a program may make.
+
+module test.refused.fifteendeep
+
+fn step0<T>(x: T) -> i32 {
+    let o: T? = x
+    return step1([x]) + step1(o)
+}
+
+fn step1<T>(x: T) -> i32 {
+    let o: T? = x
+    return step2([x]) + step2(o)
+}
+
+fn step2<T>(x: T) -> i32 {
+    let o: T? = x
+    return step3([x]) + step3(o)
+}
+
+fn step3<T>(x: T) -> i32 {
+    let o: T? = x
+    return step4([x]) + step4(o)
+}
+
+fn step4<T>(x: T) -> i32 {
+    let o: T? = x
+    return step5([x]) + step5(o)
+}
+
+fn step5<T>(x: T) -> i32 {
+    let o: T? = x
+    return step6([x]) + step6(o)
+}
+
+fn step6<T>(x: T) -> i32 {
+    let o: T? = x
+    return step7([x]) + step7(o)
+}
+
+fn step7<T>(x: T) -> i32 {
+    let o: T? = x
+    return step8([x]) + step8(o)
+}
+
+fn step8<T>(x: T) -> i32 {
+    let o: T? = x
+    return step9([x]) + step9(o)
+}
+
+fn step9<T>(x: T) -> i32 {
+    let o: T? = x
+    return step10([x]) + step10(o)
+}
+
+fn step10<T>(x: T) -> i32 {
+    let o: T? = x
+    return step11([x]) + step11(o)
+}
+
+fn step11<T>(x: T) -> i32 {
+    let o: T? = x
+    return step12([x]) + step12(o)
+}
+
+fn step12<T>(x: T) -> i32 {
+    let o: T? = x
+    return step13([x]) + step13(o)
+}
+
+fn step13<T>(x: T) -> i32 {
+    let o: T? = x
+    return step14([x]) + step14(o)
+}
+
+fn step14<T>(x: T) -> i32 {
+    let o: T? = x
+    return step15([x]) + step15(o)
+}
+
+fn step15<T>(x: T) -> i32 {
+    return 1
+}
+
+fn main() -> i32 {
+    return step0(1)
+}

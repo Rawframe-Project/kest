@@ -341,21 +341,34 @@ def wider():
 
 # And one that asks for two bigger copies of itself, each within the depth:
 # two to the thirty-second of them, so what ends it is how many there may be.
-def copies():
+def again():
     return ("fn boom<T>(x: T) -> i32 {\n    let o: T? = x\n"
             "    return boom([x]) + boom(o)\n}\n\n"
             "fn main() -> i32 {\n    return boom(1)\n}\n")
 
 
-# The same through a struct: each copy of the function makes more copies of
-# the struct than of itself, so the one past the ceiling is a struct's.
+# Each function asks for two bigger copies of the next and none of itself, so
+# that the copies of all of them together are what ends it.
+def copies():
+    return ("".join("fn step%d<T>(x: T) -> i32 {\n    let o: T? = x\n"
+                    "    return step%d([x]) + step%d(o)\n}\n\n"
+                    % (at, at + 1, at + 1) for at in range(15))
+            + "fn step15<T>(x: T) -> i32 {\n    return 1\n}\n\n"
+            + "fn main() -> i32 {\n    return step0(1)\n}\n")
+
+
+# The same through a struct: each copy of a function makes more copies of
+# the struct than of the next one, so the one past the ceiling is a struct's.
 def struct_copies():
     return ("struct Two<A, B> {\n    a: A\n    b: B\n}\n\n"
-            "fn boom<T>(x: T) -> i32 {\n"
-            "    let left = Two([x], 1)\n    let right = Two(1, [x])\n"
-            "    return len(left.a) + len(right.b) + boom(Two(x, 1)) + "
-            "boom(Two(1, x))\n}\n\n"
-            "fn main() -> i32 {\n    return boom(1)\n}\n")
+            + "".join("fn step%d<T>(x: T) -> i32 {\n"
+                      "    let left = Two([x], 1)\n"
+                      "    let right = Two(1, [x])\n"
+                      "    return len(left.a) + len(right.b) + "
+                      "step%d(Two(x, 1)) + step%d(Two(1, x))\n}\n\n"
+                      % (at, at + 1, at + 1) for at in range(14))
+            + "fn step14<T>(x: T) -> i32 {\n    return 1\n}\n\n"
+            + "fn main() -> i32 {\n    return step0(1)\n}\n")
 
 
 def subjects():
@@ -510,6 +523,7 @@ PROBES = [
      "emit"),
     ("types a type a generic is copied over", holds_wider, "K0377", "emit"),
     ("types a type a generic is copied over", wider, "K0377", "emit"),
+    ("copies of itself a generic function asks for", again, "K0378", "emit"),
     ("copies of generics one program makes", copies, "K0376", "emit"),
     ("copies of generics one program makes", struct_copies, "K0376", "emit"),
     ("combinations one `match` answers", combinations, "K0333", "emit"),
@@ -553,6 +567,8 @@ rows = [
              "mention counted"),
     ("16384", "copies of generics one program makes, functions and structs "
               "together"),
+    ("256", "copies of itself a generic function asks for from within its own "
+            "copies"),
     ("65535", "elements a `[T; N]` holds, and at least one"),
     ("65535", "bytes, and slots, in one value"),
     ("1048576", "values and cases the types of a program are together, every "
@@ -603,6 +619,8 @@ DEFINED = [
     ("deep in one body or constant", "src/ast.h", "KEST_MOST_DEPTH", {}),
     ("copies of generics one program makes", "src/types.h", "KEST_MOST_COPIES",
      {}),
+    ("copies of itself a generic function asks for", "src/types.h",
+     "KEST_MOST_AGAIN", {}),
     ("values and cases the types of a program are", "src/types.h", "KEST_MOST_SPREAD",
      {}),
 ]

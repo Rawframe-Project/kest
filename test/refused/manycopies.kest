@@ -1,4 +1,4 @@
-// Refused with K0376. Guards against a generic function that asks for two bigger copies of itself, which stays within the depth and asks for two to the thirty-second copies, and which hung `kest check`.
+// Refused with K0378. Guards against a generic function that asks for two bigger copies of itself, which stays within the depth and asks for two to the thirty-second copies, and which hung `kest check`.
 
 module test.refused.manycopies
 
