@@ -1,0 +1,95 @@
+// Guards against a function on a ring of calls not counted as on it, where the walk of the calls came to it only after what it calls: a machine was made too small for a program that goes round a few hundred times, and `K0602` stopped it.
+
+module test.regress.ringwide
+
+fn begins(n: i32) -> i32 {
+    if n <= 0 {
+        return 0
+    }
+    return ends(0) + wide(n - 1)
+}
+
+fn ends(n: i32) -> i32 {
+    if n <= 0 {
+        return 0
+    }
+    return begins(n - 1)
+}
+
+fn wide(n: i32) -> i32 {
+    let held: [i64; 64] = [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+    ]
+    held[n % 64] = 1
+    return ends(n - 1) + i32(held[n % 64])
+}
+
+fn main() -> i32 {
+    if begins(300) != 100 {
+        return 1
+    }
+    return 0
+}
