@@ -17,7 +17,7 @@
 
 [`src/check.c`](../../src/check.c) checks every body against the declarations.
 
-**Overloads.** A call is resolved in two passes. The first lets a literal fit any width of its family; if more than one function is left, the second asks with the literal's default type (`i32`, `f32`). Nothing ranks and nothing converts, so the answer is one function or a refusal that lists every candidate, the near misses first (those taking as many arguments, then those agreeing on most of them). The same rule types a bare `let`, written once. A generic function has no part in it: beside another of its name it fits no call, and the note that lists it says why.
+**Overloads.** A call is resolved in two passes. The first lets a literal fit any width of its family; if more than one function is left, the second asks with the literal's default type (`i32`, `f32`). Nothing ranks and nothing converts, so the answer is one function or a refusal that lists every candidate, the near misses first (those taking as many arguments, then those agreeing on most of them). The same rule types a bare `let`, written once. A generic function has no part in it: among several of its name it fits no call, inside another generic either, and the note that lists it says why. `x.f(a)` leaves out what cannot take `x` before this is asked, so there a generic can be the one that is left.
 
 **`x.f(a)`.** Looked for among the file's own functions, then in the module that declared the value's type, then among the builtins, taking the first whose first parameter can be `x`. A file that declares a builtin's name (`len`, `get`, `remove`) adds to it: its own answers for the types it takes and the builtin for the rest.
 

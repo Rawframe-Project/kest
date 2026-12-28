@@ -4581,8 +4581,9 @@ K0323|fn main() -> i32 {\n    if let x = 1 {\n        return x\n    }\n    retur
 K0324|struct P {\n    xs: [i32]\n}\n\nfn main() -> i32 {\n    let p = P(array())\n    let s = "{p}"\n    return len(s)\n}|no text for
 K0329|import std.math\n\nfn main() -> i32 {\n    return math.min(1, "a")\n}|these are (a whole number, text)
 K0329|fn pick(n: u8) -> i32 {\n    return 1\n}\n\nfn pick(n: u16) -> i32 {\n    return 2\n}\n\nfn main() -> i32 {\n    return pick(1)\n}|more than one `pick` takes these
-K0329|fn put(x: i32) -> i32 {\n    return 1\n}\n\nfn put<T>(xs: [T]) -> i32 {\n    return len(xs)\n}\n\nfn main() -> i32 {\n    return put([1, 2])\n}|a generic is called only where no other function has its name
+K0329|fn put(x: i32) -> i32 {\n    return 1\n}\n\nfn put<T>(xs: [T]) -> i32 {\n    return len(xs)\n}\n\nfn main() -> i32 {\n    return put([1, 2])\n}|this one takes ([T]), and a call by name chooses no generic among several
 K0329|fn put(x: i32) -> i32 {\n    return 1\n}\n\nfn put<T>(x: i64) -> i32 {\n    return 2\n}\n\nfn main() -> i32 {\n    let n: i64 = 3\n    return put(n)\n}|no `put` takes these
+K0329|fn put(x: i32) -> i32 {\n    return 1\n}\n\nfn put<T>(x: T) -> i32 {\n    return 2\n}\n\nfn twice<T>(x: T) -> i32 {\n    return put(x) * 2\n}\n\nfn main() -> i32 {\n    return twice(1)\n}|no `put` takes these
 K0329|fn f(n: i32) -> i32 {\n    return n\n}\n\nfn f(n: i32?) -> i32 {\n    return 1\n}\n\nfn main() -> i32 {\n    return f(none) - 1\n}|these are (none)
 K0336|fn main() -> i32 {\n    return 1 << 1.0\n}|a shift counts
 K0337|flags S: i8 {\n    A\n}\n\nfn main() -> i32 {\n    return 0\n}|unsigned integer

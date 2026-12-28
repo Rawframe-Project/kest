@@ -3093,9 +3093,9 @@ static KestType *check_overloaded(Checker *checker, KestExpr *expr,
             if (shape != NULL) {
                 bool generic = one->decl->type_param_count > 0;
                 kest_diags_note(diags, one->source, one->span,
-                                generic ? "this one takes (%s), and a generic "
-                                          "is called only where no other "
-                                          "function has its name"
+                                generic ? "this one takes (%s), and a call by "
+                                          "name chooses no generic among "
+                                          "several"
                                         : "this one takes (%s)",
                                 shape);
             }
