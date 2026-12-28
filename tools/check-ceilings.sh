@@ -1297,6 +1297,40 @@ else
     failed=1
 fi
 
+# And at its own size, how many types a program holds values of, where the first
+# past what an instruction names is an enum with a case made or a function that
+# is called through a value: each is told how many there may be, and not that
+# memory ran out.
+for last in made called; do
+    awk -v last=$last 'BEGIN {
+        many = 65600
+        for (i = 0; i < many; i++) print "struct S" i " {\n    a: i32\n}\n"
+        for (f = 0; f < many; f += 200) {
+            printf "fn f%d(", f
+            for (k = 0; k < 200; k++) printf "%sp%d: S%d", k ? ", " : "", k, f + k
+            print ") -> i32 {\n    return 0\n}\n"
+        }
+        if (last == "made") {
+            print "enum E {\n    A(i32)\n    B\n}\n\nfn main() -> i32 {"
+            print "    let e = E.A(3)\n    return match e {"
+            print "        A(x) -> x\n        B -> 0\n    }\n}"
+        } else {
+            print "fn one(n: i32) -> i32 {\n    return n\n}\n"
+            print "fn through(f: fn(i32) -> i32) -> i32 {\n    return f(1)\n}\n"
+            print "fn main() -> i32 {\n    return through(one)\n}"
+        }
+    }' >"$scratch"/many-types.kest
+    out=$($build_dir/kest run "$scratch"/many-types.kest 2>&1 </dev/null)
+    case "$out" in
+    *K0639*) ;;
+    *K0502*"at most 65536 types"*) continue ;;
+    esac
+    echo "ceilings: a program of 65600 types was not refused for them" \
+         "where the last is $last"
+    printf '%s\n' "$out" | sed 's/^/    /' | head -6
+    failed=1
+done
+
 # And how many functions a program has and how many types its values are, which
 # an instruction names in two bytes as well. Copies of a generic are functions,
 # so half of these are.
