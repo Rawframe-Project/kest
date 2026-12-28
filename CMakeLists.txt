@@ -87,7 +87,12 @@ check_c_compiler_flag("-ffunction-sections -fdata-sections" kest_has_sections)
 check_c_compiler_flag(-falign-labels=16 kest_has_align_labels)
 check_c_compiler_flag(-fcf-protection=return kest_has_cf_return)
 
-set(kest_checked_flags -O0 -g -fsanitize=address,undefined)
+# Optimized a little, which most of the gate's time hangs on: it runs in about
+# half the time. A sanitizer's report names files, lines and calls either way,
+# and one CI cell builds it with -O0, for a fault an optimizer takes away.
+set(KEST_CHECKED_OPTIMIZE -O1 CACHE STRING "How far the checking build is optimized")
+set(kest_checked_flags ${KEST_CHECKED_OPTIMIZE} -g -fno-omit-frame-pointer
+    -fsanitize=address,undefined)
 # A multiply and an add stay two roundings. The sources say so themselves
 # (src/mode.h); said here as well, it comes after a project's own flags, which
 # clang would heed before the sources.
