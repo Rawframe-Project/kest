@@ -112,9 +112,13 @@ kest_check(commands gate ${KEST_SH} -c "tools/check-commands.sh ${kest_sources}"
 kest_check(backend gate ${KEST_SH} -c
            "tools/check-c.sh ${kest_sources} ${kest_workloads}")
 kest_check(costs gate ${KEST_SH} tools/check-costs.sh)
+kest_check(memory gate ${KEST_SH} tools/check-memory.sh)
 kest_check(ceilings gate ${KEST_SH} tools/check-ceilings.sh)
 if(KEST_CHECKED)
   # What only the checking build can answer.
+  foreach(part RANGE 1 4)
+    kest_check(examples-${part} gate ${KEST_SH} tools/check-examples.sh ${part} 4)
+  endforeach()
   foreach(part RANGE 1 4)
     kest_check(refusals-${part} gate ${KEST_SH} tools/check-refusals.sh ${part} 4)
   endforeach()
