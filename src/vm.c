@@ -11078,8 +11078,12 @@ bool kest_call_body(KestRuntime *rt, uint32_t which, KestValue *base,
     // words, so none of it is asked again here.
 #if KEST_CHECKED
     if (rt->frame_count > (uint64_t)rt->ledger.most + UNCOUNTED_FRAMES) {
+        stopped_saying(rt, 0, "K0655",
+                       "this compiled body stands %u calls deep, and there are "
+                       "%u frames and %u past them",
+                       rt->frame_count, rt->ledger.most, UNCOUNTED_FRAMES);
         kest_diags_fault(rt->diags,
-                         "compiled C stands in a frame there is no room for");
+                         "carried bodies took more frames than were made");
         return false;
     }
 #endif
