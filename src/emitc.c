@@ -433,7 +433,7 @@ static bool carried_here(const Walk *walk, uint32_t which) {
         return false;
     }
     const KestChunk *chunk = module->functions[caller];
-    for (uint16_t i = 0; chunk != NULL && i < chunk->carried_count; i++) {
+    for (uint32_t i = 0; chunk != NULL && i < chunk->carried_count; i++) {
         if (chunk->carried[i] == which) {
             return true;
         }
@@ -450,7 +450,7 @@ static bool carried_stops(const Walk *walk, uint32_t which) {
     const KestChunk *chunk = module == NULL || caller >= module->count
                                  ? NULL
                                  : module->functions[caller];
-    for (uint16_t i = 0; chunk != NULL && i < chunk->stopping_count; i++) {
+    for (uint32_t i = 0; chunk != NULL && i < chunk->stopping_count; i++) {
         if (chunk->stopping[i].callee == which) {
             return true;
         }

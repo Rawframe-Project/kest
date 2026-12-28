@@ -3093,7 +3093,7 @@ static const KestCarriedRange *carried_at(const Vm *vm, const Frame *frame,
         chunk == NULL) {
         return NULL;
     }
-    for (uint16_t i = 0; i < chunk->stopping_count; i++) {
+    for (uint32_t i = 0; i < chunk->stopping_count; i++) {
         const KestCarriedRange *range = &chunk->stopping[i];
         if (offset >= range->from && offset < range->to &&
             range->callee < vm->module->count &&

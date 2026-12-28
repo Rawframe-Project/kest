@@ -118,6 +118,8 @@ A few numbers are limits because an instruction holds them in two bytes or a fra
 | 65536 | constant values in one function, counting every element of a table it reads where it is written |
 | 256 | enum types whose values one function takes apart |
 | 65536 | doors a program asks the host for |
+| 65536 | functions in a program, counting each copy of a generic |
+| 65536 | types a program holds values of |
 | 2147483647 | elements in an array or a store, and bytes in text |
 | 16777215 | places in one store |
 | 1099511627775 | places a process hands out, counting the ones reused |

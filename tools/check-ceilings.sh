@@ -116,6 +116,10 @@ lower src/vm.c '#define MOST_STAMPS 1099511627775ull' \
 # sixty-five thousand externs in it takes longer to write down than anybody
 # will wait for, and what is being watched is the refusal rather than the size.
 lower src/compile.c '#define MAX_EXTERNS 65536' '#define MAX_EXTERNS 4'
+# And the functions of a program and the types of its values, named the same way
+# and lowered for the same reason.
+lower src/compile.c '#define MOST_FUNCTIONS 65536' '#define MOST_FUNCTIONS 200'
+lower src/compile.c '#define MOST_LAYOUTS 65536' '#define MOST_LAYOUTS 200'
 # Only `kest` is built in the copy: it is a release build, and the checking
 # build is something nothing here asks for.
 if ! { cmake -S "$work" -B "$work/out" -DKEST_CHECKED=OFF &&
@@ -544,7 +548,8 @@ PROBES = [
 LOWERED = ("elements an array or a store holds",
            "times a process hands out a place, counting the ones taken back",
            "places in one store",
-           "names a program asks the host for")
+           "names a program asks the host for",
+           "functions in a program", "types a program holds values of")
 
 # The limits a program can run into, each the number a message says and what
 # it counts. The compiler's and the machine's own defines are held to the
@@ -579,6 +584,8 @@ rows = [
               "table it reads"),
     ("256", "enum types whose values one function takes apart"),
     ("65536", "names a program asks the host for"),
+    ("65536", "functions in a program, counting each copy of a generic"),
+    ("65536", "types a program holds values of"),
     ("2147483647", "elements an array or a store holds, and bytes in text"),
     ("16777215", "places in one store"),
     ("1099511627775", "times a process hands out a place, counting the ones "
@@ -606,6 +613,8 @@ DEFINED = [
      "src/vm.c", "MOST_STAMPS", {}),
     ("places in one store", "src/vm.c", "MOST_PLACES", {}),
     ("names a program asks the host for", "src/compile.c", "MAX_EXTERNS", {}),
+    ("functions in a program", "src/compile.c", "MOST_FUNCTIONS", {}),
+    ("types a program holds values of", "src/compile.c", "MOST_LAYOUTS", {}),
     ("slots a function's names hold", "src/compile.c", "MOST_SLOTS",
      {"UINT16_MAX": "65535"}),
     ("constant values in one function", "src/value.h", "KEST_MOST_CONSTANTS",
@@ -1287,6 +1296,36 @@ else
     printf '%s\n' "$out" | sed 's/^/    /' | head -6
     failed=1
 fi
+
+# And how many functions a program has and how many types its values are, which
+# an instruction names in two bytes as well. Copies of a generic are functions,
+# so half of these are.
+awk 'BEGIN {
+    print "fn same<T>(a: T) -> T {\n    return a\n}\n"
+    for (i = 0; i < 100; i++) {
+        print "struct S" i " {\n    a: i32\n}\n"
+        print "fn f" i "(a: S" i ") -> S" i " {\n    return same(a)\n}\n"
+    }
+    print "fn main() -> i32 {\n    return 0\n}"
+}' >"$work/functions.kest"
+awk 'BEGIN {
+    print "fn main() -> i32 {\n    return 0\n}\n"
+    for (i = 0; i < 199; i++) {
+        print "struct S" i " {\n    a: i32\n}\n"
+        print "fn f" i "(a: S" i ", b: [S" i "]) {\n}\n"
+    }
+}' >"$work/types.kest"
+for asked in "functions:at most 200 functions" "types:at most 200 types"; do
+    out=$("$work/out/kest" emit "$work/${asked%%:*}.kest" 2>&1 </dev/null)
+    if printf '%s' "$out" | grep -q K0502 &&
+       printf '%s' "$out" | grep -qF "${asked#*:}"; then
+        met=$((met + 1))
+    else
+        echo "ceilings: a program past \`${asked#*:}\` was not refused"
+        printf '%s\n' "$out" | sed 's/^/    /' | head -6
+        failed=1
+    fi
+done
 
 # And the two a machine has rather than a program: how deep calls may nest and
 # how much stack there is. Neither needs a lowered ceiling -- a program reaches
