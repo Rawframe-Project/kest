@@ -2,6 +2,23 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.27.0](https://github.com/Rawframe-Project/kest/compare/v0.26.0...v0.27.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* **checker:** a call by name never chooses a generic function that shares its name with others, inside another generic either. A generic that calls such a name with a value of its own type name is refused; what ran there was the function that is not generic. Write the calling function for the types it is used with, or hand it the function. Giving the generic a name of its own and calling that runs the generic instead.
+
+### Fixed
+
+* **api:** stop a need at the top, and count a carried body in a bound ([#699](https://github.com/Rawframe-Project/kest/issues/699)) ([8906f16](https://github.com/Rawframe-Project/kest/commit/8906f16527effd8f44524b53732986bf901e5009)), refs [#698](https://github.com/Rawframe-Project/kest/issues/698)
+* **backend:** walk a wide value once to find its narrow slots ([#692](https://github.com/Rawframe-Project/kest/issues/692)) ([b72b099](https://github.com/Rawframe-Project/kest/commit/b72b09910d4d0788e11649d24aa576ef513b9ba5)), refs [#691](https://github.com/Rawframe-Project/kest/issues/691)
+* **checker:** choose no generic by name where others have it too ([#688](https://github.com/Rawframe-Project/kest/issues/688)) ([f940cf7](https://github.com/Rawframe-Project/kest/commit/f940cf7321ed120a378e72cc29af768cee6fcd2d)), refs [#687](https://github.com/Rawframe-Project/kest/issues/687)
+* **checker:** refuse copies without end after 256 of one generic ([#686](https://github.com/Rawframe-Project/kest/issues/686)) ([c3eb994](https://github.com/Rawframe-Project/kest/commit/c3eb99453e7c0ca4702143c09d7d18d15172a7c3)), refs [#684](https://github.com/Rawframe-Project/kest/issues/684)
+* **compiler:** hold a build no longer for a long line or a ring of calls ([#695](https://github.com/Rawframe-Project/kest/issues/695)) ([4f3c8c1](https://github.com/Rawframe-Project/kest/commit/4f3c8c1f8a166bd97367974c443c9f2221fbb51a)), refs [#694](https://github.com/Rawframe-Project/kest/issues/694)
+* **compiler:** never write past the end of the compiler's own lists ([#701](https://github.com/Rawframe-Project/kest/issues/701)) ([3b9207a](https://github.com/Rawframe-Project/kest/commit/3b9207a6dc86acdeaf86757da47c8dad83d92429)), refs [#700](https://github.com/Rawframe-Project/kest/issues/700)
+* **compiler:** size a machine from every function on a ring of calls ([#697](https://github.com/Rawframe-Project/kest/issues/697)) ([cf77f93](https://github.com/Rawframe-Project/kest/commit/cf77f93e0c6275fb353b673fb10df8ff49744454)), refs [#696](https://github.com/Rawframe-Project/kest/issues/696)
+
 ## [0.26.0](https://github.com/Rawframe-Project/kest/compare/v0.25.1...v0.26.0) (2026-12-27)
 
 **Take this release if you build your game's scripts with `kest build --release` or `kest emit --c`.** Since 0.14.0 a loop that reads an array and a table of constants together could write C that no C compiler takes, with "redefinition of kr_...". It builds now. New is a question a host can ask: which of its functions one function of the program can reach.
