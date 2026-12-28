@@ -241,7 +241,6 @@ jobs:
         include:
           - { preset: linux-gcc }
           - { preset: linux-gcc-limits }
-          - { preset: linux-gcc-generated }
           - { preset: linux-clang }
           - { preset: linux-arm64, runner: ubuntu-24.04-arm }
           - { preset: macos-clang, runner: macos-15 }

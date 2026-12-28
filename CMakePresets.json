@@ -219,7 +219,7 @@
       "configurePreset": "linux-gcc",
       "filter": {
         "exclude": {
-          "name": "^(backend|edges|compiled-[1-3]|doors|fuzzing|ceilings|refusals-[1-4]|passes-as-c-[1-4]|blocks|starved|twice|less|passes|growth)$"
+          "name": "^(backend|edges|compiled-[1-3]|doors|fuzzing|ceilings|refusals-[1-4]|passes-as-c-[1-4]|growth)$"
         }
       }
     },
