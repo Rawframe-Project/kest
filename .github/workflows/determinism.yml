@@ -24,6 +24,10 @@ defaults:
 # from the cache or from lua.org: lua.org did not answer the Windows job twice
 # in a row, and a run that has kept it no longer asks.
 env:
+  # git waits for ever for a server that has gone silent, and actions/checkout
+  # tries again only when git fails.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
   LUA_VERSION: 5.4.9
   LUA_SHA256: 2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6
 

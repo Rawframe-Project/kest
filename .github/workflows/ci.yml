@@ -35,6 +35,12 @@ defaults:
   run:
     shell: bash
 
+env:
+  # git waits for ever for a server that has gone silent, and actions/checkout
+  # tries again only when git fails.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
 jobs:
   # Whether anything beyond documentation changed; the builds skip when not.
   # docs/user and README.md are not documentation only here:
@@ -237,13 +243,12 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Every cell builds with warnings as errors and runs its test preset: the
-  # Linux GCC cell the whole gate but what the Linux Clang cell runs, which is
-  # the C backend, the doors, WebAssembly, the fuzzers and what `twice.py`
-  # asks, so that each takes about as long; arm64 the C backend,
-  # where every processor fuses a multiply and an add; every Unix cell the fast
-  # tests; and every cell the conformance trace every platform has to print
-  # byte for byte.
+  # Every cell builds with warnings as errors and runs its test preset: the two
+  # Linux GCC cells the whole gate but what the Linux Clang cell runs, which is
+  # the C backend, the doors, WebAssembly, the fuzzers and `less`, so that each
+  # takes about as long; arm64 the C backend, where every processor fuses a
+  # multiply and an add; every Unix cell the fast tests; and every cell the
+  # conformance trace every platform has to print byte for byte.
   build:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -252,6 +257,7 @@ jobs:
       matrix:
         include:
           - { preset: linux-gcc }
+          - { preset: linux-gcc-limits }
           - { preset: linux-clang }
           - { preset: linux-arm64, runner: ubuntu-24.04-arm }
           - { preset: macos-clang, runner: macos-15 }
@@ -263,11 +269,12 @@ jobs:
       preset: ${{ matrix.preset }}
       runner: ${{ matrix.runner || 'ubuntu-24.04' }}
 
-  # On main and at night rather than on a pull request. The seeded fuzzer under
-  # the checking build on arm64 takes ten minutes on that runner, and the same
-  # inputs run on every pull request in the Linux Clang cell. clang-cl reads
-  # what the Windows and the Clang cells read between them, and is here so that
-  # a build with it does not break unseen.
+  # On main and at night rather than on a pull request. The checking build
+  # compiled with no optimization, for a fault an optimizer takes away: every
+  # other cell has it at -O1. The seeded fuzzer under the checking build on
+  # arm64: the same inputs run on every pull request in the Linux Clang cell.
+  # clang-cl reads what the Windows and the Clang cells read between them, and is
+  # here so that a build with it does not break unseen.
   build-main:
     needs: changes
     if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true'
@@ -276,13 +283,15 @@ jobs:
       matrix:
         include:
           - { preset: linux-arm64-fuzz, runner: ubuntu-24.04-arm }
+          - { preset: linux-gcc-plain }
+          - { preset: linux-gcc-plain-limits }
           - { preset: windows-clang-cl, runner: windows-2025 }
     uses: Rawframe-Project/.github/.github/workflows/cpp.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       contents: read
     with:
       preset: ${{ matrix.preset }}
-      runner: ${{ matrix.runner }}
+      runner: ${{ matrix.runner || 'ubuntu-24.04' }}
       timeout: 30
 
   # The release archive on every platform, unpacked into a room of its own and

@@ -20,6 +20,12 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+env:
+  # git waits for ever for a server that has gone silent, and actions/checkout
+  # tries again only when git fails.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
 jobs:
   build:
     runs-on: ubuntu-24.04

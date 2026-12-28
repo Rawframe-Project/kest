@@ -10,11 +10,21 @@
 find_program(KEST_SH sh REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
+# GCC's AddressSanitizer on arm64 looks for room among all the frames it keeps to
+# find a use of one that was returned from, at every call: a program of 52
+# milliseconds took 69 seconds there. It is not asked for that there; it is on
+# x86-64, by the same compiler.
+set(kest_asked "")
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+  set(kest_asked ";ASAN_OPTIONS=detect_stack_use_after_return=0")
+endif()
+
 function(kest_test name label)
   add_test(NAME ${name} COMMAND ${ARGN} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
   set_tests_properties(${name} PROPERTIES
     LABELS "${label}"
-    ENVIRONMENT "KEST_BUILD=${PROJECT_BINARY_DIR};CC=${CMAKE_C_COMPILER}")
+    ENVIRONMENT "KEST_BUILD=${PROJECT_BINARY_DIR};CC=${CMAKE_C_COMPILER}${kest_asked}")
 endfunction()
 
 # A check under tools/, asked the way the gate asks one.
@@ -47,8 +57,13 @@ if(TARGET kest-debug)
   kest_check(less gate ${Python3_EXECUTABLE} tools/twice.py $<TARGET_FILE:kest-debug> --less)
 endif()
 if(NOT MSVC)
-  kest_check(passes-as-c gate ${Python3_EXECUTABLE} tools/passes.py $<TARGET_FILE:kest>
-             --programs 1001 40 --compiled ${CMAKE_C_COMPILER} ${PROJECT_BINARY_DIR})
+  # In parts, as the regression programs are below.
+  foreach(part RANGE 1 4)
+    math(EXPR first "991 + 10 * ${part}")
+    kest_check(passes-as-c-${part} gate ${Python3_EXECUTABLE} tools/passes.py
+               $<TARGET_FILE:kest> --programs ${first} 10
+               --compiled ${CMAKE_C_COMPILER} ${PROJECT_BINARY_DIR})
+  endforeach()
 endif()
 # And, by a compiler of Microsoft's kind, that neither the machine nor the
 # written C can be built where arithmetic may be fast.
@@ -100,6 +115,9 @@ kest_check(costs gate ${KEST_SH} tools/check-costs.sh)
 kest_check(ceilings gate ${KEST_SH} tools/check-ceilings.sh)
 if(KEST_CHECKED)
   # What only the checking build can answer.
+  foreach(part RANGE 1 4)
+    kest_check(refusals-${part} gate ${KEST_SH} tools/check-refusals.sh ${part} 4)
+  endforeach()
   kest_test(gate gate ${KEST_SH} tools/check.sh)
   kest_check(declarations gate ${KEST_SH} tools/check-dead.sh)
   kest_check(doors gate ${KEST_SH} tools/check-doors.sh)
@@ -113,7 +131,7 @@ endif()
 kest_check(wasm gate ${KEST_SH} tools/check-wasm.sh)
 # The longest first, where nobody has measured them on this machine yet: one of
 # them begun last runs on by itself when every other test is done.
-foreach(long gate ceilings backend passes-as-c regressions-3 less)
+foreach(long gate ceilings backend passes-as-c-1 regressions-3 less)
   if(TEST ${long})
     set_tests_properties(${long} PROPERTIES COST 100)
   endif()

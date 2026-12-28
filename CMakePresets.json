@@ -43,6 +43,27 @@
       }
     },
     {
+      "name": "linux-gcc-limits",
+      "displayName": "The linux-gcc build, for the tests of limits and of length",
+      "inherits": "linux-gcc",
+      "cacheVariables": {
+        "KEST_RACES": "OFF"
+      }
+    },
+    {
+      "name": "linux-gcc-plain",
+      "displayName": "The linux-gcc build with its checking build not optimized, on main and at night",
+      "inherits": "linux-gcc",
+      "cacheVariables": {
+        "KEST_CHECKED_OPTIMIZE": "-O0"
+      }
+    },
+    {
+      "name": "linux-gcc-plain-limits",
+      "displayName": "The same, for the longest of its tests",
+      "inherits": "linux-gcc-plain"
+    },
+    {
       "name": "linux-clang",
       "displayName": "Clang 20, with the checking build, the libFuzzer target and WebAssembly",
       "inherits": "unix",
@@ -112,6 +133,18 @@
       "configurePreset": "linux-gcc"
     },
     {
+      "name": "linux-gcc-limits",
+      "configurePreset": "linux-gcc-limits"
+    },
+    {
+      "name": "linux-gcc-plain",
+      "configurePreset": "linux-gcc-plain"
+    },
+    {
+      "name": "linux-gcc-plain-limits",
+      "configurePreset": "linux-gcc-plain-limits"
+    },
+    {
       "name": "linux-clang",
       "configurePreset": "linux-clang"
     },
@@ -177,7 +210,37 @@
       "configurePreset": "linux-gcc",
       "filter": {
         "exclude": {
-          "name": "^(backend|doors|fuzzing|wasm|twice|less)$"
+          "name": "^(backend|doors|fuzzing|wasm|less|twice|ceilings|refusals-[1-4]|passes-as-c-[1-4]|growth)$"
+        }
+      }
+    },
+    {
+      "name": "linux-gcc-limits",
+      "inherits": "base",
+      "configurePreset": "linux-gcc-limits",
+      "filter": {
+        "include": {
+          "name": "^(ceilings|refusals-[1-4]|passes-as-c-[1-4]|growth|twice)$"
+        }
+      }
+    },
+    {
+      "name": "linux-gcc-plain",
+      "inherits": "base",
+      "configurePreset": "linux-gcc-plain",
+      "filter": {
+        "exclude": {
+          "name": "^(conformance|paths|numbers|reckoned|passes|passes-as-c-[1-4]|fast|guide|tables|header|lends|verifier|growth|formatting|wasm|ceilings|refusals-[1-4]|twice|less|backend)$"
+        }
+      }
+    },
+    {
+      "name": "linux-gcc-plain-limits",
+      "inherits": "base",
+      "configurePreset": "linux-gcc-plain-limits",
+      "filter": {
+        "include": {
+          "name": "^(ceilings|refusals-[1-4]|twice|less|backend)$"
         }
       }
     },
@@ -187,7 +250,7 @@
       "configurePreset": "linux-clang",
       "filter": {
         "include": {
-          "name": "^(conformance|reckoned|fast|guide|regressions-[1-4]|header|backend|doors|fuzzing|wasm|twice|less)$"
+          "name": "^(conformance|reckoned|fast|guide|regressions-[1-4]|header|backend|doors|fuzzing|wasm|less)$"
         }
       }
     },
