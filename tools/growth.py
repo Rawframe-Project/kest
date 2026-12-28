@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Holds the time of compiling to the length of what is compiled.
+"""Holds what compiling takes to the length of what is compiled.
 
     growth.py KEST [SHAPE ...]
 
-A program that repeats one shape a thousand times and one that repeats it ten
-thousand times are compiled, to the machine's code and to C. What the second
-takes may be ten times the first and some more. A stage that goes over
-everything before it for each line takes a hundred times, and a program written
-to find one could hold the machine that compiles it, which is a player's where a
-server sent the program. `--work` bounds what is counted, so what it counts has
-to grow as the time does: ten times too.
+A program that repeats one shape is compiled at three lengths, to the machine's
+code and to C, and what is counted is the instructions that ran. Eight times as
+many lines more may take eight times the instructions and some more. A stage
+that goes over everything before it for each line takes many times that, and a
+program written to find one could hold the machine that compiles it, which is a
+player's where a server sent the program. `--work` bounds what is counted there,
+so what it counts has to grow as the instructions do.
 
 One is compiled under a ceiling that is passed in the middle of a walk of
 walks, which has to end there and not go on to its end.
@@ -20,17 +20,19 @@ is not to take.
 
 `shapes.py` has many more, for the hand.
 
-Processor time, not the clock's, and the least of three and then of nine when
-the first says too much, so that a busy machine does not answer for the
-compiler. Each compile has
-a limit on its time and its memory.
+Instructions and not time, since a busy machine would answer for the compiler.
+`valgrind` counts them, so this is skipped where that is missing.
 """
 
 import json
 import os
+import platform
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 import shapes
 
@@ -39,15 +41,19 @@ try:
 except ImportError:
     resource = None
 
-SHORT = 1000
-TIMES = 10
-# How many times the time of the short one the long one may take, once what an
-# empty program takes is off both.
-MOST = 25
-# The seconds below which a time is not measured but guessed at.
-LEAST = 0.004
-SECONDS = 30
-BYTES = 2 << 30
+# Three lengths of a shape, each past the 256 names a function holds, so that
+# all are refused for it or none is. The two steps between them are compared,
+# which leaves out what a program of any length takes. The second step is so
+# many times as long as the first.
+SHORT = 300
+TWICE = SHORT * 2
+LONG = SHORT * 10
+TIMES = (LONG - TWICE) // (TWICE - SHORT)
+# How many times the instructions of the first step the second may take.
+MOST = 12
+SECONDS = 100
+# Programs that are counted at once.
+BESIDE = 4
 # The room a shape long in two ways has, and how long it is.
 WIDE_BYTES = 256 << 20
 WIDE_LINES = 8000
@@ -261,8 +267,8 @@ def many_files(n):
     """Files whose modules have one last part and one function, each called by
     the file that imports it."""
     files = {"growth.kest": "module growth\n\n" + "".join(
-        f"import by{at}\n" for at in range(n // 20)) + MAIN[2:]}
-    for at in range(n // 20):
+        f"import by{at}\n" for at in range(n // 4)) + MAIN[2:]}
+    for at in range(n // 4):
         files[f"in{at}/one.kest"] = (
             f"module in{at}.one\n\nfn f() {{\n}}\n")
         files[f"by{at}.kest"] = (
@@ -274,13 +280,12 @@ def many_files(n):
 SHAPES["files"] = many_files
 
 
-LINES = 300
+LINES = 150
 NARROW = 2000
 WIDER = 4
-# How many units of work a second are the least that may be counted, set
-# against what ordinary lines count: a tenth of that. What takes longer than it
-# counts is a loop that says nothing of itself.
-SLOWER = 10
+# How many times the instructions of a unit of ordinary lines one may take. What
+# takes more than it counts is a loop that says nothing of itself.
+DEARER = 6
 OVER = {
     "moved": over("a = b"),
     "read and written by an index": over("a[x] = b[x]"),
@@ -294,8 +299,8 @@ OVER = {
     "a field in place": a_field_of,
     "arrays of many types": among_many,
 }
-# The worst of `shapes.py`, and whether each is refused, which takes as long and
-# has to count as much.
+# The worst of `shapes.py`, and whether each is refused, which takes as much and
+# has to count it.
 WORST = {
     "functions of one name": False,
     "functions of one name as a value": False,
@@ -334,133 +339,134 @@ GIVEN = 400000
 AFTER = {"near names behind imports": near_names}
 
 
-def limits(room):
-    resource.setrlimit(resource.RLIMIT_CPU, (SECONDS, SECONDS))
+def bounded():
     try:
-        resource.setrlimit(resource.RLIMIT_AS, (room, room))
+        resource.setrlimit(resource.RLIMIT_AS, (WIDE_BYTES, WIDE_BYTES))
     except (ValueError, OSError):
         # A system that bounds no address space, which macOS is.
         pass
 
 
-def compiled(kest, how, path, room=BYTES, right=False, given=0):
-    """The seconds it took, and the work it says it did, which is no more than
-    was `given`. One that has to be `right` and is refused did neither."""
-    before = resource.getrusage(resource.RUSAGE_CHILDREN)
-    under = ["--work", str(given)] if given else []
-    ran = subprocess.run([kest, "emit", how, *under, path],
-                         capture_output=True, text=True, preexec_fn=lambda: limits(room),
-                         check=False)
-    after = resource.getrusage(resource.RUSAGE_CHILDREN)
-    took = (after.ru_utime + after.ru_stime - before.ru_utime -
-            before.ru_stime)
-    if ran.returncode < 0 or (
-            (right or room == WIDE_BYTES) and ran.returncode != 0):
-        return None, None
-    work = None
+def compiled(kest, how, text, counts=True, right=True, given=0):
+    """The instructions of compiling a program and the work it says it was, or
+    None where it did not end or is refused and has to be `right`. Without
+    `counts` it runs by itself, in a wide one's room, and has no instructions.
+    With units `given` it is to do no more work than that.
+    """
+    files = text if isinstance(text, dict) else {"growth.kest": text}
+    with tempfile.TemporaryDirectory() as room:
+        for name, held in files.items():
+            path = os.path.join(room, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as out:
+                out.write(held)
+        counter = ["valgrind", "--tool=cachegrind", "--cache-sim=no",
+                   "--cachegrind-out-file=/dev/null"] if counts else []
+        try:
+            ran = subprocess.run(
+                [*counter, kest, "emit", how,
+                 *(["--work", str(given)] if given else []),
+                 os.path.join(room, "growth.kest")],
+                capture_output=True, text=True, timeout=SECONDS, check=False,
+                preexec_fn=None if counts else bounded)
+        except subprocess.TimeoutExpired:
+            return None
+    if ran.returncode < 0 or (right and ran.returncode != 0):
+        return None
+    took = re.search(r"I\s+refs:\s+([\d,]+)", ran.stderr)
+    if counts and took is None:
+        return None
+    work = 0
     if how == "--json":
         try:
             work = json.loads(ran.stdout)["work"]
         except (ValueError, KeyError):
-            return None, None
-    return took, work
+            return None
+    return int(took.group(1).replace(",", "")) if counts else 0, work
+
+
+def longer(kest, name, how):
+    """What is wrong with how one of `SHAPES` grows, or None."""
+    took = [compiled(kest, how, SHAPES[name](n), right=False)
+            for n in (SHORT, TWICE, LONG)]
+    if None in took:
+        return f"`{name}` under `emit {how}` is not compiled"
+    grew, worked = ((long - twice) / max(twice - short, 1)
+                    for short, twice, long in zip(*took))
+    if max(grew, worked) <= MOST:
+        return None
+    return (f"`{name}` under `emit {how}`: {TIMES} times as many lines more "
+            f"take {grew:.1f} times the instructions and {worked:.1f} times "
+            "the work")
+
+
+def wider(kest, name):
+    """What is wrong with the memory of one of `WIDE`, or None."""
+    if compiled(kest, "--json", WIDE[name](WIDE_LINES), counts=False):
+        return None
+    return (f"`{name}`, {WIDE_LINES} wide and as long, is not compiled in "
+            f"{WIDE_BYTES >> 20} MB")
+
+
+def counted(kest, name, nothing, ordinary):
+    """What is wrong with what one of `OVER` counts, or None."""
+    right = name not in WRONG
+    narrow, wide = (compiled(kest, "--json", OVER[name](LINES, width),
+                             right=right)
+                    for width in (NARROW, NARROW * WIDER))
+    if narrow is None or wide is None:
+        return f"`{name}`, {LINES} lines, is not compiled"
+    dearer = (wide[0] - nothing) / wide[1] / ordinary
+    if dearer <= DEARER and (
+            name in FLAT or wide[1] >= narrow[1] * WIDER * 3 / 4):
+        return None
+    return (f"`{name}`, {LINES} lines: {narrow[1]} units of work over "
+            f"{NARROW} wide and {wide[1]} over {WIDER} times that, each "
+            f"{dearer:.1f} times the instructions of one of ordinary lines")
+
+
+def ended(kest, name, nothing, ordinary):
+    """What is wrong with where one of `AFTER` ends, or None."""
+    did = compiled(kest, "--json", AFTER[name](NEAR), right=False, given=GIVEN)
+    if did is None or did[1] != GIVEN:
+        return f"`{name}` under {GIVEN} units does not end at them"
+    dearer = (did[0] - nothing) / did[1] / ordinary
+    if dearer <= DEARER:
+        return None
+    return (f"`{name}`, {NEAR} of each, under {GIVEN} units takes "
+            f"{dearer:.1f} times the instructions of ordinary lines for each: "
+            "a walk goes on after the work is out")
 
 
 def main():
-    if resource is None:
-        print("growth: nothing here measures what a program took")
-        return 0
+    if platform.system() != "Linux" or shutil.which("valgrind") is None:
+        print("growth: nothing here counts the instructions of a program")
+        return 1 if platform.system() == "Linux" and os.environ.get("CI") else 77
     kest = os.path.abspath(sys.argv[1])
-    asked = sys.argv[2:] or [
-        *SHAPES, *WIDE, *OVER, *AFTER]
-    failed = 0
-    with tempfile.TemporaryDirectory() as room:
-        path = os.path.join(room, "growth.kest")
-
-        def least(how, text, times, bytes_given=BYTES, right=False, given=0):
-            files = text if isinstance(text, dict) else {"growth.kest": text}
-            for name, held in files.items():
-                one = os.path.join(room, name)
-                os.makedirs(os.path.dirname(one), exist_ok=True)
-                with open(one, "w", encoding="utf-8") as out:
-                    out.write(held)
-            runs = [compiled(kest, how, path, bytes_given, right, given)
-                    for _ in range(times)]
-            if any(took is None for took, _ in runs):
-                return None, None
-            return min(took for took, _ in runs), runs[0][1]
-
-        for how in ("--json", "--c"):
-            nothing, _ = least(how, BEGINS + ENDS, 5)
-            for name in (name for name in asked if name in SHAPES):
-                short, long = (SHAPES[name](n) for n in (SHORT, SHORT * TIMES))
-                for times in (1, 3, 9):
-                    few, little = least(how, short, times + 2)
-                    many, much = least(how, long, times)
-                    if few is None or many is None:
-                        grew = float("inf")
-                        continue
-                    grew = (many - nothing) / max(few - nothing, LEAST)
-                    if grew <= MOST:
-                        break
-                worked = 0 if not little else much / little
-                if grew > MOST or worked > MOST:
-                    failed += 1
-                    print(f"    `{name}` under `emit {how}`: {TIMES} times as "
-                          f"long takes {grew:.0f} times the time and "
-                          f"{worked:.0f} times the work")
-        for name in (name for name in asked if name in WIDE):
-            text = WIDE[name](WIDE_LINES)
-            if least("--json", text, 1, WIDE_BYTES)[0] is None:
-                failed += 1
-                print(f"    `{name}`, {WIDE_LINES} wide and as long, is not "
-                      f"compiled in {WIDE_BYTES >> 20} MB")
-        for name in (name for name in asked if name in OVER):
-            _, narrow = least("--json", OVER[name](LINES, NARROW), 1,
-                              right=name not in WRONG)
-            slower = float("inf")
-            wide = OVER[name](LINES, NARROW * WIDER)
-            for times in (1, 3, 5):
-                took, wider = least("--json", wide, times,
-                                    right=name not in WRONG)
-                usual, ordinary = least("--json", SHAPES["index"](LINES * 10),
-                                        times)
-                if took is None or usual is None:
-                    break
-                # So many times longer a unit of it takes than one of those.
-                slower = (took / wider) / max(usual / ordinary, 1e-9)
-                if slower <= SLOWER:
-                    break
-            if took is None or not narrow or slower > SLOWER or (
-                    name not in FLAT and wider < narrow * WIDER * 3 / 4):
-                failed += 1
-                print(f"    `{name}`, {LINES} lines: {narrow} units of work "
-                      f"over {NARROW} wide and {wider} over {WIDER} times "
-                      f"that, each {slower:.0f} times as long as one of "
-                      "ordinary lines")
-        for name in (name for name in asked if name in AFTER):
-            slower = float("inf")
-            for times in (1, 3, 5):
-                took, did = least("--json", AFTER[name](NEAR), times,
-                                  given=GIVEN)
-                usual, ordinary = least("--json", SHAPES["index"](LINES * 10),
-                                        times)
-                if took is None or usual is None or did != GIVEN:
-                    break
-                slower = (took / did) / max(usual / ordinary, 1e-9)
-                if slower <= SLOWER:
-                    break
-            if slower > SLOWER:
-                failed += 1
-                print(f"    `{name}`, {NEAR} of each, under {GIVEN} units "
-                      f"takes {slower:.0f} times as long for each as ordinary "
-                      "lines: a walk goes on after the work is out")
-    if failed:
-        print(f"growth: {failed} shapes take more than their length says")
+    asked = sys.argv[2:] or [*SHAPES, *WIDE, *OVER, *AFTER]
+    nothing = compiled(kest, "--json", BEGINS + ENDS)[0]
+    lines_of = compiled(kest, "--json", SHAPES["index"](LINES * 10))
+    ordinary = (lines_of[0] - nothing) / lines_of[1]
+    with ThreadPoolExecutor(BESIDE) as beside:
+        asks = [beside.submit(longer, kest, name, how)
+                for name in asked if name in SHAPES
+                for how in ("--json", "--c")]
+        asks += [beside.submit(wider, kest, name)
+                 for name in asked if name in WIDE]
+        asks += [beside.submit(counted, kest, name, nothing, ordinary)
+                 for name in asked if name in OVER]
+        asks += [beside.submit(ended, kest, name, nothing, ordinary)
+                 for name in asked if name in AFTER]
+        wrong = [said for said in (ask.result() for ask in asks) if said]
+    for said in wrong:
+        print(f"    {said}")
+    if wrong:
+        print(f"growth: {len(wrong)} shapes take more than their length says")
         return 1
-    print(f"{len(asked)} shapes: ten times as long takes at most {MOST} times "
-          f"as long to compile, a wide one at most {WIDE_BYTES >> 20} MB, and "
-          "what goes over a wide value counts its width")
+    print(f"{len(asked)} shapes: {TIMES} times as many lines more take at most "
+          f"{MOST} times the instructions to compile, a wide one at most "
+          f"{WIDE_BYTES >> 20} MB, and what goes over a wide value counts its "
+          "width")
     return 0
 
 
