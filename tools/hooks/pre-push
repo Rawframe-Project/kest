@@ -18,7 +18,7 @@ fi
 wrong=0
 
 # On Windows clang-format is the one in the workspace's WSL distribution, which
-# reads the tree where it is. Where there is none, CI's format job is the check.
+# reads the tree where it is. Where there is none, CI's quick job is the check.
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*)
     linux() {
