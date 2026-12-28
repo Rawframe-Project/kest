@@ -65,6 +65,45 @@ fi
 
 failed=0
 same=0
+# A machine of as many frames or slots as a 32-bit number can say is refused in
+# words: one frame more than that is none here, where a size has 32 bits.
+cat >"$scratch"/top.c <<'HOST'
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "kest.h"
+
+int main(void) {
+    const char *text = "fn main() -> i32 {\n    return 0\n}\n";
+    KestFile file = {.path = "top.kest", .text = text, .length = strlen(text)};
+    KestBuild *build = kest_build_from(&file, 1, NULL);
+    for (int which = 0; which < 2; which++) {
+        KestLimits limits = {.size = sizeof limits,
+                             .stack_slots = which == 0 ? UINT32_MAX : 16,
+                             .call_depth = which == 0 ? 4 : UINT32_MAX};
+        KestStartOptions options = kest_start_options();
+        options.limits = &limits;
+        if (kest_start(build, NULL, &options) != NULL) {
+            puts("started");
+        }
+    }
+    kest_build_report(build, stdout, KEST_FORM_TEXT);
+    return 0;
+}
+HOST
+rm -f "$scratch"/objects/main.o
+if ! clang --target=wasm32-wasi -std=c11 -O2 -Iinclude -fuse-ld="$linker" \
+        -o "$scratch"/top.wasm "$scratch"/top.c "$scratch"/objects/*.o -lm \
+        2>"$scratch"/why ||
+        ! node tools/wasi-run.mjs "$scratch"/top.wasm >"$scratch"/why 2>&1 ||
+        [ "$(grep -c K0638 "$scratch"/why)" -ne 2 ] ||
+        grep -q started "$scratch"/why; then
+    echo "wasm: a machine of more than there can be was not refused:"
+    sed 's/^/    /' "$scratch"/why | head -4
+    failed=1
+fi
+
 # A program that writes a file where it was run from, which a module there
 # does from `/` unless it is told otherwise: here that was the root of the
 # machine, written as whoever ran it and refused where that is nobody's to

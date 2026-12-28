@@ -477,6 +477,10 @@ typedef struct {
 // room for what that starts, because how many times it will is the host's to
 // know and not the program's.
 //
+// `UINT32_MAX` slots is a need that is more than fits, here and in the doors
+// below that give one: `kest_start` refuses it, as it does a `call_depth` of as
+// many. A host that adds two needs looks for it first.
+//
 // The heap it answers is nought, and so do the two below: what a program
 // allocates is what it is given to work on, and a loop over four events and a
 // loop over four thousand are the same program. Nought is written rather than

@@ -1513,6 +1513,8 @@ LEFT_OUT = {
                               "carries its instructions",
     ("KestChunk", "carried_count"): "how many of those there are",
     ("KestChunk", "carried_room"): "room rather than what is in it",
+    ("KestChunk", "past_its_own"): "how far the C goes past the body's slots "
+                                   "for those, which their code says",
     ("KestChunk", "stopping"): "where a stop inside a carried body is said, "
                                "which is where it was written and the call "
                                "it stands for: what is said, as the origins "

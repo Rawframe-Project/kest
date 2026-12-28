@@ -2295,7 +2295,8 @@ static void count_the_call(const Measuring *m, uint32_t callee, Sums *sums,
     // its arguments twice at every step -- which is room a host is told to
     // find and no program reaches.
     uint32_t handed = m->module->functions[callee]->param_slots;
-    uint32_t callee_adds = m->slots[callee] - handed;
+    uint32_t callee_adds =
+        m->slots[callee] == UINT32_MAX ? UINT32_MAX : m->slots[callee] - handed;
     if (callee_adds > sums->widest) {
         sums->widest = callee_adds;
     }
@@ -2305,7 +2306,9 @@ static void count_the_call(const Measuring *m, uint32_t callee, Sums *sums,
     if (m->host_depth[callee] > sums->host_deepest) {
         sums->host_deepest = m->host_depth[callee];
     }
-    uint32_t host_adds = m->host_slots[callee] - handed;
+    uint32_t host_adds = m->host_slots[callee] == UINT32_MAX
+                             ? UINT32_MAX
+                             : m->host_slots[callee] - handed;
     if (!sums->reaches_host || host_adds > sums->host_widest) {
         sums->host_widest = host_adds;
         sums->host_started = m->host_from[callee];
@@ -2386,12 +2389,13 @@ static void measure_one(const Measuring *m, uint32_t which) {
 
     uint32_t own = chunk->slot_count + chunk->stack_needed;
     m->depth[which] = sums.deepest + 1;
-    m->slots[which] = sums.widest + own;
+    m->slots[which] = kest_needs_both(sums.widest, own);
     // A chunk that reaches no host function is nought rather than its own
     // width: what this measures is where a call into the host happens, and one
     // that never happens is not a place.
     m->host_depth[which] = sums.reaches_host ? sums.host_deepest + 1 : 0;
-    m->host_slots[which] = sums.reaches_host ? sums.host_widest + own : 0;
+    m->host_slots[which] =
+        sums.reaches_host ? kest_needs_both(sums.host_widest, own) : 0;
     m->host_from[which] = sums.host_started;
 }
 
@@ -2911,6 +2915,23 @@ bool kest_module_reaches(const KestModule *module, KestArena *arena,
     return true;
 }
 
+uint64_t kest_turns_slots(const KestTurns *turns, uint32_t frames) {
+    uint64_t a_frame_each = (uint64_t)turns->widest * frames;
+    // And the same chain read the other way round: the frames that go round
+    // cost the widest body that does, and the ones that do not can each stand
+    // in the chain once, because twice would be a run of calls coming back
+    // round through them. Neither is the other's: a program whose loop is its
+    // widest body is smaller by the first, and one whose loop is narrow and
+    // whose bodies are many is smaller by the second. Both are true, so the
+    // smaller is.
+    uint64_t a_turn_each =
+        (uint64_t)turns->off_the_turns + (uint64_t)turns->in_a_turn * frames;
+    if (turns->in_a_turn > 0 && a_turn_each < a_frame_each) {
+        a_frame_each = a_turn_each;
+    }
+    return a_frame_each + turns->carried_in;
+}
+
 bool kest_module_cycles(const KestModule *module, KestArena *arena,
                         int32_t only, bool to_host, KestTurns *turns) {
     memset(turns, 0, sizeof *turns);
@@ -2959,11 +2980,16 @@ bool kest_module_cycles(const KestModule *module, KestArena *arena,
             continue;
         }
         turns->bodies++;
+        // Not where a call of the host is what the chain ends at, which one
+        // that is carried does not make.
+        if (!to_host && one != NULL && one->past_its_own > turns->carried_in) {
+            turns->carried_in = one->past_its_own;
+        }
         if (own > turns->widest) {
             turns->widest = own;
         }
         if (!t.round[i]) {
-            turns->off_the_turns += own;
+            turns->off_the_turns = kest_needs_both(turns->off_the_turns, own);
         } else if (own > turns->in_a_turn) {
             turns->in_a_turn = own;
         }

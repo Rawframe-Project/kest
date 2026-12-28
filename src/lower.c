@@ -1860,6 +1860,12 @@ static void carry(Lower *lower, uint16_t index, uint16_t argument_slots,
     if (taken > lower->carried_slots) {
         lower->carried_slots = taken;
     }
+    // The C calls it above this body's operands, where the arguments read in
+    // place are held once more, and it calls there what it carries itself.
+    uint32_t past = kest_needs_both(callee->past_its_own, aliased);
+    if (past > lower->chunk->past_its_own) {
+        lower->chunk->past_its_own = past;
+    }
     // Where the body's stack starts is where the arguments were, and the
     // compiler's reckoning of this body already counted them there: what the
     // carried body can add to the deepest moment is how much deeper it goes
