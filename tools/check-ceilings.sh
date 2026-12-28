@@ -1267,6 +1267,20 @@ else
     failed=1
 fi
 
+# And a body with more calls of small functions written into it than sixteen bits
+# count, in the build that says where memory is written past its end.
+awk 'BEGIN {
+    print "fn note() {\n}\n\nfn main() -> i32 {"
+    for (i = 0; i < 65540; i++) print "    note()"
+    print "    return 0\n}"
+}' >"$scratch"/carried-often.kest
+if ! out=$($build_dir/kest-debug run "$scratch"/carried-often.kest 2>&1 \
+        </dev/null); then
+    echo "ceilings: a body that 65540 small functions are written into did not run"
+    printf '%s\n' "$out" | sed 's/^/    /' | head -6
+    failed=1
+fi
+
 # And the one the same copy refuses while compiling: how many names a program
 # asks the host for. It is met with `emit` rather than `run`, because a program
 # refused for one of these has no machine to be run on, and the ceiling is
