@@ -110,6 +110,7 @@ A few numbers are limits because an instruction holds them in two bytes or a fra
 | 32 | types one inside another in a type a generic is copied over, `[[i32]]` being three (`K0375`) |
 | 4096 | types a type a generic is copied over is written with, each mention counted, `P<[i32], [i32]>` being five (`K0377`) |
 | 16384 | copies of generics one program makes, functions and structs together (`K0376`) |
+| 256 | copies of itself a generic function asks for from within its own copies, over other types (`K0378`) |
 | 65535 | elements in a `[T; N]`, and at least one |
 | 65535 | bytes, and slots, in one value: a struct, an enum, a `[T; N]`, or an optional, which is what it holds and one byte more (`K0327`) |
 | 1048576 | values and cases the types of a program are together, each type with every case of every enum in it written out (`K0327`) |

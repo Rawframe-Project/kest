@@ -1,4 +1,4 @@
-// Refused with K0376. Guards against a generic that asks for more copies of a struct than of itself, each over bigger types, refused where the struct is copied, which hung `kest check` and then reported a missing field for every refused copy.
+// Refused with K0378. Guards against a generic that asks for more copies of a struct than of itself, each over bigger types, which hung `kest check` and then reported a missing field for every refused copy.
 
 module test.refused.manyshapes
 

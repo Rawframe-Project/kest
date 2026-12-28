@@ -1,0 +1,16 @@
+// Refused with K0378. Guards against a generic function that asks for two bigger copies of itself through another one, which was checked sixteen thousand times before it was refused.
+
+module test.refused.throughanother
+
+fn boom<T>(x: T) -> i32 {
+    let o: T? = x
+    return through([x]) + through(o)
+}
+
+fn through<T>(x: T) -> i32 {
+    return boom(x)
+}
+
+fn main() -> i32 {
+    return boom(1)
+}
