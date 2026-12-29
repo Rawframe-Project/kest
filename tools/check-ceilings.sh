@@ -2505,16 +2505,49 @@ walks_beside() {
     printf '    return 0\n}\n\nfn main() -> i32 {\n    return first()\n}\n'
 }
 walks_beside 0 >"$scratch"/walks.kest
-ended=0
-for program in "$scratch"/tries.kest "$scratch"/walks.kest \
-               test/regress/given-back-and-put.kest \
-               test/regress/turned.kest; do
+
+# Runs `$1` with the words after it beside whatever is asked for next: the four
+# programs here, and the commands of the two walks near the end, are this
+# script's longest and nothing in one is about another. `$1` counts what it
+# asked in `ended`. `gathered` waits for all of them, says what they said in the
+# order they were asked for, and adds their counts up in `ended`.
+besides=0
+beside() {
+    besides=$((besides + 1))
+    (
+        failed=0
+        ended=0
+        "$@"
+        echo "$failed $ended" >"$scratch"/beside.$besides.ends
+    ) >"$scratch"/beside.$besides.said 2>&1 &
+}
+gathered() {
+    wait
+    ended=0
+    turn=0
+    while [ $turn -lt $besides ]; do
+        turn=$((turn + 1))
+        cat "$scratch"/beside.$turn.said
+        # One that left no word of how it ended did not get to its end.
+        if read -r one many 2>/dev/null <"$scratch"/beside.$turn.ends; then
+            ended=$((ended + many))
+            [ "$one" -eq 0 ] || failed=1
+        else
+            echo "ceilings: what was asked beside the rest did not end"
+            failed=1
+        fi
+    done
+    rm -f "$scratch"/beside.*
+    besides=0
+}
+ends_anywhere() {
+    program=$1
     takes=$($build_dir/kest emit --json "$program" 2>/dev/null |
             grep -o '"work":[0-9]*' | cut -d: -f2)
     if [ "${takes:-0}" -lt 100 ]; then
         echo "ceilings: \`$program\` does not say what compiling it takes"
         failed=1
-        continue
+        return
     fi
     given=1
     step=$((takes > 10000 ? takes / 200 : takes > 1000 ? 5 : 1))
@@ -2539,7 +2572,14 @@ for program in "$scratch"/tries.kest "$scratch"/walks.kest \
         ended=$((ended + 1))
         given=$((given + step))
     done
+}
+for program in "$scratch"/tries.kest "$scratch"/walks.kest \
+               test/regress/given-back-and-put.kest \
+               test/regress/turned.kest; do
+    beside ends_anywhere "$program"
 done
+gathered
+worked=$ended
 
 # The mistakes that are counted are the ones that are listed, where a form was
 # taken back with what it was told and the work ended in it.
@@ -3304,16 +3344,8 @@ fi
 # because the two names after `resumes` were read back in an arena of their
 # own: with it refused, `fmt` printed the function without them and came back
 # nought, the checker blamed its `wait` and the compiler blamed the checker.
-arenas=0
-for aimed_at in "run examples/vectors.kest" "emit examples/boxes.kest" \
-                "fmt examples/chores.kest" "check examples/chores.kest" \
-                "run examples/chores.kest" \
-                "check lib/std/text.kest" "run examples/queue.kest" \
-                "fmt examples/boxes.kest" "doc examples/inventory.kest" \
-                "tick examples/events.kest 3" "call examples/vectors.kest steps" \
-                "profile examples/queue.kest" "test examples/flags.kest" \
-                "hostile examples/host.kest" "emit --c examples/boxes.kest" \
-                "doctor ." "lsp" "dap" "new $scratch/made/game"; do
+refuses_arenas() {
+    aimed_at=$1
     how=${aimed_at%% *}
     what=${aimed_at#"$how"}
     what=${what# }
@@ -3346,7 +3378,7 @@ for aimed_at in "run examples/vectors.kest" "emit examples/boxes.kest" \
             failed=1
             break
         fi
-        arenas=$((arenas + 1))
+        ended=$((ended + 1))
         case "$said" in
         *AddressSanitizer*|*"Sanitizer:"*)
             echo "ceilings: refusing arena $at_one of \`kest $how $what\`" \
@@ -3383,7 +3415,20 @@ for aimed_at in "run examples/vectors.kest" "emit examples/boxes.kest" \
         esac
         at_one=$((at_one + 1))
     done
+}
+for aimed_at in "run examples/vectors.kest" "emit examples/boxes.kest" \
+                "fmt examples/chores.kest" "check examples/chores.kest" \
+                "run examples/chores.kest" \
+                "check lib/std/text.kest" "run examples/queue.kest" \
+                "fmt examples/boxes.kest" "doc examples/inventory.kest" \
+                "tick examples/events.kest 3" "call examples/vectors.kest steps" \
+                "profile examples/queue.kest" "test examples/flags.kest" \
+                "hostile examples/host.kest" "emit --c examples/boxes.kest" \
+                "doctor ." "lsp" "dap" "new $scratch/made/game"; do
+    beside refuses_arenas "$aimed_at"
 done
+gathered
+arenas=$ended
 if [ $arenas -eq 0 ]; then
     echo "ceilings: no arena of any program could be refused"
     failed=1
@@ -3396,9 +3441,8 @@ fi
 # run that had run out blamed an import. Asked by a path, by a bare name found
 # on `PATH`, which walks every directory on it, and by `doctor`, which said
 # `NOT found` for a library it had no room to look in.
-mallocs=0
-for aimed_at in "path run examples/vectors.kest" \
-                "bare run examples/vectors.kest" "path doctor ."; do
+refuses_lookup() {
+    aimed_at=$1
     called=${aimed_at%% *}
     what=${aimed_at#"$called" }
     command=$build_dir/kest-debug
@@ -3424,7 +3468,7 @@ for aimed_at in "path run examples/vectors.kest" \
             failed=1
             break
         fi
-        mallocs=$((mallocs + 1))
+        ended=$((ended + 1))
         blamed=$(printf '%s' "$said" | grep -o 'K[0-9][0-9][0-9][0-9]' |
                  grep -v -e K0639 | sort -u | tr '\n' ' ')
         if [ $answered -eq 0 ] || [ $answered -ge 128 ] || [ -n "$blamed" ] ||
@@ -3437,7 +3481,13 @@ for aimed_at in "path run examples/vectors.kest" \
         fi
         at_one=$((at_one + 1))
     done
+}
+for aimed_at in "path run examples/vectors.kest" \
+                "bare run examples/vectors.kest" "path doctor ."; do
+    beside refuses_lookup "$aimed_at"
 done
+gathered
+mallocs=$ended
 if [ $mallocs -eq 0 ]; then
     echo "ceilings: no allocation of the library lookup could be refused"
     failed=1
@@ -3573,7 +3623,7 @@ if [ $failed -eq 0 ]; then
          "over four ways of reading four programs, each said as having run" \
          "out, and $mallocs allocation(s) of the library lookup refused in" \
          "turn, each said the same way, and $alone refusal(s) of one large" \
-         "allocation that let no wrong program through, and $ended" \
+         "allocation that let no wrong program through, and $worked" \
          "ceilings on work, wherever they end a build, each said"
 fi
 exit $failed
