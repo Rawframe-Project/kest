@@ -1,6 +1,7 @@
 module game.colony
 
 import std.bytes
+import std.hash
 import std.random
 import game.map
 import game.path
@@ -690,6 +691,16 @@ fn save(w: World) -> [u8] no.host deterministic {
         }
     }
     return out
+}
+
+// The world as a number two runs of it can be held to each other by:
+// every byte a save of it holds.
+fn fingerprint(w: World) -> u64 no.host deterministic {
+    let folded = hash.start
+    for b in save(w) {
+        folded = hash.join(folded, u64(b))
+    }
+    return folded
 }
 
 // And a world made again from those bytes, in a machine that has never seen

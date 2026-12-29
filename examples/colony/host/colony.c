@@ -388,9 +388,16 @@ int main(int argc, char **argv) {
         }
     }
     if (frames > 0) {
-        printf("%d frames: people %d, wood %d, food %d, step %.1f us and "
-               "looking %.1f us a frame on average\n",
+        // What `kest call examples/colony/game/trial.kest unattended N` answers
+        // for the same frames without a host.
+        KestValue fingerprint = {0};
+        if (!kest_held_call(g.held, "fingerprint", NULL, 0, &fingerprint)) {
+            return 1;
+        }
+        printf("%d frames, people %d, wood %d, food %d, fingerprint %llu\n",
                frames, g.many, g.counts[STORED_WOOD], g.counts[STORED_FOOD],
+               (unsigned long long)fingerprint.integer);
+        printf("step %.1f us and looking %.1f us a frame on average\n",
                stepped_total / (double)frames, looked_total / (double)frames);
     }
     CloseWindow();

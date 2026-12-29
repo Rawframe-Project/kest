@@ -1,5 +1,6 @@
 module examples.tetromino
 
+import std.hash
 import std.io
 import std.random
 
@@ -499,6 +500,48 @@ fn frames(g: Game, many: i32) -> Game {
         after = update(after, 1.0 / FPS)
     }
     return after
+}
+
+// A frame with nobody at the keys: the piece goes a column toward where it lands
+// lowest, and is dropped there.
+fn attended(before: Game, dt: f64) -> Game {
+    let g = before
+    if let piece = g.falling {
+        let target = column_for(g)
+        if target < piece.x {
+            g = pressed(g, Key.Left)
+        } else if target > piece.x {
+            g = pressed(g, Key.Right)
+        } else if piece.y >= 0 {
+            g = pressed(g, Key.Space)
+        }
+    }
+    return update(g, dt)
+}
+
+// A game as a number two runs of it can be held to each other by:
+// the score and every box of the board.
+fn fingerprint(g: Game) -> u64 {
+    let folded = hash.join(hash.start, hash(g.score))
+    for x in 1..BOARD_WIDTH + 1 {
+        for y in 1..BOARD_HEIGHT + 1 {
+            folded = hash.join(folded, hash(g.board[x][y]))
+        }
+    }
+    return folded
+}
+
+// How a game nobody is at the keys of stands after so many frames of a host
+// that draws sixty a second. A host that plays the same seed has to end at the
+// same number:
+//
+//   kest call examples/tetromino.kest unattended 2023 1500
+fn unattended(seed: i32, many: i32) -> u64 {
+    let g = released(begin(u64(seed)), Key.Other)
+    for i in 0..many {
+        g = attended(g, 1.0 / 60.0)
+    }
+    return fingerprint(g)
 }
 
 fn main() -> i32 {

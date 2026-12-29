@@ -154,8 +154,17 @@ int main(int argc, char **argv) {
         TakeScreenshot(shot);
     }
     CloseWindow();
-    printf("tetromino under raylib: %ld frame(s), score %lld%s\n", played,
-           (long long)score.integer, ok ? "" : ", and the game was refused");
+    // What `kest call examples/tetromino.kest unattended 2023 N` answers for
+    // the same frames without a host.
+    KestValue fingerprint = {0};
+    ok = ok && kest_held_call(held, "fingerprint", NULL, 0, &fingerprint);
+    if (ok) {
+        printf("%ld frames, score %lld, fingerprint %llu\n", played,
+               (long long)score.integer,
+               (unsigned long long)fingerprint.integer);
+    } else {
+        printf("%ld frames, and the game was refused\n", played);
+    }
     kest_held_free(held);
     kest_host_free(host);
     return ok ? 0 : 1;
