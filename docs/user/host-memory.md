@@ -58,7 +58,7 @@ The collector finds what is live by walking the machine's own slots. It cannot r
 
 A host must never keep a pointer into what a handle holds: an array that grows moves its elements, and only the handle knows where they went.
 
-`kest_held_new` and the `kest_held_*` functions do all of this for the common case of one world kept across frames: `kest_held_begin` calls a function and keeps what it gives back as the world, and `kest_held_call` calls with the world in front of the other arguments. `kest_held_run(held, "ground.tiles", &count, &stride)` reads a run inside the world where it lies, so drawing a map copies nothing.
+`kest_held_new` and the `kest_held_*` functions do all of this for the common case of one world kept across frames: `kest_held_begin` calls a function and keeps what it gives back as the world, and `kest_held_call` calls with the world in front of the other arguments and answers one slot. An entry that gives more, such as text (two slots) or a struct, is called with `kest_held_call_into(held, "title", NULL, 0, answer, 2)`, which says how many slots there is room for; with too few it is refused (`K0636`) and not called. The number of values handed is in slots too, and has to be the number the entry takes after the world. `kest_held_run(held, "ground.tiles", &count, &stride)` reads a run inside the world where it lies, so drawing a map copies nothing.
 
 ## Giving memory back
 

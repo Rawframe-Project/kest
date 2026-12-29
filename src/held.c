@@ -229,6 +229,18 @@ typedef enum {
     CALL_NO_ROOM,
 } Called;
 
+// What a machine has to say, written where this program's reports go. A
+// function of the host's may be handed it, so what is held stands meanwhile.
+static void pass_report(KestHeld *held, KestRuntime *runtime) {
+    held->busy++;
+    if (held->write != NULL) {
+        kest_report_to(runtime, held->write, held->own, KEST_FORM_TEXT);
+    } else if (held->errors != NULL) {
+        kest_report(runtime, held->errors, KEST_FORM_TEXT);
+    }
+    held->busy--;
+}
+
 // Where the world goes in a frame, and what the frame has to be to hold a
 // call of `entry` with `count` more values in it.
 static Called call_with(KestHeld *held, KestRuntime *runtime, int32_t entry,
@@ -265,11 +277,7 @@ static Called call_with(KestHeld *held, KestRuntime *runtime, int32_t entry,
     // call this machine and run it out of room itself.
     bool no_room = kest_runtime_ran_out(runtime) != ran_out;
     if (!went) {
-        if (held->write != NULL) {
-            kest_report_to(runtime, held->write, held->own, KEST_FORM_TEXT);
-        } else if (held->errors != NULL) {
-            kest_report(runtime, held->errors, KEST_FORM_TEXT);
-        }
+        pass_report(held, runtime);
     }
     held->busy--;
     free(held->frame);
@@ -280,6 +288,35 @@ static Called call_with(KestHeld *held, KestRuntime *runtime, int32_t entry,
     }
     *answered = frame;
     return CALLED;
+}
+
+// What a host asked for that this file refuses before a frame is made, written
+// where the reports of its calls go.
+static void say_refused(KestHeld *held, const char *code, const char *said) {
+    KestOut out;
+    held->busy++;
+    kest_diags_say_out(
+        kest_out_begin(&out, held->errors, held->write, held->own),
+        KEST_FORM_TEXT, code, said);
+    held->busy--;
+}
+
+// The function a host calls by name. Where no one function has it, a name of
+// several or of one of the host's own is said by the machine, and any other
+// here: a call that only answered false looked like one that had failed.
+static bool entry_named(KestHeld *held, const char *name, int32_t *entry) {
+    if (kest_entry(held->runtime, name, entry)) {
+        return true;
+    }
+    KestSaid said;
+    if (kest_said(held->runtime, 0, &said)) {
+        pass_report(held, held->runtime);
+        return false;
+    }
+    char line[256];
+    snprintf(line, sizeof line, "no one function is `%s`", name);
+    say_refused(held, "K0624", line);
+    return false;
 }
 
 // Values a host said it had and gave no address for, which were copied from
@@ -294,12 +331,32 @@ static bool unhanded(KestHeld *held, const char *entry, const KestValue *args,
     snprintf(said, sizeof said,
              "`%s` was handed %u value%s and no address to find them at", entry,
              count, count == 1 ? "" : "s");
-    KestOut out;
-    held->busy++;
-    kest_diags_say_out(
-        kest_out_begin(&out, held->errors, held->write, held->own),
-        KEST_FORM_TEXT, "K0636", said);
-    held->busy--;
+    say_refused(held, "K0636", said);
+    return true;
+}
+
+// How many slots a door takes past the first `slots` of its frame. Counted in
+// slots and not in arguments: the world is one argument however many slots it
+// fills, so the arguments past it are as many after a field is added to it
+// and the slots of all of them are that many more.
+static uint32_t slots_past(KestRuntime *runtime, int32_t entry,
+                           uint32_t slots) {
+    uint32_t wide =
+        kest_frame_at(runtime, entry, kest_frame_takes(runtime, entry));
+    return wide > slots ? wide - slots : 0;
+}
+
+// Whether a call hands other than the `takes` slots its entry has for the
+// host's values: too few were nought to the program, and too many were dropped.
+static bool miscounted(KestHeld *held, const char *entry, uint32_t takes,
+                       uint32_t count) {
+    if (count == takes) {
+        return false;
+    }
+    char said[256];
+    snprintf(said, sizeof said, "`%s` takes %u slot%s from the host, not %u",
+             entry, takes, takes == 1 ? "" : "s", count);
+    say_refused(held, "K0636", said);
     return true;
 }
 
@@ -315,38 +372,6 @@ static bool gives_type(KestRuntime *runtime, int32_t entry,
     const KestType *given = type_given(runtime, entry);
     return given != NULL && type != NULL && kest_type_equal(given, type) &&
            kest_type_equal(type, given);
-}
-
-bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
-                     uint32_t count) {
-    if (held == NULL || entry == NULL || unhanded(held, entry, args, count)) {
-        return false;
-    }
-    int32_t found = -1;
-    const KestLayout *shape = kest_entry(held->runtime, entry, &found)
-                                  ? kest_frame_gives(held->runtime, found)
-                                  : NULL;
-    KestValue *frame = NULL;
-    if (shape == NULL || call_with(held, held->runtime, found, false, args,
-                                   count, &frame) != CALLED) {
-        return false;
-    }
-    KestValue *world =
-        malloc((shape->slots == 0 ? 1 : shape->slots) * sizeof(KestValue));
-    if (world == NULL) {
-        return false;
-    }
-    memcpy(world, frame, shape->slots * sizeof(KestValue));
-    if (!keep_world(held->runtime, shape, world)) {
-        free(world);
-        return false;
-    }
-    free(held->world);
-    held->world = world;
-    held->slots = shape->slots;
-    held->shape = shape;
-    held->type = type_given(held->runtime, found);
-    return true;
 }
 
 // One argument's or a result's layout and type folded into `*mark`. The
@@ -385,17 +410,6 @@ static bool taken_past(KestRuntime *runtime, int32_t entry, uint32_t slots,
     }
 }
 
-// How many slots a door takes past the first `slots` of its frame. Counted in
-// slots and not in arguments: the world is one argument however many slots it
-// fills, so the arguments past it are as many after a field is added to it
-// and the slots of all of them are that many more.
-static uint32_t slots_past(KestRuntime *runtime, int32_t entry,
-                           uint32_t slots) {
-    uint32_t wide =
-        kest_frame_at(runtime, entry, kest_frame_takes(runtime, entry));
-    return wide > slots ? wide - slots : 0;
-}
-
 // What a door gives, as a mark: nought for nothing.
 static bool given(KestRuntime *runtime, int32_t entry, uint64_t *mark) {
     const KestLayout *layout = kest_frame_gives(runtime, entry);
@@ -408,6 +422,15 @@ static bool given(KestRuntime *runtime, int32_t entry, uint64_t *mark) {
                     mark);
 }
 
+// What a door is beside a world of `slots` slots and of type `world`: what it
+// takes past it, and whether it gives one. False where there is no room to ask.
+static bool read_door(KestRuntime *runtime, Door *door, uint32_t slots,
+                      const KestType *world) {
+    door->beyond = slots_past(runtime, door->entry, slots);
+    door->gives_world = gives_type(runtime, door->entry, world);
+    return taken_past(runtime, door->entry, slots, &door->takes);
+}
+
 // A door by name: remembered after the first time, with what it takes beyond
 // the world and what it gives.
 static Door *door_named(KestHeld *held, const char *name) {
@@ -417,7 +440,7 @@ static Door *door_named(KestHeld *held, const char *name) {
         }
     }
     int32_t entry = -1;
-    if (!kest_entry(held->runtime, name, &entry)) {
+    if (!entry_named(held, name, &entry)) {
         return NULL;
     }
     if (held->door_count == held->door_room) {
@@ -430,7 +453,8 @@ static Door *door_named(KestHeld *held, const char *name) {
         held->door_room = room;
     }
     Door *door = &held->doors[held->door_count];
-    if (!taken_past(held->runtime, entry, held->slots, &door->takes) ||
+    door->entry = entry;
+    if (!read_door(held->runtime, door, held->slots, held->type) ||
         !given(held->runtime, entry, &door->gives)) {
         return NULL;
     }
@@ -440,25 +464,83 @@ static Door *door_named(KestHeld *held, const char *name) {
     }
     held->door_count++;
     door->name = kept;
-    door->entry = entry;
-    door->beyond = slots_past(held->runtime, entry, held->slots);
-    door->gives_world = gives_type(held->runtime, entry, held->type);
     return door;
+}
+
+bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
+                     uint32_t count) {
+    if (held == NULL || entry == NULL || unhanded(held, entry, args, count)) {
+        return false;
+    }
+    int32_t found = -1;
+    const KestLayout *shape = entry_named(held, entry, &found)
+                                  ? kest_frame_gives(held->runtime, found)
+                                  : NULL;
+    KestValue *frame = NULL;
+    if (shape == NULL ||
+        miscounted(held, entry, slots_past(held->runtime, found, 0), count) ||
+        call_with(held, held->runtime, found, false, args, count, &frame) !=
+            CALLED) {
+        return false;
+    }
+    KestValue *world =
+        malloc((shape->slots == 0 ? 1 : shape->slots) * sizeof(KestValue));
+    if (world == NULL) {
+        return false;
+    }
+    memcpy(world, frame, shape->slots * sizeof(KestValue));
+    if (!keep_world(held->runtime, shape, world)) {
+        free(world);
+        return false;
+    }
+    free(held->world);
+    held->world = world;
+    held->slots = shape->slots;
+    held->shape = shape;
+    held->type = type_given(held->runtime, found);
+    // A door called before was read beside the world there was then, or none.
+    bool read = true;
+    for (uint32_t i = 0; i < held->door_count; i++) {
+        read = read_door(held->runtime, &held->doors[i], held->slots,
+                         held->type) &&
+               read;
+    }
+    return read;
 }
 
 bool kest_held_call(KestHeld *held, const char *entry, const KestValue *args,
                     uint32_t count, KestValue *answer) {
+    return kest_held_call_into(held, entry, args, count, answer, 1);
+}
+
+bool kest_held_call_into(KestHeld *held, const char *entry,
+                         const KestValue *args, uint32_t count,
+                         KestValue *answer, uint32_t room) {
     if (held == NULL || entry == NULL || unhanded(held, entry, args, count)) {
         return false;
     }
     Door *door = door_named(held, entry);
-    KestValue *frame = NULL;
-    if (door == NULL || call_with(held, held->runtime, door->entry, true, args,
-                                  count, &frame) != CALLED) {
+    if (door == NULL || miscounted(held, entry, door->beyond, count)) {
         return false;
     }
-    if (answer != NULL) {
-        *answer = frame[0];
+    const KestLayout *gives =
+        answer == NULL ? NULL : kest_frame_gives(held->runtime, door->entry);
+    uint32_t slots = gives == NULL ? 0 : gives->slots;
+    if (slots > room) {
+        char said[256];
+        snprintf(said, sizeof said,
+                 "`%s` gives %u slots and there is room for %u", entry, slots,
+                 room);
+        say_refused(held, "K0636", said);
+        return false;
+    }
+    KestValue *frame = NULL;
+    if (call_with(held, held->runtime, door->entry, true, args, count,
+                  &frame) != CALLED) {
+        return false;
+    }
+    if (slots > 0) {
+        memcpy(answer, frame, slots * sizeof(KestValue));
     }
     return true;
 }

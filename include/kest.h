@@ -53,7 +53,7 @@ extern "C" {
 // numbers, or what any of them mean. It does not go up for a new function or
 // a new enum case added at the end, which a host built against the older
 // number does not know about and cannot be hurt by.
-#define KEST_ABI_VERSION 5
+#define KEST_ABI_VERSION 6
 
 // What deterministic code is held to, named and numbered. `deterministic` is a
 // promise about a profile rather than about arithmetic in the abstract: which
@@ -2323,14 +2323,20 @@ KestRuntime *kest_held_runtime(KestHeld *held);
 // Calls `entry` with `count` values and keeps what it gives back as the world:
 // every slot of it, and every handle in it said to the machine, because this
 // host holds them between calls where no walk of the program's can see them.
-// An `args` of NULL with a `count` above nought is refused for this and the
-// door below, with `K0636` written to `errors`.
+// `count` is slots, and has to be how many `entry` takes: a piece of text is
+// two. A name no one function has is refused with what `kest_entry` says of it
+// or `K0624`. Another number, and an `args` of NULL with a `count` above
+// nought, are refused for this and the doors below, with `K0636` written to
+// `errors`, before anything is called.
 bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
                      uint32_t count);
 
 // Calls `entry` with the world in front of `count` more values, and writes
-// what it answered into `answer` where that is not NULL. A door is found by
-// name the first time it is called and remembered, and a reload holds every
+// what it answered into `answer` where that is not NULL. `answer` is one slot,
+// so an entry that gives more -- a piece of text is two, a struct as many as
+// its fields -- is refused with `K0636` written to `errors` before it is
+// called, and `kest_held_call_into` below is the door for it. A door is found
+// by name the first time it is called and remembered, and a reload holds every
 // door remembered to still being there, taking the types it took after the
 // world and giving the type it gave -- or the new world, for a door that gave
 // the world. A type is its layout and everything the layout does not say,
@@ -2339,6 +2345,13 @@ bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
 // enum holds. A reload refused for want of room to ask says so.
 bool kest_held_call(KestHeld *held, const char *entry, const KestValue *args,
                     uint32_t count, KestValue *answer);
+
+// The same with `room` slots at `answer`, for an entry that gives more than
+// one: every slot of what it answered is written, and those past it are left
+// as they are. Refused the same way where there are more slots than room.
+bool kest_held_call_into(KestHeld *held, const char *entry,
+                         const KestValue *args, uint32_t count,
+                         KestValue *answer, uint32_t room);
 
 // A run of the world's, read where it lies rather than copied out by the
 // program: the piece of the world the program calls `piece` -- `ground.tiles`
