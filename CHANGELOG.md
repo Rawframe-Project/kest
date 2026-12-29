@@ -2,6 +2,21 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.28.0](https://github.com/Rawframe-Project/kest/compare/v0.27.1...v0.28.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** a held program is refused unless its `save` gives `[u8]` and takes the world, its `restore` takes `[u8]`, and every entry the host calls takes the world first or nothing: declare them so, as `save(w: World) -> [u8]` and `restore(saved: [u8]) -> World`. A reload before `kest_held_begin` is refused: begin first.
+* **api:** `kest_held_call` refuses, with `K0636`, to write the answer of a door that gives more than one slot; call `kest_held_call_into` with room for all of them. `kest_held_begin` and `kest_held_call` refuse a number of values that is not what the entry takes: hand as many slots as it takes. The ABI version is 6, so build the host again.
+
+### Fixed
+
+* **api:** hold save, restore and a held entry to their types ([#726](https://github.com/Rawframe-Project/kest/issues/726)) ([13a0950](https://github.com/Rawframe-Project/kest/commit/13a0950a4be8abcd6ae992089acda375532ae0d2))
+* **api:** write a held call's whole answer or refuse it ([#725](https://github.com/Rawframe-Project/kest/issues/725)) ([da7ec71](https://github.com/Rawframe-Project/kest/commit/da7ec71a0e1f5cae7c292f46eb3b9c8326bd8df5)), refs [#724](https://github.com/Rawframe-Project/kest/issues/724)
+* **cli:** take a CC that is the path of a file as one compiler ([#723](https://github.com/Rawframe-Project/kest/issues/723)) ([ebc229a](https://github.com/Rawframe-Project/kest/commit/ebc229a898325db3bfd35817135c24289bc8f36c)), refs [#722](https://github.com/Rawframe-Project/kest/issues/722)
+* **vm:** say it when compiled C takes a frame too many ([#710](https://github.com/Rawframe-Project/kest/issues/710)) ([a7a4a8d](https://github.com/Rawframe-Project/kest/commit/a7a4a8d300184e81921aeabbeda8b1d25d242a86))
+
 ## [0.27.1](https://github.com/Rawframe-Project/kest/compare/v0.27.0...v0.27.1) (2026-12-28)
 
 **Take this release if you compile Kest to C and have a function that takes more than 32 numbers, one by one or in structs.** A right program could end without a word.
