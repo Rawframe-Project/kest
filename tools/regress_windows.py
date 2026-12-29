@@ -27,7 +27,7 @@ WAYS = {"plain": {"KEST_PLAIN": "1"}, "noopt": {"KEST_NOOPT": "1"}}
 def compiler_ready(compiler):
     """The environment `compiler` works in, asked of Visual Studio's own script
     where this process was not started in one."""
-    env = dict(os.environ, CC="clang-cl" if "clang" in compiler.name else "cl")
+    env = dict(os.environ)
     if "INCLUDE" not in env:
         script = next((p / "Auxiliary/Build/vcvars64.bat"
                        for p in compiler.parents
@@ -38,6 +38,7 @@ def compiler_ready(compiler):
                               capture_output=True, text=True, check=True)
         env.update(line.split("=", 1) for line in said.stdout.splitlines()
                    if "=" in line)
+    env["CC"] = compiler.stem
     path = next(key for key in env if key.upper() == "PATH")
     env[path] = f"{compiler.parent}{os.pathsep}{env[path]}"
     return env
