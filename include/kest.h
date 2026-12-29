@@ -2331,18 +2331,19 @@ KestRuntime *kest_held_runtime(KestHeld *held);
 bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
                      uint32_t count);
 
-// Calls `entry` with the world in front of `count` more values, and writes
-// what it answered into `answer` where that is not NULL. `answer` is one slot,
-// so an entry that gives more -- a piece of text is two, a struct as many as
-// its fields -- is refused with `K0636` written to `errors` before it is
-// called, and `kest_held_call_into` below is the door for it. A door is found
-// by name the first time it is called and remembered, and a reload holds every
-// door remembered to still being there, taking the types it took after the
-// world and giving the type it gave -- or the new world, for a door that gave
-// the world. A type is its layout and everything the layout does not say,
-// however far down: what a handle points at, what a function value takes,
-// gives and promises, and what every field of a struct and every case of an
-// enum holds. A reload refused for want of room to ask says so.
+// Calls `entry` with the world in front of `count` more values, and writes what
+// it answered into `answer` where that is not NULL. An entry that takes
+// anything has to take the world first, and is refused with `K0636` otherwise.
+// `answer` is one slot, so an entry that gives more -- a piece of text is two,
+// a struct as many as its fields -- is refused with `K0636` written to `errors`
+// before it is called, and `kest_held_call_into` below is the door for it. A
+// door is found by name the first time it is called and remembered, and a
+// reload holds every door remembered to still being there, taking the types it
+// took after the world and giving the type it gave -- or the new world, for a
+// door that gave the world. A type is its layout and everything the layout does
+// not say, however far down: what a handle points at, what a function value
+// takes, gives and promises, and what every field of a struct and every case of
+// an enum holds. A reload refused for want of room to ask says so.
 bool kest_held_call(KestHeld *held, const char *entry, const KestValue *args,
                     uint32_t count, KestValue *answer);
 
@@ -2373,6 +2374,9 @@ bool kest_held_changed(KestHeld *held);
 // The protocol is the program's two functions: `save`, which the running
 // machine is asked with the world and answers with bytes, and `restore`, which
 // a machine of the new build is handed those bytes and answers with a world.
+// Bytes are `[u8]`: a `save` that gives something else or takes anything but
+// the world, and a `restore` that takes something else, are refused before
+// either is called.
 // Nothing replaces the running machine until the new one has made its world
 // and every door this host has called is there and takes what it took. What
 // happened is written into `said` either way, the stage it stopped at when it
