@@ -901,6 +901,11 @@ else
                  "under \`--room $rung\`, so the ceiling it was given went" \
                  "nowhere"
             failed=1
+        elif ! printf '%s\n' "$said" | grep -q '^error\[K'; then
+            echo "ceilings: a program wanting sixteen megabytes of heap" \
+                 "answered $why under \`--room $rung\` and no error says why:"
+            printf '%s\n' "$said" | head -3
+            failed=1
         fi
         step=$((step / 2))
     done

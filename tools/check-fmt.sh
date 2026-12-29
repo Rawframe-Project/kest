@@ -1059,8 +1059,12 @@ fn main() -> i32 {
 }
 EOF
 cp "$broken" "$broken.was" || exit 1
-if "$kest" fmt -w "$broken" > /dev/null 2>&1; then
+if "$kest" fmt -w "$broken" > "$scratch"/fmt-broken 2>&1; then
     echo "formatted a file that does not parse"
+    failed=1
+elif ! grep -q "is not formatted" "$scratch"/fmt-broken; then
+    echo "did not say why a file that does not parse is not formatted"
+    head -3 "$scratch"/fmt-broken
     failed=1
 fi
 if ! cmp -s "$broken" "$broken.was"; then

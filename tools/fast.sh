@@ -238,12 +238,17 @@ elif ! grep -q 'K0659' "$scratch"/spun; then
 elif ! $build_dir/kest run --fuel 1000 "$scratch"/turns.kest >/dev/null 2>&1 </dev/null; then
     say fuel "a thousand turns would not run inside a thousand steps"
     failed=1
-elif $build_dir/kest run --fuel 999 "$scratch"/turns.kest >/dev/null 2>&1 </dev/null; then
-    say fuel "a thousand turns ran inside nine hundred and ninety-nine steps"
+elif $build_dir/kest run --fuel 999 "$scratch"/turns.kest >"$scratch"/spun 2>&1 </dev/null ||
+        ! grep -q 'K0659' "$scratch"/spun; then
+    say fuel "a thousand turns were not out of steps inside nine hundred and \
+ninety-nine:"
+    head -3 "$scratch"/spun
     failed=1
-elif $build_dir/kest run --fuel 100 "$scratch"/weighs.kest >/dev/null 2>&1 </dev/null; then
-    say fuel "four hundred thousand bytes of text were copied inside a \
-hundred steps"
+elif $build_dir/kest run --fuel 100 "$scratch"/weighs.kest >"$scratch"/spun 2>&1 </dev/null ||
+        ! grep -q 'K0659' "$scratch"/spun; then
+    say fuel "copying four hundred thousand bytes of text was not out of \
+steps inside a hundred:"
+    head -3 "$scratch"/spun
     failed=1
 elif ! $build_dir/kest run --fuel 40000 "$scratch"/weighs.kest >/dev/null 2>&1 \
         </dev/null; then

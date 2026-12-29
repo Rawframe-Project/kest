@@ -28,6 +28,13 @@ if [ "$#" -eq 0 ]; then
     exit 1
 fi
 
+# macOS opens no path past 1,024 bytes, so what kest makes of one has nothing to
+# ask there, and the last line says so.
+no_deep=
+if [ "$(uname -s)" = Darwin ]; then
+    no_deep=", but nothing under a path past 1,024 bytes, which macOS opens none of"
+fi
+
 complain() {
     echo "$1"
     failed=1
@@ -7091,8 +7098,8 @@ if [ -z "$wrong" ]; then
     esac
     rm -f "$scratch"/projects/kest.project
 fi
-if [ -z "$wrong" ]; then
-    # And a project under a directory whose path is longer than the 1024
+if [ -z "$wrong" ] && [ -z "$no_deep" ]; then
+    # A project under a directory whose path is longer than the 1024
     # bytes its manifest's path was cut to, named by that whole path: the cut
     # path named no manifest, so its sources were never looked under and the
     # import was refused.
@@ -7100,14 +7107,7 @@ if [ -z "$wrong" ]; then
     for piece in 1 2 3 4 5 6; do
         deep="$deep/$(printf '%190s' '' | tr ' ' d)"
     done
-    # macOS opens no path past 1,024 bytes, and there is nothing to ask there.
-    if ! mkdir -p "$deep"/src "$deep"/lib/dep 2>/dev/null; then
-        echo "commands: this machine refuses a path past 1,024 bytes, so what" \
-             "kest makes of one is not asked"
-        deep=
-    fi
-fi
-if [ -z "$wrong" ] && [ -n "$deep" ]; then
+    mkdir -p "$deep"/src "$deep"/lib/dep
     printf 'project deep\nentry src/main.kest\nsource lib\n' \
         >"$deep"/kest.project
     printf 'module dep.thing\n\nfn seven() -> i32 {\n    return 7\n}\n' \
@@ -7119,7 +7119,7 @@ if [ -z "$wrong" ] && [ -n "$deep" ]; then
         wrong="a project under a path longer than 1024 bytes was not found"
     fi
 fi
-if [ -z "$wrong" ] && [ -n "$deep" ]; then
+if [ -z "$wrong" ] && [ -z "$no_deep" ]; then
     # And a standard library under that directory, named by `KEST_LIB`: the
     # paths that asked for it were cut to 1024 bytes, so `doctor` said it was
     # not found, a file that used `io` without importing it was given no hint,
@@ -9594,7 +9594,8 @@ for piece in 1 2 3 4 5 6 7 8 9 10 11 12; do
     deeper="$deeper/$(printf '%190s' '' | tr ' ' d)"
 done
 deeply=yes
-if mkdir -p "$deeper"/lib 2>/dev/null; then
+if [ -z "$no_deep" ]; then
+    mkdir -p "$deeper"/lib
     cp -r "$here"/lib/std "$deeper"/lib/std
     cp "$scratch"/serving/between/clean.kest "$deeper"/clean.kest
     deeply=$(cd "$deeper" && KEST_LIB=lib python3 - "$kest" <<'PY'
@@ -10651,7 +10652,7 @@ seen_said="$seen_said, what the host is asked for by $reached function(s)"
 
 rm -f "$scratch"/cmd-err
 if [ $failed -eq 0 ]; then
-    echo "every command does something on $# file(s), and $seen_said"
+    echo "every command does something on $# file(s), and $seen_said$no_deep"
 else
     printf '%s\n' "$seen_said" | grep -v "seen, and" | sed '/^$/d'
 fi
