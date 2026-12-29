@@ -2941,6 +2941,25 @@ static size_t compiler_words(const char *text, char *into, char **words) {
     }
 }
 
+// Whether the whole of `CC` is the path of a file: then it is one compiler,
+// spaces and all, which is how `cl` is named where Visual Studio puts it. On
+// Windows `.exe` may be left off.
+static bool names_file(const char *text) {
+    FILE *file = fopen(text, "rb");
+#if defined(_WIN32)
+    char with[1100];
+    int length = snprintf(with, sizeof(with), "%s.exe", text);
+    if (file == NULL && length > 0 && (size_t)length < sizeof(with)) {
+        file = fopen(with, "rb");
+    }
+#endif
+    if (file == NULL) {
+        return false;
+    }
+    fclose(file);
+    return true;
+}
+
 #if defined(_WIN32)
 // `text` as one argument the way a Windows program's C library splits its
 // command line: as it is when nothing in it splits, and otherwise in double
@@ -3126,7 +3145,10 @@ static char *released(const char *program, const char *written,
         wrote = false;
     }
     const char *compiler = getenv("CC");
-    size_t extra = compiler == NULL ? 0 : compiler_words(compiler, NULL, NULL);
+    bool whole = compiler != NULL && names_file(compiler);
+    size_t extra = compiler == NULL ? 0
+                   : whole          ? 1
+                                    : compiler_words(compiler, NULL, NULL);
     if (extra == 0) {
         compiler = KEST_COMPILER;
         extra = 1;
@@ -3147,7 +3169,12 @@ static char *released(const char *program, const char *written,
         kest_diags_starve(diags);
         return NULL;
     }
-    compiler_words(compiler, split, words);
+    if (whole) {
+        memcpy(split, compiler, strlen(compiler) + 1);
+        words[0] = split;
+    } else {
+        compiler_words(compiler, split, words);
+    }
     size_t include_room = strlen(header) + sizeof("-I");
     char *include = malloc(include_room);
     if (include == NULL) {

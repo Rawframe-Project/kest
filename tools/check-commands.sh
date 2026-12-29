@@ -2154,9 +2154,13 @@ exit 1
 SH
     chmod +x "$scratch"/check-release-msvc/cl
     cp "$scratch"/check-release-msvc/cl "$scratch"/check-release-msvc/clang-cl.EXE
-    for msvc in cl clang-cl.EXE; do
+    # The third by its whole path, with a space in it, as `cl` has on Windows.
+    mkdir -p "$scratch/check-release-msvc/two words"
+    cp "$scratch"/check-release-msvc/cl "$scratch/check-release-msvc/two words/cl"
+    for msvc in cl clang-cl.EXE "$scratch/check-release-msvc/two words/cl"; do
         CL_HANDED="$scratch"/check-release-msvc/handed
         export CL_HANDED
+        : >"$CL_HANDED"
         (cd "$elsewhere" &&
          PATH="$scratch/check-release-msvc:$PATH" CC="$msvc" \
              "$put/usr/local/bin/kest" build --release asking.kest \
