@@ -723,12 +723,11 @@ static size_t heard_line(FILE *heard, long at, char *said, size_t room,
     return used;
 }
 
-// Every door this host has called from `first` on, held to being there in a new
-// machine, taking what it took beyond the world and giving what it gave.
+// Every door this host has called, held to being there in a new machine, taking
+// what it took beyond the world and giving what it gave.
 static bool doors_fit(KestHeld *held, KestRuntime *fresh, int32_t restore,
-                      const KestLayout *shape, uint32_t first, char *said,
-                      size_t room) {
-    for (uint32_t i = first; i < held->door_count; i++) {
+                      const KestLayout *shape, char *said, size_t room) {
+    for (uint32_t i = 0; i < held->door_count; i++) {
         const Door *door = &held->doors[i];
         int32_t entry = -1;
         bool there = kest_entry(fresh, door->name, &entry);
@@ -876,8 +875,7 @@ static bool reloaded(KestHeld *held, const char *path, char *said,
 
     // Asked before anything is saved, because this is the refusal that costs
     // nothing to back out of.
-    uint32_t doors = held->door_count;
-    if (!doors_fit(held, fresh, restore, shape, 0, said, room)) {
+    if (!doors_fit(held, fresh, restore, shape, said, room)) {
         kest_runtime_free(fresh);
         kest_build_free(candidate);
         return false;
@@ -974,8 +972,8 @@ static bool reloaded(KestHeld *held, const char *path, char *said,
     }
 
     // A function of the host's that `save` or `restore` called may have called
-    // a door this host had not called before.
-    if (!doors_fit(held, fresh, restore, shape, doors, said, room)) {
+    // a door this host had not called before, or begun another world.
+    if (!doors_fit(held, fresh, restore, shape, said, room)) {
         free(world);
         kest_runtime_free(fresh);
         kest_build_free(candidate);
