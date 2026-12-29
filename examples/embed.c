@@ -4416,7 +4416,10 @@ static bool held_across_a_reload(void) {
     // nought to the program, or too many, which were dropped. And a door that
     // gives more slots than there is room for, which wrote the first and left
     // the host to read the rest out of what lay there. A door called before
-    // there is a world is refused then, and answers once there is one.
+    // there is a world is refused then, and answers once there is one, and one
+    // that takes something else first is refused, since the world is put there.
+    // None of those is a door a reload asks the new program for, and neither is
+    // one that was called before the world and does not take it.
     char told[2048] = "";
     Meddling heard_none = {{told, sizeof told, 0}, NULL, 0};
     KestHeld *unhanded =
@@ -4427,20 +4430,26 @@ static bool held_across_a_reload(void) {
     heard_none.held = unhanded;
     KestValue title[2] = {{0}, {0}};
     uint32_t letters = 0;
+    char carried[128] = "";
     bool refused_none =
         unhanded != NULL && !kest_held_begin(unhanded, "begin", NULL, 1) &&
         !kest_held_call(unhanded, "step", NULL, 0, NULL) &&
+        kest_held_call(unhanded, "begin", &many, 1, NULL) &&
+        !kest_held_reload(unhanded, NULL, carried, sizeof(carried)) &&
+        strcmp(carried, "refused: there is no world yet to carry over") == 0 &&
         kest_held_begin(unhanded, "begin", &many, 1) &&
         kest_held_call(unhanded, "step", NULL, 0, NULL) &&
         !kest_held_call(unhanded, "step", NULL, 2, NULL) &&
         !kest_held_begin(unhanded, "begin", NULL, 0) &&
         !kest_held_call(unhanded, "stop", NULL, 0, NULL) &&
         !kest_held_call(unhanded, "step", &many, 1, NULL) &&
+        !kest_held_call(unhanded, "restore", NULL, 0, NULL) &&
         !kest_held_call(unhanded, "title", NULL, 0, title) &&
         kest_held_call_into(unhanded, "title", NULL, 0, title, 2) &&
         kest_text_bytes(title, &letters) != NULL && letters > 10 &&
         memcmp(kest_text_bytes(title, NULL), "turn 1 of ", 10) == 0 &&
-        !kest_held_reload(unhanded, "examples/gone.kest", NULL, 0);
+        !kest_held_reload(unhanded, "examples/gone.kest", NULL, 0) &&
+        kest_held_reload(unhanded, NULL, NULL, 0);
     kest_held_free(unhanded);
     if (!refused_none || strstr(told, "K0636") == NULL ||
         strstr(told, "`begin` was handed 1 value and no address") == NULL ||
@@ -4449,8 +4458,9 @@ static bool held_across_a_reload(void) {
         strstr(told, "no one function is `stop`") == NULL ||
         strstr(told, "`begin` takes 1 slot from the host, not 0") == NULL ||
         strstr(told, "`step` takes 0 slots from the host, not 1") == NULL ||
+        strstr(told, "`restore` does not take the world first") == NULL ||
         strstr(told, "`title` gives 2 slots and there is room for 1") == NULL ||
-        strstr(told, "examples/gone.kest") == NULL || heard_none.stood < 8) {
+        strstr(told, "examples/gone.kest") == NULL || heard_none.stood < 9) {
         fprintf(stderr, "a held door called wrongly was not refused: %s\n",
                 told);
         return false;
@@ -4467,10 +4477,10 @@ static bool held_across_a_reload(void) {
 }
 
 // A world for the reload refusals below, written with the one piece each of
-// them changes: what `step` is, what `save` answers, and which byte `restore`
-// reads.
-static bool wrote_world(const char *path, const char *step, bool bytes,
-                        int reads) {
+// them changes: what `step` is, what `save` answers an array of, what `restore`
+// takes one of, and which element it reads.
+static bool wrote_world(const char *path, const char *step, const char *saves,
+                        const char *restores, int reads) {
     FILE *file = fopen(path, "wb");
     if (file == NULL) {
         return false;
@@ -4481,11 +4491,10 @@ static bool wrote_world(const char *path, const char *step, bool bytes,
             "    return World(array(1, from))\n}\n\n"
             "%s {\n    w.turns[0] += 1\n    return w.turns[0]\n}\n\n"
             "fn save(w: World) -> [%s] {\n    let out: [%s] = array()\n"
-            "    push(out, %s)\n    return out\n}\n\n"
-            "fn restore(saved: [u8]) -> World {\n"
+            "    push(out, %s(w.turns[0]))\n    return out\n}\n\n"
+            "fn restore(saved: [%s]) -> World {\n"
             "    return World(array(1, i32(saved[%d])))\n}\n",
-            step, bytes ? "u8" : "i32", bytes ? "u8" : "i32",
-            bytes ? "u8(w.turns[0])" : "w.turns[0]", reads);
+            step, saves, saves, saves, restores, reads);
     return fclose(file) == 0;
 }
 
@@ -4609,7 +4618,8 @@ static bool reload_refused_where_it_said(void) {
     KestHeld *held = NULL;
     KestValue from = {.integer = 7};
     KestValue turn = {0};
-    if (host == NULL || reported == NULL || !wrote_world(path, step, true, 0) ||
+    if (host == NULL || reported == NULL ||
+        !wrote_world(path, step, "u8", "u8", 0) ||
         (held = kest_held_new(
              path, host, KEST_BUILD_OPTIONS(.errors = reported))) == NULL ||
         !kest_held_begin(held, "begin", &from, 1) ||
@@ -4620,22 +4630,28 @@ static bool reload_refused_where_it_said(void) {
 
     struct {
         const char *step;
+        const char *restores;
         int reads;
         const char *said;
     } refusals[] = {
-        {"fn stride(w: World) -> i32", 0,
+        {"fn stride(w: World) -> i32", "u8", 0,
          "refused: the new program has no `step`"},
-        {"fn step(w: World, by: i32) -> i32", 0,
+        {"fn step(w: World, by: i32) -> i32", "u8", 0,
          "refused: `step` takes something other than it took"},
-        {step, 1,
+        {"struct Other {\n    turns: [i32]\n}\n\nfn step(w: Other) -> i32",
+         "u8", 0, "refused: `step` takes something other than it took"},
+        {step, "i8", 0,
+         "refused: the new program's `restore` does not take bytes and nothing "
+         "else"},
+        {step, "u8", 1,
          "refused: `restore` would not make a world of what was saved"},
     };
     char said[256];
     for (size_t i = 0; i < sizeof(refusals) / sizeof(refusals[0]); i++) {
         long long was = turn.integer;
-        bool took =
-            !wrote_world(path, refusals[i].step, true, refusals[i].reads) ||
-            kest_held_reload(held, path, said, sizeof(said));
+        bool took = !wrote_world(path, refusals[i].step, "u8",
+                                 refusals[i].restores, refusals[i].reads) ||
+                    kest_held_reload(held, path, said, sizeof(said));
         if (took || strcmp(said, refusals[i].said) != 0 ||
             !kest_held_call(held, "step", NULL, 0, &turn) ||
             turn.integer != was + 1) {
@@ -4659,17 +4675,17 @@ static bool reload_refused_where_it_said(void) {
 
     KestHeld *other = NULL;
     bool unsaved =
-        wrote_world(path, step, false, 0) &&
+        wrote_world(path, step, "i8", "u8", 0) &&
         (other = kest_held_new(
              path, host, KEST_BUILD_OPTIONS(.errors = reported))) != NULL &&
         kest_held_begin(other, "begin", &from, 1) &&
-        wrote_world(path, step, true, 0) &&
+        wrote_world(path, step, "u8", "u8", 0) &&
         !kest_held_reload(other, path, said, sizeof(said)) &&
         strcmp(said, "refused: `save` did not answer bytes") == 0 &&
         kest_held_call(other, "step", NULL, 0, &turn) && turn.integer == 8;
     kest_held_free(other);
     if (!unsaved) {
-        fprintf(stderr, "a save answering numbers was refused as `%s`\n", said);
+        fprintf(stderr, "a save of another type was refused as `%s`\n", said);
         return false;
     }
 
@@ -4729,7 +4745,8 @@ static bool reload_refused_where_it_said(void) {
         return false;
     }
     printf("a reload was refused a lost door, a wider door, a failed restore, "
-           "a save of numbers and nothing held, and the world stepped on; a "
+           "a save and a restore of another type and nothing held, and the "
+           "world stepped on; a "
            "short said was cut %zu time(s) back to a whole character\n",
            short_of_room);
     return true;
