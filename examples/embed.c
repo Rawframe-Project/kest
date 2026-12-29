@@ -4415,7 +4415,8 @@ static bool held_across_a_reload(void) {
     // nothing and stopped the host. And values handed too few, which were
     // nought to the program, or too many, which were dropped. And a door that
     // gives more slots than there is room for, which wrote the first and left
-    // the host to read the rest out of what lay there.
+    // the host to read the rest out of what lay there. A door called before
+    // there is a world is refused then, and answers once there is one.
     char told[2048] = "";
     Meddling heard_none = {{told, sizeof told, 0}, NULL, 0};
     KestHeld *unhanded =
@@ -4428,7 +4429,9 @@ static bool held_across_a_reload(void) {
     uint32_t letters = 0;
     bool refused_none =
         unhanded != NULL && !kest_held_begin(unhanded, "begin", NULL, 1) &&
+        !kest_held_call(unhanded, "step", NULL, 0, NULL) &&
         kest_held_begin(unhanded, "begin", &many, 1) &&
+        kest_held_call(unhanded, "step", NULL, 0, NULL) &&
         !kest_held_call(unhanded, "step", NULL, 2, NULL) &&
         !kest_held_begin(unhanded, "begin", NULL, 0) &&
         !kest_held_call(unhanded, "stop", NULL, 0, NULL) &&
@@ -4436,7 +4439,7 @@ static bool held_across_a_reload(void) {
         !kest_held_call(unhanded, "title", NULL, 0, title) &&
         kest_held_call_into(unhanded, "title", NULL, 0, title, 2) &&
         kest_text_bytes(title, &letters) != NULL && letters > 10 &&
-        memcmp(kest_text_bytes(title, NULL), "turn 0 of ", 10) == 0 &&
+        memcmp(kest_text_bytes(title, NULL), "turn 1 of ", 10) == 0 &&
         !kest_held_reload(unhanded, "examples/gone.kest", NULL, 0);
     kest_held_free(unhanded);
     if (!refused_none || strstr(told, "K0636") == NULL ||
@@ -4447,7 +4450,7 @@ static bool held_across_a_reload(void) {
         strstr(told, "`begin` takes 1 slot from the host, not 0") == NULL ||
         strstr(told, "`step` takes 0 slots from the host, not 1") == NULL ||
         strstr(told, "`title` gives 2 slots and there is room for 1") == NULL ||
-        strstr(told, "examples/gone.kest") == NULL || heard_none.stood < 7) {
+        strstr(told, "examples/gone.kest") == NULL || heard_none.stood < 8) {
         fprintf(stderr, "a held door called wrongly was not refused: %s\n",
                 told);
         return false;

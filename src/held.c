@@ -374,40 +374,6 @@ static bool gives_type(KestRuntime *runtime, int32_t entry,
            kest_type_equal(type, given);
 }
 
-bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
-                     uint32_t count) {
-    if (held == NULL || entry == NULL || unhanded(held, entry, args, count)) {
-        return false;
-    }
-    int32_t found = -1;
-    const KestLayout *shape = entry_named(held, entry, &found)
-                                  ? kest_frame_gives(held->runtime, found)
-                                  : NULL;
-    KestValue *frame = NULL;
-    if (shape == NULL ||
-        miscounted(held, entry, slots_past(held->runtime, found, 0), count) ||
-        call_with(held, held->runtime, found, false, args, count, &frame) !=
-            CALLED) {
-        return false;
-    }
-    KestValue *world =
-        malloc((shape->slots == 0 ? 1 : shape->slots) * sizeof(KestValue));
-    if (world == NULL) {
-        return false;
-    }
-    memcpy(world, frame, shape->slots * sizeof(KestValue));
-    if (!keep_world(held->runtime, shape, world)) {
-        free(world);
-        return false;
-    }
-    free(held->world);
-    held->world = world;
-    held->slots = shape->slots;
-    held->shape = shape;
-    held->type = type_given(held->runtime, found);
-    return true;
-}
-
 // One argument's or a result's layout and type folded into `*mark`. The
 // layout says where each piece sits and what it is; the type is everything
 // reachable from it, which the layout is the same for: what a handle points
@@ -456,6 +422,15 @@ static bool given(KestRuntime *runtime, int32_t entry, uint64_t *mark) {
                     mark);
 }
 
+// What a door is beside a world of `slots` slots and of type `world`: what it
+// takes past it, and whether it gives one. False where there is no room to ask.
+static bool read_door(KestRuntime *runtime, Door *door, uint32_t slots,
+                      const KestType *world) {
+    door->beyond = slots_past(runtime, door->entry, slots);
+    door->gives_world = gives_type(runtime, door->entry, world);
+    return taken_past(runtime, door->entry, slots, &door->takes);
+}
+
 // A door by name: remembered after the first time, with what it takes beyond
 // the world and what it gives.
 static Door *door_named(KestHeld *held, const char *name) {
@@ -478,7 +453,8 @@ static Door *door_named(KestHeld *held, const char *name) {
         held->door_room = room;
     }
     Door *door = &held->doors[held->door_count];
-    if (!taken_past(held->runtime, entry, held->slots, &door->takes) ||
+    door->entry = entry;
+    if (!read_door(held->runtime, door, held->slots, held->type) ||
         !given(held->runtime, entry, &door->gives)) {
         return NULL;
     }
@@ -488,10 +464,48 @@ static Door *door_named(KestHeld *held, const char *name) {
     }
     held->door_count++;
     door->name = kept;
-    door->entry = entry;
-    door->beyond = slots_past(held->runtime, entry, held->slots);
-    door->gives_world = gives_type(held->runtime, entry, held->type);
     return door;
+}
+
+bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
+                     uint32_t count) {
+    if (held == NULL || entry == NULL || unhanded(held, entry, args, count)) {
+        return false;
+    }
+    int32_t found = -1;
+    const KestLayout *shape = entry_named(held, entry, &found)
+                                  ? kest_frame_gives(held->runtime, found)
+                                  : NULL;
+    KestValue *frame = NULL;
+    if (shape == NULL ||
+        miscounted(held, entry, slots_past(held->runtime, found, 0), count) ||
+        call_with(held, held->runtime, found, false, args, count, &frame) !=
+            CALLED) {
+        return false;
+    }
+    KestValue *world =
+        malloc((shape->slots == 0 ? 1 : shape->slots) * sizeof(KestValue));
+    if (world == NULL) {
+        return false;
+    }
+    memcpy(world, frame, shape->slots * sizeof(KestValue));
+    if (!keep_world(held->runtime, shape, world)) {
+        free(world);
+        return false;
+    }
+    free(held->world);
+    held->world = world;
+    held->slots = shape->slots;
+    held->shape = shape;
+    held->type = type_given(held->runtime, found);
+    // A door called before was read beside the world there was then, or none.
+    bool read = true;
+    for (uint32_t i = 0; i < held->door_count; i++) {
+        read = read_door(held->runtime, &held->doors[i], held->slots,
+                         held->type) &&
+               read;
+    }
+    return read;
 }
 
 bool kest_held_call(KestHeld *held, const char *entry, const KestValue *args,
