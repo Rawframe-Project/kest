@@ -519,9 +519,9 @@ fn attended(before: Game, dt: f64) -> Game {
     return update(g, dt)
 }
 
-// How a game stands, as a number two runs of it can be held to each other by:
+// A game as a number two runs of it can be held to each other by:
 // the score and every box of the board.
-fn standing(g: Game) -> u64 {
+fn fingerprint(g: Game) -> u64 {
     let folded = hash.join(hash.start, hash(g.score))
     for x in 1..BOARD_WIDTH + 1 {
         for y in 1..BOARD_HEIGHT + 1 {
@@ -541,7 +541,7 @@ fn unattended(seed: i32, many: i32) -> u64 {
     for i in 0..many {
         g = attended(g, 1.0 / 60.0)
     }
-    return standing(g)
+    return fingerprint(g)
 }
 
 fn main() -> i32 {

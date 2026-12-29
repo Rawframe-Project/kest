@@ -398,16 +398,16 @@ jobs:
         run: |
           KEST_LIB=lib/ xvfb-run -a -s "-screen 0 800x700x24" \
               out/dev/examples/tetris/host --frames 1500 --shot tetromino.png | tee said
-          stands=$(out/dev/kest call examples/tetromino.kest unattended 2023 1500)
-          grep -q "^1500 frames, .*, standing $stands$" said
+          print=$(out/dev/kest call examples/tetromino.kest unattended 2023 1500)
+          grep -q "^1500 frames, .*, fingerprint $print$" said
           test -s tetromino.png
       - name: The colony, its rules run both ways
         run: |
-          stands=$(out/dev/kest call examples/colony/game/trial.kest unattended 600)
+          print=$(out/dev/kest call examples/colony/game/trial.kest unattended 600)
           for native in 0 1; do
             xvfb-run -a -s "-screen 0 1024x768x24" \
                 out/dev/examples/colony/colony --frames 600 --native "$native" | tee said
-            grep -q "^600 frames, .*, standing $stands$" said
+            grep -q "^600 frames, .*, fingerprint $print$" said
           done
       # Last, because it leaves the hosts unbuilt: a warning planted in each
       # has to stop its build, so a host that warns cannot pass.

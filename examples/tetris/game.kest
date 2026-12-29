@@ -93,7 +93,7 @@ fn played(w: World, dt: f64) -> i32 {
     return g.score
 }
 
-// How the game stands, for a host to say when its window closes.
-fn standing(w: World) -> u64 {
-    return tetromino.standing(w.game[0])
+// The game as a number, for a host to say when its window closes.
+fn fingerprint(w: World) -> u64 {
+    return tetromino.fingerprint(w.game[0])
 }

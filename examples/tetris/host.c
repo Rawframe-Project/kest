@@ -156,11 +156,12 @@ int main(int argc, char **argv) {
     CloseWindow();
     // What `kest call examples/tetromino.kest unattended 2023 N` answers for
     // the same frames without a host.
-    KestValue standing = {0};
-    ok = ok && kest_held_call(held, "standing", NULL, 0, &standing);
+    KestValue fingerprint = {0};
+    ok = ok && kest_held_call(held, "fingerprint", NULL, 0, &fingerprint);
     if (ok) {
-        printf("%ld frames, score %lld, standing %llu\n", played,
-               (long long)score.integer, (unsigned long long)standing.integer);
+        printf("%ld frames, score %lld, fingerprint %llu\n", played,
+               (long long)score.integer,
+               (unsigned long long)fingerprint.integer);
     } else {
         printf("%ld frames, and the game was refused\n", played);
     }
