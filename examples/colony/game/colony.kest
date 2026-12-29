@@ -696,14 +696,14 @@ fn save(w: World) -> [u8] no.host deterministic {
 // And a world made again from those bytes, in a machine that has never seen
 // the one they came from. The counts of what is marked and lying are counted
 // again from the cells rather than trusted, and nothing is claimed.
-// How the world stands, in a line two runs of it can be held to each other by:
-// what a panel shows, and a number out of every byte a save of it holds.
-fn standing(w: World) -> text no.host deterministic {
+// How the world stands, as a number two runs of it can be held to each other by:
+// every byte a save of it holds.
+fn standing(w: World) -> u64 no.host deterministic {
     let folded = hash.start
     for b in save(w) {
         folded = hash.join(folded, u64(b))
     }
-    return "people {len(w.people)}, wood {w.counts[STORED_WOOD]}, food {w.counts[STORED_FOOD]}, world {folded}"
+    return folded
 }
 
 fn restore(saved: [u8]) -> World no.host deterministic {

@@ -388,16 +388,15 @@ int main(int argc, char **argv) {
         }
     }
     if (frames > 0) {
-        // The game's own words for how it stands, which `kest call
-        // examples/colony/game/trial.kest unattended N` says without a host.
-        KestValue standing[2] = {{0}};
-        uint32_t length = 0;
-        if (!kest_held_call(g.held, "standing", NULL, 0, standing)) {
+        // What `kest call examples/colony/game/trial.kest unattended N` answers
+        // for the same frames without a host.
+        KestValue standing = {0};
+        if (!kest_held_call(g.held, "standing", NULL, 0, &standing)) {
             return 1;
         }
-        const char *said = kest_text_bytes(standing, &length);
-        printf("%d frames: %.*s\n", frames, (int)length,
-               said == NULL ? "" : said);
+        printf("%d frames, people %d, wood %d, food %d, standing %llu\n",
+               frames, g.many, g.counts[STORED_WOOD], g.counts[STORED_FOOD],
+               (unsigned long long)standing.integer);
         printf("step %.1f us and looking %.1f us a frame on average\n",
                stepped_total / (double)frames, looked_total / (double)frames);
     }

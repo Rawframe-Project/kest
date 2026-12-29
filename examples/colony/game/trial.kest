@@ -13,10 +13,10 @@ const FPS: f32 = 60.0
 
 // How the colony a host plays with no hands on it stands after so many frames:
 // the orders are the host's own, given in its second frame. The host has to end
-// at the same line:
+// at the same number:
 //
 //   kest call examples/colony/game/trial.kest unattended 600
-fn unattended(many: i32) -> text {
+fn unattended(many: i32) -> u64 {
     let w = colony.begin(7, 96, 64, 8)
     for f in 0..many {
         if f == 1 {

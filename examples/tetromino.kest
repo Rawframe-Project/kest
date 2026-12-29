@@ -519,28 +519,24 @@ fn attended(before: Game, dt: f64) -> Game {
     return update(g, dt)
 }
 
-// How a game stands, in a line two runs of it can be held to each other by: the
-// score, the boxes that lie, and a number out of the whole board.
-fn standing(g: Game) -> text {
-    let boxes = 0
-    let folded = hash.start
+// How a game stands, as a number two runs of it can be held to each other by:
+// the score and every box of the board.
+fn standing(g: Game) -> u64 {
+    let folded = hash.join(hash.start, hash(g.score))
     for x in 1..BOARD_WIDTH + 1 {
         for y in 1..BOARD_HEIGHT + 1 {
-            if g.board[x][y] != BLANK {
-                boxes += 1
-            }
             folded = hash.join(folded, hash(g.board[x][y]))
         }
     }
-    return "score {g.score}, {boxes} boxes, board {folded}"
+    return folded
 }
 
 // How a game nobody is at the keys of stands after so many frames of a host
 // that draws sixty a second. A host that plays the same seed has to end at the
-// same line:
+// same number:
 //
 //   kest call examples/tetromino.kest unattended 2023 1500
-fn unattended(seed: i32, many: i32) -> text {
+fn unattended(seed: i32, many: i32) -> u64 {
     let g = released(begin(u64(seed)), Key.Other)
     for i in 0..many {
         g = attended(g, 1.0 / 60.0)

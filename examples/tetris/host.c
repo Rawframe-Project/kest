@@ -132,6 +132,7 @@ int main(int argc, char **argv) {
     InitWindow(LEFT * 2 + BOX * 10, TOP + BOX * 20 + 20, "Kest -- Tetromino");
     SetTargetFPS(60);
     long played = 0;
+    KestValue score = {0};
     bool ok = true;
     while (!WindowShouldClose() && (frames == 0 || played < frames)) {
         int down = keys_that(IsKeyPressed);
@@ -141,8 +142,8 @@ int main(int argc, char **argv) {
         DrawRectangleLines(LEFT - 2, TOP - 2, BOX * 10 + 4, BOX * 20 + 4, BLUE);
         KestValue args[3] = {
             {.real = 1.0 / 60.0}, {.integer = down}, {.integer = up}};
-        ok = frames == 0 ? kest_held_call(held, "frame", args, 3, NULL)
-                         : kest_held_call(held, "played", args, 1, NULL);
+        ok = frames == 0 ? kest_held_call(held, "frame", args, 3, &score)
+                         : kest_held_call(held, "played", args, 1, &score);
         EndDrawing();
         if (!ok) {
             break;
@@ -153,17 +154,13 @@ int main(int argc, char **argv) {
         TakeScreenshot(shot);
     }
     CloseWindow();
-    // The game's own words for how it stands, which `kest call
-    // examples/tetromino.kest unattended 2023 N` says without a host.
-    KestValue standing[2] = {{0}};
-    uint32_t length = 0;
-    const char *said = NULL;
-    ok = ok && kest_held_call(held, "standing", NULL, 0, standing);
+    // What `kest call examples/tetromino.kest unattended 2023 N` answers for
+    // the same frames without a host.
+    KestValue standing = {0};
+    ok = ok && kest_held_call(held, "standing", NULL, 0, &standing);
     if (ok) {
-        said = kest_text_bytes(standing, &length);
-    }
-    if (said != NULL) {
-        printf("%ld frames: %.*s\n", played, (int)length, said);
+        printf("%ld frames, score %lld, standing %llu\n", played,
+               (long long)score.integer, (unsigned long long)standing.integer);
     } else {
         printf("%ld frames, and the game was refused\n", played);
     }

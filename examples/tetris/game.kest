@@ -94,6 +94,6 @@ fn played(w: World, dt: f64) -> i32 {
 }
 
 // How the game stands, for a host to say when its window closes.
-fn standing(w: World) -> text {
+fn standing(w: World) -> u64 {
     return tetromino.standing(w.game[0])
 }
