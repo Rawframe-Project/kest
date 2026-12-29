@@ -355,7 +355,7 @@ jobs:
 
   # An engine hosting Kest: raylib built from its own source, the hosts built
   # against it, and the games played by their own players under a display
-  # nobody sees, which have to end where they always end.
+  # nobody sees, which have to end where the same rules end without a host.
   games:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -393,19 +393,21 @@ jobs:
       - name: The games
         run: |
           cmake --preset dev -DKEST_CHECKED=OFF -DKEST_RAYLIB="$RUNNER_TEMP/raylib/src"
-          cmake --build --preset dev --target tetris colony
+          cmake --build --preset dev --target kest tetris colony
       - name: Tetris, played by an engine
         run: |
           KEST_LIB=lib/ xvfb-run -a -s "-screen 0 800x700x24" \
               out/dev/examples/tetris/host --frames 1500 --shot tetromino.png | tee said
-          grep -q "1500 frame(s), score 2$" said
+          stands=$(out/dev/kest call examples/tetromino.kest unattended 2023 1500)
+          grep -q -x -F "1500 frames: $stands" said
           test -s tetromino.png
       - name: The colony, its rules run both ways
         run: |
+          stands=$(out/dev/kest call examples/colony/game/trial.kest unattended 600)
           for native in 0 1; do
             xvfb-run -a -s "-screen 0 1024x768x24" \
                 out/dev/examples/colony/colony --frames 600 --native "$native" | tee said
-            grep -q "^600 frames: people" said
+            grep -q -x -F "600 frames: $stands" said
           done
       # Last, because it leaves the hosts unbuilt: a warning planted in each
       # has to stop its build, so a host that warns cannot pass.

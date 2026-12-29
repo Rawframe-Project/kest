@@ -87,19 +87,13 @@ fn frame(w: World, dt: f64, down: i32, up: i32) -> i32 {
 // to where it lands lowest and dropped. What a host runs where nobody is at
 // the keyboard. Answers the score.
 fn played(w: World, dt: f64) -> i32 {
-    let g = w.game[0]
-    if let piece = g.falling {
-        let target = tetromino.column_for(g)
-        if target < piece.x {
-            g = tetromino.pressed(g, tetromino.Key.Left)
-        } else if target > piece.x {
-            g = tetromino.pressed(g, tetromino.Key.Right)
-        } else if piece.y >= 0 {
-            g = tetromino.pressed(g, tetromino.Key.Space)
-        }
-    }
-    g = tetromino.update(g, dt)
+    let g = tetromino.attended(w.game[0], dt)
     w.game[0] = g
     draw(g)
     return g.score
+}
+
+// How the game stands, for a host to say when its window closes.
+fn standing(w: World) -> text {
+    return tetromino.standing(w.game[0])
 }

@@ -11,6 +11,24 @@ import game.map
 
 const FPS: f32 = 60.0
 
+// How the colony a host plays with no hands on it stands after so many frames:
+// the orders are the host's own, given in its second frame. The host has to end
+// at the same line:
+//
+//   kest call examples/colony/game/trial.kest unattended 600
+fn unattended(many: i32) -> text {
+    let w = colony.begin(7, 96, 64, 8)
+    for f in 0..many {
+        if f == 1 {
+            colony.order(w, i32(colony.CHOP), 24, 16, 72, 48)
+            colony.order(w, i32(colony.SOW), 51, 30, 54, 34)
+            colony.order(w, i32(colony.BUILD), 42, 28, 42, 36)
+        }
+        colony.step(w, 1.0 / FPS)
+    }
+    return colony.standing(w)
+}
+
 fn main() -> i32 {
     let w = colony.begin(7, 96, 64, 8)
     let cx = 48
