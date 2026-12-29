@@ -4418,6 +4418,8 @@ static bool held_across_a_reload(void) {
     // the host to read the rest out of what lay there. A door called before
     // there is a world is refused then, and answers once there is one, and one
     // that takes something else first is refused, since the world is put there.
+    // None of those is a door a reload asks the new program for, and neither is
+    // one that was called before the world and does not take it.
     char told[2048] = "";
     Meddling heard_none = {{told, sizeof told, 0}, NULL, 0};
     KestHeld *unhanded =
@@ -4428,9 +4430,13 @@ static bool held_across_a_reload(void) {
     heard_none.held = unhanded;
     KestValue title[2] = {{0}, {0}};
     uint32_t letters = 0;
+    char carried[128] = "";
     bool refused_none =
         unhanded != NULL && !kest_held_begin(unhanded, "begin", NULL, 1) &&
         !kest_held_call(unhanded, "step", NULL, 0, NULL) &&
+        kest_held_call(unhanded, "begin", &many, 1, NULL) &&
+        !kest_held_reload(unhanded, NULL, carried, sizeof(carried)) &&
+        strcmp(carried, "refused: there is no world yet to carry over") == 0 &&
         kest_held_begin(unhanded, "begin", &many, 1) &&
         kest_held_call(unhanded, "step", NULL, 0, NULL) &&
         !kest_held_call(unhanded, "step", NULL, 2, NULL) &&
@@ -4442,7 +4448,8 @@ static bool held_across_a_reload(void) {
         kest_held_call_into(unhanded, "title", NULL, 0, title, 2) &&
         kest_text_bytes(title, &letters) != NULL && letters > 10 &&
         memcmp(kest_text_bytes(title, NULL), "turn 1 of ", 10) == 0 &&
-        !kest_held_reload(unhanded, "examples/gone.kest", NULL, 0);
+        !kest_held_reload(unhanded, "examples/gone.kest", NULL, 0) &&
+        kest_held_reload(unhanded, NULL, NULL, 0);
     kest_held_free(unhanded);
     if (!refused_none || strstr(told, "K0636") == NULL ||
         strstr(told, "`begin` was handed 1 value and no address") == NULL ||

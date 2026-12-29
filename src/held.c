@@ -12,9 +12,9 @@
 // reload holds it to: how many slots it takes past the world, the layouts of
 // what it takes there folded into one mark, and the mark of what it gives. The
 // world may change shape under a reload, and a door that takes the world takes
-// as many more slots as the world now is; so what is in front of the world is
-// not asked, and a door that gives the world is held to giving the world it
-// now is.
+// as many more slots as the world now is; so what is in front of those is held
+// to being the world and no more, and a door that gives the world is held to
+// giving the world it now is.
 typedef struct {
     char *name;
     int32_t entry;
@@ -22,10 +22,6 @@ typedef struct {
     uint64_t takes;
     uint64_t gives;
     bool gives_world;
-    // Whether the first thing it takes is the world, or it takes nothing. What
-    // is put in front of it is the world whatever it takes, and a world read as
-    // another type is memory read as another type.
-    bool takes_world;
 } Door;
 
 // The files the build read, each with the mark of the bytes it read, so that a
@@ -451,44 +447,37 @@ static bool read_door(KestRuntime *runtime, Door *door, uint32_t slots,
                       const KestType *world) {
     door->beyond = slots_past(runtime, door->entry, slots);
     door->gives_world = gives_type(runtime, door->entry, world);
-    door->takes_world = takes_first(runtime, door->entry, world);
     return taken_past(runtime, door->entry, slots, &door->takes);
 }
 
-// A door by name: remembered after the first time, with what it takes beyond
-// the world and what it gives.
-static Door *door_named(KestHeld *held, const char *name) {
+// A door by name, where it was called before.
+static Door *door_known(KestHeld *held, const char *name) {
     for (uint32_t i = 0; i < held->door_count; i++) {
         if (strcmp(held->doors[i].name, name) == 0) {
             return &held->doors[i];
         }
     }
-    int32_t entry = -1;
-    if (!entry_named(held, name, &entry)) {
-        return NULL;
-    }
+    return NULL;
+}
+
+// Remembers a door that is about to be called for the first time. One that is
+// refused is not: a reload holds every door here to what it was.
+static bool door_kept(KestHeld *held, const char *name, Door door) {
     if (held->door_count == held->door_room) {
         uint32_t room = held->door_room == 0 ? 8 : held->door_room * 2;
         Door *bigger = realloc(held->doors, room * sizeof(Door));
         if (bigger == NULL) {
-            return NULL;
+            return false;
         }
         held->doors = bigger;
         held->door_room = room;
     }
-    Door *door = &held->doors[held->door_count];
-    door->entry = entry;
-    if (!read_door(held->runtime, door, held->slots, held->type) ||
-        !given(held->runtime, entry, &door->gives)) {
-        return NULL;
+    door.name = copied(name);
+    if (door.name == NULL) {
+        return false;
     }
-    char *kept = copied(name);
-    if (kept == NULL) {
-        return NULL;
-    }
-    held->door_count++;
-    door->name = kept;
-    return door;
+    held->doors[held->door_count++] = door;
+    return true;
 }
 
 bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
@@ -514,16 +503,18 @@ bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
     }
     memcpy(world, frame, shape->slots * sizeof(KestValue));
     // A door called before was read beside the world there was then, or none,
-    // and is read again beside this one. Apart from what is held, so that a
-    // begin there is no room for leaves everything as it was.
+    // and is read again beside this one. One that does not take it is no door
+    // of this world and is forgotten. Apart from what is held, so that a begin
+    // there is no room for leaves everything as it was.
     const KestType *type = type_given(held->runtime, found);
+    uint32_t many = held->door_count;
     Door *doors = NULL;
     bool read = true;
-    if (held->door_count > 0) {
-        doors = malloc(held->door_count * sizeof(Door));
+    if (many > 0) {
+        doors = malloc(many * sizeof(Door));
         read = doors != NULL;
     }
-    for (uint32_t i = 0; read && i < held->door_count; i++) {
+    for (uint32_t i = 0; read && i < many; i++) {
         doors[i] = held->doors[i];
         read = read_door(held->runtime, &doors[i], shape->slots, type);
     }
@@ -533,9 +524,17 @@ bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
         return false;
     }
     if (doors != NULL) {
+        held->door_count = 0;
+        for (uint32_t i = 0; i < many; i++) {
+            if (takes_first(held->runtime, doors[i].entry, type)) {
+                doors[held->door_count++] = doors[i];
+            } else {
+                free(doors[i].name);
+            }
+        }
         free(held->doors);
         held->doors = doors;
-        held->door_room = held->door_count;
+        held->door_room = many;
     }
     free(held->world);
     held->world = world;
@@ -556,11 +555,17 @@ bool kest_held_call_into(KestHeld *held, const char *entry,
     if (held == NULL || entry == NULL || unhanded(held, entry, args, count)) {
         return false;
     }
-    Door *door = door_named(held, entry);
-    if (door == NULL) {
+    Door *known = door_known(held, entry);
+    Door door = {0};
+    if (known != NULL) {
+        door = *known;
+    } else if (!entry_named(held, entry, &door.entry) ||
+               !read_door(held->runtime, &door, held->slots, held->type) ||
+               !given(held->runtime, door.entry, &door.gives)) {
         return false;
     }
-    if (!door->takes_world) {
+    // Those remembered took the world when they were.
+    if (known == NULL && !takes_first(held->runtime, door.entry, held->type)) {
         char said[256];
         snprintf(said, sizeof said,
                  "`%s` does not take the world first, which is what is held",
@@ -568,11 +573,11 @@ bool kest_held_call_into(KestHeld *held, const char *entry,
         say_refused(held, "K0636", said);
         return false;
     }
-    if (miscounted(held, entry, door->beyond, count)) {
+    if (miscounted(held, entry, door.beyond, count)) {
         return false;
     }
     const KestLayout *gives =
-        answer == NULL ? NULL : kest_frame_gives(held->runtime, door->entry);
+        answer == NULL ? NULL : kest_frame_gives(held->runtime, door.entry);
     uint32_t slots = gives == NULL ? 0 : gives->slots;
     if (slots > room) {
         char said[256];
@@ -582,9 +587,12 @@ bool kest_held_call_into(KestHeld *held, const char *entry,
         say_refused(held, "K0636", said);
         return false;
     }
+    if (known == NULL && !door_kept(held, entry, door)) {
+        return false;
+    }
     KestValue *frame = NULL;
-    if (call_with(held, held->runtime, door->entry, true, args, count,
-                  &frame) != CALLED) {
+    if (call_with(held, held->runtime, door.entry, true, args, count, &frame) !=
+        CALLED) {
         return false;
     }
     if (slots > 0) {
@@ -834,6 +842,15 @@ static bool reloaded(KestHeld *held, const char *path, char *said,
                                      : "refused: the new program has no "
                                        "`restore` that answers a world%s",
                        NULL);
+    }
+
+    // Before there is a world `save` would be asked for one of noughts, which
+    // nobody began.
+    if (held->world == NULL) {
+        kest_runtime_free(fresh);
+        kest_build_free(candidate);
+        return refused(said, room,
+                       "refused: there is no world yet to carry over%s", NULL);
     }
 
     // What goes from one to the other is the world and bytes, and each of the

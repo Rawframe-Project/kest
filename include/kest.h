@@ -2376,7 +2376,7 @@ bool kest_held_changed(KestHeld *held);
 // a machine of the new build is handed those bytes and answers with a world.
 // Bytes are `[u8]`: a `save` that gives something else or takes anything but
 // the world, and a `restore` that takes something else, are refused before
-// either is called.
+// either is called. So is a reload before `kest_held_begin` has made a world.
 // Nothing replaces the running machine until the new one has made its world
 // and every door this host has called is there and takes what it took. What
 // happened is written into `said` either way, the stage it stopped at when it
