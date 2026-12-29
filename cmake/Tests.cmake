@@ -83,6 +83,10 @@ if(TARGET contracted_machine)
     PASS_REGULAR_EXPRESSION "K0674")
 endif()
 if(WIN32)
+  # The regression programs by a check of their own: a shell that starts eight
+  # processes a program is what costs most there.
+  kest_check(regressions gate ${Python3_EXECUTABLE} tools/regress_windows.py
+             $<TARGET_FILE:kest> $<TARGET_FILE:libkest> ${CMAKE_C_COMPILER})
   return()
 endif()
 
