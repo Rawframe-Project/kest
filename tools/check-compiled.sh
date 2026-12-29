@@ -76,8 +76,15 @@ was written"
     # A function that says it gives back a value and can run off its end is
     # one the host's compiler only warns about, and what it gives back then is
     # whatever was in a register: refused here, where the one program in the
-    # tree that ends in a loop is.
-    if $cc -O1 -Werror=return-type -Iinclude -c -o "$room"/wrote.o \
+    # tree that ends in a loop is. A program with a `main` is compiled to be
+    # run, and compiled here for that.
+    if grep -q '^fn main(' "$1" && grep -q '^int main' "$room"/wrote.c; then
+        if $cc -O2 -Werror=return-type -Iinclude -o "$room"/one \
+                "$room"/wrote.c $build_dir/libkest.a -lm 2>"$room"/why; then
+            echo "compiled 1" >>"$room"/found
+            return
+        fi
+    elif $cc -O1 -Werror=return-type -Iinclude -c -o "$room"/wrote.o \
             "$room"/wrote.c 2>"$room"/why; then
         echo "compiled 1" >>"$room"/found
         return
@@ -107,35 +114,6 @@ read_sweep() {
     rm -rf "$work"/sweep
 }
 
-at=0
-for file in $mine; do
-    at=$((at + 1))
-    writes_c "$file" "$at" &
-    if [ $((at % 8)) -eq 0 ]; then
-        wait
-    fi
-done
-wait
-written=$(sweep_count written)
-bodies=$(sweep_count bodies)
-compiled=$(sweep_count compiled)
-wrong=$((wrong + $(sweep_count wrong)))
-read_sweep "$at"
-
-# And that the sweep above was about anything. A backend that wrote nothing
-# would hand the host's compiler a file of comments and pass. It used to be
-# wrong to write everything as well -- there was no C for a crossing into the
-# host, so a file that claimed the whole of a program was a file claiming what
-# it could not do. There is now, and a program every body of which is
-# written is the ordinary case rather than a fault; what says a body left out
-# is left out honestly is the reason beside its name and the run that follows.
-if [ "$compiled" -eq 0 ] || [ "$written" -eq 0 ] ||
-        [ "$written" -gt "$bodies" ]; then
-    echo "    $written of $bodies body(s) written over $compiled file(s), \
-which is not a backend that wrote anything" >>"$said"
-    wrong=$((wrong + 1))
-fi
-
 # Each is built again under the sanitisers, where the host's compiler has
 # them: what this backend writes is C, and C's undefined arithmetic is a
 # wrapped number in a build that does not look and a report in one that does.
@@ -145,32 +123,22 @@ if $cc -fsanitize=undefined,address -fno-sanitize-recover=undefined \
         -o "$work"/probe "$work"/probe.c 2>/dev/null &&
         "$work"/probe 2>/dev/null; then
     sanitisers="-fsanitize=undefined,address -fno-sanitize-recover=undefined"
+    # Not optimized on x86-64, which compiles in a quarter of the time. One look
+    # is only there in an optimized build, whether an access lies in the object
+    # it is made to, so every other processor compiles that.
+    case $(uname -m) in
+    x86_64) sanitisers="-O0 $sanitisers" ;;
+    *) sanitisers="-O1 $sanitisers" ;;
+    esac
 fi
 
-# One program of the tree run both ways, in a room of its own so eight run at
-# once; what it found is written the way the first sweep writes it.
+# One program that `writes_c` built, run both ways; what it found is written
+# after what that found.
 runs_both_ways() {
     file=$1
     room="$work/sweep/$2"
-    mkdir -p "$room"
     found="$room"/found
-    : >"$found"
-    if ! grep -q '^fn main(' "$file"; then
-        return
-    fi
-    if ! $build_dir/kest emit --c "$file" >"$room"/one.c 2>/dev/null; then
-        return
-    fi
-    if ! grep -q '^int main' "$room"/one.c; then
-        return
-    fi
-    if ! $cc -O2 -Iinclude -o "$room"/one "$room"/one.c $build_dir/libkest.a -lm \
-            2>"$room"/why; then
-        {
-            echo "wrong 1"
-            echo "said     the C written for $file will not link:"
-            sed 's/^/said         /' "$room"/why | head -5
-        } >>"$found"
+    if [ ! -x "$room"/one ]; then
         return
     fi
     # Run in the room rather than in the tree, for the reason the gate's own
@@ -226,7 +194,7 @@ $walked_was walking the heap before every allocation, or says something else"
     esac
     # shellcheck disable=SC2086
     if [ -n "$sanitisers" ] &&
-            $cc -O1 -g $sanitisers -Iinclude -o "$room"/one-sane "$room"/one.c \
+            $cc $sanitisers -Iinclude -o "$room"/one-sane "$room"/wrote.c \
                 $build_dir/libkest.a -lm 2>/dev/null; then
         sane_said=$(cd "$room" && KEST_LIB="$here"/lib/ "$room"/one-sane \
                         "$whole" 2>&1 </dev/null)
@@ -250,12 +218,15 @@ $sane_was under the sanitisers, or says something else:"
 at=0
 for file in $mine; do
     at=$((at + 1))
-    runs_both_ways "$file" "$at" &
+    { writes_c "$file" "$at" && runs_both_ways "$file" "$at"; } &
     if [ $((at % 8)) -eq 0 ]; then
         wait
     fi
 done
 wait
+written=$(sweep_count written)
+bodies=$(sweep_count bodies)
+compiled=$(sweep_count compiled)
 alike=$(sweep_count alike)
 wants_a_host=$(sweep_count wants_a_host)
 walked=$(sweep_count walked)
@@ -263,6 +234,20 @@ not_walked=$(sweep_count not_walked)
 sanitised=$(sweep_count sanitised)
 wrong=$((wrong + $(sweep_count wrong)))
 read_sweep "$at"
+
+# That the sweep above was about anything. A backend that wrote nothing
+# would hand the host's compiler a file of comments and pass. It used to be
+# wrong to write everything as well -- there was no C for a crossing into the
+# host, so a file that claimed the whole of a program was a file claiming what
+# it could not do. There is now, and a program every body of which is
+# written is the ordinary case rather than a fault; what says a body left out
+# is left out honestly is the reason beside its name and the run that follows.
+if [ "$compiled" -eq 0 ] || [ "$written" -eq 0 ] ||
+        [ "$written" -gt "$bodies" ]; then
+    echo "    $written of $bodies body(s) written over $compiled file(s), \
+which is not a backend that wrote anything" >>"$said"
+    wrong=$((wrong + 1))
+fi
 
 # A walk before every allocation that walked nothing is a pass nobody took.
 if [ "$alike" -gt 0 ] && [ "$walked" -eq 0 ]; then
