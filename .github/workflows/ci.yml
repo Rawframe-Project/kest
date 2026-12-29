@@ -245,6 +245,8 @@ jobs:
           - { preset: linux-clang }
           - { preset: linux-arm64, runner: ubuntu-24.04-arm }
           - { preset: macos-clang, runner: macos-15 }
+          # By `cl` and not through Ninja, which finds clang-cl here: the release
+          # is made by `cl`, and the longest cell is a Linux one.
           - { preset: windows-msvc, runner: windows-2025 }
     uses: Rawframe-Project/.github/.github/workflows/cpp.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
