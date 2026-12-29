@@ -4412,7 +4412,10 @@ static bool held_across_a_reload(void) {
     }
 
     // Values said to be there and given no address, which were copied from
-    // nothing and stopped the host.
+    // nothing and stopped the host. And values handed too few, which were
+    // nought to the program, or too many, which were dropped. And a door that
+    // gives more slots than there is room for, which wrote the first and left
+    // the host to read the rest out of what lay there.
     char told[2048] = "";
     Meddling heard_none = {{told, sizeof told, 0}, NULL, 0};
     KestHeld *unhanded =
@@ -4421,17 +4424,31 @@ static bool held_across_a_reload(void) {
                                      KEST_BUILD_OPTIONS(.write = meddles,
                                                         .own = &heard_none));
     heard_none.held = unhanded;
+    KestValue title[2] = {{0}, {0}};
+    uint32_t letters = 0;
     bool refused_none =
         unhanded != NULL && !kest_held_begin(unhanded, "begin", NULL, 1) &&
         kest_held_begin(unhanded, "begin", &many, 1) &&
         !kest_held_call(unhanded, "step", NULL, 2, NULL) &&
+        !kest_held_begin(unhanded, "begin", NULL, 0) &&
+        !kest_held_call(unhanded, "stop", NULL, 0, NULL) &&
+        !kest_held_call(unhanded, "step", &many, 1, NULL) &&
+        !kest_held_call(unhanded, "title", NULL, 0, title) &&
+        kest_held_call_into(unhanded, "title", NULL, 0, title, 2) &&
+        kest_text_bytes(title, &letters) != NULL && letters > 10 &&
+        memcmp(kest_text_bytes(title, NULL), "turn 0 of ", 10) == 0 &&
         !kest_held_reload(unhanded, "examples/gone.kest", NULL, 0);
     kest_held_free(unhanded);
     if (!refused_none || strstr(told, "K0636") == NULL ||
         strstr(told, "`begin` was handed 1 value and no address") == NULL ||
         strstr(told, "`step` was handed 2 values and no address") == NULL ||
-        strstr(told, "examples/gone.kest") == NULL || heard_none.stood < 3) {
-        fprintf(stderr, "a held door handed no values was not refused: %s\n",
+        strstr(told, "K0624") == NULL ||
+        strstr(told, "no one function is `stop`") == NULL ||
+        strstr(told, "`begin` takes 1 slot from the host, not 0") == NULL ||
+        strstr(told, "`step` takes 0 slots from the host, not 1") == NULL ||
+        strstr(told, "`title` gives 2 slots and there is room for 1") == NULL ||
+        strstr(told, "examples/gone.kest") == NULL || heard_none.stood < 7) {
+        fprintf(stderr, "a held door called wrongly was not refused: %s\n",
                 told);
         return false;
     }
@@ -4859,7 +4876,7 @@ static bool reload_held_to_layouts(void) {
                  kest_held_reload(held, path, said, sizeof(said)) &&
                  kest_held_call(held, "nudge", &one, 1, &got) &&
                  got.integer == 10 &&
-                 kest_held_call(held, "same", NULL, 0, &got) &&
+                 kest_held_call(held, "same", NULL, 0, NULL) &&
                  kest_held_call(held, "twin", NULL, 0, &got);
     bool gone = kest_held_free(held);
     kest_host_free(host);

@@ -228,8 +228,8 @@ FAMILY = {
  # and the same, done for a host that keeps a world across frames and reloads
  # under it: made of the doors above and nothing else.
  "kest_held_new":"running","kest_held_free":"running","kest_held_runtime":"running",
- "kest_held_begin":"running","kest_held_call":"running","kest_held_run":"running",
- "kest_held_changed":"running","kest_held_reload":"running",
+ "kest_held_begin":"running","kest_held_call":"running","kest_held_call_into":"running",
+ "kest_held_run":"running","kest_held_changed":"running","kest_held_reload":"running",
  # steering: what a host does to a machine while it runs.
  "kest_fuel_set":"steering","kest_fuel_spend":"steering","kest_fuel_left":"steering",
  "kest_cancel":"steering","kest_cancelled":"steering",

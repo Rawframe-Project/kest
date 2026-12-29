@@ -32,6 +32,12 @@ fn step(w: World) -> i32 no.alloc no.host deterministic {
     return w.turns[0]
 }
 
+// What a window over the world is titled: text, which is two slots where a turn
+// is one.
+fn title(w: World) -> text no.host deterministic {
+    return "turn {w.turns[0]} of {len(w.cells)} cells"
+}
+
 // The turn first, as `std.bytes` writes a number, and then the cells.
 fn save(w: World) -> [u8] no.host deterministic {
     let out: [u8] = array()
