@@ -127,6 +127,9 @@ if(KEST_CHECKED)
     kest_check(refusals-${part} gate ${KEST_SH} tools/check-refusals.sh ${part} 4)
   endforeach()
   kest_test(gate gate ${KEST_SH} tools/check.sh)
+  # CI's Mac runs these two beside the fast ones: what they ask of files,
+  # processes and time limits is each system's own.
+  set_property(TEST gate commands APPEND PROPERTY LABELS macos)
   kest_check(declarations gate ${KEST_SH} tools/check-dead.sh)
   kest_check(doors gate ${KEST_SH} tools/check-doors.sh)
   kest_check(fuzzing gate ${KEST_SH} tools/check-fuzz.sh)

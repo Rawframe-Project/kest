@@ -1851,7 +1851,7 @@ for word in $keywords; do
         # A while to answer in, because what this is looking for is a compiler
         # that does not. Every one of these answers in milliseconds; the number
         # is a wall, not a measurement.
-        said=$(timeout 10 $build_dir/kest check "$kept" 2>&1 </dev/null)
+        said=$(sh tools/within.sh 10 $build_dir/kest check "$kept" 2>&1 </dev/null)
         why=$?
         tried=$((tried + 1))
         if [ "$why" -eq 124 ]; then

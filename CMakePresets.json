@@ -303,7 +303,7 @@
       "configurePreset": "macos-clang",
       "filter": {
         "include": {
-          "label": "fast"
+          "label": "^(fast|macos)$"
         }
       }
     },

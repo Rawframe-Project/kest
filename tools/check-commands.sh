@@ -7100,7 +7100,14 @@ if [ -z "$wrong" ]; then
     for piece in 1 2 3 4 5 6; do
         deep="$deep/$(printf '%190s' '' | tr ' ' d)"
     done
-    mkdir -p "$deep"/src "$deep"/lib/dep
+    # macOS opens no path past 1,024 bytes, and there is nothing to ask there.
+    if ! mkdir -p "$deep"/src "$deep"/lib/dep 2>/dev/null; then
+        echo "commands: this machine refuses a path past 1,024 bytes, so what" \
+             "kest makes of one is not asked"
+        deep=
+    fi
+fi
+if [ -z "$wrong" ] && [ -n "$deep" ]; then
     printf 'project deep\nentry src/main.kest\nsource lib\n' \
         >"$deep"/kest.project
     printf 'module dep.thing\n\nfn seven() -> i32 {\n    return 7\n}\n' \
@@ -7112,7 +7119,7 @@ if [ -z "$wrong" ]; then
         wrong="a project under a path longer than 1024 bytes was not found"
     fi
 fi
-if [ -z "$wrong" ]; then
+if [ -z "$wrong" ] && [ -n "$deep" ]; then
     # And a standard library under that directory, named by `KEST_LIB`: the
     # paths that asked for it were cut to 1024 bytes, so `doctor` said it was
     # not found, a file that used `io` without importing it was given no hint,
@@ -7623,7 +7630,7 @@ fn main() -> i32 {
     return picked(7)
 }
 KEST
-adapted=$(timeout 300 python3 - "$kest" "$scratch"/adapting <<'PYEOF_DAP'
+adapted=$(sh tools/within.sh 300 python3 - "$kest" "$scratch"/adapting <<'PYEOF_DAP'
 import json
 import subprocess
 import sys
@@ -7886,7 +7893,7 @@ fn main() {
     io.print("hi")
 }
 KEST
-relaunched=$(timeout 300 python3 - "$build_dir"/kest-debug \
+relaunched=$(sh tools/within.sh 300 python3 - "$build_dir"/kest-debug \
     "$scratch"/adapting/walk.kest "$scratch"/adapting/short.kest \
     "$scratch"/adapting/missing.kest <<'PYEOF_DAP_RELAUNCH'
 import json
@@ -8309,7 +8316,7 @@ fi
 # in UTF-8 is written as it is.
 mkdir -p "$scratch"/unread
 unread=$(cd "$scratch"/unread && python3 - "$kest" "$scratch"/unread <<'PY'
-import json, os, subprocess, sys
+import errno, json, os, subprocess, sys
 
 kest, where = sys.argv[1], sys.argv[2]
 wrong = []
@@ -8317,8 +8324,14 @@ for name, wanted in ((b"bad\xff.kest", "bad\ufffd.kest"),
                      (b"x\xf0\x9f\x98A.kest", "x\ufffdA.kest"),
                      (b"y\x80.kest", "y\ufffd.kest"),
                      ("caf\u00e9.kest".encode(), "caf\u00e9.kest")):
-    with open(name, "wb") as made:
-        made.write(b"fn main() -> i32 {\n    return x\n}\n")
+    try:
+        with open(name, "wb") as made:
+            made.write(b"fn main() -> i32 {\n    return x\n}\n")
+    except OSError as no:
+        # A file name is UTF-8 on macOS, so there is no such file to ask about.
+        if no.errno == errno.EILSEQ:
+            continue
+        raise
     out = subprocess.run([kest, "check", "--json", name],
                          capture_output=True).stdout
     try:
@@ -8666,7 +8679,7 @@ esac
 # nothing refused, or say it ran out.
 printf 'fn main() -> i32 {\n    return nothing_at_all(0)\n}\n' \
     >"$scratch"/serving/wrong.kest
-starved=$(timeout 600 python3 - "$build_dir"/kest-debug \
+starved=$(sh tools/within.sh 600 python3 - "$build_dir"/kest-debug \
         "$scratch"/serving/wrong.kest <<'PY'
 import json, os, subprocess, sys
 
@@ -9240,7 +9253,7 @@ fn f() -> i32 {
     return 3
 }
 KEST
-renamed=$(timeout 600 python3 - "$kest" "$build_dir"/kest-debug \
+renamed=$(sh tools/within.sh 600 python3 - "$kest" "$build_dir"/kest-debug \
         "$scratch"/renaming <<'PY'
 import json, os, shutil, subprocess, sys
 
@@ -9580,10 +9593,11 @@ deeper="$scratch"/serving/deeper
 for piece in 1 2 3 4 5 6 7 8 9 10 11 12; do
     deeper="$deeper/$(printf '%190s' '' | tr ' ' d)"
 done
-mkdir -p "$deeper"/lib
-cp -r "$here"/lib/std "$deeper"/lib/std
-cp "$scratch"/serving/between/clean.kest "$deeper"/clean.kest
-deeply=$(cd "$deeper" && KEST_LIB=lib python3 - "$kest" <<'PY'
+deeply=yes
+if mkdir -p "$deeper"/lib 2>/dev/null; then
+    cp -r "$here"/lib/std "$deeper"/lib/std
+    cp "$scratch"/serving/between/clean.kest "$deeper"/clean.kest
+    deeply=$(cd "$deeper" && KEST_LIB=lib python3 - "$kest" <<'PY'
 import json, os, subprocess, sys
 
 kest = sys.argv[1]
@@ -9619,7 +9633,8 @@ if uri.startswith("file:///") and os.path.isfile(uri[7:]):
 else:
     print("the library's file was named as " + repr(uri[:40]))
 PY
-)
+    )
+fi
 if [ "$deeply" != "yes" ]; then
     complain "lsp: a library under a working directory past 2048 bytes: $deeply"
 fi
@@ -9635,7 +9650,7 @@ fi
 # servers as they come, and again in the build that checks itself with every
 # allocation refused from points spread over a session: both used to drop such
 # a message without a word, and an editor sat waiting.
-answered=$(timeout 600 python3 - "$kest" "$build_dir"/kest-debug \
+answered=$(sh tools/within.sh 600 python3 - "$kest" "$build_dir"/kest-debug \
         "$scratch"/serving/serving.kest <<'PY'
 import json, os, subprocess, sys
 
@@ -10242,13 +10257,13 @@ done
 # those is the bodies that do not go round, and a body nothing the host calls
 # can reach is not one of them. The two programs below differ by a body nothing
 # reaches, so they have to be told the same thing.
-mkdir "$scratch"/apart
+mkdir "$scratch"/beside
 for aside in "" "
 fn apart() -> i32 {
     return wide(3, 4) + wide(5, 6)
 }
 "; do
-    cat > "$scratch"/apart/deep.kest <<KEST
+    cat > "$scratch"/beside/deep.kest <<KEST
 fn down(n: i32) -> i32 {
     if n <= 0 {
         return 0
@@ -10266,7 +10281,7 @@ fn main() -> i32 {
 }
 $aside
 KEST
-    ran_out=$("$kest" run "$scratch"/apart/deep.kest 2>&1 </dev/null |
+    ran_out=$("$kest" run "$scratch"/beside/deep.kest 2>&1 </dev/null |
               sed -n 's/.*frame(s) of \([0-9]*\) slot(s) each and \([0-9]*\) besides.*/\1 \2/p' |
               head -1)
     a_frame_shape=${a_frame_shape:-$ran_out}
