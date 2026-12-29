@@ -4,18 +4,30 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.28.0](https://github.com/Rawframe-Project/kest/compare/v0.27.1...v0.28.0) (2026-12-29)
 
-
-### ⚠ BREAKING CHANGES
-
-* **api:** a held program is refused unless its `save` gives `[u8]` and takes the world, its `restore` takes `[u8]`, and every entry the host calls takes the world first or nothing: declare them so, as `save(w: World) -> [u8]` and `restore(saved: [u8]) -> World`. A reload before `kest_held_begin` is refused: begin first.
-* **api:** `kest_held_call` refuses, with `K0636`, to write the answer of a door that gives more than one slot; call `kest_held_call_into` with room for all of them. `kest_held_begin` and `kest_held_call` refuse a number of values that is not what the entry takes: hand as many slots as it takes. The ABI version is 6, so build the host again.
+**Build your host again, and look at how it calls a held program.** `KEST_ABI_VERSION` is 6. If your host uses `kest_held_begin` or `kest_held_call`, read "What to do" below. A host that uses neither has only to be built again, and a program changes nothing.
 
 ### Fixed
 
-* **api:** hold save, restore and a held entry to their types ([#726](https://github.com/Rawframe-Project/kest/issues/726)) ([13a0950](https://github.com/Rawframe-Project/kest/commit/13a0950a4be8abcd6ae992089acda375532ae0d2))
-* **api:** write a held call's whole answer or refuse it ([#725](https://github.com/Rawframe-Project/kest/issues/725)) ([da7ec71](https://github.com/Rawframe-Project/kest/commit/da7ec71a0e1f5cae7c292f46eb3b9c8326bd8df5)), refs [#724](https://github.com/Rawframe-Project/kest/issues/724)
-* **cli:** take a CC that is the path of a file as one compiler ([#723](https://github.com/Rawframe-Project/kest/issues/723)) ([ebc229a](https://github.com/Rawframe-Project/kest/commit/ebc229a898325db3bfd35817135c24289bc8f36c)), refs [#722](https://github.com/Rawframe-Project/kest/issues/722)
-* **vm:** say it when compiled C takes a frame too many ([#710](https://github.com/Rawframe-Project/kest/issues/710)) ([a7a4a8d](https://github.com/Rawframe-Project/kest/commit/a7a4a8d300184e81921aeabbeda8b1d25d242a86))
+- **A held call gives the whole answer or refuses** ([#725](https://github.com/Rawframe-Project/kest/pull/725), [#724](https://github.com/Rawframe-Project/kest/issues/724)). **Breaking.** `kest_held_call` wrote one slot of what an entry answered and dropped the rest without a word. Text is two slots, so a host got its bytes with a length that was whatever lay beside them. Such a call is now refused with `K0636`, and the new `kest_held_call_into` writes the whole answer into as many slots as the host has.
+- **A held call holds the number of values to what the entry takes** (the same request). **Breaking.** With one value too few the program saw nought, and one too many was dropped. `kest_held_begin` and `kest_held_call` refuse both with `K0636`.
+- **A held call says why a name is refused** (the same request). A name that two functions share, or that none has, was answered false with nothing said. It is now said with `K0615` or `K0624`.
+- **A reload is no longer refused for an entry that was called before `kest_held_begin`** (the same request). It was remembered as it stood without a world, and the new program could not fit that.
+- **What a host calls by agreement is held to its type** ([#726](https://github.com/Rawframe-Project/kest/pull/726)). **Breaking.** `save` gives `[u8]` and takes the world, `restore` takes `[u8]`, and an entry called with `kest_held_call` takes the world first or nothing. Each is asked before the call and refused with its reason. A reload before `kest_held_begin` is refused too, where `save` was asked for a world of noughts. **If you load programs you did not write with `kest_held_new`, take this release.**
+- **A release is made when `CC` is a path with a space in it** ([#723](https://github.com/Rawframe-Project/kest/pull/723), [#722](https://github.com/Rawframe-Project/kest/issues/722)). Windows keeps `cl.exe` under `C:\Program Files`, and `kest build --release` cut that path at the space. The path of a file is now one compiler, spaces and all.
+- **The checking build says it when compiled C stands in more frames than a machine has** ([#710](https://github.com/Rawframe-Project/kest/pull/710)), with `K0655` and both numbers. No program does; it is a check for a fault of the compiler. A release build does not change.
+
+**How it was tried.** All suites. 24,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 4,367 run as they do without their blocks, 19,633 are refused, none is wrong. 2,200 random programs under 88,000 ceilings on work and memory: each is refused in words or is the whole program. 2,200 random programs of small functions that call one another, some with 33 to 40 arguments, compiled to C beside the library that checks itself: each gives the answer, or the words, that `kest run` gives. 14 held programs with a wrong `save`, `restore` or entry, under the sanitizers: each is refused with its reason. The published archives for Linux x86-64 and arm64, Windows and macOS arm64 are unpacked and run after the release, by `published.yml`.
+
+### What to do when taking it
+
+- **Build the host again.** One built against ABI 5 that compares `KEST_ABI_VERSION` with `kest_abi_version()`, as it should, stops there.
+- **An entry that gives text, a struct or anything else of more than one slot:** call `kest_held_call_into(held, "title", NULL, 0, answer, 2)` in place of `kest_held_call`, with as many slots as it gives. Hand NULL as `answer` where you do not want it; that is as before.
+- **Values handed to `kest_held_begin` and `kest_held_call`:** hand as many slots as the entry takes after the world. Text is two.
+- **`save`, `restore` and the entries you call:** declare them as the page on host memory shows, `save(w: World) -> [u8]` and `restore(saved: [u8]) -> World`, with the world first in every entry. A `save` that gives `[bool]`, or an entry that takes another struct with the same fields, ran before and has to change.
+- **`kest_held_reload`:** call `kest_held_begin` first.
+- **Generate your C again.** C written by another release is refused with `K0673`, as always.
+
+The profile `kest-det 14`, the JSON schema 4 and the edition 2026 are as in 0.27.1.
 
 ## [0.27.1](https://github.com/Rawframe-Project/kest/compare/v0.27.0...v0.27.1) (2026-12-28)
 
