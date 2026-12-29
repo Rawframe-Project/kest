@@ -693,9 +693,6 @@ fn save(w: World) -> [u8] no.host deterministic {
     return out
 }
 
-// And a world made again from those bytes, in a machine that has never seen
-// the one they came from. The counts of what is marked and lying are counted
-// again from the cells rather than trusted, and nothing is claimed.
 // The world as a number two runs of it can be held to each other by:
 // every byte a save of it holds.
 fn fingerprint(w: World) -> u64 no.host deterministic {
@@ -706,6 +703,9 @@ fn fingerprint(w: World) -> u64 no.host deterministic {
     return folded
 }
 
+// And a world made again from those bytes, in a machine that has never seen
+// the one they came from. The counts of what is marked and lying are counted
+// again from the cells rather than trusted, and nothing is claimed.
 fn restore(saved: [u8]) -> World no.host deterministic {
     let r = bytes.reader(saved)
     let wide = bytes.readI32(r)
