@@ -825,14 +825,18 @@ out of steps"
 thousand steps"
     fi
     if "$which" run --fuel 999 "$scratch"/turns.kest \
-            >/dev/null 2>&1 </dev/null; then
-        complain "budget" "$which ran a thousand turns inside nine hundred and \
-ninety-nine steps"
+            >"$scratch"/spun 2>&1 </dev/null ||
+            ! grep -q 'K0659' "$scratch"/spun; then
+        complain "budget" "$which was not out of steps in a thousand turns \
+inside nine hundred and ninety-nine"
+        sed 's/^/    /' "$scratch"/spun | head -3
     fi
     if "$which" run --fuel 100 "$scratch"/weighs.kest \
-            >/dev/null 2>&1 </dev/null; then
-        complain "budget" "$which copied four hundred thousand bytes of text \
-inside a hundred steps"
+            >"$scratch"/spun 2>&1 </dev/null ||
+            ! grep -q 'K0659' "$scratch"/spun; then
+        complain "budget" "$which was not out of steps in copying four \
+hundred thousand bytes of text inside a hundred"
+        sed 's/^/    /' "$scratch"/spun | head -3
     fi
     if ! "$which" run --fuel 40000 "$scratch"/weighs.kest \
             >/dev/null 2>&1 </dev/null; then
@@ -1851,15 +1855,19 @@ for word in $keywords; do
         # A while to answer in, because what this is looking for is a compiler
         # that does not. Every one of these answers in milliseconds; the number
         # is a wall, not a measurement.
-        said=$(timeout 10 $build_dir/kest check "$kept" 2>&1 </dev/null)
+        said=$(sh tools/within.sh 10 $build_dir/kest check "$kept" 2>&1 </dev/null)
         why=$?
         tried=$((tried + 1))
         if [ "$why" -eq 124 ]; then
             complain "keywords" "\`$word\` where a $place name belongs is never answered"
         elif [ "$why" -eq 0 ]; then
             complain "keywords" "\`$word\` is taken as a $place name"
-        elif [ -z "$said" ]; then
-            complain "keywords" "\`$word\` where a $place name belongs is refused and nothing is said"
+        elif [ "$why" -ne 1 ]; then
+            # A compiler that fell over, or one that was not there to ask.
+            complain "keywords" "\`$word\` where a $place name belongs is answered $why"
+            printf '%s\n' "$said" | sed 's/^/    /' | head -4
+        elif ! printf '%s\n' "$said" | grep -q '^error\[K'; then
+            complain "keywords" "\`$word\` where a $place name belongs is refused and no error says why"
         fi
     done
 done
@@ -2679,6 +2687,11 @@ for shape in answering numbering; do
             >"$scratch"/least-shape 2>&1; then
         complain "least" "the smallest host bound its own name out of \
 \`$shape.kest\`, which asks for another shape of it"
+        sed 's/^/    /' "$scratch"/least-shape | head -4
+        least_wrong=1
+    elif ! grep -q "does not provide" "$scratch"/least-shape; then
+        complain "least" "the smallest host refused \`$shape.kest\` without \
+saying which name it has not got"
         sed 's/^/    /' "$scratch"/least-shape | head -4
         least_wrong=1
     fi
