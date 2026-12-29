@@ -285,6 +285,7 @@ if(KEST_CHECKED)
   kest_checked_executable(fuzz-debug tools "${kest_host_warn}" tools/fuzz.c)
   kest_checked_executable(keeper-debug tools "${kest_host_warn}" tools/keeper.c)
   kest_checked_executable(starved-debug tools "${kest_host_warn}" tools/starved.c)
+  kest_checked_executable(judge-debug tools "${kest_host_warn}" tools/judge.c)
   target_include_directories(fuzz-debug PRIVATE ${PROJECT_SOURCE_DIR}/src)
   target_compile_definitions(fuzz-debug PRIVATE
                              KEST_TREE="${PROJECT_SOURCE_DIR}/")
