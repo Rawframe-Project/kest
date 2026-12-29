@@ -4523,13 +4523,15 @@ static void asked_within(KestValue *frame, KestRuntime *runtime,
     frame[0].integer = sum.integer + frame[0].integer;
 }
 
-// And one that `save` calls, which calls a door nobody called before.
+// And one that `save` calls, which begins a world of another type and calls a
+// door of that one, which nobody called before.
 static void saves_within(KestValue *frame, KestRuntime *runtime,
                          void *context) {
     (void)frame;
     (void)runtime;
     Within *within = context;
-    within->stood = kest_held_call(within->held, "late", NULL, 0, NULL);
+    within->stood = kest_held_begin(within->held, "other", NULL, 0) &&
+                    kest_held_call(within->held, "late", NULL, 0, NULL);
 }
 
 static void wrote_inside(const char *path, bool late) {
@@ -4543,6 +4545,8 @@ static void wrote_inside(const char *path, bool late) {
             "struct World {\n    turns: [i32]\n}\n\n"
             "fn begin(from: i32) -> World {\n"
             "    return World(array(1, from))\n}\n\n"
+            "struct Other {\n    turns: [i32]\n}\n\n"
+            "fn other() -> Other {\n    return Other(array(1, 0))\n}\n\n"
             "fn asks(w: World, n: i32) -> i32 {\n"
             "    return Host.within(n) * 10 + w.turns[0]\n}\n\n"
             "fn summed(w: World, row: [i32; 64]) -> i32 {\n"
@@ -4553,7 +4557,7 @@ static void wrote_inside(const char *path, bool late) {
             "    return [u8(w.turns[0])]\n}\n\n"
             "fn restore(saved: [u8]) -> World {\n"
             "    return World(array(1, i32(saved[0])))\n}\n",
-            late ? "fn late(w: World) -> i32 {\n    return 5\n}\n\n" : "");
+            late ? "fn late(o: Other) -> i32 {\n    return 5\n}\n\n" : "");
     fclose(file);
 }
 
@@ -4578,7 +4582,7 @@ static bool held_from_inside(void) {
         kest_held_call(within.held, "asks", &handed, 1, &got) && within.stood &&
         got.integer == (2016 + 4) * 10 + 3;
     // A door first called while the program is saved is held to the new one
-    // as every other is.
+    // as every other is, also where the world it takes was begun there.
     char said[128] = "";
     wrote_inside(path, false);
     right = right && !kest_held_reload(within.held, NULL, said, sizeof said) &&
