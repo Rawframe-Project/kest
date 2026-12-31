@@ -21,8 +21,9 @@ refused. And where it is something that the body has to say (`has_to_say`), that
 body has to be refused itself, and not the one that calls it alone. One of EVERY
 programs is asked, 17 where that is not said.
 
-PROGRAM is the build that checks itself, which stops where a program that is
-taken reads what the block gave back.
+PROGRAM is `tools/judge.c` in the build that checks itself, which stops where a
+program that is taken reads what the block gave back. It judges many programs
+in one start, since a start takes ten times as long as a program.
 """
 
 import collections
@@ -477,8 +478,8 @@ def letting(one, way):
             "    return len(r[len(r) - 1][0])\n}\n" % (a, puts.format(r="r")))
 
 
-# What the last program that ran in a thread said, and which thing the compiler
-# took away before.
+# What the last program that a thread asked about said, the starts that thread
+# asks, and which thing the compiler took away before.
 SAID = threading.local()
 LESS = re.compile(r"^less: (?:no more|(.+) (\w+) (\d+))$", re.M)
 
@@ -529,28 +530,86 @@ def harmless(name, says, bit, needs):
     return "of a slot that it does not do it with"
 
 
+class Judge:
+    """A start of PROGRAM, which a thread asks one program after another."""
+
+    every = []
+
+    def __init__(self, command, alone):
+        settings = {name: held for name, held in os.environ.items()
+                    if name not in ("KEST_NOBLOCKS", "KEST_LESS")}
+        if alone:
+            settings["KEST_NOBLOCKS"] = "1"
+        self.command, self.settings, self.ran = command, settings, None
+        # What this start was asked since it began, for `leaker`.
+        self.asked = []
+        self.every.append(self)
+
+    def ask(self, path, less):
+        """What it answers and what it said, of one program: no answer where
+        the program stopped the build, whatever was said before that."""
+        if self.ran is None:
+            self.ran = subprocess.Popen(
+                [self.command], stdin=subprocess.PIPE, text=True,
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                env=self.settings)
+            self.asked = []
+        self.asked.append((path, less))
+        self.ran.stdin.write("%s %s\n" % ("-" if less is None else less, path))
+        self.ran.stdin.flush()
+        said = []
+        for line in self.ran.stderr:
+            if line.startswith("judged "):
+                return int(line.split()[1]), "".join(said)
+            said.append(line)
+        # It ended with this program, and the next one gets a new start.
+        self.ran.wait()
+        self.ran = None
+        return None, "".join(said)
+
+    def end(self):
+        """What it says as it ends, which is where a leak is found."""
+        if self.ran is None:
+            return None
+        said = self.ran.communicate()[1]
+        return said if self.ran.returncode != 0 or said else None
+
+    def leaker(self):
+        """The one of what this start was asked that a start ends badly after,
+        found by asking new starts one half of them after another."""
+        def bad(some):
+            for path, less in some:
+                self.ask(path, less)
+            return self.end() is not None
+
+        some, self.ran = self.asked, None
+        if not bad(some):
+            return None
+        while len(some) > 1:
+            self.ran, half = None, some[:len(some) // 2]
+            some = half if bad(half) else some[len(half):]
+        return some[0][0]
+
+
 def judged(command, path, alone, less=None):
     """What is wrong with how it was judged, or nothing."""
-    settings = {name: held for name, held in os.environ.items()
-                if name not in ("KEST_NOBLOCKS", "KEST_LESS")}
-    if alone:
-        settings["KEST_NOBLOCKS"] = "1"
+    judges = SAID.__dict__.setdefault("judges", {})
+    if alone not in judges:
+        judges[alone] = Judge(command, alone)
+    answer, said = judges[alone].ask(path, less)
     if less is not None:
-        settings["KEST_LESS"] = str(less)
-    ran = subprocess.run([command, "run", path], capture_output=True,
-                         text=True, env=settings, check=False)
-    if less is not None:
-        SAID.output = ran.stderr
+        SAID.output = said
     wants = "K0411" if alone else "K0507"
-    if ran.returncode == 1 and ran.stderr.count("error[") >= 1 and all(
-            code.startswith(wants) for code in ran.stderr.split("error[")[1:]):
+    if answer == 1 and said.count("error[") >= 1 and all(
+            code.startswith(wants) for code in said.split("error[")[1:]):
         return None
-    lines = [line for line in ran.stderr.split("\n")
+    lines = [line for line in said.split("\n")
              if "error" in line or "ERROR" in line]
     return "not refused with %s by %s: %s" % (
         wants, "the verifier alone" if alone else "the compiler",
-        lines[0][:160] if lines else "it runs, and answers %d" %
-        ran.returncode)
+        "it stopped the build: " + (lines[-1][:160] if lines else said[-160:])
+        if answer is None else
+        lines[0][:160] if lines else "it runs, and answers %d" % answer)
 
 
 def all_said(command, path, needs):
@@ -634,7 +693,6 @@ def main():
             else:
                 said = [judged(command, path, alone) for alone in (False, True)]
                 count, of = 2, {}
-            os.remove(path)
             return cases[at][0], [what for what in said if what], count, of
 
         with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
@@ -645,6 +703,15 @@ def main():
                     wrong += 1
                     if wrong <= 20:
                         print("twice: %s: %s" % (name, what))
+        for judge in Judge.every:
+            said = judge.end()
+            if said is not None:
+                wrong += 1
+                path = judge.leaker()
+                name = "one of many" if path is None else \
+                    cases[int(re.search(r"(\d+)\.kest$", path)[1])][0]
+                print("twice: %s: the build ended badly after it: %s" %
+                      (name, said.strip()[:2000]))
     if less:
         print("%d programs that let out what a block made, asked %d times, "
               "each time with one thing less that a body says: %d times that "
