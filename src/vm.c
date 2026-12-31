@@ -19,16 +19,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Whether instructions hand over through a table of label addresses, which is
-// GCC's and clang's and not the standard's. Not on WebAssembly,
-// which has no jump to an address: clang makes the table one more `switch`
-// around the real one, and the machine ran a third slower for it.
-#if defined(__GNUC__) && !KEST_CHECKED && !defined(__wasm__)
-#define KEST_THREADED 1
-#else
-#define KEST_THREADED 0
-#endif
-
 // What `run_body` carries from handler to handler and keeps out of a register,
 // where a call leaves too few of them alone: six on x86-64 everywhere but
 // Windows. arm64 has ten, and there the load and the store at every jump back
@@ -207,7 +197,7 @@ static void pack(unsigned char *to, const KestLaid *layout,
 // called, so every element read in every instruction went through one call
 // and one switch, and which case came next was a guess about the whole
 // program rather than about the instruction reading it.
-#if defined(__GNUC__)
+#if KEST_GNU_C
 #define WHERE_IT_IS_READ __attribute__((always_inline))
 #else
 #define WHERE_IT_IS_READ
@@ -617,7 +607,7 @@ static void walk_out(unsigned char *to_bytes, const KestMoving *walk,
 // game keeps: so many of the one, so many of the other, and so on in turn. Kept
 // apart from the two that call them, whose other ways stay as short as they
 // were.
-#if defined(__GNUC__)
+#if KEST_GNU_C
 __attribute__((noinline))
 #endif
 static void runs_in(KestValue *out, uint32_t runs, const unsigned char *from) {
@@ -641,7 +631,7 @@ static void runs_in(KestValue *out, uint32_t runs, const unsigned char *from) {
     } while (runs != 0);
 }
 
-#if defined(__GNUC__)
+#if KEST_GNU_C
 __attribute__((noinline))
 #endif
 static void runs_out(unsigned char *to, uint32_t runs, const KestValue *from) {
@@ -937,7 +927,7 @@ static Said said(const KestValue *slots) {
 // function of its own to the compiler too: with the question inside the
 // machine's loop, Clang lays the whole loop out anew and programs without any
 // text run up to a tenth more instructions.
-#if defined(__GNUC__)
+#if KEST_GNU_C
 __attribute__((noinline))
 #endif
 static void copy_text(char *to, const char *bytes, size_t many) {
@@ -4640,7 +4630,7 @@ static uint16_t read_u16(const uint8_t **ip) {
 // Why a call through a function value is refused once the one test in
 // `the_function` failed: the function is of another type than the call is
 // made as, or keeps less than is owed.
-#if defined(__GNUC__)
+#if KEST_GNU_C
 __attribute__((cold, noinline))
 #endif
 static void function_refused(KestRuntime *runtime, const Saying *saying,
@@ -4721,7 +4711,7 @@ static void function_refused(KestRuntime *runtime, const Saying *saying,
 // Kept out of the loop that runs instructions: written into it, it moved how
 // clang gave out registers there, and every instruction of every program
 // paid for it, not only a call through a value.
-#if defined(__GNUC__)
+#if KEST_GNU_C
 __attribute__((noinline))
 #endif
 static const KestChunk *
@@ -4746,7 +4736,7 @@ the_function(KestRuntime *runtime, const Saying *saying,
 
 // A walk over text read past its end, said away from the loop that reads a
 // byte a turn, so the loop is the one compare.
-#if defined(__GNUC__)
+#if KEST_GNU_C
 __attribute__((cold, noinline))
 #endif
 static bool walked_past(Vm *vmp, Frame *frame, const uint8_t *instruction,
@@ -4911,7 +4901,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 // was compared, and everything after waits for the address. A branch is
 // guessed, and the processor goes on. What the empty statement is written in no
 // compiler may work out ahead of its branch, so the branch stays one.
-#if defined(__GNUC__)
+#if KEST_GNU_C
 #define LEAP(distance)                                                         \
     do {                                                                       \
         __asm__ volatile("");                                                  \
@@ -11317,7 +11307,7 @@ static bool same_in_place(KestRuntime *rt, const KestType *type,
 // whenever anything else in this file changed size: a call out to the test on
 // every `get` of a store was 13 per cent of `bench/graph` through C, and
 // whether it was there moved with code that never runs on that path.
-#if defined(__GNUC__)
+#if KEST_GNU_C
 __attribute__((cold, noinline))
 #endif
 static void *not_the_handle(KestRuntime *rt, void *at, const char *called,
@@ -11331,7 +11321,7 @@ static void *not_the_handle(KestRuntime *rt, void *at, const char *called,
     return NULL;
 }
 
-#if defined(__GNUC__)
+#if KEST_GNU_C
 __attribute__((always_inline))
 #endif
 static inline void *the_handle(KestRuntime *rt, KestValue handle, uint32_t what,
@@ -11496,7 +11486,7 @@ bool kest_run_at(KestRuntime *rt, int64_t index, uint32_t count,
 // What a crossing that did not go well says, once the machine is back where it
 // was: the host said it could not, or it took from the heap in a door that
 // promises not to.
-#if defined(__GNUC__)
+#if KEST_GNU_C
 __attribute__((cold, noinline))
 #endif
 static bool went_wrong(KestRuntime *rt, uint16_t index, uint32_t where,

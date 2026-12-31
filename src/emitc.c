@@ -4688,6 +4688,14 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "#pragma fp_contract (off)\n"
         "#endif\n"
         "\n"
+        "// Whether the compiler has what GCC adds to C, which clang-cl does\n"
+        "// and does not say.\n"
+        "#if defined(__GNUC__) || defined(__clang__)\n"
+        "#define KEST_GNU_C 1\n"
+        "#else\n"
+        "#define KEST_GNU_C 0\n"
+        "#endif\n"
+        "\n"
         "// A slot, under the name the machine's own backend gives it.\n"
         "typedef KestValue KV;\n"
         "\n"
@@ -4709,7 +4717,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         // compiler can be told so: a check that fails ends the program, so
         // the way past it is laid out first and the call goes out of the
         // loop. One and a half per cent of `bench/control` through C.
-        "#if defined(__GNUC__)\n#define KEST_COLD __attribute__((cold))\n"
+        "#if KEST_GNU_C\n#define KEST_COLD __attribute__((cold))\n"
         "#else\n#define KEST_COLD\n#endif\n"
         "KEST_COLD bool kest_native_stopped(KestRuntime *runtime,\n"
         "                                   uint32_t offset, const char "
@@ -4936,7 +4944,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
     // line in `rules`, and a call is a wall in front of everything around
     // it.
     say(c, &file,
-        "#if defined(__GNUC__)\n"
+        "#if KEST_GNU_C\n"
         "#define KEST_CARRIED inline __attribute__((always_inline))\n"
         "#else\n#define KEST_CARRIED inline\n#endif\n\n");
     // Whether `+`, `-` and `*` as wide as a slot overflowed, which the
@@ -4949,7 +4957,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         {"kest_fits_add_s",
          "static inline int kest_fits_add_s(int64_t a, int64_t b, in"
          "t64_t *r) {\n"
-         "#if defined(__GNUC__)\n"
+         "#if KEST_GNU_C\n"
          "    return !__builtin_add_overflow(a, b, r);\n"
          "#else\n"
          "    *r = (int64_t)((uint64_t)a + (uint64_t)b);\n"
@@ -4960,7 +4968,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         {"kest_fits_sub_s",
          "static inline int kest_fits_sub_s(int64_t a, int64_t b, in"
          "t64_t *r) {\n"
-         "#if defined(__GNUC__)\n"
+         "#if KEST_GNU_C\n"
          "    return !__builtin_sub_overflow(a, b, r);\n"
          "#else\n"
          "    *r = (int64_t)((uint64_t)a - (uint64_t)b);\n"
@@ -4971,7 +4979,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         {"kest_fits_mul_s",
          "static inline int kest_fits_mul_s(int64_t a, int64_t b, in"
          "t64_t *r) {\n"
-         "#if defined(__GNUC__)\n"
+         "#if KEST_GNU_C\n"
          "    return !__builtin_mul_overflow(a, b, r);\n"
          "#else\n"
          "    *r = (int64_t)((uint64_t)a * (uint64_t)b);\n"

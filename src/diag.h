@@ -257,7 +257,7 @@ void kest_diags_drop_unwanted(KestDiags *diags, uint32_t from, bool otherwise);
 // is a sentence either way. The compilers this is built with can say so, and
 // what they say is an error like any other; a compiler that cannot is one this
 // project is not built with.
-#if defined(__GNUC__)
+#if KEST_GNU_C
 #define KEST_SAYS(words, first) __attribute__((format(printf, words, first)))
 #else
 #define KEST_SAYS(words, first)

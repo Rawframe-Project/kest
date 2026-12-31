@@ -1065,7 +1065,7 @@ uint64_t kest_mix(uint64_t bits);
 // an indirect branch of its own beside the one that reached the instruction.
 // Out of it, an `i32` add checks in a compare and a sign extension, which was
 // a tenth of the instructions `bench/control.kest` runs.
-#if defined(__GNUC__)
+#if KEST_GNU_C
 #define KEST_NARROW_INLINE __attribute__((always_inline))
 #define KEST_LIKELY(test) __builtin_expect(!!(test), 1)
 #else
@@ -1175,7 +1175,7 @@ static inline KEST_NARROW_INLINE bool kest_arith_fits(uint16_t scalar,
     }
     switch (scalar) {
     case KEST_L_I64:
-#if defined(__GNUC__)
+#if KEST_GNU_C
         switch (arith) {
         case KEST_ARITH_ADD:
             return !__builtin_add_overflow(a, b, out);
