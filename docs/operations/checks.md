@@ -18,7 +18,7 @@ Every check is a ctest test of the build it runs against, labeled with its tier 
 
 The test `gate` (`tools/check.sh`) runs the project, threads, reload and room steps over the build; every other line is a test of its own, run through `tools/ask.sh`. A check that sweeps many files runs eight at a time, each in a scratch directory it removes:
 
-- **examples-1** to **-4** (`check-examples.sh`, a fourth of the files each): every example under the release build, the sanitized build, `KEST_PLAIN` and `KEST_NOOPT`, each answering 0 with the same output, and the benchmarks the same without the sanitized build; every library module checking; every command that reads a file over each, under the sanitizers.
+- **examples-1** to **-4** (`check-examples.sh`, a fourth of the files each): every example under the release build, the sanitized build, `KEST_PLAIN`, `KEST_NOOPT` and `KEST_TIGHT`, each answering 0 with the same output, and the benchmarks the same without the sanitized build; every library module checking; every command that reads a file over each, under the sanitizers.
 - **memory** (`check-memory.sh`): a world that is worked on holds the same memory after 50,000 rounds as after 5,000, whichever way it is written.
 - **formatting** (`check-fmt.sh`): every Kest file in the tree is in the one form; the formatter's output parses, means the same, is stable under a second pass, and leaves a file it cannot parse untouched.
 - **commands** (`check-commands.sh`): every command over every file, each producing output of the right shape and valid JSON, and every diagnostic code a program can meet asked for by a program written here.

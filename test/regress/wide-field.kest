@@ -1,0 +1,58 @@
+// Guards against a wide value being refused where a field that is all of its struct is read first: the field is no instruction, and what it was to cost stood for the move after it.
+
+module test.regress.widefield
+
+struct One {
+    row: [[i32; 10]; 10]
+}
+
+struct Two {
+    big: [[i32; 10]; 20]
+    row: [[i32; 10]; 10]
+}
+
+fn line(n: i32) -> [i32; 10] {
+    return [n, n + 1, n + 2, n, n, n, n, n, n, n + 9]
+}
+
+fn one(n: i32) -> One {
+    let l = line(n)
+    return One([l, l, l, l, l, l, l, l, l, line(n + 1)])
+}
+
+fn big(n: i32) -> [[i32; 10]; 20] {
+    let l = line(n)
+    let z = line(n + 2)
+    return [l, l, l, l, l, l, l, l, l, l, l, l, l, l, l, l, l, l, l, z]
+}
+
+fn two(n: i32) -> Two {
+    return Two(big(n), one(n).row)
+}
+
+// Sixty-four numbers are as many as cost nothing beside the step, and an
+// element of so many is read where it stands.
+struct Edge {
+    row: [[i32; 8]; 8]
+}
+
+fn turned(n: i32) -> i32 {
+    let l: [i32; 8] = [n, n, n, n, n, n, n, n + 1]
+    let edges: [Edge] = array(2, Edge([l, l, l, l, l, l, l, l]))
+    let first = edges[0]
+    first.row[7][7] += 5
+    edges[1] = first
+    edges[1].row[2] = edges[0].row[7]
+    return edges[1].row[7][7] * 100 + edges[1].row[2][7]
+}
+
+fn main() -> i32 {
+    if turned(1) != 702 {
+        return 2
+    }
+    let t = two(3)
+    if t.big[19][9] != 14 || t.row[9][0] != 4 || t.row[8][2] != 5 {
+        return 1
+    }
+    return 0
+}

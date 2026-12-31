@@ -271,6 +271,8 @@ static uint32_t moves_unpaid(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_CALL:
     case KEST_OP_CALL_VALUE:
     // And these pay for the slots with the texts in them.
+    case KEST_OP_EQ_T:
+    case KEST_OP_NE_T:
     case KEST_OP_EQ_VALUE:
     case KEST_OP_NE_VALUE:
     case KEST_OP_HASH_VALUE:
@@ -287,6 +289,14 @@ static uint32_t moves_unpaid(const KestModule *module, const KestChunk *chunk,
     case KEST_OP_ELEM_FROM_LL:
         moved = module->layouts[kest_chunk_u16(chunk, at + 3)].slots;
         break;
+    // What these take says where the element is, and stays under it.
+    case KEST_OP_LOAD_ELEM:
+    case KEST_OP_LOAD_ELEM_RUN:
+        if (kest_op_stack(module, chunk, at, &gives, &moved) != NULL) {
+            return 0;
+        }
+        moved -= gives;
+        break;
     default:
         if (kest_op_stack(module, chunk, at, &moved, &gives) != NULL) {
             return 0;
@@ -294,7 +304,7 @@ static uint32_t moves_unpaid(const KestModule *module, const KestChunk *chunk,
         moved = moved > gives ? moved : gives;
         break;
     }
-    return moved > KEST_MOVED_FREELY && moved > weighed ? moved : 0;
+    return moved > kest_moved_freely() && moved > weighed ? moved : 0;
 }
 
 // Where the operand stack stands at every instruction a body can reach, by

@@ -2782,24 +2782,54 @@ static bool values_equal(const KestType *type, const KestValue *a,
 // it, wherever in it that is.
 static uint64_t weight_of(const KestType *type, const KestValue *slots) {
     uint64_t weight = 1;
-    if (type->tag == KEST_T_TEXT) {
-        weight += (uint64_t)slots[1].integer;
-    } else if (type->tag == KEST_T_STRUCT) {
+    switch (type->tag) {
+    case KEST_T_TEXT:
+        return weight + (uint64_t)slots[1].integer;
+    case KEST_T_STRUCT:
         for (uint32_t m = 0; m < type->member_count; m++) {
             const KestMember *member = &type->members[m];
             weight += weight_of(member->type, slots + member->offset);
         }
-    } else if (type->tag == KEST_T_FIXED) {
+        return weight;
+    case KEST_T_FIXED: {
         size_t stride = type->element->slots == 0 ? 1 : type->element->slots;
         for (uint32_t i = 0; i < type->count; i++) {
             weight += weight_of(type->element, slots + i * stride);
         }
-    } else if (type->tag == KEST_T_ENUM &&
-               (uint64_t)slots[0].integer < type->case_count) {
+        return weight;
+    }
+    case KEST_T_ENUM: {
+        if ((uint64_t)slots[0].integer >= type->case_count) {
+            return weight;
+        }
         const KestVariantType *one = &type->cases[slots[0].integer];
         for (uint32_t p = 0; p < one->payload_count; p++) {
             weight += weight_of(one->payload[p], slots + one->offsets[p]);
         }
+        return weight;
+    }
+    // What it holds and then whether it holds it.
+    case KEST_T_OPTIONAL: {
+        size_t wide = type->element->slots == 0 ? 1 : type->element->slots;
+        return slots[wide].integer == 0
+                   ? weight
+                   : weight + weight_of(type->element, slots);
+    }
+    // One slot each. Every kind is named, so that a compiler says when one is
+    // missing here.
+    case KEST_T_ERROR:
+    case KEST_T_VOID:
+    case KEST_T_INT:
+    case KEST_T_FLOAT:
+    case KEST_T_BOOL:
+    case KEST_T_FLAGS:
+    case KEST_T_ARRAY:
+    case KEST_T_REF:
+    case KEST_T_STORE:
+    case KEST_T_FN:
+    case KEST_T_MODULE:
+    case KEST_T_PARAM:
+        break;
     }
     return weight;
 }

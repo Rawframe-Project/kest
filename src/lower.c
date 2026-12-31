@@ -203,14 +203,24 @@ static uint16_t load_before(const Lower *lower, uint16_t *slot) {
 // them. Few cost nothing beside the step and have nothing in front of them, so
 // that only a wide value pays for the asking.
 static void emit_weight(Lower *lower, uint32_t moved, KestSpan origin) {
-    if (moved <= KEST_MOVED_FREELY ||
-        (lower->last_op == KEST_OP_WEIGH &&
-         lower->last_at >= lower->pointed_at &&
-         lower->last_at + 3 == lower->chunk->code_count)) {
+    if (moved <= kest_moved_freely()) {
+        return;
+    }
+    uint16_t slots = moved > UINT16_MAX ? UINT16_MAX : (uint16_t)moved;
+    if (lower->last_op == KEST_OP_WEIGH &&
+        lower->last_at >= lower->pointed_at &&
+        lower->last_at + 3 == lower->chunk->code_count) {
+        // One that nothing was written after, for what turned out to need no
+        // instruction, may say less than this one moves.
+        uint8_t *said = lower->chunk->code + lower->last_at + 1;
+        if ((uint32_t)(said[0] | (said[1] << 8)) < slots) {
+            said[0] = (uint8_t)slots;
+            said[1] = (uint8_t)(slots >> 8);
+        }
         return;
     }
     emit(lower, KEST_OP_WEIGH, origin);
-    emit_u16(lower, moved > UINT16_MAX ? UINT16_MAX : (uint16_t)moved, origin);
+    emit_u16(lower, slots, origin);
 }
 
 // Two loads of slots that sit next to each other are one load of both. A struct
@@ -223,7 +233,7 @@ static void emit_load(Lower *lower, uint16_t slot, uint16_t size,
     uint16_t before = 0;
     uint16_t took = load_before(lower, &before);
     if (took > 0 && (uint32_t)before + took == slot &&
-        (uint32_t)took + size <= KEST_MOVED_FREELY) {
+        (uint32_t)took + size <= kest_moved_freely()) {
         take_back(lower);
         slot = before;
         size = (uint16_t)(took + size);

@@ -36,6 +36,11 @@ struct Held {
     word: text
 }
 
+struct Maybe {
+    n: i32
+    word: text?
+}
+
 struct Wide {
     row: [[i64; 8]; 8]
 }
@@ -87,6 +92,8 @@ WEIGHS = {
     "concat": (TEXT, '        n += len("{t}{t}")'),
     "concat.i": (TEXT, '        n += len("{t}{i}")'),
     "text.value": (TEXT + "\n    let v = Held(1, t)", '        n += len("{v}")'),
+    "text.value, of an optional": (TEXT + "\n    let v = Maybe(1, t)",
+                                   '        n += len("{v}")'),
     "text.from": (BYTES, "        n += len(text(l))"),
     "hash.t": (TEXT, "        n += i32(hash(t) & 1)"),
     "hash.value": (TEXT + "\n    let v = Held(1, t)",
