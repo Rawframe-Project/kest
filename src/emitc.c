@@ -61,6 +61,9 @@ typedef struct {
     // calls it: such a body gets a C function of its own all the same, which
     // hands the call to the machine.
     bool handed_over;
+    // Whether the file's own `main` can get to it. One that it cannot is
+    // written for a host alone.
+    bool reached;
     const char *why;
 } Body;
 
@@ -4388,6 +4391,68 @@ static void hands_over(KestEmitC *c) {
     }
 }
 
+// Puts `which` among what the file's own `main` reaches, once.
+static void reach(KestEmitC *c, uint32_t *queue, uint32_t *queued,
+                  uint32_t which) {
+    if (which < c->count && !c->bodies[which].reached) {
+        c->bodies[which].reached = true;
+        queue[(*queued)++] = which;
+    }
+}
+
+// Which bodies the file's own `main` can get to: `way_in`, what that calls in
+// the C or in the machine, and every function that is a value anywhere. A
+// program that imports `std.math` for one square root has all of its
+// functions, and a host may ask for any of them by name, but nothing in that
+// program does. What this misses is run by the machine, so it is about time
+// alone. Every body where the program has no way in, or where there is no room
+// to work it out.
+static void mark_reached(KestEmitC *c, const Body *way_in) {
+    uint32_t *queue = way_in == NULL || c->module == NULL
+                          ? NULL
+                          : KEST_ARENA_ARRAY(c->arena, uint32_t, c->count);
+    if (queue == NULL) {
+        for (uint32_t i = 0; i < c->count; i++) {
+            c->bodies[i].reached = true;
+        }
+        return;
+    }
+    uint32_t queued = 0;
+    reach(c, queue, &queued, (uint32_t)(way_in - c->bodies));
+    for (uint32_t i = 0; i < c->count && i < c->module->count; i++) {
+        if (c->module->functions[i] != NULL &&
+            c->module->functions[i]->as_value) {
+            reach(c, queue, &queued, i);
+        }
+    }
+    for (uint32_t next = 0; next < queued; next++) {
+        const Body *body = &c->bodies[queue[next]];
+        for (uint32_t k = 0; k < body->call_count; k++) {
+            reach(c, queue, &queued, body->calls[k]);
+        }
+        const KestChunk *chunk = queue[next] < c->module->count
+                                     ? c->module->functions[queue[next]]
+                                     : NULL;
+        for (uint32_t at = 0; chunk != NULL && at < chunk->code_count;
+             at += kest_op_wide(chunk->code[at])) {
+            if (chunk->code[at] == KEST_OP_CALL) {
+                reach(c, queue, &queued, kest_chunk_u16(chunk, at + 1));
+            }
+        }
+    }
+}
+
+// Before what is written of body `i`, and after the last: what the file's own
+// `main` cannot get to stands between two lines that leave it out of a build
+// with that `main`. `out` is whether the lines are open.
+static void for_a_host(KestEmitC *c, Text *file, uint32_t i, bool *out) {
+    bool wants = i < c->count && !c->bodies[i].reached;
+    if (wants != *out) {
+        say(c, file, wants ? "#ifdef KEST_NO_MAIN\n" : "#endif\n");
+        *out = wants;
+    }
+}
+
 // A piece of text written as a C string, a line of it at a time, with every
 // byte that is not printable, a quote, a backslash and a question mark written
 // as an escape: `??=` is a trigraph to a compiler told `-std=c11`.
@@ -4500,6 +4565,15 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
     kest_arena_free(c->scratch);
     c->scratch = NULL;
     hands_over(c);
+    const Body *way_in = NULL;
+    for (uint32_t i = 0; entry != NULL && i < c->count; i++) {
+        if (c->bodies[i].symbol != NULL &&
+            strcmp(c->bodies[i].symbol, entry) == 0) {
+            way_in = &c->bodies[i];
+            break;
+        }
+    }
+    mark_reached(c, way_in);
     Text file = {NULL, 0, 0};
     say(c, &file,
         "// Written by `kest emit --c`. What this means is the program it was\n"
@@ -4832,13 +4906,16 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "{\n    *r = (int64_t)((uint64_t)a * (uint64_t)b);\n"
         "    return a == 0 || (uint64_t)b <= UINT64_MAX / (uint64_t)a;\n}\n\n");
 
+    bool between = false;
     for (uint32_t i = 0; i < c->count; i++) {
         if (!c->bodies[i].written && !c->bodies[i].handed_over) {
             continue;
         }
+        for_a_host(c, &file, i, &between);
         write_head(c, &file, &c->bodies[i], i, c->bodies[i].written);
         say(c, &file, ";\n");
     }
+    for_a_host(c, &file, c->count, &between);
     say(c, &file, "\n");
     // What the frame of each body takes on the machine's stack, which a call
     // asks for room for and raises the collector's reach to. Written here
@@ -4889,8 +4966,10 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         if (!c->bodies[i].written || c->bodies[i].ahead.bytes == NULL) {
             continue;
         }
+        for_a_host(c, &file, i, &between);
         say(c, &file, "%s", c->bodies[i].ahead.bytes);
     }
+    for_a_host(c, &file, c->count, &between);
     say(c, &file, "\n");
     // The bodies this backend handed to the machine, each a C function of the
     // shape a call here expects: the arguments into the frame the caller
@@ -4902,6 +4981,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         if (body->written || !body->handed_over) {
             continue;
         }
+        for_a_host(c, &file, i, &between);
         say(c, &file, "// %s -- the machine runs this one\n",
             body->symbol == NULL ? "(no name)" : body->symbol);
         write_head(c, &file, body, i, false);
@@ -4927,10 +5007,12 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         if (!c->bodies[i].written) {
             continue;
         }
+        for_a_host(c, &file, i, &between);
         say(c, &file, "// %s\n",
             c->bodies[i].symbol == NULL ? "(no name)" : c->bodies[i].symbol);
         write_body(c, &file, &c->bodies[i], i);
     }
+    for_a_host(c, &file, c->count, &between);
 
     // How many bodies this file holds, and how many times the machine
     // entered each of them. A check that cannot tell whether any of this ran
@@ -4957,6 +5039,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         if (!body->written) {
             continue;
         }
+        for_a_host(c, &file, i, &between);
         say(c, &file,
             "static bool kn_%u(KestRuntime *rt, KestValue *frame,\n"
             "                 uint16_t *gave) {\n    kest_entered[%u]++;\n"
@@ -4972,6 +5055,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
             "    return true;\n}\n",
             speaks_when_told(body) ? ", true" : "", (unsigned)body->results);
     }
+    for_a_host(c, &file, c->count, &between);
 
     // And which chunk each of them belongs to, once the machine has said that
     // the program and the library are the ones this was written from. The
@@ -4986,16 +5070,19 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         KEST_AS_WRITTEN_CODE(KEST_AS_TEXT), (unsigned)KEST_NATIVE_SHAPES,
         KEST_VERSION_STRING, (unsigned)KEST_PROFILE_VERSION,
         (unsigned long long)kest_module_text_mark(c->module));
+    say(c, &file, "\n");
     for (uint32_t i = 0; i < c->count; i++) {
         if (!c->bodies[i].written || c->bodies[i].symbol == NULL) {
             continue;
         }
+        for_a_host(c, &file, i, &between);
         say(c, &file,
-            " &&\n           kest_native_at(rt, %uu, %u, \"%s\", kn_%u)",
+            "           && kest_native_at(rt, %uu, %u, \"%s\", kn_%u)\n",
             (unsigned)KEST_NATIVE_SHAPES, i, c->bodies[i].symbol, i);
     }
+    for_a_host(c, &file, c->count, &between);
     say(c, &file,
-        ";\n}\n"
+        "        ;\n}\n"
         "\n// And the way a host of its own uses this file. It makes a\n"
         "// machine for the same program, hands it to this, and the bodies\n"
         "// above are the ones that machine runs -- which is the whole of\n"
@@ -5012,14 +5099,6 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
     // because half of that program may still be the machine's to run. It
     // builds the same program, binds what it wrote, and calls `main` -- and
     // what answers `main` is whichever of the two engines holds it.
-    const Body *way_in = NULL;
-    for (uint32_t i = 0; entry != NULL && i < c->count; i++) {
-        if (c->bodies[i].symbol != NULL &&
-            strcmp(c->bodies[i].symbol, entry) == 0) {
-            way_in = &c->bodies[i];
-            break;
-        }
-    }
     // The one door a program needs to say anything, provided here so that a
     // program that writes a line is a program this can run. Everything else a
     // host provides -- a clock, a file, what the process was started with,
