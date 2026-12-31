@@ -45,6 +45,16 @@ fn wide(n: i64) -> Wide {
     return Wide([one, one, one, one, one, one, one, one])
 }
 
+struct Broad {
+    n: i32
+    row: [[u8; 200]; 80]
+}
+
+fn broad(n: i32) -> Broad {
+    let line: [u8; 200] = [LINE]
+    return Broad(n, [ROWS])
+}
+
 fn grown(times: i32) -> text {
     let one = "0123456789abcdef"
     for i in 0..times {
@@ -130,6 +140,26 @@ WEIGHS["seek.next"] = (ROWS + """
     }""", """        for r in s {
             n += 1
         }""")
+# A value of 16,000 slots, moved in one of every way there is. The verifier
+# asks a `weigh` in front of whatever moves more than 64 (`moves_unpaid`), so
+# what is asked here is that a budget hears of it.
+BROAD = """    let a = broad(1)
+    let b = broad(2)
+    let l: [Broad] = array(2, a)
+    let s: store<Broad> = store()
+    let r = add(s, a)"""
+for name, body in {
+        "weigh": "b = a\n        b.n = i\n        n += b.n & 1",
+        "load.n": "b = a\n        n += b.n & 1",
+        "index": "b = l[i % 2]\n        n += b.n & 1",
+        "store.elem": "l[i % 2] = b\n        n += 1",
+        "get": "if let c = get(s, r) {\n            b = c\n        }\n"
+               "        n += b.n & 1",
+        "set": "if set(s, r, b) {\n            n += 1\n        }",
+        "push": "push(l, b)\n        clear(l)\n        n += 1",
+        "return": "b = broad(i)\n        n += b.n & 1"}.items():
+    WEIGHS[name + (", broad" if name != "weigh" else "")] = (
+        BROAD, "        " + body)
 for name, sign in (("eq", "=="), ("ne", "!="), ("lt", "<"), ("le", "<="),
                    ("gt", ">"), ("ge", ">=")):
     WEIGHS[name + ".t"] = (
@@ -140,8 +170,9 @@ for name, sign in (("eq", "=="), ("ne", "!="), ("lt", "<"), ("le", "<="),
             TEXT + "\n    let v = Held(1, t)\n    let w = Held(1, grown(16))",
             "        if v %s w {\n            n += 1\n        }" % sign)
 
-# Whose work does not follow what the program holds: a value of at most 65,535
-# bytes moved, an element read or written, a number worked out, a jump, a call.
+# Whose work does not follow what the program holds: a value of at most 64 slots
+# moved, or of more with a `weigh` in front of it, which the verifier asks of
+# every body before it runs; a number worked out, a jump, a call.
 # `push`, `fit` and `pop.last` move one element, and what a growth copies was
 # paid for as it was put in. `unscratch` gives back what a step each made.
 # What a host does in `call.host` it charges for itself (`kest_fuel_spend`).
@@ -176,6 +207,9 @@ jump.false.le.e jump.false.gt.e jump.false.eq.e jump.false.ne.e loop
 next.less.i next.less.u scratch unscratch call call.value call.host return
 broken stop
 """.split()
+
+HEAD = HEAD.replace("LINE", ", ".join(["1"] * 200)).replace(
+    "ROWS", ", ".join(["line"] * 80))
 
 ROUNDS = 100
 
@@ -236,7 +270,7 @@ def main():
     known = {name.split(",")[0] for name in WEIGHS}
     wrong = ["`%s` is in neither list" % name for name in names
              if name not in known and name not in LIGHT]
-    wrong += ["`%s` is in both lists" % name for name in known
+    wrong += ["`%s` is in both lists" % name for name in WEIGHS
               if name in LIGHT]
     wrong += ["`%s` is no instruction" % name for name in [*known, *LIGHT]
               if name not in names]

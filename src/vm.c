@@ -858,11 +858,10 @@ static int64_t found_steadily(const char *bytes, int64_t length,
     return -1;
 }
 
-// How long a needle may be for a try of it at every byte to be cheap, and how
-// many bytes may be tried in vain before the search asks whether it goes on
-// so.
-#define SHORT_NEEDLE 32
+// How many bytes may be tried in vain before the search asks whether it goes
+// on so, and what a try costs beside the bytes of the needle.
 #define TRIED_FREELY 4096
+#define TRY 16
 
 // Where a piece of text is first found in another from a place on, or -1:
 // the one answer both engines give. The first byte is looked for with the C
@@ -891,11 +890,10 @@ static int64_t found_at(const char *bytes, int64_t length, const char *needle,
             return first - bytes;
         }
         at = first + 1;
-        // A long needle whose first byte is everywhere would be read again at
-        // every byte of the text.
-        tried += needle_length;
-        if (needle_length > SHORT_NEEDLE &&
-            tried > TRIED_FREELY + 4 * (at - bytes - from)) {
+        // A needle whose first byte is everywhere would be read again at every
+        // byte of the text.
+        tried += needle_length + TRY;
+        if (tried > TRIED_FREELY + 4 * (at - bytes - from)) {
             return found_steadily(bytes, length, needle, needle_length,
                                   at - bytes);
         }
@@ -1966,6 +1964,8 @@ static void made_now(Vm *rt) {
     kest_ground_taken_by(rt->ground, rt->makes_in);
 }
 
+static bool pays(const KestRuntime *rt);
+
 static void *take(Vm *rt, KestValue *reach, size_t bytes, KestGroundKind kind) {
     under_the_ceiling(rt);
     // What goes with an open block is given back without a walk, so none is
@@ -1977,10 +1977,9 @@ static void *take(Vm *rt, KestValue *reach, size_t bytes, KestGroundKind kind) {
     void *at = kest_ground_take(rt->ground, bytes, kind);
     if (at == NULL) {
         // A program that lives at its ceiling could have the whole heap walked
-        // for every small thing it makes. What a host makes between two calls
-        // is not the program's to pay for.
+        // for every small thing it makes.
         rt->unwalked = false;
-        if (rt->fuel_bounded && rt->frame_count > 0) {
+        if (pays(rt)) {
             rt->unwalked = rt->overdrawn;
             if (rt->unwalked) {
                 return NULL;
@@ -4525,6 +4524,8 @@ static uint64_t take_fuel(KestRuntime *rt) {
 }
 
 static bool paid(KestRuntime *rt, uint32_t where, uint64_t work);
+static bool text_paid(KestRuntime *rt, const KestType *type,
+                      const KestValue *at);
 static bool hash_in_place(KestRuntime *rt, const KestType *type, KestValue *at);
 static bool same_in_place(KestRuntime *rt, const KestType *type,
                           KestValue *left, const KestValue *right);
@@ -5168,6 +5169,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         [KEST_OP_LOOP] = &&thread_KEST_OP_LOOP,
         [KEST_OP_NEXT_LESS_I] = &&thread_KEST_OP_NEXT_LESS_I,
         [KEST_OP_NEXT_LESS_U] = &&thread_KEST_OP_NEXT_LESS_U,
+        [KEST_OP_WEIGH] = &&thread_KEST_OP_WEIGH,
         [KEST_OP_SCRATCH] = &&thread_KEST_OP_SCRATCH,
         [KEST_OP_UNSCRATCH] = &&thread_KEST_OP_UNSCRATCH,
         [KEST_OP_CALL] = &&thread_KEST_OP_CALL,
@@ -6616,6 +6618,13 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 const KestType *type = module->layout_types[READ_U16()];
                 uint16_t held = type->slots;
                 top -= held;
+                // The reading is paid for first, since a value may hold one
+                // long text in many places.
+                frame->ip = ip;
+                rt->asked_at = instruction;
+                if (!text_paid(rt, type, top)) {
+                    return false;
+                }
                 size_t length = 0;
                 if (!text_length(type, top, &length)) {
                     fail(vmp, frame, instruction, "K0630",
@@ -6624,8 +6633,6 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                          MAX_COUNTED);
                     return false;
                 }
-                frame->ip = ip;
-                rt->asked_at = instruction;
                 if (!paid(rt, KEST_WHERE_RUNNING, length)) {
                     return false;
                 }
@@ -8069,6 +8076,16 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 NEXT;
             }
 
+        case KEST_OP_WEIGH:
+            THREADED(KEST_OP_WEIGH) {
+                uint64_t moved = READ_U16() * sizeof(KestValue);
+                frame->ip = ip;
+                rt->asked_at = instruction;
+                if (!paid(rt, KEST_WHERE_RUNNING, moved)) {
+                    return false;
+                }
+                NEXT;
+            }
         case KEST_OP_SCRATCH:
             THREADED(KEST_OP_SCRATCH) {
                 uint16_t where = READ_U16();
@@ -11149,13 +11166,27 @@ static bool stopped_saying(KestRuntime *rt, uint32_t where, const char *code,
     return false;
 }
 
+// Whether what is done now is a budget's to pay for: what a body the machine
+// runs asks for. A body the release engine wrote as C spends none, and what a
+// host makes between two calls is not the program's.
+static bool pays(const KestRuntime *rt) {
+    if (!rt->fuel_bounded || rt->frame_count == 0) {
+        return false;
+    }
+    const KestChunk *chunk = rt->frames[rt->frame_count - 1].chunk;
+    return chunk->native == NULL || rt->untrusted;
+}
+
 // Pays for work a door does out of what the budget has beside the slice that is
 // being run, or says that there is not that much. A slice's worth may be owed,
 // since that much may be left of the slice, which nothing here can see.
 static bool paid(KestRuntime *rt, uint32_t where, uint64_t work) {
     uint64_t owed = work / FUEL_PER_UNIT;
-    if (!rt->fuel_bounded || owed <= rt->fuel_left) {
-        rt->fuel_left -= rt->fuel_bounded ? owed : 0;
+    if (owed == 0 || !pays(rt)) {
+        return true;
+    }
+    if (owed <= rt->fuel_left) {
+        rt->fuel_left -= owed;
         return true;
     }
     owed -= rt->fuel_left;
@@ -11171,6 +11202,13 @@ static bool paid(KestRuntime *rt, uint32_t where, uint64_t work) {
                        "give it more with `kest_fuel_set` and call again: "
                        "what it built is still there");
     return false;
+}
+
+// Pays for reading every text in a value, for writing the value as one.
+static bool text_paid(KestRuntime *rt, const KestType *type,
+                      const KestValue *at) {
+    return !rt->fuel_bounded ||
+           paid(rt, KEST_WHERE_RUNNING, weight_of(type, at));
 }
 
 // A value's hash in the place of the value. It is paid for first, since a value
