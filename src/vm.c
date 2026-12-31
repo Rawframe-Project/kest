@@ -783,6 +783,10 @@ static int64_t found_at(const char *bytes, int64_t length, const char *needle,
     if (needle_length == 0) {
         return from;
     }
+    // Nor has empty text an address to count from.
+    if (length - from < needle_length) {
+        return -1;
+    }
     const char *at = bytes + from;
     const char *end = bytes + length;
     while (end - at >= needle_length) {
@@ -830,6 +834,20 @@ static Said said(const KestValue *slots) {
     return out;
 }
 
+// Puts the bytes of a text at `to`. Empty text may have none and no address
+// either, which the C library's copy may not be handed for no bytes at all. A
+// function of its own to the compiler too: with the question inside the
+// machine's loop, Clang lays the whole loop out anew and programs without any
+// text run up to a tenth more instructions.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void copy_text(char *to, const char *bytes, size_t many) {
+    if (many > 0) {
+        memcpy(to, bytes, many);
+    }
+}
+
 // What `concat.i` joins, measured before there is anywhere to put it: each
 // number written out once and kept here until it is copied, so a number in a
 // piece of text costs the text it is in and no text of its own. The pieces
@@ -870,7 +888,7 @@ static size_t numbered_copy(char *text, const KestValue *pieces, uint16_t count,
             at += 1;
         } else {
             size_t many = (size_t)pieces[at + 1].integer;
-            memcpy(text + used, pieces[at].text, many);
+            copy_text(text + used, pieces[at].text, many);
             used += many;
             at += 2;
         }
@@ -2565,7 +2583,8 @@ static bool values_equal(const KestType *type, const KestValue *a,
         return a[0].integer == b[0].integer;
     case KEST_T_TEXT:
         return a[1].integer == b[1].integer &&
-               memcmp(a[0].text, b[0].text, (size_t)a[1].integer) == 0;
+               (a[1].integer == 0 ||
+                memcmp(a[0].text, b[0].text, (size_t)a[1].integer) == 0);
     case KEST_T_ENUM: {
         if (a[0].integer != b[0].integer) {
             return false;
@@ -3765,7 +3784,7 @@ static bool text_outlasts(KestRuntime *runtime, const Saying *saying,
     runtime->makes_in = makes_in;
     kest_ground_taken_by(runtime->ground, makes_in);
     if (copy != NULL) {
-        memcpy(copy, text[0].text, length);
+        copy_text(copy, text[0].text, length);
         copy[length] = '\0';
         text[0].text = copy;
         return true;
@@ -6515,7 +6534,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 for (uint16_t i = 0; i < count; i++) {
                     Said piece = said(top + i * 2);
                     MOVED(moved_text, piece.length);
-                    memcpy(text + used, piece.bytes, piece.length);
+                    copy_text(text + used, piece.bytes, piece.length);
                     used += piece.length;
                 }
                 text[used] = '\0';
