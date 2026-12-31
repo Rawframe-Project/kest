@@ -7691,6 +7691,11 @@ static bool is_called(const KestSymbol *symbol, const char *name) {
 }
 
 bool kest_check_bodies(KestProgram *program, KestUnits *units) {
+    // Every walk below rests on this, and the constants may have made copies.
+    // Where it does not hold it is said, and no body is read.
+    if (!kest_types_stand(program)) {
+        return true;
+    }
     program->declared_types = program->type_count;
     // The file that was named, kept because `program->source` is whichever
     // unit was last worked on and the warnings at the end of this are about

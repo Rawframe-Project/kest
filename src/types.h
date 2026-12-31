@@ -851,6 +851,12 @@ KEST_MUST_READ KestType *kest_resolve_type_ref(KestProgram *program,
 // asked for first.
 void kest_say_unsaid(KestProgram *program, KestType *type);
 
+// Whether every type of the program stands after what it holds, those with a
+// name and the runs and optionals of them, so that none holds itself and a walk
+// of one ends. One that does not is said
+// to be a fault of the compiler, and is refused, and then holds nothing.
+KEST_MUST_READ bool kest_types_stand(KestProgram *program);
+
 // In a build that checks itself, that every type has the size of what it
 // holds.
 void kest_types_hold_together(const KestProgram *program);
