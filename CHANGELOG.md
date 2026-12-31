@@ -2,6 +2,13 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.29.1](https://github.com/Rawframe-Project/kest/compare/v0.29.0...v0.29.1) (2026-12-31)
+
+
+### Fixed
+
+* **vm:** charge a budget for all that one instruction goes over ([#741](https://github.com/Rawframe-Project/kest/issues/741)) ([2a86910](https://github.com/Rawframe-Project/kest/commit/2a86910031c3e2ef71fd998bcbcf5797dfd5ed45))
+
 ## [0.29.0](https://github.com/Rawframe-Project/kest/compare/v0.28.0...v0.29.0) (2026-12-31)
 
 **If your game or tool compiles Kest source that somebody else wrote, take this release.** A wrong program that declares one name as two kinds of type could end the compiler or make it read memory that is not its own. `KEST_ABI_VERSION` stays 6, and a program changes nothing.
