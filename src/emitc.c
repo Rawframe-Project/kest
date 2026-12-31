@@ -1658,7 +1658,8 @@ static bool write_at(Walk *walk, const KestIrPlace *place, uint32_t value,
         held, (unsigned)place->offset);
     uint16_t moved = move_value(walk, layout->type, value, 0, true,
                                 walk->body->ops[0].span.offset);
-    say(c, &walk->into->wrote, "    }\n");
+    // A struct with no fields has a slot and nothing to read.
+    say(c, &walk->into->wrote, "        (void)at;\n    }\n");
     if (moved != layout->slots) {
         cannot(walk, "a field whose type and layout say different widths");
         return false;
@@ -4466,6 +4467,39 @@ static void for_a_host(KestEmitC *c, Text *file, uint32_t i, bool *out) {
     }
 }
 
+// Which builds of the file use one of the functions it writes for its bodies:
+// one that no body calls is not written, since a compiler may warn of it.
+typedef enum {
+    USED_NOWHERE,
+    USED_BY_A_HOST,
+    USED_EVERYWHERE,
+} Users;
+
+static Users users_of(const KestEmitC *c, const char *call) {
+    Users users = USED_NOWHERE;
+    for (uint32_t i = 0; i < c->count; i++) {
+        const Body *body = &c->bodies[i];
+        if (!body->written || body->wrote.bytes == NULL ||
+            (users == USED_BY_A_HOST && !body->reached) ||
+            strstr(body->wrote.bytes, call) == NULL) {
+            continue;
+        }
+        if (body->reached) {
+            return USED_EVERYWHERE;
+        }
+        users = USED_BY_A_HOST;
+    }
+    return users;
+}
+
+static void write_for(KestEmitC *c, Text *file, Users users, const char *text) {
+    if (users != USED_NOWHERE) {
+        bool host = users == USED_BY_A_HOST;
+        say(c, file, "%s%s%s", host ? "#ifdef KEST_NO_MAIN\n" : "", text,
+            host ? "#endif\n" : "");
+    }
+}
+
 // A piece of text written as a C string, a line of it at a time, with every
 // byte that is not printable, a quote, a backslash and a question mark written
 // as an escape: `??=` is a trigraph to a compiler told `-std=c11`.
@@ -4856,14 +4890,16 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
             "THE\n"
             "// SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n\n");
     }
-    if (c->wants_sine || c->wants_cosine) {
+    Users of_sine = users_of(c, "sine_of(");
+    Users of_cosine = users_of(c, "cosine_of(");
+    if (of_sine != USED_NOWHERE || of_cosine != USED_NOWHERE) {
         say(c, &file,
             "// The library's sine and cosine, as the machine works them out,\n"
-            "// written here so the host's compiler sees into them.\n"
-            "%s%s%s\n",
-            KEST_SINE_PARTS(KEST_AS_TEXT),
-            c->wants_sine ? KEST_SINE_CODE(KEST_AS_TEXT) : "",
-            c->wants_cosine ? KEST_COSINE_CODE(KEST_AS_TEXT) : "");
+            "// written here so the host's compiler sees into them.\n");
+        write_for(c, &file, of_sine > of_cosine ? of_sine : of_cosine,
+                  KEST_SINE_PARTS(KEST_AS_TEXT));
+        write_for(c, &file, of_sine, KEST_SINE_CODE(KEST_AS_TEXT));
+        write_for(c, &file, of_cosine, KEST_COSINE_CODE(KEST_AS_TEXT));
     }
 
     uint32_t written = 0;
@@ -4890,34 +4926,75 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
     // Whether `+`, `-` and `*` as wide as a slot overflowed, which the
     // machine asks with the same arithmetic: the host's compiler's own where
     // it has one, and the bounds written out where it has not.
-    say(c, &file,
-        "static inline int kest_fits_add_s(int64_t a, int64_t b, int64_t *r) "
-        "{\n#if defined(__GNUC__)\n    return !__builtin_add_overflow(a, b, "
-        "r);\n#else\n    *r = (int64_t)((uint64_t)a + (uint64_t)b);\n"
-        "    return b >= 0 ? a <= INT64_MAX - b : a >= INT64_MIN - b;\n"
-        "#endif\n}\n"
-        "static inline int kest_fits_sub_s(int64_t a, int64_t b, int64_t *r) "
-        "{\n#if defined(__GNUC__)\n    return !__builtin_sub_overflow(a, b, "
-        "r);\n#else\n    *r = (int64_t)((uint64_t)a - (uint64_t)b);\n"
-        "    return b >= 0 ? a >= INT64_MIN + b : a <= INT64_MAX + b;\n"
-        "#endif\n}\n"
-        "static inline int kest_fits_mul_s(int64_t a, int64_t b, int64_t *r) "
-        "{\n#if defined(__GNUC__)\n    return !__builtin_mul_overflow(a, b, "
-        "r);\n#else\n    *r = (int64_t)((uint64_t)a * (uint64_t)b);\n"
-        "    if (a == 0 || b == 0) {\n        return 1;\n    }\n"
-        "    if (a > 0) {\n        return b > 0 ? a <= INT64_MAX / b : "
-        "b >= INT64_MIN / a;\n    }\n"
-        "    return b > 0 ? a >= INT64_MIN / b : a >= INT64_MAX / b;\n"
-        "#endif\n}\n"
-        "static inline int kest_fits_add_u(int64_t a, int64_t b, int64_t *r) "
-        "{\n    uint64_t s = (uint64_t)a + (uint64_t)b;\n"
-        "    *r = (int64_t)s;\n    return s >= (uint64_t)a;\n}\n"
-        "static inline int kest_fits_sub_u(int64_t a, int64_t b, int64_t *r) "
-        "{\n    *r = (int64_t)((uint64_t)a - (uint64_t)b);\n"
-        "    return (uint64_t)a >= (uint64_t)b;\n}\n"
-        "static inline int kest_fits_mul_u(int64_t a, int64_t b, int64_t *r) "
-        "{\n    *r = (int64_t)((uint64_t)a * (uint64_t)b);\n"
-        "    return a == 0 || (uint64_t)b <= UINT64_MAX / (uint64_t)a;\n}\n\n");
+    static const struct {
+        const char *name;
+        const char *text;
+    } FITS[] = {
+        {"kest_fits_add_s(",
+         "static inline int kest_fits_add_s(int64_t a, int64_t b, in"
+         "t64_t *r) {\n"
+         "#if defined(__GNUC__)\n"
+         "    return !__builtin_add_overflow(a, b, r);\n"
+         "#else\n"
+         "    *r = (int64_t)((uint64_t)a + (uint64_t)b);\n"
+         "    return b >= 0 ? a <= INT64_MAX - b : a >= INT64_MIN - "
+         "b;\n"
+         "#endif\n"
+         "}\n"},
+        {"kest_fits_sub_s(",
+         "static inline int kest_fits_sub_s(int64_t a, int64_t b, in"
+         "t64_t *r) {\n"
+         "#if defined(__GNUC__)\n"
+         "    return !__builtin_sub_overflow(a, b, r);\n"
+         "#else\n"
+         "    *r = (int64_t)((uint64_t)a - (uint64_t)b);\n"
+         "    return b >= 0 ? a >= INT64_MIN + b : a <= INT64_MAX + "
+         "b;\n"
+         "#endif\n"
+         "}\n"},
+        {"kest_fits_mul_s(",
+         "static inline int kest_fits_mul_s(int64_t a, int64_t b, in"
+         "t64_t *r) {\n"
+         "#if defined(__GNUC__)\n"
+         "    return !__builtin_mul_overflow(a, b, r);\n"
+         "#else\n"
+         "    *r = (int64_t)((uint64_t)a * (uint64_t)b);\n"
+         "    if (a == 0 || b == 0) {\n"
+         "        return 1;\n"
+         "    }\n"
+         "    if (a > 0) {\n"
+         "        return b > 0 ? a <= INT64_MAX / b : b >= INT64_MIN"
+         " / a;\n"
+         "    }\n"
+         "    return b > 0 ? a >= INT64_MIN / b : a >= INT64_MAX / b"
+         ";\n"
+         "#endif\n"
+         "}\n"},
+        {"kest_fits_add_u(",
+         "static inline int kest_fits_add_u(int64_t a, int64_t b, in"
+         "t64_t *r) {\n"
+         "    uint64_t s = (uint64_t)a + (uint64_t)b;\n"
+         "    *r = (int64_t)s;\n"
+         "    return s >= (uint64_t)a;\n"
+         "}\n"},
+        {"kest_fits_sub_u(",
+         "static inline int kest_fits_sub_u(int64_t a, int64_t b, in"
+         "t64_t *r) {\n"
+         "    *r = (int64_t)((uint64_t)a - (uint64_t)b);\n"
+         "    return (uint64_t)a >= (uint64_t)b;\n"
+         "}\n"},
+        {"kest_fits_mul_u(",
+         "static inline int kest_fits_mul_u(int64_t a, int64_t b, in"
+         "t64_t *r) {\n"
+         "    *r = (int64_t)((uint64_t)a * (uint64_t)b);\n"
+         "    return a == 0 || (uint64_t)b <= UINT64_MAX / (uint64_t"
+         ")a;\n"
+         "}\n"},
+    };
+    for (size_t i = 0; i < sizeof FITS / sizeof FITS[0]; i++) {
+        write_for(c, &file, users_of(c, FITS[i].name), FITS[i].text);
+    }
+    say(c, &file, "\n");
 
     bool between = false;
     for (uint32_t i = 0; i < c->count; i++) {
@@ -5041,8 +5118,14 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
             reached_count += c->bodies[i].reached ? 1u : 0u;
         }
     }
-    say(c, &file, "\nstatic uint64_t kest_entered[%u];\n\n",
-        bound_count == 0 ? 1 : bound_count);
+    if (bound_count > 0) {
+        say(c, &file, "\nstatic uint64_t kest_entered[%u];\n\n", bound_count);
+    } else {
+        // Which only the file's own `main` reads then.
+        say(c, &file,
+            "\n#ifndef KEST_NO_MAIN\nstatic uint64_t kest_entered[1];\n"
+            "#endif\n\n");
+    }
 
     // What the machine calls, which is not what the C calls. A body is
     // written here as the C it is, taking its arguments as values and
