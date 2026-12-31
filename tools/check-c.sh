@@ -2531,6 +2531,168 @@ $unmaking_was" >>"$said"
     esac
 fi
 
+# And the same handed over in slots, by a door that answers and by a call that
+# is made: a truth of 2, an optional that says it holds with 2, and a tag that is
+# a case only in its low half. A slot is as wide as nothing it holds, so each is
+# asked, and by the same words from both engines.
+handing_said="no truth of 2 was handed over"
+cat >"$work"/handing.kest <<'PROGRAM'
+module handing
+
+enum Held {
+    nothing
+    many(i32)
+}
+
+struct Sense {
+    up: bool
+    maybe: i32?
+    held: Held
+}
+
+extern fn Host.sense() -> Sense
+
+fn told(s: Sense) -> i32 {
+    let n = if s.up -> 1 else -> 0
+    if let m = s.maybe {
+        n += m
+    }
+    match s.held {
+        many(k) {
+            n += k
+        }
+        nothing {
+            n += 100
+        }
+    }
+    return n
+}
+
+fn asked() -> i32 {
+    return told(Host.sense())
+}
+PROGRAM
+cat >"$work"/handing.c <<'HOST'
+#include "kest.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+bool kest_natives_here(KestRuntime *runtime);
+
+// The five slots of a `Sense`: the truth, the number and whether it is held,
+// the tag and what the case carries.
+typedef struct {
+    int64_t slot[5];
+} Filled;
+
+static void sense(KestValue *frame, KestRuntime *runtime, void *context) {
+    (void)runtime;
+    const Filled *filled = context;
+    for (int i = 0; i < 5; i++) {
+        frame[i].integer = filled->slot[i];
+    }
+}
+
+// What `entry` answers, or the first line of why it does not.
+static void ran(const char *path, bool compiled, const char *entry,
+                Filled filled, char *said, size_t room) {
+    snprintf(said, room, "no machine");
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
+    KestHost *host = kest_host_new();
+    if (build != NULL && host != NULL &&
+        kest_host_bind(host, "Host.sense", sense, &filled) &&
+        kest_host_open(host, "Host.sense")) {
+        KestRuntime *rt = kest_start(build, host, NULL);
+        int32_t which = -1;
+        if (rt != NULL && (!compiled || kest_natives_here(rt)) &&
+            kest_entry(rt, entry, &which)) {
+            KestValue slots[8];
+            memset(slots, 0, sizeof slots);
+            if (strcmp(entry, "handing.told") == 0) {
+                for (int i = 0; i < 5; i++) {
+                    slots[i].integer = filled.slot[i];
+                }
+            }
+            FILE *report = tmpfile();
+            if (kest_call(rt, which, slots, 8)) {
+                snprintf(said, room, "%lld", (long long)slots[0].integer);
+            } else if (report != NULL) {
+                kest_report(rt, report, KEST_FORM_TEXT);
+                rewind(report);
+                if (fgets(said, (int)room, report) == NULL) {
+                    snprintf(said, room, "refused without a word");
+                }
+                said[strcspn(said, "\n")] = 0;
+            }
+            if (report != NULL) {
+                fclose(report);
+            }
+        }
+        kest_runtime_free(rt);
+    }
+    kest_host_free(host);
+    kest_build_free(build);
+}
+
+int main(int argc, char **argv) {
+    static const struct {
+        Filled filled;
+        const char *answers;
+    } cases[] = {
+        {{{1, 7, 1, 1, 20}}, "28"},
+        {{{2, 7, 1, 1, 20}}, "`bool` in slot 0 and 2 is neither 0 nor 1"},
+        {{{1, 7, 2, 1, 20}},
+         "whether an optional holds in slot 2 and 2 is neither 0 nor 1"},
+        {{{1, 7, 1, 4294967297, 20}}, "4294967297 is no case of it"},
+    };
+    int wrong = argc < 2;
+    for (int i = 0; argc > 1 && i < 4; i++) {
+        for (int way = 0; way < 4; way++) {
+            const char *entry = way < 2 ? "handing.asked" : "handing.told";
+            char said[512];
+            ran(argv[1], way % 2 == 1, entry, cases[i].filled, said,
+                sizeof said);
+            const char *code = i == 0      ? ""
+                               : way >= 2 ? "K0636"
+                               : i == 3   ? "K0650"
+                                          : "K0652";
+            if (strstr(said, cases[i].answers) == NULL ||
+                strstr(said, code) == NULL) {
+                printf("%s %s: %s\n", way % 2 == 1 ? "compiled" : "machine",
+                       entry, said);
+                wrong = 1;
+            }
+        }
+    }
+    return wrong;
+}
+HOST
+if ! $build_dir/kest emit --c "$work"/handing.kest >"$work"/handing-body.c \
+            2>"$work"/why ||
+        ! $cc -O1 -Iinclude -DKEST_NO_MAIN -c -o "$work"/handing-body.o \
+            "$work"/handing-body.c 2>>"$work"/why ||
+        ! $cc -O1 -Iinclude -o "$work"/handing "$work"/handing.c \
+            "$work"/handing-body.o $build_dir/libkest.a -lm 2>>"$work"/why; then
+    {
+        echo "    a host handing over a truth will not build against the C \
+this wrote:"
+        sed 's/^/        /' "$work"/why | head -5
+    } >>"$said"
+    wrong=$((wrong + 1))
+else
+    handing=$(KEST_LIB=lib/ "$work"/handing "$work"/handing.kest 2>&1 </dev/null)
+    if [ $? -ne 0 ]; then
+        echo "    what no program could have made, handed over in slots: \
+$(printf '%s' "$handing" | tr '\n' ' ')" >>"$said"
+        wrong=$((wrong + 1))
+    else
+        handing_said="a truth of 2, an optional that says 2 and a tag past 32 \
+bits refused from a door and from a call in both engines"
+    fi
+fi
+
 # And one of a run inside an element at an index past the run, written and
 # divided into, in a body compiled to C. Both are refused with the machine's
 # own `K0604` line before anything is read or written: the division is by
@@ -3956,7 +4118,8 @@ fi
 echo "$both program(s) written here run both ways for the same answer and the \
 same words, $fused_said, \
 refused where a flag no file can see changes arithmetic, \
-$modes_said, $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
+$modes_said, $inside_said, $stopped_said, $tag_said, $unmade_said, $handing_said, \
+$runpast_said, \
 $storeref_said, $ranged_said, \
 $runsof_said, $broken_said, \
 $deepest_said, $leafless_said, $reserved_said, $unspent_said, \

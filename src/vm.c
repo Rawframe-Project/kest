@@ -4077,6 +4077,31 @@ static bool outlasts(KestRuntime *runtime, const Saying *saying,
     return false;
 }
 
+// A slot that says yes or no: a `bool`, or whether an optional holds something.
+static bool one_of_two(KestRuntime *runtime, const Saying *saying,
+                       const char *name, const char *what, int64_t given,
+                       uint32_t at) {
+    if (given == 0 || given == 1) {
+        return true;
+    }
+    if (saying->at_a_crossing) {
+        crossing_failed(runtime, saying, "K0652",
+                        "`%s` answers with %s in slot %u and %lld is neither "
+                        "0 nor 1",
+                        name, what, at, (long long)given);
+    } else {
+        KestSpan nowhere = {0, 0};
+        kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0636", nowhere,
+                       "`%s` takes %s in slot %u and %lld is neither 0 nor 1",
+                       name, what, at, (long long)given);
+    }
+    kest_diags_suggest(runtime->diags,
+                       "every width wraps at its own end and a truth is one of "
+                       "two, and a host writes what the program could have "
+                       "made");
+    return false;
+}
+
 // What a host handed over in one argument, read by what the argument is rather
 // than by what its first piece is. Every check here was a check on the type of
 // the whole argument, so a piece of text inside a shape crossed unread: a host
@@ -4123,6 +4148,10 @@ static bool handed_well(KestRuntime *runtime, const Saying *saying,
         // nought where text goes is a slot nobody filled rather than a slot
         // filled wrongly.
         uint16_t wide = type->element->slots == 0 ? 1 : type->element->slots;
+        if (!one_of_two(runtime, saying, name, "whether an optional holds",
+                        frame[*at + wide].integer, *at + wide)) {
+            return false;
+        }
         if (frame[*at + wide].integer != 0) {
             if (!handed_well(runtime, saying, name, type->element, frame, at)) {
                 return false;
@@ -4134,8 +4163,8 @@ static bool handed_well(KestRuntime *runtime, const Saying *saying,
         return true;
     }
     if (type->tag == KEST_T_ENUM) {
-        int32_t tag = (int32_t)frame[*at].integer;
-        if (tag < 0 || (uint32_t)tag >= type->case_count) {
+        int64_t tag = frame[*at].integer;
+        if (tag < 0 || tag >= (int64_t)type->case_count) {
             if (saying->at_a_crossing) {
                 crossing_failed(
                     runtime, saying, "K0650",
@@ -4502,6 +4531,10 @@ static bool handed_well(KestRuntime *runtime, const Saying *saying,
                                "program could have made");
             return false;
         }
+    }
+    if (type->tag == KEST_T_BOOL &&
+        !one_of_two(runtime, saying, name, "`bool`", frame[*at].integer, *at)) {
+        return false;
     }
     if (type->tag == KEST_T_INT) {
         int64_t given = frame[*at].integer;
