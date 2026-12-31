@@ -41,6 +41,13 @@ kest_check(paths gate ${KEST_SH} tools/check-paths.sh ${Python3_EXECUTABLE})
 kest_check(numbers fast $<TARGET_FILE:numbers>)
 # And that a type which holds itself is found, however it came to.
 kest_check(stands fast $<TARGET_FILE:stands>)
+# And that the machine hands over in the fast way wherever the compiler has it,
+# told by the compiler's name.
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  kest_check(dispatch fast $<TARGET_FILE:dispatch> table)
+else()
+  kest_check(dispatch fast $<TARGET_FILE:dispatch> switch)
+endif()
 # And what a program answers, reckoned outside this language.
 kest_check(reckoned fast ${Python3_EXECUTABLE} tools/reckoned.py $<TARGET_FILE:kest>)
 # And what one made of names written from names answers, where every pass that
