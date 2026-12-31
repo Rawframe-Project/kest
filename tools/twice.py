@@ -546,7 +546,8 @@ class Judge:
         self.every.append(self)
 
     def ask(self, path, less):
-        """What it answers and what it said, of one program."""
+        """What it answers and what it said, of one program: no answer where
+        the program stopped the build, whatever was said before that."""
         if self.ran is None:
             self.ran = subprocess.Popen(
                 [self.command], stdin=subprocess.PIPE, text=True,
@@ -562,8 +563,9 @@ class Judge:
                 return int(line.split()[1]), "".join(said)
             said.append(line)
         # It ended with this program, and the next one gets a new start.
-        ended, self.ran = self.ran.wait(), None
-        return ended, "".join(said)
+        self.ran.wait()
+        self.ran = None
+        return None, "".join(said)
 
     def end(self):
         """What it says as it ends, which is where a leak is found."""
@@ -605,6 +607,8 @@ def judged(command, path, alone, less=None):
              if "error" in line or "ERROR" in line]
     return "not refused with %s by %s: %s" % (
         wants, "the verifier alone" if alone else "the compiler",
+        "it stopped the build: " + (lines[-1][:160] if lines else said[-160:])
+        if answer is None else
         lines[0][:160] if lines else "it runs, and answers %d" % answer)
 
 
