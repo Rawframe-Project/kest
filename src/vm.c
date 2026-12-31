@@ -2527,9 +2527,9 @@ static uint64_t format_value(char *out, size_t room, const KestType *type,
         uint64_t used = put_text(out, room, "[");
         // Past what a text may hold, how much more there is says nothing: a
         // long text that stands in a run a thousand times over is counted
-        // until it is too much and no further.
-        for (uint32_t i = 0;
-             i < type->count && (out != NULL || used <= (uint64_t)MAX_COUNTED);
+        // until it is too much and no further. One that is written was counted
+        // before, and is less.
+        for (uint32_t i = 0; i < type->count && used <= (uint64_t)MAX_COUNTED;
              i++) {
             if (i > 0) {
                 used += put_text(out + (used < room ? used : room),
