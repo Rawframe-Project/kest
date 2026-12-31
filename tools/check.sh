@@ -40,6 +40,16 @@ complain() { say "$1" "$2"; failed=1; }
 rewrite() {
     sed "$1" "$2" >"$2.rewritten" && mv "$2.rewritten" "$2"
 }
+# The same by the lines of the script `$1`, for the rest of what is named: one
+# start of `sed` a file, however many lines there are.
+rewrite_by() {
+    by=$1
+    shift
+    for rewritten in "$@"; do
+        sed -f "$by" "$rewritten" >"$rewritten.rewritten" &&
+            mv "$rewritten.rewritten" "$rewritten"
+    done
+}
 
 sources=$(find examples lib -name '*.kest' | sort)
 
@@ -1924,12 +1934,11 @@ for promise in no.alloc no.host deterministic; do
         # which is what GNU's `\b` stood for and BSD's sed does not have.
         while read -r one; do
             [ -n "$one" ] || continue
-            for file in "$promised"/std/*.kest; do
-                rewrite "s/^\(fn $one[(<][^{]*\) $promise \(.*\)\$/\1 \2/" \
-                    "$file"
-                rewrite "s/^\(fn $one[(<][^{]*\) $promise {\$/\1 {/" "$file"
-            done
-        done < "$scratch"/refused-names
+            printf '%s\n' \
+                "s/^\(fn $one[(<][^{]*\) $promise \(.*\)\$/\1 \2/" \
+                "s/^\(fn $one[(<][^{]*\) $promise {\$/\1 {/"
+        done < "$scratch"/refused-names > "$scratch"/taken-off
+        rewrite_by "$scratch"/taken-off "$promised"/std/*.kest
     done
     without=$(cat lib/std/*.kest | grep '^fn ' | grep -vc "$promise" || true)
     keeps=$(cat lib/std/*.kest | grep '^fn ' | grep -c "$promise" || true)
@@ -1958,12 +1967,12 @@ $((without - refused)) could promise it and do not"
     cp -r examples "$scratch"/side/examples
     # One name at a time, because an alternation is GNU's `\|` in a basic
     # expression and BSD's sed reads it as two characters.
-    for one in $(find "$scratch"/side/examples -name '*.kest' | sort); do
-        for door in main onEvent onEvents; do
-            rewrite "/$promise/!s/^\(fn $door[( ][^{]*\) {\$/\1 $promise {/" \
-                "$one"
-        done
-    done
+    for door in main onEvent onEvents; do
+        printf '%s\n' "/$promise/!s/^\(fn $door[( ][^{]*\) {\$/\1 $promise {/"
+    done > "$scratch"/at-the-door
+    # shellcheck disable=SC2046
+    rewrite_by "$scratch"/at-the-door \
+        $(find "$scratch"/side/examples -name '*.kest' | sort)
     # Each file's own doors refused and not those of a file it imports: a
     # program that imports another example is checked with it, and that
     # one's `main` would be counted once for each file that reaches it. What
