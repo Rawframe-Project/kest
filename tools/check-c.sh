@@ -3705,6 +3705,141 @@ nothing more from the heap in both engines, and growing without it"
     fi
 fi
 
+# And a budget, which a body in C spends none of, for the doors it shares with
+# the machine as well: taking out of the front of a long array, a walk past a
+# long row of empty places, and small things made in a heap that is full. The
+# machine is stopped in each of them by the same budget.
+unspent_said="no compiled body was started under a budget"
+cat >"$work"/unspent.kest <<'PROGRAM'
+module unspent
+
+fn shifted(many: i32) -> i32 {
+    let held: [i32] = array(100000, 1)
+    let n = 0
+    for i in 0..many {
+        n += remove(held, 0)
+    }
+    return n
+}
+
+fn passed(many: i32) -> i32 {
+    let held: store<i32> = store()
+    for i in 0..40000 {
+        add(held, i)
+    }
+    let last = add(held, 1)
+    for r in held {
+        if r != last && !remove(held, r) {
+            return -1
+        }
+    }
+    let n = 0
+    for i in 0..many * 20 {
+        for r in held {
+            n += 1
+        }
+    }
+    return n / 20
+}
+
+fn crowded(many: i32) -> i32 {
+    let held: [u8] = array(4000000, u8(1))
+    let n = 0
+    for i in 0..many * 100 {
+        let made: [i32] = array(16, i)
+        n += len(made) / 16
+    }
+    return n / 100 + i32(held[7]) - 1
+}
+PROGRAM
+cat >"$work"/unspent.c <<'HOST'
+#include "kest.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+bool kest_natives_here(KestRuntime *runtime);
+
+// What `entry` answers for a thousand under a budget, with the C bound or
+// without it, or -2 when it did not run to its end.
+static long long under(const char *path, bool compiled, const char *entry,
+                       FILE *said) {
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
+    KestHost *host = kest_host_new();
+    const KestLimits limits = {.size = sizeof limits,
+                               .heap_bytes = 4200000,
+                               .fuel = 300000};
+    KestRuntime *rt = build == NULL || host == NULL ? NULL
+                          : kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
+    kest_host_free(host);
+    long long answer = -2;
+    int32_t which = -1;
+    if (rt != NULL && (!compiled || kest_natives_here(rt)) &&
+        kest_entry(rt, entry, &which)) {
+        KestValue slots[8];
+        memset(slots, 0, sizeof slots);
+        slots[0].integer = 1000;
+        if (kest_call(rt, which, slots, 8)) {
+            answer = (long long)slots[0].integer;
+        } else {
+            kest_report(rt, said, KEST_FORM_TEXT);
+        }
+    }
+    kest_runtime_free(rt);
+    kest_build_free(build);
+    return answer;
+}
+
+int main(int argc, char **argv) {
+    static const char *const entries[] = {"unspent.shifted", "unspent.passed",
+                                          "unspent.crowded"};
+    int wrong = argc < 2;
+    for (int i = 0; argc > 1 && i < 3; i++) {
+        long long compiled = under(argv[1], true, entries[i], stderr);
+        FILE *said = tmpfile();
+        long long machine = said == NULL ? 0 : under(argv[1], false, entries[i], said);
+        char line[256] = "";
+        if (said != NULL) {
+            rewind(said);
+            if (fgets(line, sizeof line, said) == NULL) {
+                line[0] = 0;
+            }
+            fclose(said);
+        }
+        if (compiled != 1000 || machine != -2 ||
+            strstr(line, "K0659") == NULL) {
+            printf("%s compiled %lld machine %lld %s\n", entries[i], compiled,
+                   machine, line);
+            wrong = 1;
+        }
+    }
+    return wrong;
+}
+HOST
+if ! $build_dir/kest emit --c "$work"/unspent.kest >"$work"/unspent-body.c \
+            2>"$work"/why ||
+        ! $cc -O1 -Iinclude -DKEST_NO_MAIN -c -o "$work"/unspent-body.o \
+            "$work"/unspent-body.c 2>>"$work"/why ||
+        ! $cc -O1 -Iinclude -o "$work"/unspent "$work"/unspent.c \
+            "$work"/unspent-body.o $build_dir/libkest.a -lm 2>>"$work"/why; then
+    {
+        echo "    a host with a budget will not build against the C this wrote:"
+        sed 's/^/        /' "$work"/why | head -5
+    } >>"$said"
+    wrong=$((wrong + 1))
+else
+    unspent=$(KEST_LIB=lib/ "$work"/unspent "$work"/unspent.kest 2>&1 </dev/null)
+    if [ $? -ne 0 ]; then
+        echo "    a budget and what a compiled body does in doors: \
+$(printf '%s' "$unspent" | tr '\n' ' ')" >>"$said"
+        wrong=$((wrong + 1))
+    else
+        unspent_said="a budget that stops the machine spent by no compiled \
+body"
+    fi
+fi
+
 # And what a program is not made to carry: a body its `main` cannot get to is
 # for a host that asks for it by name, and left out of a build with that
 # `main`. One that is only ever called through a value is not one of those, nor
@@ -3824,7 +3959,7 @@ refused where a flag no file can see changes arithmetic, \
 $modes_said, $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said, \
 $storeref_said, $ranged_said, \
 $runsof_said, $broken_said, \
-$deepest_said, $leafless_said, $reserved_said, \
+$deepest_said, $leafless_said, $reserved_said, $unspent_said, \
 $lonely_said, \
 $refused_walked allocation(s) of a host without its door refused in turn, \
 and $shaped_said"
