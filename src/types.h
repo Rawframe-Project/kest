@@ -281,29 +281,6 @@ typedef struct {
     uint32_t among;
 } KestAnswer;
 
-// What is wrong with a type that a quiet question had made, kept to be said
-// where it is asked for out loud. A type is made once, so it is the same
-// whoever asks and in whatever order.
-typedef struct KestUnsaid {
-    struct KestHeldWord *words;
-    // And the types it was made of, which have their own to say. Never the ones
-    // that are made of it.
-    struct KestHeldType *holds;
-    bool said;
-    // The next that is about to be said.
-    struct KestUnsaid *then;
-} KestUnsaid;
-
-typedef struct KestHeldWord {
-    KestDiag word;
-    struct KestHeldWord *next;
-} KestHeldWord;
-
-typedef struct KestHeldType {
-    KestUnsaid *of;
-    struct KestHeldType *next;
-} KestHeldType;
-
 // Which of the ceilings on types has been said to be reached, each of which is
 // said once rather than at every call past it: one copy too many, and one over
 // a type too deep or written with too many. What was said while a question was
@@ -326,6 +303,31 @@ typedef enum {
 typedef struct {
     bool past[KEST_CEILING_COUNT];
 } KestCeilings;
+
+// What is wrong with a type that a quiet question had made, kept to be said
+// where it is asked for out loud. A type is made once, so it is the same
+// whoever asks and in whatever order.
+typedef struct KestUnsaid {
+    struct KestHeldWord *words;
+    // And the types it was made of, which have their own to say. Never the ones
+    // that are made of it.
+    struct KestHeldType *holds;
+    bool said;
+    // The ceilings that one of its words is about.
+    KestCeilings past;
+    // The next that is about to be said.
+    struct KestUnsaid *then;
+} KestUnsaid;
+
+typedef struct KestHeldWord {
+    KestDiag word;
+    struct KestHeldWord *next;
+} KestHeldWord;
+
+typedef struct KestHeldType {
+    KestUnsaid *of;
+    struct KestHeldType *next;
+} KestHeldType;
 
 // A set of names in scope, as the one it was made from and the name that was
 // added. A body read twice adds the same names to the same sets, and is among

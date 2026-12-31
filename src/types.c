@@ -3504,13 +3504,13 @@ bool kest_type_mentions_error(const KestType *type) {
 }
 
 // Whether a ceiling is to be said now, which is once. What is held is said
-// later or never, so it is held for each and told apart when it is said.
+// later or never, so it is held once for each type and told apart when it is
+// said.
 static bool first_past(KestProgram *program, KestCeiling which) {
-    if (program->diags->about != NULL) {
-        return true;
-    }
-    bool first = !program->said.past[which];
-    program->said.past[which] = true;
+    KestUnsaid *about = program->diags->about;
+    bool *past = about != NULL ? about->past.past : program->said.past;
+    bool first = !past[which];
+    past[which] = true;
     return first;
 }
 
