@@ -715,6 +715,36 @@ met=$(sed -n 's/^met //p' "$scratch/limits")
 
 failed=0
 
+# A ceiling is said once however many places pass it, and what is kept to say it
+# is no more for that: a thousand copies made to find out what a call hands on,
+# each with fifty fields past the same one, in the room the copies take.
+awk 'function many(what, times, made) {
+    for (made = ""; times > 0; times--) made = made what
+    return made
+}
+BEGIN {
+    print "struct P<T> {\n    v: T\n}\n\nstruct Q<T> {\n    w: T\n}\n"
+    print "struct E<T> {\n    e: T\n}\n\nfn p<T>(v: T) -> P<T> {"
+    print "    return P(v)\n}\n"
+    for (i = 0; i < 10; i++)
+        printf "struct L%d<T> {\n    a: [L%d<P<T>>]\n    b: [L%d<Q<T>>]\n}\n\n",
+               i, i + 1, i + 1
+    print "struct L10<T> {"
+    for (i = 0; i < 50; i++) printf "    f%d: [E<P<T>>]\n", i
+    print "}\n\nfn on<T>(v: L0<T>) -> i32 {\n    return 1\n}\n"
+    print "fn held<T>(v: T, f: fn(L0<T>) -> i32) -> i32 {\n    return 1\n}\n"
+    print "fn main() -> i32 {"
+    print "    return held(" many("p(", 21) "1" many(")", 21) ", on)\n}"
+}' > "$work/towers.kest"
+towers=$($build_dir/kest check --room 100000000 "$work/towers.kest" 2>&1 </dev/null)
+if ! printf '%s' "$towers" | grep -q K0375 ||
+   printf '%s' "$towers" | grep -q K0658; then
+    echo "ceilings: a ceiling passed in fifty thousand places is kept for more" \
+         "than it is said:"
+    printf '%s\n' "$towers" | sed 's/^/    /' | head -6
+    failed=1
+fi
+
 # And a ladder walked from the command line rather than from a host, over every
 # program in this tree. The ladders above lower a number inside a copy of the
 # compiler and walk one program down each; this one hands the compiler its own
