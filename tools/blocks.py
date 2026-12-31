@@ -2,9 +2,9 @@
 """Random programs of blocks of working memory, held to answering what they
 answer without the blocks.
 
-    python3 tools/blocks.py PROGRAM KEEPER [COUNT] [SEED]
+    python3 tools/blocks.py PROGRAM [COUNT] [SEED]
     python3 tools/blocks.py --write DIRECTORY FIRST COUNT
-    tools/fuzz_target.sh tools/blocks.py PROGRAM KEEPER -max_total_time=SECONDS
+    tools/fuzz_target.sh tools/blocks.py PROGRAM -max_total_time=SECONDS
 
 A block gives back what it made when it ends, and it is a mistake to let any
 of it be reached after that. So a program that runs says what the same one
@@ -26,11 +26,12 @@ which take several things, of one type or not, and call those before them.
 What the things hold
 is said after every block, over memory other blocks have used since. Every
 fourth one asks the host for two arrays that it kept, itself and through a
-function, and runs in KEEPER, which is `tools/keeper.c`; the rest run in
-PROGRAM, the command line. KEEPER calls those programs again while they have
-blocks open: it has a text put into what it kept, and holds an array that such a
-call made while all that was in it is put out of there. One that answers rightly
-is run once more with a collection at every allocation (`KEST_WALK_EVERY`).
+function. PROGRAM is `tools/judge.c` in the build that checks itself, which is
+that host and judges many programs in one start. It calls those programs again
+while they have blocks open: it has a text put into what it kept, and holds an
+array that such a call made while all that was in it is put out of there. One
+that answers rightly is run once more with a collection at every allocation
+(`KEST_WALK_EVERY`).
 
 The third form is for programs of a seed nobody has seen, for as long as it is
 told. It takes the arguments of a libFuzzer target, since `fuzz_target.sh` is
@@ -40,11 +41,15 @@ program goes into the directory it is given.
 
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+
+from judge import Judge
 
 HEAD = """module blocks
 
@@ -1387,62 +1392,74 @@ class Program:
 LONGEST = 120
 
 
-def asked(command, text, scratch, name, **more):
-    path = os.path.join(scratch, name + ".kest")
-    with open(path, "w", encoding="utf-8", newline="\n") as file:
-        file.write(text)
-    done = subprocess.run(command + [path], capture_output=True,
-                          text=True, timeout=LONGEST, encoding="utf-8",
-                          errors="replace",
-                          env=dict(os.environ, **more))
-    os.remove(path)
-    return done
+# The starts that a thread asks, by the switch they have.
+MINE = threading.local()
+
+
+def asked(program, text, scratch, name, way, **switch):
+    judges = MINE.__dict__.setdefault("judges", {})
+    key = "".join(switch)
+    if key not in judges:
+        judges[key] = Judge(program, scratch, LONGEST, **switch)
+    return judges[key].ask(name, text, way)
 
 
 def codes(done):
     return sorted({line.split("[")[1].split("]")[0]
-                   for line in done.stderr.split("\n")
+                   for line in done.said.split("\n")
                    if line.startswith("error[")})
 
 
-def one(program, keeper, seed, scratch):
+def one(program, seed, scratch):
     """What came of one program: right, refused, or a fault."""
+    try:
+        return held(program, seed, scratch)
+    except subprocess.TimeoutExpired:
+        return seed, "fault", "does not end"
+
+
+def held(program, seed, scratch):
     made = Program(seed)
     with_blocks, without = made.text()
-    command = [keeper] if made.hosted else [program, "run"]
-    want = asked(command + ["--plain"] * made.hosted, without, scratch,
-                 "plain%d" % seed)
+    name, way = "program %d" % seed, "kept" if made.hosted else "-"
+    want = asked(program, without, scratch, name + " without its blocks",
+                 "plain" if made.hosted else "-")
     # One that takes away from what it walks over stops there, and has to stop
     # there with its blocks too.
-    if want.returncode != 0 and codes(want) != ["K0604"]:
-        said = " ".join(codes(want)) or want.stderr[-300:]
-        return seed, "fault", "without its blocks: " + said
+    if want.ended is None or want.ended != 0 and codes(want) != ["K0604"]:
+        return seed, "fault", "without its blocks: " + ended_by(want)
 
     def right(done):
-        return (done.returncode, codes(done), done.stdout) == (
-            want.returncode, codes(want), want.stdout)
+        return done.ended is not None and (
+            done.ended, codes(done), done.printed) == (
+            want.ended, codes(want), want.printed)
 
     kept = ""
-    got = asked(command, with_blocks, scratch, "blocks%d" % seed)
+    got = asked(program, with_blocks, scratch, name, way)
     if right(got):
         # And with everything given back at once that nothing can reach.
         kept = "with a collection at every allocation: "
-        got = asked(command, with_blocks, scratch, "walked%d" % seed,
+        got = asked(program, with_blocks, scratch, name, way,
                     KEST_WALK_EVERY="1")
         if right(got):
             return seed, "right", ""
-    elif codes(got) == ["K0507"]:
-        alone = asked(command, with_blocks, scratch, "alone%d" % seed,
+    elif got.ended is not None and codes(got) == ["K0507"]:
+        alone = asked(program, with_blocks, scratch, name, way,
                       KEST_NOBLOCKS="1")
-        if codes(alone) == ["K0411"] or right(alone):
+        if right(alone) or alone.ended is not None and \
+                codes(alone) == ["K0411"]:
             return seed, "refused", ""
         got = alone
         kept = "with the verifier alone: "
-    said = " ".join(codes(got))
-    for line in got.stderr.split("\n"):
+    return seed, "fault", kept + ended_by(got)
+
+
+def ended_by(done):
+    """What a program that is wrong ended by, in a few words."""
+    for line in done.said.split("\n"):
         if "ERROR: " in line or "runtime error" in line:
-            said = line.split("ERROR: ")[-1].split(" on address")[0]
-    return seed, "fault", kept + (said or "answers otherwise")
+            return line.split("ERROR: ")[-1].split(" on address")[0]
+    return " ".join(codes(done)) or done.said[-300:] or "answers otherwise"
 
 
 def fuzzed(asked_for, given):
@@ -1451,7 +1468,7 @@ def fuzzed(asked_for, given):
     once, so that the job has time left to seal them."""
     global LONGEST
     LONGEST = 20
-    program, keeper = (os.path.abspath(path) for path in given)
+    program = os.path.abspath(given[0])
     seed = int(asked_for["-seed"])
     until = time.monotonic() + int(asked_for["-max_total_time"])
     jobs = int(os.environ.get("JOBS", "4"))
@@ -1460,10 +1477,16 @@ def fuzzed(asked_for, given):
     def tried(which):
         if time.monotonic() >= until:
             return which, "left out", ""
-        try:
-            return one(program, keeper, which, scratch)
-        except subprocess.TimeoutExpired:
-            return which, "fault", "does not end"
+        return one(program, which, scratch)
+
+    def wrote_down(which, said):
+        # On one line, which begins with this word: the script reads a
+        # sanitizer's report from the line it begins on, and that may have no
+        # end where a program broke off in it.
+        print("program %d: %s" % (which, " ".join(said.split())))
+        path = "%swrong-%d.kest" % (asked_for["-artifact_prefix"], which)
+        with open(path, "w", encoding="utf-8", newline="\n") as file:
+            file.write(Program(which).text()[0])
 
     with tempfile.TemporaryDirectory() as scratch:
         with ThreadPoolExecutor(jobs) as pool:
@@ -1472,18 +1495,12 @@ def fuzzed(asked_for, given):
                 for which, what, said in pool.map(
                         tried, range(first, first + jobs * 8)):
                     ran += what != "left out"
-                    if what != "fault":
-                        continue
-                    wrong += 1
-                    # On one line, which begins with this word: the script reads
-                    # a sanitizer's report from the line it begins on, and that
-                    # may have no end where a program broke off in it.
-                    print("program %d: %s" % (which, " ".join(said.split())))
-                    path = "%swrong-%d.kest" % (
-                        asked_for["-artifact_prefix"], which)
-                    with open(path, "w", encoding="utf-8",
-                              newline="\n") as file:
-                        file.write(Program(which).text()[0])
+                    if what == "fault":
+                        wrong += 1
+                        wrote_down(which, said)
+        for name, said in Judge.ended_badly():
+            wrong += 1
+            wrote_down(int(re.search(r"\d+", name)[0]), said)
     print("%d programs, %d are wrong" % (ran, wrong))
     return 1 if wrong else 0
 
@@ -1501,18 +1518,21 @@ def main():
                 file.write(Program(seed).text()[0])
         return 0
     program = os.path.abspath(sys.argv[1])
-    keeper = os.path.abspath(sys.argv[2])
-    count = int(sys.argv[3]) if len(sys.argv) > 3 else 600
-    first = int(sys.argv[4]) if len(sys.argv) > 4 else 1
+    count = int(sys.argv[2]) if len(sys.argv) > 2 else 600
+    first = int(sys.argv[3]) if len(sys.argv) > 3 else 1
     came = {"right": 0, "refused": 0, "fault": 0}
     with tempfile.TemporaryDirectory() as scratch:
         with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
             for seed, what, said in pool.map(
-                    lambda s: one(program, keeper, s, scratch),
+                    lambda s: one(program, s, scratch),
                     range(first, first + count)):
                 came[what] += 1
                 if what == "fault":
                     print("blocks: program %d: %s" % (seed, said))
+        for name, said in Judge.ended_badly():
+            came["fault"] += 1
+            print("blocks: %s: the build ended badly after it: %s" %
+                  (name, said.strip()[:2000]))
     print("%d programs from %d: %d answer what they do without their blocks, "
           "%d are refused with K0507, %d are wrong" %
           (count, first, came["right"], came["refused"], came["fault"]))
