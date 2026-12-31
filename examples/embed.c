@@ -4523,14 +4523,15 @@ static void asked_within(KestValue *frame, KestRuntime *runtime,
     frame[0].integer = sum.integer + frame[0].integer;
 }
 
-// And one that `save` calls, which begins a world of another type and calls a
-// door of that one, which nobody called before.
+// And one that `save` calls, which may not begin a world there, and calls a
+// door nobody called before.
 static void saves_within(KestValue *frame, KestRuntime *runtime,
                          void *context) {
     (void)frame;
     (void)runtime;
     Within *within = context;
-    within->stood = kest_held_begin(within->held, "other", NULL, 0) &&
+    KestValue from = {.integer = 9};
+    within->stood = !kest_held_begin(within->held, "begin", &from, 1) &&
                     kest_held_call(within->held, "late", NULL, 0, NULL);
 }
 
@@ -4545,8 +4546,6 @@ static void wrote_inside(const char *path, bool late) {
             "struct World {\n    turns: [i32]\n}\n\n"
             "fn begin(from: i32) -> World {\n"
             "    return World(array(1, from))\n}\n\n"
-            "struct Other {\n    turns: [i32]\n}\n\n"
-            "fn other() -> Other {\n    return Other(array(1, 0))\n}\n\n"
             "fn asks(w: World, n: i32) -> i32 {\n"
             "    return Host.within(n) * 10 + w.turns[0]\n}\n\n"
             "fn summed(w: World, row: [i32; 64]) -> i32 {\n"
@@ -4557,7 +4556,7 @@ static void wrote_inside(const char *path, bool late) {
             "    return [u8(w.turns[0])]\n}\n\n"
             "fn restore(saved: [u8]) -> World {\n"
             "    return World(array(1, i32(saved[0])))\n}\n",
-            late ? "fn late(o: Other) -> i32 {\n    return 5\n}\n\n" : "");
+            late ? "fn late(w: World) -> i32 {\n    return 5\n}\n\n" : "");
     fclose(file);
 }
 
@@ -4569,20 +4568,22 @@ static bool held_from_inside(void) {
     wrote_inside(path, true);
     Within within = {NULL, false};
     KestHost *host = kest_host_new();
+    FILE *reported = tmpfile();
     KestValue from = {.integer = 3};
     KestValue handed = {.integer = 4};
     KestValue got = {0};
     bool right =
-        host != NULL &&
+        host != NULL && reported != NULL &&
         kest_host_bind(host, "Host.within", asked_within, &within) &&
         kest_host_bind(host, "Host.saves", saves_within, &within) &&
         (within.held = kest_held_new(
-             path, host, KEST_BUILD_OPTIONS(.errors = stderr))) != NULL &&
+             path, host, KEST_BUILD_OPTIONS(.errors = reported))) != NULL &&
         kest_held_begin(within.held, "begin", &from, 1) &&
         kest_held_call(within.held, "asks", &handed, 1, &got) && within.stood &&
         got.integer == (2016 + 4) * 10 + 3;
     // A door first called while the program is saved is held to the new one
-    // as every other is, also where the world it takes was begun there.
+    // as every other is. A world begun there is refused, where it was lost to
+    // the one that was carried over.
     char said[128] = "";
     wrote_inside(path, false);
     right = right && !kest_held_reload(within.held, NULL, said, sizeof said) &&
@@ -4590,14 +4591,22 @@ static bool held_from_inside(void) {
             strcmp(said, "refused: the new program has no `late`") == 0 &&
             kest_held_call(within.held, "late", NULL, 0, &got) &&
             got.integer == 5;
+    char told[512] = "";
+    if (reported != NULL) {
+        rewind(reported);
+        told[fread(told, 1, sizeof(told) - 1, reported)] = '\0';
+        fclose(reported);
+    }
+    right = right &&
+            strstr(told, "`begin` was to begin a world while a reload") != NULL;
     right = kest_held_free(within.held) && right;
     kest_host_free(host);
     remove(path);
     if (!right) {
         fprintf(stderr,
                 "a held program called from inside its own call answered "
-                "%lld, and a reload said `%s`\n",
-                (long long)got.integer, said);
+                "%lld, a reload said `%s`, and it was told `%s`\n",
+                (long long)got.integer, said, told);
         return false;
     }
     printf("a held program stood while it was called from inside its own "

@@ -43,6 +43,8 @@ struct KestHeld {
     // How many calls, reloads and things said are going on, from inside which
     // a function of the host's may ask for this to be freed or replaced.
     uint32_t busy;
+    // Whether a reload is, which makes the next world itself.
+    bool reloading;
     KestBuild *build;
     KestRuntime *runtime;
     const KestLayout *shape;
@@ -483,6 +485,14 @@ static bool door_kept(KestHeld *held, const char *name, Door door) {
 bool kest_held_begin(KestHeld *held, const char *entry, const KestValue *args,
                      uint32_t count) {
     if (held == NULL || entry == NULL || unhanded(held, entry, args, count)) {
+        return false;
+    }
+    if (held->reloading) {
+        char said[256];
+        snprintf(said, sizeof said,
+                 "`%s` was to begin a world while a reload carries one over",
+                 entry);
+        say_refused(held, "K0636", said);
         return false;
     }
     int32_t found = -1;
@@ -972,7 +982,7 @@ static bool reloaded(KestHeld *held, const char *path, char *said,
     }
 
     // A function of the host's that `save` or `restore` called may have called
-    // a door this host had not called before, or begun another world.
+    // a door this host had not called before.
     if (!doors_fit(held, fresh, restore, shape, said, room)) {
         free(world);
         kest_runtime_free(fresh);
@@ -1021,7 +1031,9 @@ bool kest_held_reload(KestHeld *held, const char *path, char *said,
                        NULL);
     }
     held->busy++;
+    held->reloading = true;
     bool went = reloaded(held, path, said, room);
+    held->reloading = false;
     held->busy--;
     return went;
 }
