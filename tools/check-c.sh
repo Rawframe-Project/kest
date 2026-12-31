@@ -3708,12 +3708,20 @@ fi
 # And what a program is not made to carry: a body its `main` cannot get to is
 # for a host that asks for it by name, and left out of a build with that
 # `main`. One that is only ever called through a value is not one of those, nor
-# one that such a body calls.
+# one that such a body calls. `far` is the machine's to run, for the infinity it
+# holds: what is written to hand it a call is there for `alone`, which is left
+# out, and the compiler warns of a function nobody uses.
 cat >"$work"/lonely.kest <<'PROGRAM'
 module lonely
 
+const FAR: [f64; 2] = [1.0 / 0.0, 2.0]
+
+fn far(n: i32) -> i32 {
+    return if FAR[n % 2] > 9.0 -> 1 else -> 0
+}
+
 fn alone(n: i32) -> i32 {
-    let total = 0
+    let total = far(n)
     for i in 0..n {
         total += i * 3
     }
@@ -3738,7 +3746,8 @@ fn plain(n: i32) -> i32 {
 
 fn main() -> i32 {
     let f = if len("ab") == 2 -> valued else -> plain
-    return if f(20) == 13 -> 0 else -> 1
+    let g = if len("ab") == 2 -> plain else -> far
+    return if f(20) + g(1) == 14 -> 0 else -> 1
 }
 PROGRAM
 $build_dir/kest emit --c "$work"/lonely.kest >"$work"/lonely.c 2>/dev/null
@@ -3768,6 +3777,16 @@ if ! $cc -O1 -Wall -Wextra -Werror -Iinclude -o "$work"/lonely \
         sed 's/^/        /' "$work"/why | head -5
     } >>"$said"
     wrong=$((wrong + 1))
+else
+    has=$($cc -E -Iinclude "$work"/lonely.c 2>/dev/null |
+          grep -c 'kest_native_at(rt, .*"lonely')
+    told=$(KEST_LIB=lib/ KEST_NATIVES=1 "$work"/lonely "$work"/lonely.kest \
+               2>&1 >/dev/null | sed -n 's/^natives: \([0-9]*\) written.*/\1/p')
+    if [ "$has" != "$told" ]; then
+        echo "    a program with $has bodies in C says it has ${told:-none}" \
+            >>"$said"
+        wrong=$((wrong + 1))
+    fi
 fi
 
 if [ "$wrong" -ne 0 ]; then

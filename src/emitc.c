@@ -4440,6 +4440,19 @@ static void mark_reached(KestEmitC *c, const Body *way_in) {
             }
         }
     }
+    // What is written for a body the machine runs is there for the C that calls
+    // it, and nothing else uses it.
+    for (uint32_t i = 0; i < c->count; i++) {
+        c->bodies[i].reached = c->bodies[i].reached && c->bodies[i].written;
+    }
+    for (uint32_t next = 0; next < queued; next++) {
+        const Body *body = &c->bodies[queue[next]];
+        for (uint32_t k = 0; body->written && k < body->call_count; k++) {
+            if (body->calls[k] < c->count) {
+                c->bodies[body->calls[k]].reached = true;
+            }
+        }
+    }
 }
 
 // Before what is written of body `i`, and after the last: what the file's own
@@ -5020,9 +5033,12 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
     // answer alike answer alike when one of them never started. It is one
     // increment at a crossing that already costs a call.
     uint32_t bound_count = 0;
+    // And how many of those a build with the file's own `main` has.
+    uint32_t reached_count = 0;
     for (uint32_t i = 0; i < c->count; i++) {
         if (c->bodies[i].written && c->bodies[i].symbol != NULL) {
             bound_count++;
+            reached_count += c->bodies[i].reached ? 1u : 0u;
         }
     }
     say(c, &file, "\nstatic uint64_t kest_entered[%u];\n\n",
@@ -5337,7 +5353,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "    _setmode(_fileno(stdout), _O_BINARY);\n"
         "    _setmode(_fileno(stderr), _O_BINARY);\n"
         "#endif\n",
-        bound_count);
+        reached_count);
     if (carried != NULL) {
         write_carried_main(c, &file, carried, carried_count, library);
     } else {
