@@ -30,11 +30,12 @@ import collections
 import itertools
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+
+from judge import Judge
 
 ROWS = "[[text]]"
 
@@ -530,75 +531,14 @@ def harmless(name, says, bit, needs):
     return "of a slot that it does not do it with"
 
 
-class Judge:
-    """A start of PROGRAM, which a thread asks one program after another."""
-
-    every = []
-
-    def __init__(self, command, alone):
-        settings = {name: held for name, held in os.environ.items()
-                    if name not in ("KEST_NOBLOCKS", "KEST_LESS")}
-        if alone:
-            settings["KEST_NOBLOCKS"] = "1"
-        self.command, self.settings, self.ran = command, settings, None
-        # What this start was asked since it began, for `leaker`.
-        self.asked = []
-        self.every.append(self)
-
-    def ask(self, path, less):
-        """What it answers and what it said, of one program: no answer where
-        the program stopped the build, whatever was said before that."""
-        if self.ran is None:
-            self.ran = subprocess.Popen(
-                [self.command], stdin=subprocess.PIPE, text=True,
-                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                env=self.settings)
-            self.asked = []
-        self.asked.append((path, less))
-        self.ran.stdin.write("%s %s\n" % ("-" if less is None else less, path))
-        self.ran.stdin.flush()
-        said = []
-        for line in self.ran.stderr:
-            if line.startswith("judged "):
-                return int(line.split()[1]), "".join(said)
-            said.append(line)
-        # It ended with this program, and the next one gets a new start.
-        self.ran.wait()
-        self.ran = None
-        return None, "".join(said)
-
-    def end(self):
-        """What it says as it ends, which is where a leak is found."""
-        if self.ran is None:
-            return None
-        said = self.ran.communicate()[1]
-        return said if self.ran.returncode != 0 or said else None
-
-    def leaker(self):
-        """The one of what this start was asked that a start ends badly after,
-        found by asking new starts one half of them after another."""
-        def bad(some):
-            for path, less in some:
-                self.ask(path, less)
-            return self.end() is not None
-
-        some, self.ran = self.asked, None
-        if not bad(some):
-            return None
-        while len(some) > 1:
-            self.ran, half = None, some[:len(some) // 2]
-            some = half if bad(half) else some[len(half):]
-        return some[0][0]
-
-
-def judged(command, path, alone, less=None):
+def judged(command, room, name, text, alone, less="-"):
     """What is wrong with how it was judged, or nothing."""
     judges = SAID.__dict__.setdefault("judges", {})
     if alone not in judges:
-        judges[alone] = Judge(command, alone)
-    answer, said = judges[alone].ask(path, less)
-    if less is not None:
-        SAID.output = said
+        judges[alone] = Judge(command, room,
+                              **({"KEST_NOBLOCKS": "1"} if alone else {}))
+    answer, _, said = judges[alone].ask(name, text, less)
+    SAID.output = said
     wants = "K0411" if alone else "K0507"
     if answer == 1 and said.count("error[") >= 1 and all(
             code.startswith(wants) for code in said.split("error[")[1:]):
@@ -612,14 +552,14 @@ def judged(command, path, alone, less=None):
         lines[0][:160] if lines else "it runs, and answers %d" % answer)
 
 
-def all_said(command, path, needs):
+def all_said(command, room, name, text, needs):
     """What is wrong where one thing is not said, for each, and what those are
     that the body which does not say it was not refused for."""
     wrong = []
     kinds = collections.Counter()
     unsaid = set(needs)
     for less in itertools.count():
-        what = judged(command, path, True, less)
+        what = judged(command, room, name, text, True, less)
         gone = LESS.search(SAID.output)
         if gone is None:
             return wrong + ["nothing says what was taken away: " +
@@ -627,9 +567,9 @@ def all_said(command, path, needs):
         if gone.group(0) == "less: no more":
             return wrong + ["never said: " + one for one in sorted(unsaid)], \
                 less, kinds
-        name, says, bit = gone.groups()
-        short = name.split("#")[0].split(".")[-1]
-        itself = "K0411]: `%s`" % name in SAID.output
+        body, says, bit = gone.groups()
+        short = body.split("#")[0].split(".")[-1]
+        itself = "K0411]: `%s`" % body in SAID.output
         asked = "%s %s" % (short, says)
         if says not in ("made", "handed", "back", "kept"):
             asked += " " + bit
@@ -685,15 +625,15 @@ def main():
     kinds = collections.Counter()
     with tempfile.TemporaryDirectory() as room:
         def one(at):
-            path = os.path.join(room, "twice%d.kest" % at)
-            with open(path, "w", encoding="utf-8") as out:
-                out.write(cases[at][1])
+            name, text = cases[at][:2]
             if less:
-                said, count, of = all_said(command, path, cases[at][2])
+                said, count, of = all_said(command, room, name, text,
+                                           cases[at][2])
             else:
-                said = [judged(command, path, alone) for alone in (False, True)]
+                said = [judged(command, room, name, text, alone)
+                        for alone in (False, True)]
                 count, of = 2, {}
-            return cases[at][0], [what for what in said if what], count, of
+            return name, [what for what in said if what], count, of
 
         with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
             for name, said, count, of in pool.map(one, range(len(cases))):
@@ -703,15 +643,10 @@ def main():
                     wrong += 1
                     if wrong <= 20:
                         print("twice: %s: %s" % (name, what))
-        for judge in Judge.every:
-            said = judge.end()
-            if said is not None:
-                wrong += 1
-                path = judge.leaker()
-                name = "one of many" if path is None else \
-                    cases[int(re.search(r"(\d+)\.kest$", path)[1])][0]
-                print("twice: %s: the build ended badly after it: %s" %
-                      (name, said.strip()[:2000]))
+        for name, said in Judge.ended_badly():
+            wrong += 1
+            print("twice: %s: the build ended badly after it: %s" %
+                  (name, said.strip()[:2000]))
     if less:
         print("%d programs that let out what a block made, asked %d times, "
               "each time with one thing less that a body says: %d times that "

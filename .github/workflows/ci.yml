@@ -133,7 +133,7 @@ jobs:
           cmake --preset linux-clang
           cmake --build --preset linux-clang --target fuzz-cover fuzz-forge
           if [ "$NIGHT" = true ]; then
-            cmake --build --preset linux-clang --target kest-debug keeper-debug \
+            cmake --build --preset linux-clang --target judge-debug \
               starved-debug
           fi
       - if: github.event_name != 'pull_request'
@@ -177,8 +177,8 @@ jobs:
           blocks=
           starved=
           if [ "$NIGHT" = true ]; then
-            JOBS=2 tools/fuzz_target.sh tools/blocks.py out/linux-clang/kest-debug \
-              out/linux-clang/tools/keeper-debug -max_total_time="$SECONDS_EACH" &
+            JOBS=2 tools/fuzz_target.sh tools/blocks.py \
+              out/linux-clang/tools/judge-debug -max_total_time="$SECONDS_EACH" &
             blocks=$!
             JOBS=2 tools/fuzz_target.sh tools/starved.py \
               out/linux-clang/tools/starved-debug -max_total_time="$SECONDS_EACH" &
