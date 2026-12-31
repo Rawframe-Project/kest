@@ -4,26 +4,39 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.29.0](https://github.com/Rawframe-Project/kest/compare/v0.28.0...v0.29.0) (2026-12-31)
 
-
-### ⚠ BREAKING CHANGES
-
-* **api:** `kest_held_begin` is refused, with `K0636`, from a function that `save` or `restore` calls: begin the world after `kest_held_reload` has answered.
+**If your game or tool compiles Kest source that somebody else wrote, take this release.** A wrong program that declares one name as two kinds of type could end the compiler or make it read memory that is not its own. `KEST_ABI_VERSION` stays 6, and a program changes nothing.
 
 ### Fixed
 
-* **api:** hold every held entry again after a save ([#727](https://github.com/Rawframe-Project/kest/issues/727)) ([b6c6367](https://github.com/Rawframe-Project/kest/commit/b6c6367d625f1b90b71f80b2a6578b0256ace0bc))
-* **api:** refuse to begin a world while a reload goes on ([#731](https://github.com/Rawframe-Project/kest/issues/731)) ([27375f5](https://github.com/Rawframe-Project/kest/commit/27375f51017356d69a750ebc46579cd967d7b458))
-* **checker:** fill a type in from its own declaration alone ([#738](https://github.com/Rawframe-Project/kest/issues/738)) ([07f7ee4](https://github.com/Rawframe-Project/kest/commit/07f7ee426f5e8b14c62c7be835b1afc303904ce2))
-
+- **A type is filled in by its own declaration alone** ([#738](https://github.com/Rawframe-Project/kest/pull/738), [#737](https://github.com/Rawframe-Project/kest/issues/737)). A program that declares one name twice, as a `struct` and as a `flags` for instance, was refused with `K0304` and has always been. But the second declaration was put into the type of the first, and what the compiler asked of that type afterwards was wrong. That is the fault above. The program is refused as before, and now nothing else goes wrong. Such a program was never run.
+- **A world is not begun while a reload goes on** ([#731](https://github.com/Rawframe-Project/kest/pull/731)). **Breaking.** `kest_held_begin` called from a function that `save` or `restore` calls, or from `options->write` during a reload, is refused with `K0636`. It answered true before, and where the reload went through, the world it had begun was lost without a word.
+- **A reload asks about every entry again after `save`** ([#727](https://github.com/Rawframe-Project/kest/pull/727)). One that the host called for the first time from inside `save` could be missed, and the reload went through although the new program had no such entry.
+- **The C of a program gives no warning for a function it has no use for** ([#736](https://github.com/Rawframe-Project/kest/pull/736), [#739](https://github.com/Rawframe-Project/kest/pull/739)), with GCC or Clang and `-Wall -Wextra`.
 
 ### Changed
 
-* **backend:** leave out of a release what its main cannot get to ([#736](https://github.com/Rawframe-Project/kest/issues/736)) ([ccd0310](https://github.com/Rawframe-Project/kest/commit/ccd03107ddd1323ba6e781f4115a93a534d76111))
-* **fuzz:** ask the verifier's rule of the slots beside each one alone ([#735](https://github.com/Rawframe-Project/kest/issues/735)) ([6d3a8da](https://github.com/Rawframe-Project/kest/commit/6d3a8daaaff87b6c39b37b11acfb75325969206d)), refs [#638](https://github.com/Rawframe-Project/kest/issues/638)
-* **tools:** ask ceilings side by side and even the Linux cells ([#733](https://github.com/Rawframe-Project/kest/issues/733)) ([c2a93f3](https://github.com/Rawframe-Project/kest/commit/c2a93f3cbdd0c288d01ef059b2da017ab29ebf43))
-* **tools:** compile each program's C once in the check of the backend ([#732](https://github.com/Rawframe-Project/kest/issues/732)) ([79d859a](https://github.com/Rawframe-Project/kest/commit/79d859a0fc1140ee6478124c2f08667e2220c33f))
-* **tools:** judge many programs in one start of the checking build ([#729](https://github.com/Rawframe-Project/kest/issues/729)) ([6d3aeda](https://github.com/Rawframe-Project/kest/commit/6d3aedad43ba205582573f3d6b9d0561f841b598))
-* **tools:** judge the programs of blocks in one start too ([#734](https://github.com/Rawframe-Project/kest/issues/734)) ([99a3876](https://github.com/Rawframe-Project/kest/commit/99a38768ba602e5c114a6b771b1f1e6bc5e8227a))
+- **`kest build --release` leaves out what the program's `main` cannot get to** ([#736](https://github.com/Rawframe-Project/kest/pull/736)). `import std.math` for one square root compiled all of the module. On a PC with GCC 14, the middle of five:
+
+  | program | 0.28.0 | 0.29.0 |
+  | --- | ---: | ---: |
+  | one square root | 836 ms | 88 ms |
+  | `queue` | 530 | 174 |
+  | `camera` | 1,231 | 421 |
+  | `rules` | 847 | 400 |
+  | `ordering` | 1,621 | 1,168 |
+
+  An engine that builds the C with `-DKEST_NO_MAIN`, as the page on release builds says, has every function as before.
+**For who works on Kest:** the longest job of a request took 293 seconds in its first run with the changes and 532 in the last without them ([#729](https://github.com/Rawframe-Project/kest/pull/729), [#732](https://github.com/Rawframe-Project/kest/pull/732) to [#735](https://github.com/Rawframe-Project/kest/pull/735)), and 3,000 programs that are nearly right are among them.
+
+**How it was tried.** All suites. 28,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone, 4,000 of them on a Mac: 5,023 run as they do without their blocks, 22,977 are refused, none is wrong. 310,000 programs with one to three mistakes in them: the compiler gets to the end of each. 2,200 random programs under 88,000 ceilings on work and memory: each is refused in words or is the whole program. 2,200 random programs of small functions compiled to C beside the library that checks itself: each gives the answer, or the words, that `kest run` gives. The build that checks itself now stops at the first thing a sanitizer finds; before, it printed undefined behavior and went on. The published archives for Linux x86-64 and arm64, Windows and macOS arm64 are unpacked and run after the release, by `published.yml`.
+
+### What to do when taking it
+
+- **A host that begins a world in `save`, `restore` or `options->write`:** begin it after `kest_held_reload` has answered.
+- **A host that builds the C of a program without `-DKEST_NO_MAIN` and calls functions by name:** add it. Without it, what `main` does not get to runs in the machine, with the same answers and more slowly.
+- **Generate your C again.** C written by another release is refused with `K0673`, as always.
+
+The ABI 6, the profile `kest-det 14`, the JSON schema 4 and the edition 2026 are as in 0.28.0.
 
 ## [0.28.0](https://github.com/Rawframe-Project/kest/compare/v0.27.1...v0.28.0) (2026-12-29)
 
