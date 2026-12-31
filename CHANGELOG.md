@@ -2,6 +2,21 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.29.2](https://github.com/Rawframe-Project/kest/compare/v0.29.1...v0.29.2) (2026-12-31)
+
+
+### Fixed
+
+* **api:** refuse a truth of 2 and a tag past 32 bits inside a struct ([#744](https://github.com/Rawframe-Project/kest/issues/744)) ([1d6caba](https://github.com/Rawframe-Project/kest/commit/1d6caba5a13d41d832e8dd9737d423442d737a03)), refs [#742](https://github.com/Rawframe-Project/kest/issues/742)
+* **checker:** ask that every type stands after what it holds ([#746](https://github.com/Rawframe-Project/kest/issues/746)) ([9d90c81](https://github.com/Rawframe-Project/kest/commit/9d90c81c78d89841af1088ecb5a1dd71d5f1b5c5)), refs [#745](https://github.com/Rawframe-Project/kest/issues/745)
+* **checker:** keep a ceiling once for each type that passes it ([#749](https://github.com/Rawframe-Project/kest/issues/749)) ([6c98c2d](https://github.com/Rawframe-Project/kest/commit/6c98c2d752fbf906a0102c037007c053d8157efa))
+* **checker:** make a copy of a generic type once, whoever asks ([#747](https://github.com/Rawframe-Project/kest/issues/747)) ([70934c1](https://github.com/Rawframe-Project/kest/commit/70934c1c49d7a34f4429cd63f7e0b8ba74aced32))
+
+
+### Changed
+
+* **vm:** jump through the table with clang-cl too ([#750](https://github.com/Rawframe-Project/kest/issues/750)) ([3b0fc55](https://github.com/Rawframe-Project/kest/commit/3b0fc55185a58489f9cd9d70c4509fda357aed62))
+
 ## [0.29.1](https://github.com/Rawframe-Project/kest/compare/v0.29.0...v0.29.1) (2026-12-31)
 
 **If your game or tool runs Kest programs that somebody else wrote and counts on `KestLimits.fuel` to end them, take this release.** A budget now pays for all the work that one instruction does. `KEST_ABI_VERSION` stays 6, and a program changes nothing.
