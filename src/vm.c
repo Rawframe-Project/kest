@@ -3866,8 +3866,10 @@ static bool fits_the_piece(uint8_t kind, KestValue given_as) {
         return given >= INT32_MIN && given <= INT32_MAX;
     case KEST_L_U8:
         return given >= 0 && given <= UINT8_MAX;
-    // A truth holds one of two, and a slot holds sixty-four bits.
+    // A truth holds one of two, and so does whether an optional holds, and a
+    // slot holds sixty-four bits.
     case KEST_L_BOOL:
+    case KEST_L_HELD:
         return given == 0 || given == 1;
     case KEST_L_U16:
         return given >= 0 && given <= UINT16_MAX;
@@ -3936,6 +3938,11 @@ static void narrower_than_that(KestRuntime *runtime, const char *name,
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0636", nowhere,
                        "`%s` takes `f32` in slot %u and %s is not one", name,
                        at, number);
+    } else if (kind == KEST_L_HELD) {
+        kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0636", nowhere,
+                       "`%s` takes whether an optional holds in slot %u and "
+                       "%lld is neither 0 nor 1",
+                       name, at, (long long)given.integer);
     } else {
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0636", nowhere,
                        "`%s` takes `%s` in slot %u and %lld is not one", name,

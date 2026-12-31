@@ -2550,7 +2550,15 @@ struct Sense {
     held: Held
 }
 
+// Nothing here is read by its type, so it is weighed by its pieces.
+struct Plain {
+    up: bool
+    maybe: i32?
+}
+
 extern fn Host.sense() -> Sense
+
+extern fn Host.plain() -> Plain
 
 fn told(s: Sense) -> i32 {
     let n = if s.up -> 1 else -> 0
@@ -2570,6 +2578,18 @@ fn told(s: Sense) -> i32 {
 
 fn asked() -> i32 {
     return told(Host.sense())
+}
+
+fn told_plain(p: Plain) -> i32 {
+    let n = if p.up -> 1 else -> 0
+    if let m = p.maybe {
+        n += m
+    }
+    return n
+}
+
+fn asked_plain() -> i32 {
+    return told_plain(Host.plain())
 }
 PROGRAM
 cat >"$work"/handing.c <<'HOST'
@@ -2595,6 +2615,14 @@ static void sense(KestValue *frame, KestRuntime *runtime, void *context) {
     }
 }
 
+static void plain(KestValue *frame, KestRuntime *runtime, void *context) {
+    (void)runtime;
+    const Filled *filled = context;
+    for (int i = 0; i < 3; i++) {
+        frame[i].integer = filled->slot[i];
+    }
+}
+
 // What `entry` answers, or the first line of why it does not.
 static void ran(const char *path, bool compiled, const char *entry,
                 Filled filled, char *said, size_t room) {
@@ -2603,14 +2631,16 @@ static void ran(const char *path, bool compiled, const char *entry,
     KestHost *host = kest_host_new();
     if (build != NULL && host != NULL &&
         kest_host_bind(host, "Host.sense", sense, &filled) &&
-        kest_host_open(host, "Host.sense")) {
+        kest_host_open(host, "Host.sense") &&
+        kest_host_bind(host, "Host.plain", plain, &filled) &&
+        kest_host_open(host, "Host.plain")) {
         KestRuntime *rt = kest_start(build, host, NULL);
         int32_t which = -1;
         if (rt != NULL && (!compiled || kest_natives_here(rt)) &&
             kest_entry(rt, entry, &which)) {
             KestValue slots[8];
             memset(slots, 0, sizeof slots);
-            if (strcmp(entry, "handing.told") == 0) {
+            if (strncmp(entry, "handing.told", 12) == 0) {
                 for (int i = 0; i < 5; i++) {
                     slots[i].integer = filled.slot[i];
                 }
@@ -2640,21 +2670,29 @@ int main(int argc, char **argv) {
     static const struct {
         Filled filled;
         const char *answers;
+        bool by_pieces;
     } cases[] = {
-        {{{1, 7, 1, 1, 20}}, "28"},
-        {{{2, 7, 1, 1, 20}}, "`bool` in slot 0 and 2 is neither 0 nor 1"},
+        {{{1, 7, 1, 1, 20}}, "28", false},
+        {{{2, 7, 1, 1, 20}}, "`bool` in slot 0 and 2 is neither 0 nor 1",
+         false},
         {{{1, 7, 2, 1, 20}},
-         "whether an optional holds in slot 2 and 2 is neither 0 nor 1"},
-        {{{1, 7, 1, 4294967297, 20}}, "4294967297 is no case of it"},
+         "whether an optional holds in slot 2 and 2 is neither 0 nor 1", false},
+        {{{1, 7, 1, 4294967297, 20}}, "4294967297 is no case of it", false},
+        {{{1, 7, 1}}, "8", true},
+        {{{1, 7, 2}},
+         "whether an optional holds in slot 2 and 2 is neither 0 nor 1", true},
     };
     int wrong = argc < 2;
-    for (int i = 0; argc > 1 && i < 4; i++) {
+    for (int i = 0; argc > 1 && i < 6; i++) {
         for (int way = 0; way < 4; way++) {
             const char *entry = way < 2 ? "handing.asked" : "handing.told";
+            if (cases[i].by_pieces) {
+                entry = way < 2 ? "handing.asked_plain" : "handing.told_plain";
+            }
             char said[512];
             ran(argv[1], way % 2 == 1, entry, cases[i].filled, said,
                 sizeof said);
-            const char *code = i == 0      ? ""
+            const char *code = i == 0 || i == 4 ? ""
                                : way >= 2 ? "K0636"
                                : i == 3   ? "K0650"
                                           : "K0652";
