@@ -19,7 +19,7 @@ An instruction still runs to its end. So a run can pass its budget by the work o
 
 ### What to do when taking it
 
-- **A host that gives a budget:** a program that does one of these over a lot stops sooner than it did. Look at the budgets you give by what `kest_fuel_left` says after a run.
+- **A host that gives a budget:** a program that goes over a lot in one instruction may stop sooner than it did. Look at the budgets you give by what `kest_fuel_left` says after a run.
 - **A host whose doors do work that follows what they are handed:** charge it with `kest_fuel_spend(runtime, bytes)`.
 - **Generate your C again.** C written by another release is refused with `K0673`, as always.
 
