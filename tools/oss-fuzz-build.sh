@@ -9,7 +9,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 : "${CC:=clang}"
-: "${CFLAGS:=-O1 -g -fsanitize=address,undefined -fsanitize=fuzzer-no-link}"
+: "${CFLAGS:=-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fsanitize=fuzzer-no-link}"
 : "${LIB_FUZZING_ENGINE:=-fsanitize=fuzzer}"
 : "${OUT:=out/oss-fuzz}"
 mkdir -p "$OUT" out/oss-fuzz-objects
