@@ -1594,11 +1594,21 @@ static bool lends_bytes(Engine *engine) {
         fprintf(stderr, "a lend of four bytes at no address was given\n");
         return false;
     }
-    if (kest_borrow(engine->runtime, NULL, 0, "u8", 1).object == NULL) {
+    KestValue nothing[2] = {kest_borrow(engine->runtime, NULL, 0, "u8", 1),
+                            {0}};
+    KestValue none_lent = nothing[0];
+    if (none_lent.object == NULL) {
         kest_report(engine->runtime, stderr, KEST_FORM_TEXT);
         return false;
     }
     if (!said_that(engine->runtime, "K0644", "no address")) {
+        return false;
+    }
+    // The program makes a text of that one too, and it is given back.
+    if (!kest_call(engine->runtime, engine->entry[READABLE], nothing, 2) ||
+        nothing[0].integer != 0 ||
+        !kest_lend_ends(engine->runtime, none_lent)) {
+        kest_report(engine->runtime, stderr, KEST_FORM_TEXT);
         return false;
     }
     printf("and refused four bytes at no address, and lent nought of them\n");

@@ -2437,7 +2437,10 @@ static uint64_t format_flags(char *out, size_t room, const KestType *set,
 // is no length, so nobody is handed it: this is the one door to it.
 static bool text_length(const KestType *type, const KestValue *slots,
                         size_t *length) {
-    uint64_t counted = format_value(NULL, 0, type, slots);
+    // Nowhere to write, and yet a place, since what is written next is counted
+    // on from it.
+    char none[1];
+    uint64_t counted = format_value(none, 0, type, slots);
     *length = counted > (uint64_t)MAX_COUNTED ? 0 : (size_t)counted;
     return counted <= (uint64_t)MAX_COUNTED;
 }
@@ -6599,7 +6602,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     return false;
                 }
                 MOVED(moved_text, bytes->length);
-                memcpy(text, bytes->bytes, bytes->length);
+                copy_text(text, (const char *)bytes->bytes, bytes->length);
                 text[bytes->length] = '\0';
                 TEXT_ON(text, bytes->length);
                 NEXT;
@@ -10556,6 +10559,13 @@ bool kest_lets_go(KestRuntime *runtime, KestValue kept) {
     return false;
 }
 
+// Where a lend stops. One of nothing may have been lent at no address.
+static const unsigned char *lend_end(const Array *lent) {
+    return lent->length == 0
+               ? lent->bytes
+               : lent->bytes + (size_t)lent->length * lent->stride;
+}
+
 bool kest_lend_ends(KestRuntime *runtime, KestValue lent) {
     if (runtime == NULL) {
         return false;
@@ -10596,13 +10606,12 @@ bool kest_lend_ends(KestRuntime *runtime, KestValue lent) {
     // memory is the host's and it is taking it back, so what goes is every
     // handle over any of it.
     const unsigned char *block = array->bytes;
-    const unsigned char *block_end =
-        block + (size_t)array->length * array->stride;
+    const unsigned char *block_end = lend_end(array);
     uint32_t at = 0;
     while (at < runtime->lent_count) {
         Array *one = runtime->lent[at];
         const unsigned char *from = one->bytes;
-        const unsigned char *to = from + (size_t)one->length * one->stride;
+        const unsigned char *to = lend_end(one);
         if (one != array && (to <= block || from >= block_end)) {
             at++;
             continue;
@@ -12184,7 +12193,7 @@ bool kest_text_cut(KestRuntime *runtime, const char *bytes, int64_t length,
                               (long long)count, (long long)from,
                               (long long)length);
     }
-    *at = bytes + from;
+    *at = from == 0 ? bytes : bytes + from;
     *many = count;
     return true;
 }
@@ -12201,7 +12210,7 @@ bool kest_text_rest(KestRuntime *runtime, const char *bytes, int64_t length,
                               "bytes",
                               (long long)from, (long long)length);
     }
-    *at = bytes + from;
+    *at = from == 0 ? bytes : bytes + from;
     *many = length - from;
     return true;
 }
@@ -12402,7 +12411,7 @@ bool kest_text_from(KestRuntime *rt, KestValue handle, uint32_t where,
                               bad);
     }
     MOVED(moved_text, many);
-    memcpy(text, bytes->bytes, many);
+    copy_text(text, (const char *)bytes->bytes, many);
     text[many] = '\0';
     text_lands(into, text, many);
     return true;
