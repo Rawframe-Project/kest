@@ -9,6 +9,7 @@ those programs again and again until one is left, and that is named.
 import collections
 import os
 import subprocess
+import tempfile
 import threading
 
 # How many programs one start is asked.
@@ -34,7 +35,9 @@ class Judge:
         self.asked = []
         self.bad = []
         self.every.append(self)
-        self.path = os.path.join(room, "judged%d.kest" % len(self.every))
+        # A file no other judge has, though two threads make theirs at once.
+        held, self.path = tempfile.mkstemp(".kest", "judged", room)
+        os.close(held)
 
     def ask(self, name, text, way="-"):
         """What comes of the program `text`, asked for in `way`."""
