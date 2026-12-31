@@ -1,0 +1,9 @@
+// Refused with K0304. Guards against a second declaration of a name filling in the type the first one made, which then says a size that is not its own.
+
+module test.refused.one_name_two_kinds
+
+struct Middle {
+}
+
+flags Middle: u16 {
+}

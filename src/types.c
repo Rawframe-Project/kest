@@ -5189,6 +5189,17 @@ static bool declare_structs(KestProgram *program, const KestUnit *unit) {
     return true;
 }
 
+// The type `decl` declared, and nothing where its name was another's already:
+// that one has parts of its own, and may be of another kind.
+static KestType *declared_by(KestProgram *program, const KestDecl *decl,
+                             const char *name) {
+    KestType *type = kest_find_type(program, name, strlen(name));
+    return type != NULL && type->declared_in == program->source &&
+                   type->span.offset == decl->name.offset
+               ? type
+               : NULL;
+}
+
 static bool resolve_struct_fields(KestProgram *program, const KestUnit *unit) {
     for (uint32_t i = 0; i < unit->count; i++) {
         const KestDecl *decl = unit->items[i];
@@ -5201,7 +5212,7 @@ static bool resolve_struct_fields(KestProgram *program, const KestUnit *unit) {
         if (name == NULL) {
             return false;
         }
-        KestType *type = kest_find_type(program, name, strlen(name));
+        KestType *type = declared_by(program, decl, name);
         if (type == NULL || type->members != NULL) {
             continue;
         }
@@ -5852,7 +5863,7 @@ static bool resolve_flags_cases(KestProgram *program, const KestUnit *unit) {
         if (name == NULL) {
             return false;
         }
-        KestType *type = kest_find_type(program, name, strlen(name));
+        KestType *type = declared_by(program, decl, name);
         if (type == NULL || type->cases != NULL) {
             continue;
         }
@@ -6014,7 +6025,7 @@ static bool resolve_enum_cases(KestProgram *program, const KestUnit *unit) {
         if (name == NULL) {
             return false;
         }
-        KestType *type = kest_find_type(program, name, strlen(name));
+        KestType *type = declared_by(program, decl, name);
         if (type == NULL || type->cases != NULL) {
             continue;
         }
