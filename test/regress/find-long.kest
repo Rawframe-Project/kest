@@ -1,0 +1,62 @@
+// Guards against a search that reads a long needle again at every byte of a
+// text, and against one that does not and passes over where it stands.
+
+module test.regress.find.long
+
+// Rows of `a` and `b` that repeat every `period` bytes, but for one in a
+// while.
+fn rows(count: i32, period: i32, seed: u64) -> [u8] {
+    let made: [u8] = array(count, u8(97))
+    let state = seed
+    for i in 0..count {
+        state = (state * 1103515245 + 12345) % 2147483648
+        if i >= period && (state >> 16) % 97 != 0 {
+            made[i] = made[i - period]
+        } else {
+            made[i] = u8(97 + (state >> 20) % 2)
+        }
+    }
+    return made
+}
+
+fn walked(all: text, needle: text) -> i32 {
+    for i in 0..len(all) - len(needle) + 1 {
+        if matches(all, i, needle) {
+            return i
+        }
+    }
+    return -1
+}
+
+fn main() -> i32 {
+    let hits = 0
+    for period in 1..12 {
+        let all = text(rows(6000, period, u64(period)))
+        for size in 33..45 {
+            let from = 5000 + size * 7
+            let there = slice(all, from, size)
+            let spoiled = "{slice(all, from, size - 1)}c"
+            let turned = "{slice(all, from + 1, size - 1)}{slice(all, from, 1)}"
+            for needle in [there, spoiled, turned] {
+                let found = -1
+                if let at = find(all, needle) {
+                    found = at
+                    hits += 1
+                }
+                if found != walked(all, needle) {
+                    return 1
+                }
+            }
+        }
+    }
+    // Eight megabytes in which four are looked for.
+    let a: [u8] = array(1 << 23, u8(97))
+    let half = "{text(array(1 << 22, u8(97)))}b"
+    if find(text(a), half) != none {
+        return 2
+    }
+    if hits < 100 {
+        return 3
+    }
+    return 0
+}

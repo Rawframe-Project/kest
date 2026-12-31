@@ -106,6 +106,10 @@ static const char *PROGRAM =
     "    ins: [Inner; 2]\n"
     "}\n"
     "\n"
+    "struct Broad {\n"
+    "    rows: [[i32; 9]; 9]\n"
+    "}\n"
+    "\n"
     "struct Many {\n"
     "    grid: [[i32; 4]; 2]\n"
     "    nest: [[Inner; 3]; 2]\n"
@@ -130,7 +134,15 @@ static const char *PROGRAM =
     "    let tg = tagged(Tagged.Two(1, 2), Tagged.Word(\"ab\"))\n"
     "    io.print(\"{tg}\")\n"
     "    io.print(\"{wide(shaped())} {weighed(xs, 0)} {kept(total)}\")\n"
+    "    io.print(\"{broad(total)}\")\n"
     "    return total % 7\n"
+    "}\n"
+    "\n"
+    "fn broad(n: i32) -> i32 {\n"
+    "    let one: [i32; 9] = [n, n, n, n, n, n, n, n, n]\n"
+    "    let a = Broad([one, one, one, one, one, one, one, one, one])\n"
+    "    let b = a\n"
+    "    return b.rows[n % 9][n % 9]\n"
     "}\n"
     "\n"
     "fn inside(outers: [Outer], k: i32, j: i32) -> i32 {\n"
@@ -1083,6 +1095,7 @@ int main(int argc, char **argv) {
          20, "K0411"},
         {"a run written past the last of the run it is in", "store.elem.run",
          0, 44, "K0411"},
+        {"a wide value moved for less than it costs", "weigh", 0, 64, "K0410"},
         // A run of no rows, which nothing compiles to: the walk of kinds
         // read the first row's width of it all the same, past the frame.
         {"a run of slots of no rows", "load.slots", 2, 0, "K0408"},
@@ -1207,8 +1220,12 @@ int main(int argc, char **argv) {
         uint8_t load_n = 0;
         uint8_t loop = 0;
         uint8_t give = 0;
+        uint8_t weigh = 0;
         while (load_n < 255 && strcmp(kest_op_name(load_n), "load.n") != 0) {
             load_n++;
+        }
+        while (weigh < 255 && strcmp(kest_op_name(weigh), "weigh") != 0) {
+            weigh++;
         }
         while (loop < 255 && strcmp(kest_op_name(loop), "loop") != 0) {
             loop++;
@@ -1226,8 +1243,8 @@ int main(int argc, char **argv) {
             printf("refuse: no `deeper` to fill to the brim\n");
             missed++;
         } else {
-            uint8_t brim[11] = {load_n, 0, 0, 0xFF, 0xFF, loop,
-                                3,      0, give, 1,   0};
+            uint8_t brim[14] = {weigh, 0xFF, 0xFF, load_n, 0, 0, 0xFF,
+                                0xFF, loop, 3, 0, give, 1, 0};
             uint8_t *code = chunk->code;
             uint32_t code_count = chunk->code_count;
             uint16_t slot_count = chunk->slot_count;

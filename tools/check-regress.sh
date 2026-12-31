@@ -73,12 +73,13 @@ for file in test/regress/*.kest; do
         sed 's/^/    /' "$scratch/$name.want" | head -5
         continue
     fi
-    for way in checking walking plain noopt; do
+    for way in checking walking plain noopt tight; do
         case $way in
         checking) $build_dir/kest-debug run "$file" ;;
         walking) KEST_WALK_EVERY=1 $build_dir/kest-debug run "$file" ;;
         plain) KEST_PLAIN=1 $build_dir/kest run "$file" ;;
         noopt) KEST_NOOPT=1 $build_dir/kest run "$file" ;;
+        tight) KEST_TIGHT=1 $build_dir/kest run "$file" ;;
         esac >"$scratch/$name.$way" 2>&1 </dev/null
         status=$?
         if [ "$status" -ne 0 ]; then
@@ -144,10 +145,11 @@ for file in test/refused/*.kest; do
     # without the IR rewrites: a refusal is something a program writes, and
     # a fused instruction carries the origin of what in it can refuse.
     $build_dir/kest run "$file" >"$scratch/refused.want" 2>&1 </dev/null
-    for way in plain noopt; do
+    for way in plain noopt tight; do
         case $way in
         plain) KEST_PLAIN=1 $build_dir/kest run "$file" ;;
         noopt) KEST_NOOPT=1 $build_dir/kest run "$file" ;;
+        tight) KEST_TIGHT=1 $build_dir/kest run "$file" ;;
         esac >"$scratch/refused.$way" 2>&1 </dev/null
         if ! cmp -s "$scratch/refused.want" "$scratch/refused.$way"; then
             complain "$file" "was refused in other words run $way"

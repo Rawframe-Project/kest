@@ -74,6 +74,16 @@ fn main() -> i32 {
         return 5
     }
 
+    // Twelve of them are one value too, 84 numbers wide. A copy is all of it,
+    // so what is written into one leaves the other as it was.
+    let c = made(3)
+    let wide: [Row; 12] = [c, c, c, c, c, c, c, c, c, c, c, c]
+    let other = wide
+    other[11].cells[2].at = 9
+    if wide[11].cells[2].at != 3 || other[11].cells[2].at != 9 {
+        return 40
+    }
+
     // The same row reached through a handle rather than where it stands. A
     // run that can grow is memory the program holds an address into, so a
     // cell inside a row inside it is one address worked out and one load --

@@ -189,6 +189,16 @@ for file in $sources $workloads; do
     bare_said=$(cd "$runs" &&
         KEST_NOOPT=1 $build_dir/kest run "$here/$file" 2>&1 </dev/null)
     bare_was=$?
+    # And with nearly every value counted as a wide one, each of which has to
+    # have what moving it costs written in front of it (`KEST_TIGHT`).
+    tight_said=$(cd "$runs" &&
+        KEST_TIGHT=1 $build_dir/kest run "$here/$file" 2>&1 </dev/null)
+    if [ $? -ne "$fused_was" ] || [ "$fused_said" != "$tight_said" ]; then
+        complain "optimized" "$file is not the same where a value of three \
+slots is a wide one"
+        printf '%s\n' "$tight_said" | grep -m1 error | sed 's/^/    /'
+        continue
+    fi
     case "$fused_said" in
     *"has no \`main\` to run"*) continue ;;
     esac
