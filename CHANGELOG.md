@@ -2,6 +2,29 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.29.0](https://github.com/Rawframe-Project/kest/compare/v0.28.0...v0.29.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** `kest_held_begin` is refused, with `K0636`, from a function that `save` or `restore` calls: begin the world after `kest_held_reload` has answered.
+
+### Fixed
+
+* **api:** hold every held entry again after a save ([#727](https://github.com/Rawframe-Project/kest/issues/727)) ([b6c6367](https://github.com/Rawframe-Project/kest/commit/b6c6367d625f1b90b71f80b2a6578b0256ace0bc))
+* **api:** refuse to begin a world while a reload goes on ([#731](https://github.com/Rawframe-Project/kest/issues/731)) ([27375f5](https://github.com/Rawframe-Project/kest/commit/27375f51017356d69a750ebc46579cd967d7b458))
+* **checker:** fill a type in from its own declaration alone ([#738](https://github.com/Rawframe-Project/kest/issues/738)) ([07f7ee4](https://github.com/Rawframe-Project/kest/commit/07f7ee426f5e8b14c62c7be835b1afc303904ce2))
+
+
+### Changed
+
+* **backend:** leave out of a release what its main cannot get to ([#736](https://github.com/Rawframe-Project/kest/issues/736)) ([ccd0310](https://github.com/Rawframe-Project/kest/commit/ccd03107ddd1323ba6e781f4115a93a534d76111))
+* **fuzz:** ask the verifier's rule of the slots beside each one alone ([#735](https://github.com/Rawframe-Project/kest/issues/735)) ([6d3a8da](https://github.com/Rawframe-Project/kest/commit/6d3a8daaaff87b6c39b37b11acfb75325969206d)), refs [#638](https://github.com/Rawframe-Project/kest/issues/638)
+* **tools:** ask ceilings side by side and even the Linux cells ([#733](https://github.com/Rawframe-Project/kest/issues/733)) ([c2a93f3](https://github.com/Rawframe-Project/kest/commit/c2a93f3cbdd0c288d01ef059b2da017ab29ebf43))
+* **tools:** compile each program's C once in the check of the backend ([#732](https://github.com/Rawframe-Project/kest/issues/732)) ([79d859a](https://github.com/Rawframe-Project/kest/commit/79d859a0fc1140ee6478124c2f08667e2220c33f))
+* **tools:** judge many programs in one start of the checking build ([#729](https://github.com/Rawframe-Project/kest/issues/729)) ([6d3aeda](https://github.com/Rawframe-Project/kest/commit/6d3aedad43ba205582573f3d6b9d0561f841b598))
+* **tools:** judge the programs of blocks in one start too ([#734](https://github.com/Rawframe-Project/kest/issues/734)) ([99a3876](https://github.com/Rawframe-Project/kest/commit/99a38768ba602e5c114a6b771b1f1e6bc5e8227a))
+
 ## [0.28.0](https://github.com/Rawframe-Project/kest/compare/v0.27.1...v0.28.0) (2026-12-29)
 
 **Build your host again, and look at how it calls a held program.** `KEST_ABI_VERSION` is 6. If your host uses `kest_held_begin` or `kest_held_call`, read "What to do" below. A host that uses neither has only to be built again, and a program changes nothing.
