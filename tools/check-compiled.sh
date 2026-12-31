@@ -130,6 +130,10 @@ if $cc -fsanitize=undefined,address -fno-sanitize-recover=undefined \
     x86_64) sanitisers="-O0 $sanitisers" ;;
     *) sanitisers="-O1 $sanitisers" ;;
     esac
+elif [ -n "${CI:-}" ]; then
+    # Left out on a machine whose compiler has none, and never in CI.
+    echo "    $cc has no sanitisers, so nothing was run under them" >>"$said"
+    wrong=$((wrong + 1))
 fi
 
 # One program that `writes_c` built, run both ways; what it found is written
@@ -192,10 +196,18 @@ $walked_was walking the heap before every allocation, or says something else"
         echo "walked 1" >>"$found"
         ;;
     esac
-    # shellcheck disable=SC2086
-    if [ -n "$sanitisers" ] &&
-            $cc $sanitisers -Iinclude -o "$room"/one-sane "$room"/wrote.c \
-                $build_dir/libkest.a -lm 2>/dev/null; then
+    if [ -n "$sanitisers" ]; then
+        # shellcheck disable=SC2086
+        if ! $cc $sanitisers -Iinclude -o "$room"/one-sane "$room"/wrote.c \
+                $build_dir/libkest.a -lm 2>"$room"/why; then
+            {
+                echo "wrong 1"
+                echo "said     the C written for $file will not compile under \
+the sanitisers:"
+                sed 's/^/said         /' "$room"/why | head -5
+            } >>"$found"
+            return
+        fi
         sane_said=$(cd "$room" && KEST_LIB="$here"/lib/ "$room"/one-sane \
                         "$whole" 2>&1 </dev/null)
         sane_was=$?
