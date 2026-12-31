@@ -5713,6 +5713,36 @@ static bool settle(KestProgram *program, KestType *type) {
     return ok;
 }
 
+// Whether a type stands after everything it holds by value, counted by how
+// deep each is. Then none holds itself, however it came to be, and a walk of
+// one ends. `settle` sees to it for what it measures, and this asks of every
+// type, since one that had a size from elsewhere is taken for measured. The
+// language's own vectors are: they hold numbers alone.
+static bool stands_after(const KestType *type) {
+    bool holds = type->tag == KEST_T_STRUCT || type->tag == KEST_T_ENUM ||
+                 type->tag == KEST_T_FIXED || type->tag == KEST_T_OPTIONAL;
+    return !holds || type->vector || type->refused ||
+           type->type_param_count > 0 || type->deep >= deep_of(type);
+}
+
+// Refuses one that does not, so that nothing walks it. False where it did.
+static bool stand(KestProgram *program, KestType *type) {
+    if (stands_after(type)) {
+        return true;
+    }
+    // Named before it is refused, since what it holds is part of its name.
+    const char *what = type->name != NULL
+                           ? kest_type_name_read(program->arena, type)
+                           : kest_type_name(program->arena, type);
+    refuse_type(program, type);
+    const KestSource *was = program->diags->source;
+    kest_diags_in(program->diags, type->declared_in);
+    kest_diags_disagree(program->diags, type->span,
+                        "`%s` does not stand after what it holds", what);
+    kest_diags_in(program->diags, was);
+    return false;
+}
+
 static bool settle_later(KestProgram *program, KestType *type) {
     if (program->unsettled_count == program->unsettled_capacity) {
         void *moved =
@@ -5756,6 +5786,12 @@ static void settle_made(KestProgram *program) {
     for (uint32_t i = 0; i < program->unsettled_count; i++) {
         settle(program, program->unsettled[i]);
     }
+    // Each is made after what it holds and once, so it is asked here and what
+    // was made before is not asked again.
+    for (uint32_t i = 0; i < program->unsettled_count; i++) {
+        program->diags->about = program->unsettled[i]->unsaid;
+        stand(program, program->unsettled[i]);
+    }
     program->unsettled_count = 0;
 }
 
@@ -5772,7 +5808,19 @@ static bool settle_read(KestProgram *program) {
         settle(program, program->types[i]);
     }
     settle_made(program);
-    return true;
+    // Asked before the constants are worked out, which walks types too.
+    return kest_types_stand(program);
+}
+
+bool kest_types_stand(KestProgram *program) {
+    bool stood = true;
+    for (uint32_t i = 0; i < program->type_count; i++) {
+        stood = stand(program, program->types[i]) && stood;
+    }
+    for (uint32_t i = 0; i < program->composed_count; i++) {
+        stood = stand(program, program->composed[i]) && stood;
+    }
+    return stood;
 }
 
 #if KEST_CHECKED

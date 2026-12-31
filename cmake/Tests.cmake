@@ -39,6 +39,8 @@ kest_test(conformance fast ${KEST_SH} tools/conformance.sh $<TARGET_FILE:kest>
 kest_check(paths gate ${KEST_SH} tools/check-paths.sh ${Python3_EXECUTABLE})
 # And a number read and written as the C library does, which it does not ask.
 kest_check(numbers fast $<TARGET_FILE:numbers>)
+# And that a type which holds itself is found, however it came to.
+kest_check(stands fast $<TARGET_FILE:stands>)
 # And what a program answers, reckoned outside this language.
 kest_check(reckoned fast ${Python3_EXECUTABLE} tools/reckoned.py $<TARGET_FILE:kest>)
 # And what one made of names written from names answers, where every pass that
