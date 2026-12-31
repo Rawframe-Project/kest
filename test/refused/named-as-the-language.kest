@@ -1,0 +1,11 @@
+// Refused with K0304 alone. Guards against a declaration that has the name of a type of the language, which goes on being that type.
+
+flags i32: u8 {
+    First
+}
+
+const MANY: i32 = 1000
+
+fn main() -> i32 {
+    return MANY + 70000
+}
