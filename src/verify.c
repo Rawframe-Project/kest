@@ -2342,8 +2342,12 @@ static void ask_the_rule(Verifying *v, const Kind *held, uint32_t slots,
                 fprintf(stderr, "a slot is read through a tag that went\n");
                 abort();
             }
+            // The slots of a value beside this one, which ask the same of the
+            // ones beside them, so that all of it is asked and each slot once
+            // or twice.
             const KestType *type = enum_of(v, ENUM_OF(held[s]));
-            for (uint32_t of = 1; type != NULL && of < type->slots; of++) {
+            for (uint32_t of = k == 1 ? k + 1 : k - 1;
+                 type != NULL && of < type->slots && of <= k + 1; of += 2) {
                 uint32_t at = s - k + of;
                 if (at < live && (at < slots) == (s < slots) &&
                     (HOLDS_OF(held[at]) != HOLDS_PAYLOAD ||

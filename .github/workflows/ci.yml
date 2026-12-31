@@ -128,8 +128,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The `linux-clang` cell builds the same objects with the same flags, and
+      # keeps them on `main`. Two dashes end the preset's name in its keys.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-ubuntu-24.04-linux-clang--${{ github.sha }}
+          restore-keys: ccache-ubuntu-24.04-linux-clang--
       - name: The target
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ccache
         run: |
+          export CCACHE_DIR="$GITHUB_WORKSPACE/.cache/ccache"
+          export CCACHE_BASEDIR="$GITHUB_WORKSPACE"
           cmake --preset linux-clang
           cmake --build --preset linux-clang --target fuzz-cover fuzz-forge
           if [ "$NIGHT" = true ]; then
@@ -201,7 +212,7 @@ jobs:
         name: Minimize the corpus
         run: |
           status=0
-          tools/fuzz_target.sh --merge out/linux-clang/tools/fuzz-cover \
+          tools/fuzz_target.sh --merge --set-cover out/linux-clang/tools/fuzz-cover \
             out/fuzz-corpus/merged out/fuzz-corpus/fuzz-cover || status=$?
           if [ "$status" -ne 0 ]; then
             cat out/fuzz-reports/*.txt 2>/dev/null || true
