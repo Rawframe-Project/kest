@@ -2,20 +2,28 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
-## [0.29.2](https://github.com/Rawframe-Project/kest/compare/v0.29.1...v0.29.2) (2026-12-31)
+## [0.29.2](https://github.com/Rawframe-Project/kest/compare/v0.29.1...v0.29.2) (2027-01-01)
 
+**If your game or tool compiles Kest source that somebody else wrote, take this release.** `KEST_ABI_VERSION` stays 6, and a program that is right changes nothing.
 
 ### Fixed
 
-* **api:** refuse a truth of 2 and a tag past 32 bits inside a struct ([#744](https://github.com/Rawframe-Project/kest/issues/744)) ([1d6caba](https://github.com/Rawframe-Project/kest/commit/1d6caba5a13d41d832e8dd9737d423442d737a03)), refs [#742](https://github.com/Rawframe-Project/kest/issues/742)
-* **checker:** ask that every type stands after what it holds ([#746](https://github.com/Rawframe-Project/kest/issues/746)) ([9d90c81](https://github.com/Rawframe-Project/kest/commit/9d90c81c78d89841af1088ecb5a1dd71d5f1b5c5)), refs [#745](https://github.com/Rawframe-Project/kest/issues/745)
-* **checker:** keep a ceiling once for each type that passes it ([#749](https://github.com/Rawframe-Project/kest/issues/749)) ([6c98c2d](https://github.com/Rawframe-Project/kest/commit/6c98c2d752fbf906a0102c037007c053d8157efa))
-* **checker:** make a copy of a generic type once, whoever asks ([#747](https://github.com/Rawframe-Project/kest/issues/747)) ([70934c1](https://github.com/Rawframe-Project/kest/commit/70934c1c49d7a34f4429cd63f7e0b8ba74aced32))
+- **A generic type that holds itself is refused in every order of asking** ([#747](https://github.com/Rawframe-Project/kest/pull/747)), with `K0319`. Beside the check that refuses it, a second one asks every type of a program whether it stands after what it holds ([#746](https://github.com/Rawframe-Project/kest/pull/746)).
+- **A `bool` or an optional that says neither 0 nor 1, handed over in slots, is refused** ([#744](https://github.com/Rawframe-Project/kest/pull/744)), and so is an enum's tag past 32 bits. A door's answer gets `K0652` or `K0650` and a call's argument `K0636`, each with the slot and the number. They went into the program before.
+- **Refusing a program that copies a generic past a ceiling takes about a third less memory** ([#749](https://github.com/Rawframe-Project/kest/pull/749)): 72 MB for one of 1.8 KB that took 108.
 
+### Faster
 
-### Changed
+- **Built with `clang-cl`, the machine runs programs in 15 percent less time** ([#750](https://github.com/Rawframe-Project/kest/pull/750)), the mean of 19 benchmarks on a PC in use. `words` gains most with 27 percent less; `frame`, a run of 9 ms, took 2 percent more. Such a build took the `switch` that is meant for `cl`. The archives here are built by other compilers and run as they did.
 
-* **vm:** jump through the table with clang-cl too ([#750](https://github.com/Rawframe-Project/kest/issues/750)) ([3b0fc55](https://github.com/Rawframe-Project/kest/commit/3b0fc55185a58489f9cd9d70c4509fda357aed62))
+**How it was tried.** All suites. 32,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 5,851 run as they do without their blocks, 26,149 are refused, none is wrong. 250,000 programs with one to three mistakes in them: the compiler gets to the end of each. 2,200 random programs under 88,000 ceilings on work and memory: none is wrong. The 368 `.kest` files of the library, the examples, the tests, the benchmarks and the Rawframe engine are told the same words as by 0.29.1.
+
+### What to do when taking it
+
+- **A host that fills slots itself:** write 0 or 1 for a `bool` and for whether an optional holds something. A call or an answer with anything else is refused now.
+- **Generate your C again.** C written by another release is refused with `K0673`, as always.
+
+The ABI 6, the profile `kest-det 14`, the JSON schema 4 and the edition 2026 are as in 0.29.1.
 
 ## [0.29.1](https://github.com/Rawframe-Project/kest/compare/v0.29.0...v0.29.1) (2026-12-31)
 
