@@ -3705,6 +3705,90 @@ nothing more from the heap in both engines, and growing without it"
     fi
 fi
 
+# And what a program is not made to carry: a body its `main` cannot get to is
+# for a host that asks for it by name, and left out of a build with that
+# `main`. One that is only ever called through a value is not one of those, nor
+# one that such a body calls. `far` is the machine's to run, for the infinity it
+# holds: what is written to hand it a call is there for `alone`, which is left
+# out, and the compiler warns of a function nobody uses.
+cat >"$work"/lonely.kest <<'PROGRAM'
+module lonely
+
+const FAR: [f64; 2] = [1.0 / 0.0, 2.0]
+
+fn far(n: i32) -> i32 {
+    return if FAR[n % 2] > 9.0 -> 1 else -> 0
+}
+
+fn alone(n: i32) -> i32 {
+    let total = far(n)
+    for i in 0..n {
+        total += i * 3
+    }
+    return total
+}
+
+fn under(n: i32) -> i32 {
+    let total = n
+    while total > 9 {
+        total -= 7
+    }
+    return total
+}
+
+fn valued(n: i32) -> i32 {
+    return under(n) + under(n + 1)
+}
+
+fn plain(n: i32) -> i32 {
+    return n
+}
+
+fn main() -> i32 {
+    let f = if len("ab") == 2 -> valued else -> plain
+    let g = if len("ab") == 2 -> plain else -> far
+    return if f(20) + g(1) == 14 -> 0 else -> 1
+}
+PROGRAM
+$build_dir/kest emit --c "$work"/lonely.kest >"$work"/lonely.c 2>/dev/null
+lonely_said="a body \`main\` cannot get to left to a host that asks for it"
+for asked in "main:alone:0" "host:alone:1" "main:valued:1" "main:under:1" \
+             "host:under:1"; do
+    for_whom=${asked%%:*}
+    holds=${asked##*:}
+    name=${asked#*:}
+    name=${name%:*}
+    flag=""
+    [ "$for_whom" = host ] && flag=-DKEST_NO_MAIN
+    # shellcheck disable=SC2086
+    found=$($cc -E $flag -Iinclude "$work"/lonely.c 2>/dev/null |
+            grep -c "kest_native_at(rt, .*\"lonely.$name[#\"]")
+    if [ "$found" -ne "$holds" ]; then
+        echo "    the C for a $for_whom has \`$name\` $found time(s) and not \
+$holds" >>"$said"
+        wrong=$((wrong + 1))
+    fi
+done
+if ! $cc -O1 -Wall -Wextra -Werror -Iinclude -o "$work"/lonely \
+        "$work"/lonely.c $build_dir/libkest.a -lm 2>"$work"/why ||
+        ! KEST_LIB=lib/ "$work"/lonely "$work"/lonely.kest 2>>"$work"/why; then
+    {
+        echo "    a program without what its \`main\` cannot get to:"
+        sed 's/^/        /' "$work"/why | head -5
+    } >>"$said"
+    wrong=$((wrong + 1))
+else
+    has=$($cc -E -Iinclude "$work"/lonely.c 2>/dev/null |
+          grep -c 'kest_native_at(rt, .*"lonely')
+    told=$(KEST_LIB=lib/ KEST_NATIVES=1 "$work"/lonely "$work"/lonely.kest \
+               2>&1 >/dev/null | sed -n 's/^natives: \([0-9]*\) written.*/\1/p')
+    if [ "$has" != "$told" ]; then
+        echo "    a program with $has bodies in C says it has ${told:-none}" \
+            >>"$said"
+        wrong=$((wrong + 1))
+    fi
+fi
+
 if [ "$wrong" -ne 0 ]; then
     echo "$wrong thing(s) wrong with the C this backend wrote"
     cat "$said"
@@ -3717,5 +3801,6 @@ $modes_said, $inside_said, $stopped_said, $tag_said, $unmade_said, $runpast_said
 $storeref_said, $ranged_said, \
 $runsof_said, $broken_said, \
 $deepest_said, $leafless_said, $reserved_said, \
+$lonely_said, \
 $refused_walked allocation(s) of a host without its door refused in turn, \
 and $shaped_said"

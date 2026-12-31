@@ -365,8 +365,10 @@ try:
                              capture_output=True, text=True)
     open(wrote, "w").write(writing.stdout)
     object_of_it = os.path.join(room, "wrote.o")
+    # As a host has it, with the bodies that its own `main` cannot get to.
     built_it = subprocess.run([os.environ.get("CC", "cc"), "-O0", "-Iinclude",
-                               "-c", "-o", object_of_it, wrote],
+                               "-DKEST_NO_MAIN", "-c", "-o", object_of_it,
+                               wrote],
                               capture_output=True, text=True)
     if writing.returncode != 0 or built_it.returncode != 0:
         print("what the other backend writes will not compile, so nothing "

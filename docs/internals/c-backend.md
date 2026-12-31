@@ -8,7 +8,7 @@ One translation unit per program. It is both a translation and a host of that pr
 
 - every body the backend can write, as a C function over a frame of `KestValue` slots;
 - a table binding those bodies to a machine, exported as `kest_natives_here(KestRuntime *)`;
-- with no `KEST_NO_MAIN`, a `main` that builds the program from source (or from files carried inside it, for `kest build --release`), binds the natives and runs `main`.
+- with no `KEST_NO_MAIN`, a `main` that builds the program from source (or from files carried inside it, for `kest build --release`), binds the natives and runs `main`. The bodies that `main` cannot get to stand between `#ifdef KEST_NO_MAIN` and `#endif`: they are for a host, which may ask for any function by name, and a program that imports `std.math` for one square root does not compile the rest of it.
 
 The file reads some of the machine's own memory directly (a run of elements, a standing call and the ledger of calls, which is the first thing a machine holds so that a body that calls reads it without a call of its own), and calls doors that are not in `kest.h`. Those shapes are the build's, not the ABI's: `src/value.h` lists their fields once, the library builds its structs from that list and the backend writes the same list into the file, and the file is bound with `KEST_NATIVE_SHAPES`. So a generated file is linked against the `libkest.a` of the `kest` that wrote it, and those structs may change in any release without moving `KEST_ABI_VERSION`.
 

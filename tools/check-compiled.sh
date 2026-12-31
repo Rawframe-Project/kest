@@ -79,8 +79,15 @@ was written"
     # tree that ends in a loop is. A program with a `main` is compiled to be
     # run, and compiled here for that.
     if grep -q '^fn main(' "$1" && grep -q '^int main' "$room"/wrote.c; then
+        # What its `main` cannot get to is left out of that, and read here. A
+        # host builds this file with the warnings it likes, so both are read
+        # with those most have.
         if $cc -O2 -Werror=return-type -Iinclude -o "$room"/one \
-                "$room"/wrote.c $build_dir/libkest.a -lm 2>"$room"/why; then
+                "$room"/wrote.c $build_dir/libkest.a -lm 2>"$room"/why &&
+                $cc -fsyntax-only -Wall -Wextra -Werror -Iinclude \
+                    "$room"/wrote.c 2>"$room"/why &&
+                $cc -fsyntax-only -Wall -Wextra -Werror -DKEST_NO_MAIN \
+                    -Iinclude "$room"/wrote.c 2>"$room"/why; then
             echo "compiled 1" >>"$room"/found
             return
         fi
