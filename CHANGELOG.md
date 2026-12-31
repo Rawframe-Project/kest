@@ -2,6 +2,29 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.29.1](https://github.com/Rawframe-Project/kest/compare/v0.29.0...v0.29.1) (2026-12-31)
+
+**If your game or tool runs Kest programs that somebody else wrote and counts on `KestLimits.fuel` to end them, take this release.** A budget now pays for all the work that one instruction does. `KEST_ABI_VERSION` stays 6, and a program changes nothing.
+
+### Fixed
+
+- **A budget is charged for all the work of an instruction** ([#741](https://github.com/Rawframe-Project/kest/pull/741)), a unit for 64 bytes or elements beside the step, wherever that work follows what the program holds. One that has not enough left is refused with `K0659`, as before.
+- **`find` takes a time that follows the two lengths added,** whatever the texts are made of.
+
+An instruction still runs to its end. So a run can pass its budget by the work of one, which is going once over a text or an array of the size your heap ceiling lets a program hold, and `kest_cancel` is heard after it. [Untrusted code](https://github.com/Rawframe-Project/kest/blob/main/docs/user/untrusted-code.md) says too how a door of yours charges for its own work.
+
+**The cost:** up to 2.0 percent more instructions of the machine over 19 benchmarks, most of them under 1.
+
+**How it was tried.** All suites. Every instruction of the machine is in one test, which asks each whose work a program can choose to be stopped by a small budget. 32,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 5,842 run as they do without their blocks, 26,158 are refused, none is wrong. 250,000 programs with one to three mistakes in them: the compiler gets to the end of each. 2,200 random programs under 88,000 ceilings on work and memory: none is wrong. `find` was held to a plain search over 37 million random texts, with no difference. The `.kest` files of the Rawframe engine and its largest game, 105 that compile alone, compile as before.
+
+### What to do when taking it
+
+- **A host that gives a budget:** a program that goes over a lot in one instruction may stop sooner than it did. Look at the budgets you give by what `kest_fuel_left` says after a run.
+- **A host whose doors do work that follows what they are handed:** charge it with `kest_fuel_spend(runtime, bytes)`.
+- **Generate your C again.** C written by another release is refused with `K0673`, as always.
+
+The ABI 6, the profile `kest-det 14`, the JSON schema 4 and the edition 2026 are as in 0.29.0.
+
 ## [0.29.0](https://github.com/Rawframe-Project/kest/compare/v0.28.0...v0.29.0) (2026-12-31)
 
 **If your game or tool compiles Kest source that somebody else wrote, take this release.** A wrong program that declares one name as two kinds of type could end the compiler or make it read memory that is not its own. `KEST_ABI_VERSION` stays 6, and a program changes nothing.
