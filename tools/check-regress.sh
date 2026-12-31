@@ -7,7 +7,8 @@
 # without. Every run has to answer 0 and write what the release build wrote.
 # Each one in
 # `test/refused` says on its first line which code it is refused with, and in
-# how many places where that is more than one way to one mistake, and
+# how many places where that is more than one way to one mistake, or that it is
+# that code `alone` where nothing else may be said of the program, and
 # both builds have to refuse it with that code first, and the release build
 # in the same words and at the same place without the fusions and without the
 # rewrites. One refused for what a `scratch` block lets out is refused by the
@@ -118,6 +119,7 @@ for file in test/refused/*.kest; do
     ours "$file" || continue
     code=$(sed -n '1s|^// Refused with \(K[0-9]\{4\}\)[. ].*|\1|p' "$file")
     places=$(sed -n '1s|^// Refused with K[0-9]* in \([0-9]*\) places\..*|\1|p' "$file")
+    alone=$(sed -n '1s|^// Refused with K[0-9]* \(alone\)\..*|\1|p' "$file")
     if [ -z "$code" ]; then
         complain "$file" "does not say on its first line which code refuses it"
         continue
@@ -133,6 +135,9 @@ for file in test/refused/*.kest; do
         elif [ -n "$places" ] &&
             [ "$(grep -c "^error\[$code\]" "$scratch/refused")" -ne "$places" ]; then
             complain "$file" "was refused under $binary in $(grep -c "^error\[$code\]" "$scratch/refused") places, not $places"
+        elif [ -n "$alone" ] &&
+            grep '^error\[' "$scratch/refused" | grep -qv "^error\[$code\]"; then
+            complain "$file" "was refused under $binary with more than $code"
         fi
     done
     # And said the same, word and place, without the lowering's fusions and

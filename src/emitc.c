@@ -4475,13 +4475,29 @@ typedef enum {
     USED_EVERYWHERE,
 } Users;
 
-static Users users_of(const KestEmitC *c, const char *call) {
+// Whether `text` calls `name`, and not a function whose name ends in it.
+static bool calls_it(const char *text, const char *name) {
+    size_t length = strlen(name);
+    for (const char *at = strstr(text, name); at != NULL;
+         at = strstr(at + length, name)) {
+        char before = at == text ? ' ' : at[-1];
+        bool whole = before != '_' && !(before >= 'a' && before <= 'z') &&
+                     !(before >= 'A' && before <= 'Z') &&
+                     !(before >= '0' && before <= '9');
+        if (whole && at[length] == '(') {
+            return true;
+        }
+    }
+    return false;
+}
+
+static Users users_of(const KestEmitC *c, const char *name) {
     Users users = USED_NOWHERE;
     for (uint32_t i = 0; i < c->count; i++) {
         const Body *body = &c->bodies[i];
         if (!body->written || body->wrote.bytes == NULL ||
             (users == USED_BY_A_HOST && !body->reached) ||
-            strstr(body->wrote.bytes, call) == NULL) {
+            !calls_it(body->wrote.bytes, name)) {
             continue;
         }
         if (body->reached) {
@@ -4890,8 +4906,8 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
             "THE\n"
             "// SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n\n");
     }
-    Users of_sine = users_of(c, "sine_of(");
-    Users of_cosine = users_of(c, "cosine_of(");
+    Users of_sine = users_of(c, "sine_of");
+    Users of_cosine = users_of(c, "cosine_of");
     if (of_sine != USED_NOWHERE || of_cosine != USED_NOWHERE) {
         say(c, &file,
             "// The library's sine and cosine, as the machine works them out,\n"
@@ -4930,7 +4946,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         const char *name;
         const char *text;
     } FITS[] = {
-        {"kest_fits_add_s(",
+        {"kest_fits_add_s",
          "static inline int kest_fits_add_s(int64_t a, int64_t b, in"
          "t64_t *r) {\n"
          "#if defined(__GNUC__)\n"
@@ -4941,7 +4957,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
          "b;\n"
          "#endif\n"
          "}\n"},
-        {"kest_fits_sub_s(",
+        {"kest_fits_sub_s",
          "static inline int kest_fits_sub_s(int64_t a, int64_t b, in"
          "t64_t *r) {\n"
          "#if defined(__GNUC__)\n"
@@ -4952,7 +4968,7 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
          "b;\n"
          "#endif\n"
          "}\n"},
-        {"kest_fits_mul_s(",
+        {"kest_fits_mul_s",
          "static inline int kest_fits_mul_s(int64_t a, int64_t b, in"
          "t64_t *r) {\n"
          "#if defined(__GNUC__)\n"
@@ -4970,20 +4986,20 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
          ";\n"
          "#endif\n"
          "}\n"},
-        {"kest_fits_add_u(",
+        {"kest_fits_add_u",
          "static inline int kest_fits_add_u(int64_t a, int64_t b, in"
          "t64_t *r) {\n"
          "    uint64_t s = (uint64_t)a + (uint64_t)b;\n"
          "    *r = (int64_t)s;\n"
          "    return s >= (uint64_t)a;\n"
          "}\n"},
-        {"kest_fits_sub_u(",
+        {"kest_fits_sub_u",
          "static inline int kest_fits_sub_u(int64_t a, int64_t b, in"
          "t64_t *r) {\n"
          "    *r = (int64_t)((uint64_t)a - (uint64_t)b);\n"
          "    return (uint64_t)a >= (uint64_t)b;\n"
          "}\n"},
-        {"kest_fits_mul_u(",
+        {"kest_fits_mul_u",
          "static inline int kest_fits_mul_u(int64_t a, int64_t b, in"
          "t64_t *r) {\n"
          "    *r = (int64_t)((uint64_t)a * (uint64_t)b);\n"

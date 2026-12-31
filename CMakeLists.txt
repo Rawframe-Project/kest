@@ -91,8 +91,11 @@ check_c_compiler_flag(-fcf-protection=return kest_has_cf_return)
 # half the time. A sanitizer's report names files, lines and calls either way,
 # and one CI cell builds it with -O0, for a fault an optimizer takes away.
 set(KEST_CHECKED_OPTIMIZE -O1 CACHE STRING "How far the checking build is optimized")
+# It stops at the first thing a sanitizer finds. Left to itself UBSan prints a
+# line and goes on, and a script or a fuzzer that asks how it ended, which is
+# what they all ask, would take that for a good end.
 set(kest_checked_flags ${KEST_CHECKED_OPTIMIZE} -g -fno-omit-frame-pointer
-    -fsanitize=address,undefined)
+    -fsanitize=address,undefined -fno-sanitize-recover=all)
 # A multiply and an add stay two roundings. The sources say so themselves
 # (src/mode.h); said here as well, it comes after a project's own flags, which
 # clang would heed before the sources.
@@ -335,13 +338,13 @@ if(KEST_FUZZ)
   add_library(kest_cover OBJECT ${kest_sources})
   target_include_directories(kest_cover PUBLIC ${PROJECT_SOURCE_DIR}/include)
   target_compile_definitions(kest_cover PRIVATE KEST_LIB_DIR="${KEST_LIB_DIR}")
-  target_compile_options(kest_cover PRIVATE -Wall -Wextra -O1 -g
-                         -fsanitize=fuzzer-no-link,address,undefined)
+  target_compile_options(kest_cover PRIVATE -Wall -Wextra ${kest_checked_flags}
+                         -O1 -fsanitize=fuzzer-no-link)
   add_executable(fuzz-cover tools/fuzz-cover.c $<TARGET_OBJECTS:kest_cover>)
   target_include_directories(fuzz-cover PRIVATE ${PROJECT_SOURCE_DIR}/include
                              ${PROJECT_SOURCE_DIR}/src)
-  target_compile_options(fuzz-cover PRIVATE -Wall -Wextra -O1 -g
-                         -fsanitize=fuzzer,address,undefined)
+  target_compile_options(fuzz-cover PRIVATE -Wall -Wextra ${kest_checked_flags}
+                         -O1 -fsanitize=fuzzer)
   target_link_options(fuzz-cover PRIVATE -fsanitize=fuzzer,address,undefined)
   target_link_libraries(fuzz-cover PRIVATE m)
   kest_output(fuzz-cover tools)

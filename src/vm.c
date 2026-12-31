@@ -783,6 +783,10 @@ static int64_t found_at(const char *bytes, int64_t length, const char *needle,
     if (needle_length == 0) {
         return from;
     }
+    // Nor has empty text an address to count from.
+    if (length - from < needle_length) {
+        return -1;
+    }
     const char *at = bytes + from;
     const char *end = bytes + length;
     while (end - at >= needle_length) {
@@ -830,6 +834,20 @@ static Said said(const KestValue *slots) {
     return out;
 }
 
+// Puts the bytes of a text at `to`. Empty text may have none and no address
+// either, which the C library's copy may not be handed for no bytes at all. A
+// function of its own to the compiler too: with the question inside the
+// machine's loop, Clang lays the whole loop out anew and programs without any
+// text run up to a tenth more instructions.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void copy_text(char *to, const char *bytes, size_t many) {
+    if (many > 0) {
+        memcpy(to, bytes, many);
+    }
+}
+
 // What `concat.i` joins, measured before there is anywhere to put it: each
 // number written out once and kept here until it is copied, so a number in a
 // piece of text costs the text it is in and no text of its own. The pieces
@@ -870,7 +888,7 @@ static size_t numbered_copy(char *text, const KestValue *pieces, uint16_t count,
             at += 1;
         } else {
             size_t many = (size_t)pieces[at + 1].integer;
-            memcpy(text + used, pieces[at].text, many);
+            copy_text(text + used, pieces[at].text, many);
             used += many;
             at += 2;
         }
@@ -2419,7 +2437,10 @@ static uint64_t format_flags(char *out, size_t room, const KestType *set,
 // is no length, so nobody is handed it: this is the one door to it.
 static bool text_length(const KestType *type, const KestValue *slots,
                         size_t *length) {
-    uint64_t counted = format_value(NULL, 0, type, slots);
+    // Nowhere to write, and yet a place, since what is written next is counted
+    // on from it.
+    char none[1];
+    uint64_t counted = format_value(none, 0, type, slots);
     *length = counted > (uint64_t)MAX_COUNTED ? 0 : (size_t)counted;
     return counted <= (uint64_t)MAX_COUNTED;
 }
@@ -2506,9 +2527,9 @@ static uint64_t format_value(char *out, size_t room, const KestType *type,
         uint64_t used = put_text(out, room, "[");
         // Past what a text may hold, how much more there is says nothing: a
         // long text that stands in a run a thousand times over is counted
-        // until it is too much and no further.
-        for (uint32_t i = 0;
-             i < type->count && (out != NULL || used <= (uint64_t)MAX_COUNTED);
+        // until it is too much and no further. One that is written was counted
+        // before, and is less.
+        for (uint32_t i = 0; i < type->count && used <= (uint64_t)MAX_COUNTED;
              i++) {
             if (i > 0) {
                 used += put_text(out + (used < room ? used : room),
@@ -2565,7 +2586,8 @@ static bool values_equal(const KestType *type, const KestValue *a,
         return a[0].integer == b[0].integer;
     case KEST_T_TEXT:
         return a[1].integer == b[1].integer &&
-               memcmp(a[0].text, b[0].text, (size_t)a[1].integer) == 0;
+               (a[1].integer == 0 ||
+                memcmp(a[0].text, b[0].text, (size_t)a[1].integer) == 0);
     case KEST_T_ENUM: {
         if (a[0].integer != b[0].integer) {
             return false;
@@ -3765,7 +3787,7 @@ static bool text_outlasts(KestRuntime *runtime, const Saying *saying,
     runtime->makes_in = makes_in;
     kest_ground_taken_by(runtime->ground, makes_in);
     if (copy != NULL) {
-        memcpy(copy, text[0].text, length);
+        copy_text(copy, text[0].text, length);
         copy[length] = '\0';
         text[0].text = copy;
         return true;
@@ -6515,7 +6537,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 for (uint16_t i = 0; i < count; i++) {
                     Said piece = said(top + i * 2);
                     MOVED(moved_text, piece.length);
-                    memcpy(text + used, piece.bytes, piece.length);
+                    copy_text(text + used, piece.bytes, piece.length);
                     used += piece.length;
                 }
                 text[used] = '\0';
@@ -6580,7 +6602,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     return false;
                 }
                 MOVED(moved_text, bytes->length);
-                memcpy(text, bytes->bytes, bytes->length);
+                copy_text(text, (const char *)bytes->bytes, bytes->length);
                 text[bytes->length] = '\0';
                 TEXT_ON(text, bytes->length);
                 NEXT;
@@ -10537,6 +10559,13 @@ bool kest_lets_go(KestRuntime *runtime, KestValue kept) {
     return false;
 }
 
+// Where a lend stops. One of nothing may have been lent at no address.
+static const unsigned char *lend_end(const Array *lent) {
+    return lent->length == 0
+               ? lent->bytes
+               : lent->bytes + (size_t)lent->length * lent->stride;
+}
+
 bool kest_lend_ends(KestRuntime *runtime, KestValue lent) {
     if (runtime == NULL) {
         return false;
@@ -10577,13 +10606,12 @@ bool kest_lend_ends(KestRuntime *runtime, KestValue lent) {
     // memory is the host's and it is taking it back, so what goes is every
     // handle over any of it.
     const unsigned char *block = array->bytes;
-    const unsigned char *block_end =
-        block + (size_t)array->length * array->stride;
+    const unsigned char *block_end = lend_end(array);
     uint32_t at = 0;
     while (at < runtime->lent_count) {
         Array *one = runtime->lent[at];
         const unsigned char *from = one->bytes;
-        const unsigned char *to = from + (size_t)one->length * one->stride;
+        const unsigned char *to = lend_end(one);
         if (one != array && (to <= block || from >= block_end)) {
             at++;
             continue;
@@ -12165,7 +12193,7 @@ bool kest_text_cut(KestRuntime *runtime, const char *bytes, int64_t length,
                               (long long)count, (long long)from,
                               (long long)length);
     }
-    *at = bytes + from;
+    *at = from == 0 ? bytes : bytes + from;
     *many = count;
     return true;
 }
@@ -12182,7 +12210,7 @@ bool kest_text_rest(KestRuntime *runtime, const char *bytes, int64_t length,
                               "bytes",
                               (long long)from, (long long)length);
     }
-    *at = bytes + from;
+    *at = from == 0 ? bytes : bytes + from;
     *many = length - from;
     return true;
 }
@@ -12383,7 +12411,7 @@ bool kest_text_from(KestRuntime *rt, KestValue handle, uint32_t where,
                               bad);
     }
     MOVED(moved_text, many);
-    memcpy(text, bytes->bytes, many);
+    copy_text(text, (const char *)bytes->bytes, many);
     text[many] = '\0';
     text_lands(into, text, many);
     return true;

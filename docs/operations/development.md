@@ -27,7 +27,7 @@ A preset configures a build into `out/<preset>`, and everything it makes lands t
 | Target or option | Builds |
 | --- | --- |
 | `kest`, `libkest` | the command line and `libkest.a`, optimized |
-| `kest-debug` (`KEST_CHECKED`, on except with MSVC) | the command line with the library's own checks and AddressSanitizer and UndefinedBehaviorSanitizer; it counts every instruction and is told where every host allocation ends. `embed-debug`, `engine-debug` and `fuzz-debug` are built the same way |
+| `kest-debug` (`KEST_CHECKED`, on except with MSVC) | the command line with the library's own checks and AddressSanitizer and UndefinedBehaviorSanitizer, and it stops at the first thing one of them finds; it counts every instruction and is told where every host allocation ends. `embed-debug`, `engine-debug` and `fuzz-debug` are built the same way |
 | `least`, `embed`, `engine` | the example hosts |
 | `inward`, `measure`, `frame`, `fuzz` | the instruments and the seeded fuzzer |
 | `KEST_RACES` | the library's objects for ThreadSanitizer, in `build/races` |

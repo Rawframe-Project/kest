@@ -48,6 +48,8 @@ kest_check(passes fast ${Python3_EXECUTABLE} tools/passes.py $<TARGET_FILE:kest>
 # where the build that closes it is one of those asked for.
 if(TARGET kest-debug)
   kest_check(blocks fast ${Python3_EXECUTABLE} tools/blocks.py $<TARGET_FILE:judge-debug>)
+  # And that a program with a mistake in it is gone through to its end.
+  kest_check(nearly gate ${Python3_EXECUTABLE} tools/nearly.py $<TARGET_FILE:judge-debug>)
   # And that a build ends well wherever a ceiling ends it.
   kest_check(starved fast ${Python3_EXECUTABLE} tools/starved.py $<TARGET_FILE:starved-debug>)
   # And that an array which a call puts in two places is one to both judges.

@@ -1,17 +1,18 @@
 /* Runs many programs in one start of the checking build, for the scripts that
- * ask about thousands. `tools/judge.py` is the other end, for `tools/twice.py`
- * and `tools/blocks.py`.
+ * ask about thousands. `tools/judge.py` is the other end, for `tools/twice.py`,
+ * `tools/blocks.py` and `tools/nearly.py`.
  *
  * It reads a line for each program, `WAY PATH`, and answers on the standard
  * error what `kest run PATH` says there. A WAY that is a number is
  * `KEST_LESS`; `-` is without it; `kept` runs it with the room that a program
  * needs whose host calls it again while it runs, and `plain` does that for one
- * that has no blocks. What the program printed comes after what was said: a
- * line `printed N`, where N is how many bytes, and then its lines, each behind
- * a `|`. A line `judged N` ends each answer, where N is what `kest run` ends
- * with. A program that stops the build stops this with it, after what the
- * sanitizers say of it, so the script knows which one it was and starts this
- * again for those after it.
+ * that has no blocks. `small` gives it little room and few steps, for a
+ * program that nobody vouches for. What the program printed comes after what
+ * was said: a line `printed N`, where N is how many bytes, and then its lines,
+ * each behind a `|`. A line `judged N` ends each answer, where N is what `kest
+ * run` ends with. A program that stops the build stops this with it, after
+ * what the sanitizers say of it, so the script knows which one it was and
+ * starts this again for those after it.
  *
  * It is also a host that keeps what it is handed and gives it back, which is
  * the one way an array reaches a body that neither made it nor was handed it.
@@ -127,10 +128,12 @@ static void say_printed(const Shelf *shelf) {
     }
 }
 
-static int answered(const char *path, bool kept, bool plain) {
+static int answered(const char *path, bool kept, bool plain, bool small) {
     Shelf shelf = {.plain = plain};
     KestBuild *build = kest_build(
-        path, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+        path, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr,
+                                 .room = small ? (size_t)64 << 20 : 0,
+                                 .work = small ? 20000000 : 0));
     KestHost *host = kest_host_new();
     bool bound = host != NULL &&
                  kest_host_bind(host, "Io.write", write_it, &shelf) &&
@@ -144,11 +147,15 @@ static int answered(const char *path, bool kept, bool plain) {
                               .stack_slots = 1 << 16,
                               .call_depth = 512,
                               .heap_bytes = 64 << 20};
+    const KestLimits tight = {.size = sizeof tight,
+                              .stack_slots = 4096,
+                              .call_depth = 64,
+                              .heap_bytes = 8 << 20,
+                              .fuel = 200000};
+    const KestLimits *limits = kept ? &roomy : small ? &tight : NULL;
     KestRuntime *runtime = NULL;
     if (build != NULL && bound) {
-        runtime =
-            kept ? kest_start(build, host, KEST_START_OPTIONS(.limits = &roomy))
-                 : kest_start(build, host, NULL);
+        runtime = kest_start(build, host, KEST_START_OPTIONS(.limits = limits));
         if (runtime == NULL) {
             kest_build_report(build, stderr, KEST_FORM_TEXT);
         }
@@ -181,12 +188,13 @@ int main(void) {
         *path++ = '\0';
         bool plain = strcmp(line, "plain") == 0;
         bool kept = plain || strcmp(line, "kept") == 0;
-        if (kept || strcmp(line, "-") == 0) {
+        bool small = strcmp(line, "small") == 0;
+        if (kept || small || strcmp(line, "-") == 0) {
             unsetenv("KEST_LESS");
         } else {
             setenv("KEST_LESS", line, 1);
         }
-        int answer = answered(path, kept, plain);
+        int answer = answered(path, kept, plain, small);
         fprintf(stderr, "judged %d\n", answer);
         fflush(stderr);
     }

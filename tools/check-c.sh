@@ -3751,6 +3751,30 @@ fn main() -> i32 {
 }
 PROGRAM
 $build_dir/kest emit --c "$work"/lonely.kest >"$work"/lonely.c 2>/dev/null
+# And a program that takes a cosine and no sine has the one alone, with nothing
+# for a compiler to warn of, and the other way round.
+for angle in cos sin; do
+    {
+        printf 'module %sonly\n\nimport std.math\n\nfn main() -> i32 {\n' $angle
+        printf '    let at = f64(len("ab"))\n'
+        printf '    return if math.%s(at) < 2.0 -> 0 else -> 1\n}\n' $angle
+    } >"$work"/${angle}only.kest
+    $build_dir/kest emit --c "$work"/${angle}only.kest \
+        >"$work"/${angle}only.c 2>/dev/null
+    alone=$($cc -E -Iinclude "$work"/${angle}only.c 2>/dev/null |
+            grep -c '^static inline double \(co\)*sine_of(')
+    if [ "$alone" -ne 1 ] ||
+            ! $cc -O1 -Wall -Wextra -Werror -Iinclude -o "$work"/angle \
+                "$work"/${angle}only.c $build_dir/libkest.a -lm \
+                2>"$work"/why ||
+            ! KEST_LIB=lib/ "$work"/angle "$work"/${angle}only.kest; then
+        {
+            echo "    a program that takes \`$angle\` alone has $alone of the two:"
+            sed 's/^/        /' "$work"/why | head -5
+        } >>"$said"
+        wrong=$((wrong + 1))
+    fi
+done
 lonely_said="a body \`main\` cannot get to left to a host that asks for it"
 for asked in "main:alone:0" "host:alone:1" "main:valued:1" "main:under:1" \
              "host:under:1"; do

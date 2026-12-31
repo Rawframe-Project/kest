@@ -183,10 +183,12 @@ jobs:
             -max_total_time="$SECONDS_EACH" -max_len=20 -len_control=0 \
             -rss_limit_mb=4096 -timeout=25 &
           forge=$!
-          # Random programs of blocks, and programs under random ceilings, with
-          # others each time. A request has the same of each in its tests.
+          # Random programs of blocks, programs under random ceilings and
+          # programs that are nearly right, with others each time. A request
+          # has the same of each in its tests.
           blocks=
           starved=
+          nearly=
           if [ "$NIGHT" = true ]; then
             JOBS=2 tools/fuzz_target.sh tools/blocks.py \
               out/linux-clang/tools/judge-debug -max_total_time="$SECONDS_EACH" &
@@ -194,12 +196,16 @@ jobs:
             JOBS=2 tools/fuzz_target.sh tools/starved.py \
               out/linux-clang/tools/starved-debug -max_total_time="$SECONDS_EACH" &
             starved=$!
+            JOBS=2 tools/fuzz_target.sh tools/nearly.py \
+              out/linux-clang/tools/judge-debug -max_total_time="$SECONDS_EACH" &
+            nearly=$!
           fi
           wait "$cover" || status=$?
           wait "$forge" || status=$?
           if [ -n "$blocks" ]; then
             wait "$blocks" || status=$?
             wait "$starved" || status=$?
+            wait "$nearly" || status=$?
           fi
           cat out/fuzz-reports/*.txt 2>/dev/null || true
           echo "fuzz-cover: $before input(s) kept before," \
