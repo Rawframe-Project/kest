@@ -14,7 +14,7 @@ A preset configures a build into `out/<preset>`, and everything it makes lands t
 | --- | --- |
 | `dev` | this machine's compiler: the release build, the checking build, the ThreadSanitizer objects and every host |
 | `linux-gcc` | GCC 14, plus the ThreadSanitizer objects |
-| `linux-gcc-limits`, `linux-gcc-generated` | the same without those objects, for the tests of limits and length, and for those over programs a script writes |
+| `linux-gcc-limits`, `linux-gcc-generated` | the same without those objects, for the tests of limits and length, and for those over programs a script writes, with `ceilings` |
 | `linux-gcc-plain`, `linux-gcc-plain-limits` | `linux-gcc` with the checking build at `-O0`, on `main` and at night |
 | `linux-clang` | Clang 20, plus the libFuzzer target and the WebAssembly playground |
 | `linux-arm64` | GCC 14 on arm64, where every processor fuses a multiply and an add |
