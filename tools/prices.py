@@ -325,8 +325,8 @@ BUDGET_OF = {DOWN: (10, 130),
 def source(name):
     """The program for a kind of line."""
     if name == DOWN:
-        return DOWN_BODY % "\n".join(["    n = (n * 3 + 7) % 1000 - n * 2"] * 0 + [
-            "    let a%d = n * 3 + 7" % at for at in range(200)])
+        return DOWN_BODY % "\n".join(
+            "    let a%d = n * 3 + 7" % at for at in range(200))
     if name == LONG:
         return LONG_BODY % "\n".join(
             ["    n = (n * 3 + 7) % 1000"] * LONG_LINES)

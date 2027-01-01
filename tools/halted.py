@@ -15,7 +15,7 @@ run left behind and something still reads is found.
 
 The programs are those below, where a stop can fall between the parts of a value
 that is being made, the first COUNT that `tools/blocks.py` writes from FIRST on,
-with their blocks of working memory, and those of `test/regress`.
+with their blocks of working memory and without, and those of `test/regress`.
 """
 
 import glob
@@ -193,8 +193,11 @@ def main():
     while len(programs) < len(OWN) + count:
         # Not those whose host keeps what they hand it from one run to the next.
         made = Program(seed)
+        # Most with blocks are refused, so each is asked without them as well.
         if not made.hosted:
-            programs["program %d" % seed] = made.text()[0]
+            with_blocks, without = made.text()
+            programs["program %d" % seed] = with_blocks
+            programs["program %d without blocks" % seed] = without
         seed += 1
     for path in sorted(glob.glob(os.path.join(ROOT, "test", "regress",
                                               "*.kest"))):
