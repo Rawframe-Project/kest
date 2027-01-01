@@ -849,6 +849,10 @@ typedef struct {
     // width can say. The machine reads this rather than looking at the pieces
     // every call.
     bool by_the_type;
+    // Whether anything in it is the machine's own (`kest_type_holds_own`),
+    // which a lend may not hold. Asked at every lend, and a type may say a
+    // million things.
+    bool holds_own;
     // Nothing a host can write into this is a value the program could not
     // have made -- every piece is sixty-four bits of a number -- so a call
     // handing one over has nothing to look at.
@@ -979,7 +983,26 @@ typedef struct {
     uint32_t *layout_places;
     uint32_t layout_place_capacity;
     bool layout_index_off;
+    // What a host asks for by name, in the order of the names: the types laid
+    // out, each under every name it may be asked for by, the functions, and
+    // those that are compiled under more than a name, under that. A host asks
+    // at every lend and every call, and how many there are and what they are
+    // called is the program's to say. Made by `kest_module_index` once nothing
+    // more is added.
+    struct KestByName *types_named;
+    uint32_t types_named_count;
+    struct KestByName *functions_named;
+    struct KestByName *copies_named;
+    uint32_t copies_named_count;
+    bool indexed;
 } KestModule;
+
+// A name a host may ask by, and which type or function it is.
+typedef struct KestByName {
+    const char *name;
+    uint32_t length;
+    uint32_t which;
+} KestByName;
 
 // Whether a body puts anything into nothing but the arrays and the stores that
 // are handed to it themselves, by what its parameters hold.
@@ -1119,6 +1142,11 @@ uint32_t kest_module_copied(const KestModule *module, uint32_t *bodies,
 
 uint32_t kest_module_copies(const KestModule *module, const char *name,
                             int32_t *found, uint32_t room);
+// The `at`th function of a name, or -1 past the last. An exact name is one
+// function and there is no other; anything else is the copies, in the order
+// they were compiled.
+int32_t kest_module_nth(const KestModule *module, const char *name,
+                        uint32_t at);
 // The name a program writes, out of the one a function was compiled under.
 // What a function takes is part of what makes it that function rather than
 // another one, so a copy is named `sort#i32`; nobody wrote that, and anything
@@ -1394,6 +1422,11 @@ int32_t kest_module_laid_out(const KestModule *module, const KestType *type);
 // nothing.
 KEST_MUST_READ bool kest_module_type_calls(KestModule *module,
                                            KestArena *arena);
+// Makes what a host's names are looked for in, once every body is emitted.
+// False where there was no room, which is said into nothing, or where the
+// build may not do so much work, which is said.
+KEST_MUST_READ bool kest_module_index(KestModule *module, KestArena *arena,
+                                      KestDiags *diags);
 // How many types of a written name the program lays out, filling `layout` when
 // there is exactly one. Nought is a name the program does not hold in an
 // array, which is the same as one it cannot lend, and more than one is a name

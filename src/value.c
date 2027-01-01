@@ -203,12 +203,29 @@ KestChunk *kest_module_add(KestModule *module, const char *name) {
     return chunk;
 }
 
+static uint32_t name_found(const KestByName *names, uint32_t count,
+                           const char *name, uint32_t *first);
+
+// The function that is compiled under exactly this name, or -1. Once the
+// program is whole it is looked for among the sorted names and not in the
+// table: how long the table takes follows what the functions are called.
+static int32_t function_called(const KestModule *module, const char *name) {
+    if (module->indexed) {
+        uint32_t first = 0;
+        return name_found(module->functions_named, module->count, name,
+                          &first) == 0
+                   ? -1
+                   : (int32_t)module->functions_named[first].which;
+    }
+    return module->place_capacity == 0
+               ? -1
+               : (int32_t)module->places[place_of(module, name)] - 1;
+}
+
 int32_t kest_module_find(const KestModule *module, const char *name) {
-    if (module->place_capacity > 0) {
-        uint32_t at = module->places[place_of(module, name)];
-        if (at != 0) {
-            return (int32_t)(at - 1);
-        }
+    int32_t exact = function_called(module, name);
+    if (exact >= 0) {
+        return exact;
     }
 
     // A host calls by name and should not have to know that a function is
@@ -352,10 +369,148 @@ uint32_t kest_module_copied(const KestModule *module, uint32_t *bodies,
     return made;
 }
 
+// Whether `one` comes after `name`, before it or is it, as a number above
+// nought, below it or nought.
+static int name_order(const KestByName *one, const char *name,
+                      uint32_t length) {
+    uint32_t both = one->length < length ? one->length : length;
+    int order = memcmp(one->name, name, both);
+    if (order != 0) {
+        return order;
+    }
+    return one->length < length ? -1 : one->length > length;
+}
+
+// Sorted by halves, each name of one length with the next: what is equal stays
+// in the order it came in. Not `qsort`, whose order of equals and whose worst
+// case are the platform's.
+static bool names_sorted(KestByName *names, KestByName *beside, uint32_t count,
+                         KestDiags *diags) {
+    for (uint32_t half = 1; half < count; half *= 2) {
+        if (!kest_diags_looked(diags, count)) {
+            return false;
+        }
+        for (uint32_t from = 0; from < count; from += 2 * half) {
+            uint32_t middle = count - from < half ? count : from + half;
+            uint32_t end = count - from < 2 * half ? count : from + 2 * half;
+            uint32_t left = from;
+            uint32_t right = middle;
+            for (uint32_t at = from; at < end; at++) {
+                bool first =
+                    right == end || (left < middle &&
+                                     name_order(&names[left], names[right].name,
+                                                names[right].length) <= 0);
+                beside[at] = names[first ? left++ : right++];
+            }
+        }
+        memcpy(names, beside, sizeof *names * count);
+    }
+    return true;
+}
+
+// The first of these after `name`, or with `or_it` the first that is not
+// before it.
+static uint32_t name_bound(const KestByName *names, uint32_t count,
+                           const char *name, uint32_t length, bool or_it) {
+    uint32_t low = 0;
+    while (low < count) {
+        uint32_t middle = low + (count - low) / 2;
+        int order = name_order(&names[middle], name, length);
+        if (order < 0 || (order == 0 && !or_it)) {
+            low = middle + 1;
+        } else {
+            count = middle;
+        }
+    }
+    return low;
+}
+
+// How many of these there are of a name, and where the first is.
+static uint32_t name_found(const KestByName *names, uint32_t count,
+                           const char *name, uint32_t *first) {
+    size_t length = strlen(name);
+    if (length > UINT32_MAX) {
+        *first = 0;
+        return 0;
+    }
+    *first = name_bound(names, count, name, (uint32_t)length, true);
+    return name_bound(names, count, name, (uint32_t)length, false) - *first;
+}
+
+bool kest_module_index(KestModule *module, KestArena *arena, KestDiags *diags) {
+    uint32_t copies = 0;
+    for (uint32_t i = 0; i < module->count; i++) {
+        copies += !module->functions[i]->of_known &&
+                  strchr(module->functions[i]->name, '#') != NULL;
+    }
+    uint32_t types = module->layout_count * 2;
+    uint32_t most = types > module->count ? types : module->count;
+    KestArena *scratch = kest_arena_new_under(arena);
+    if (scratch == NULL) {
+        return false;
+    }
+    KestByName *beside = KEST_ARENA_ARRAY(scratch, KestByName, most + 1);
+    module->types_named =
+        KEST_ARENA_ARRAY(module->arena, KestByName, types + 1);
+    module->functions_named =
+        KEST_ARENA_ARRAY(module->arena, KestByName, module->count + 1);
+    module->copies_named =
+        KEST_ARENA_ARRAY(module->arena, KestByName, copies + 1);
+    bool made = beside != NULL && module->types_named != NULL &&
+                module->functions_named != NULL && module->copies_named != NULL;
+    uint32_t at = 0;
+    for (uint32_t i = 0; made && i < module->layout_count; i++) {
+        const KestType *type = module->layout_types[i];
+        const char *written = kest_type_written(type);
+        if (written == NULL) {
+            continue;
+        }
+        module->types_named[at++] =
+            (KestByName){written, (uint32_t)strlen(written), i};
+        if (written != type->name) {
+            module->types_named[at++] =
+                (KestByName){type->name, (uint32_t)strlen(type->name), i};
+        }
+    }
+    module->types_named_count = at;
+    at = 0;
+    for (uint32_t i = 0; made && i < module->count; i++) {
+        const KestChunk *chunk = module->functions[i];
+        module->functions_named[i] =
+            (KestByName){chunk->name, (uint32_t)strlen(chunk->name), i};
+        const char *past = chunk->of_known ? NULL : strchr(chunk->name, '#');
+        if (past != NULL) {
+            module->copies_named[at++] =
+                (KestByName){chunk->name, (uint32_t)(past - chunk->name), i};
+        }
+    }
+    module->copies_named_count = at;
+    made =
+        made &&
+        names_sorted(module->types_named, beside, module->types_named_count,
+                     diags) &&
+        names_sorted(module->functions_named, beside, module->count, diags) &&
+        names_sorted(module->copies_named, beside, module->copies_named_count,
+                     diags);
+    module->indexed = made;
+    kest_arena_free(scratch);
+    return made;
+}
+
 uint32_t kest_module_copies(const KestModule *module, const char *name,
                             int32_t *found, uint32_t room) {
     size_t length = strlen(name);
     uint32_t count = 0;
+    // A name with a `#` in it may be followed by another.
+    if (module->indexed && strchr(name, '#') == NULL) {
+        uint32_t first = 0;
+        count = name_found(module->copies_named, module->copies_named_count,
+                           name, &first);
+        for (uint32_t i = 0; i < count && i < room; i++) {
+            found[i] = (int32_t)module->copies_named[first + i].which;
+        }
+        return count;
+    }
     for (uint32_t i = 0; i < module->count; i++) {
         const char *candidate = module->functions[i]->name;
         if (module->functions[i]->of_known ||
@@ -368,6 +523,37 @@ uint32_t kest_module_copies(const KestModule *module, const char *name,
         count++;
     }
     return count;
+}
+
+int32_t kest_module_nth(const KestModule *module, const char *name,
+                        uint32_t at) {
+    int32_t exact = function_called(module, name);
+    if (exact >= 0) {
+        return at == 0 ? exact : -1;
+    }
+    if (module->indexed && strchr(name, '#') == NULL) {
+        uint32_t first = 0;
+        uint32_t count = name_found(module->copies_named,
+                                    module->copies_named_count, name, &first);
+        return at < count ? (int32_t)module->copies_named[first + at].which
+                          : -1;
+    }
+    // Counted rather than gathered: nothing has to be held to find the one at
+    // a place.
+    size_t length = strlen(name);
+    uint32_t seen = 0;
+    for (uint32_t i = 0; i < module->count; i++) {
+        const char *candidate = module->functions[i]->name;
+        if (module->functions[i]->of_known ||
+            strncmp(candidate, name, length) != 0 || candidate[length] != '#') {
+            continue;
+        }
+        if (seen == at) {
+            return (int32_t)i;
+        }
+        seen++;
+    }
+    return -1;
 }
 
 // Whether anything in here is a thing whose value the pieces cannot weigh: a
@@ -544,16 +730,6 @@ static uint16_t describe(KestArena *arena, KestPiece *pieces, uint16_t at,
     return at + 1;
 }
 
-// The name a program writes for a type is the last piece of the one it is
-// registered under, and a host may write either.
-static bool named_as(const KestType *type, const char *wanted) {
-    const char *written = kest_type_written(type);
-    if (written == NULL) {
-        return false;
-    }
-    return strcmp(type->name, wanted) == 0 || strcmp(written, wanted) == 0;
-}
-
 const char *kest_module_nearest(const KestModule *module, const char *name) {
     size_t length = strlen(name);
     // The same rule the rest of the language suggests by: at one or two
@@ -601,18 +777,13 @@ const char *kest_module_askable(const KestModule *module, const char *name) {
 
 uint32_t kest_module_layout_of(const KestModule *module, const char *name,
                                const KestLaid **found, uint32_t room) {
-    const KestType *last = NULL;
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < module->layout_count; i++) {
-        const KestType *type = module->layout_types[i];
-        if (!named_as(type, name) || type == last) {
-            continue;
-        }
-        last = type;
-        if (count < room) {
-            found[count] = &module->layouts[i];
-        }
-        count++;
+    // The name a program writes for a type is the last piece of the one it is
+    // registered under, and a host may write either.
+    uint32_t first = 0;
+    uint32_t count = name_found(module->types_named, module->types_named_count,
+                                name, &first);
+    for (uint32_t i = 0; i < count && i < room; i++) {
+        found[i] = &module->layouts[module->types_named[first + i].which];
     }
     return count;
 }
@@ -1208,6 +1379,8 @@ int32_t kest_module_layout(KestModule *module, const KestType *type) {
     layout->type = type;
     layout->tagged = holds_a_tag(type);
     layout->by_the_type = by_the_type(type);
+    const KestType *own = NULL;
+    layout->holds_own = kest_type_holds_own(type, &own);
     layout->any_value = !layout->by_the_type && layout->count > 0;
     for (uint16_t p = 0; p < layout->count; p++) {
         uint8_t kind = pieces[p].kind;

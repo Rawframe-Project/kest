@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "kest.h"
 
@@ -628,6 +629,56 @@ static int told(const char *path) {
     return wrong == NULL ? 0 : 1;
 }
 
+// What a host asks a machine by name, and how long each takes at the least, in
+// nanoseconds: a lend, a lend of a type with an enum in it, one of a type that
+// is not there, a function, one compiled for a type, one that is not there.
+static int names(const char *path) {
+    static const char *const asked[] = {"Row",  "Cased", "Absent",
+                                        "goes", "kept",  "absent"};
+    static long long block[8];
+    KestBuild *build = kest_build(
+        path, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    KestRuntime *runtime =
+        build == NULL ? NULL : kest_start(build, NULL, KEST_START_OPTIONS(0));
+    bool well = runtime != NULL;
+    for (size_t i = 0; well && i < sizeof asked / sizeof *asked; i++) {
+        const KestLayout *layout = NULL;
+        bool there = asked[i][0] != 'A' && asked[i][0] != 'a';
+        bool lends = i < 3;
+        if (lends) {
+            (void)kest_build_layout(build, asked[i], &layout);
+        }
+        double least = 0;
+        for (int round = 0; well && round < 8; round++) {
+            clock_t from = clock();
+            for (int turn = 0; well && turn < 500; turn++) {
+                int32_t entry = -1;
+                if (!lends) {
+                    well = kest_entry(runtime, asked[i], &entry) == there;
+                    continue;
+                }
+                KestValue lent = kest_borrow(runtime, block, 1, asked[i],
+                                             layout == NULL ? 4 : layout->size);
+                well = (lent.object != NULL) == there;
+                if (lent.object != NULL) {
+                    well = kest_lend_ends(runtime, lent);
+                }
+            }
+            double took = (double)(clock() - from) / CLOCKS_PER_SEC / 500 * 1e9;
+            least = round == 0 || took < least ? took : least;
+            kest_report_to(runtime, NULL, NULL, KEST_FORM_TEXT);
+        }
+        if (well) {
+            fprintf(stderr, "%s %.0f\n", asked[i], least);
+        } else {
+            fprintf(stderr, "`%s` is answered wrongly\n", asked[i]);
+        }
+    }
+    kest_runtime_free(runtime);
+    kest_build_free(build);
+    return well ? 0 : 1;
+}
+
 int main(void) {
     char line[4096];
     while (fgets(line, sizeof line, stdin) != NULL) {
@@ -644,7 +695,8 @@ int main(void) {
         bool halting = strcmp(line, "halted") == 0;
         bool placing = strcmp(line, "places") == 0;
         bool telling = strcmp(line, "tells") == 0;
-        if (kept || small || halting || placing || telling ||
+        bool naming = strcmp(line, "names") == 0;
+        if (kept || small || halting || placing || telling || naming ||
             strcmp(line, "-") == 0) {
             unsetenv("KEST_LESS");
         } else {
@@ -653,6 +705,7 @@ int main(void) {
         int answer = halting   ? halted_at_each(path)
                      : placing ? places(path)
                      : telling ? told(path)
+                     : naming  ? names(path)
                                : answered(path, kept, plain, small);
         fprintf(stderr, "judged %d\n", answer);
         fflush(stderr);

@@ -1447,6 +1447,10 @@ struct KestRuntime {
     // the program's own count of them.
     uint8_t *said_extern;
     uint8_t *said_copy;
+    // How many lends of a name the program does not have were answered with
+    // the nearest one it has. Looking for that goes over every type, and a
+    // host lending in a frame would pay for it every frame.
+    uint8_t suggested;
     // And which of the program's layouts it has said something about. A
     // refusal about a lend that is about the program -- how wide the program
     // lays a type out, that two of a name are in it, that one holds the
@@ -2326,7 +2330,11 @@ KestValue kest_borrow(KestRuntime *runtime, void *data, uint32_t length,
         // A lend names a type, and only a declared one has a name. A run, an
         // optional or a reference is spelled out of other types and has none,
         // so what a host lends an array of is a struct around it.
-        const char *nearest = kest_module_nearest(runtime->module, element);
+        const char *nearest = NULL;
+        if (runtime->suggested < 16) {
+            runtime->suggested++;
+            nearest = kest_module_nearest(runtime->module, element);
+        }
         if (element[0] == '[' || strchr(element, '<') != NULL ||
             strchr(element, '?') != NULL) {
             kest_diags_suggest(runtime->diags,
@@ -2366,9 +2374,10 @@ KestValue kest_borrow(KestRuntime *runtime, void *data, uint32_t length,
     // the lend ends -- so a program reading it would be holding the host's
     // memory after the host had moved on. `text` of a lent run is the one
     // place a lend stops being free, and this is what keeps it the one.
-    const KestType *own = NULL;
-    if (layout->type != NULL && kest_type_holds_own(layout->type, &own)) {
+    if (layout->holds_own) {
         if (!told_about(runtime, layout)) {
+            const KestType *own = NULL;
+            (void)kest_type_holds_own(layout->type, &own);
             kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0647",
                            nowhere,
                            "`%s` holds `%s`, which is the machine's own and "
@@ -10210,37 +10219,6 @@ static bool explain_entry(KestRuntime *runtime, const char *name) {
     return true;
 }
 
-// The `at`th function of a name in this module, or -1 past the last. An exact
-// name is one function and there is no other; anything else is the copies, in
-// the order they were compiled.
-static int32_t nth_named(const KestModule *module, const char *name,
-                         uint32_t at) {
-    for (uint32_t i = 0; i < module->count; i++) {
-        if (strcmp(module->functions[i]->name, name) == 0) {
-            return at == 0 ? (int32_t)i : -1;
-        }
-    }
-    // Counted rather than gathered. This filled sixty-four indexes and
-    // answered -1 for the sixty-fifth, so a host walking the copies of a
-    // generic stopped there and was told nothing: -1 is how the walk ends,
-    // and a walk that ends early ends the same way one that ends says it
-    // does. Nothing has to be held to find the one at a place.
-    size_t length = strlen(name);
-    uint32_t seen = 0;
-    for (uint32_t i = 0; i < module->count; i++) {
-        const char *candidate = module->functions[i]->name;
-        if (module->functions[i]->of_known ||
-            strncmp(candidate, name, length) != 0 || candidate[length] != '#') {
-            continue;
-        }
-        if (seen == at) {
-            return (int32_t)i;
-        }
-        seen++;
-    }
-    return -1;
-}
-
 bool kest_entry_of(KestRuntime *runtime, const char *name, uint32_t at,
                    int32_t *entry) {
     if (entry == NULL) {
@@ -10252,7 +10230,7 @@ bool kest_entry_of(KestRuntime *runtime, const char *name, uint32_t at,
     if (runtime == NULL || name == NULL) {
         return false;
     }
-    int32_t found = nth_named(runtime->module, name, at);
+    int32_t found = kest_module_nth(runtime->module, name, at);
     if (found < 0) {
         char stack[256];
         bool starved = false;
@@ -10261,7 +10239,7 @@ bool kest_entry_of(KestRuntime *runtime, const char *name, uint32_t at,
         if (qualified == NULL) {
             return false;
         }
-        found = nth_named(runtime->module, qualified, at);
+        found = kest_module_nth(runtime->module, qualified, at);
         kest_module_unqualify(qualified, stack);
     }
     *entry = found;
