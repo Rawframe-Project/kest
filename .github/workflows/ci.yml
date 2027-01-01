@@ -348,6 +348,10 @@ jobs:
             exit 1
           fi
           cat VERSION
+          if [ "$RUNNER_OS" = Linux ]; then
+            # The compiler a release is built with is not the one of the tests.
+            python3 "$GITHUB_WORKSPACE/tools/place.py" lib/libkest.a
+          fi
           (cd "$RUNNER_TEMP/elsewhere" &&
             PATH="$unpacked/bin:$PATH" kest run "$GITHUB_WORKSPACE/examples/math.kest")
           # And a release made from it with the platform's own compiler, `cl`

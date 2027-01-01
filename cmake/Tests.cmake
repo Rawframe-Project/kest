@@ -48,6 +48,11 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 else()
   kest_check(dispatch fast $<TARGET_FILE:dispatch> switch)
 endif()
+# And that the loop keeps its place in the code in a register, where gcc has few.
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT WIN32)
+  kest_check(place fast ${Python3_EXECUTABLE} tools/place.py $<TARGET_FILE:libkest>)
+  set_tests_properties(place PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 # And what a program answers, reckoned outside this language.
 kest_check(reckoned fast ${Python3_EXECUTABLE} tools/reckoned.py $<TARGET_FILE:kest>)
 # And what one made of names written from names answers, where every pass that
