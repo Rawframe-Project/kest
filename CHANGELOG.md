@@ -2,6 +2,23 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.30.1](https://github.com/Rawframe-Project/kest/compare/v0.30.0...v0.30.1) (2027-01-01)
+
+**The interpreter takes about 6 percent less time in the Linux x86-64 archive, and wherever GCC builds it for x86-64.** Nothing else changes: a program answers the same and takes the same steps.
+
+### Fixed
+
+- **The machine holds its place in the code in a register again** ([#776](https://github.com/Rawframe-Project/kest/pull/776)). GCC on x86-64 had put it on the stack, where every instruction loads it and stores it back. It was so in the Linux x86-64 archive, which GCC 13 builds, since 0.27.1, and in a build of your own by GCC 14 since 0.30.0. Over 18 programs the interpreter now takes 5.9 percent fewer cycles than 0.30.0 built by GCC 13.3, and 6.1 built by GCC 14.2. The archives for macOS and for Windows, which other compilers build, did not have this, and neither had programs compiled to C. A test reads the loop of every build by GCC now, and of the archive.
+- **The files of an archive are dated a day before its commit** ([#772](https://github.com/Rawframe-Project/kest/pull/772)). The Windows archive held the time of its build in UTC without saying so, so its files were some hours in the future west of there, and a build tool built them again and again.
+
+**How it was tried.** All suites, on every platform. 3,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 517 run as they do without their blocks, 2,483 are refused, none is wrong. The cycles in one sitting for each compiler, in random order, 19 and 13 rounds, by the middle of the runs, on a machine that was not quiet.
+
+### What to do when taking it
+
+Nothing beyond the usual: generate your C again, since C written by another release is refused with `K0673`.
+
+The ABI 6, the profile `kest-det 14`, the JSON schema 4 and the edition 2026 are as in 0.30.0.
+
 ## [0.30.0](https://github.com/Rawframe-Project/kest/compare/v0.29.2...v0.30.0) (2027-01-01)
 
 **A budget of steps now bounds the work of any program.** Straight code is charged as well as jumps and calls, and a step buys at most 1,300 instructions of the processor in a build of GCC 14 for x86-64. If you run programs that somebody else wrote under a budget, take this release and set that budget again. `KEST_ABI_VERSION` stays 6, and what a program answers does not change.
