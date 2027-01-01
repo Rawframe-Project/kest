@@ -1411,7 +1411,7 @@ bool kest_collect(KestRuntime *runtime);
 // handed this many times what it was holding when it last swept. One by
 // default, which is the shortest pause there is to have and what a host with a
 // frame to fit into wants. A heap that is mostly handles waits for more, up to
-// four times what it holds.
+// four times what it holds, or eight where a handle has four bytes.
 //
 // A host that is not budgeting a frame wants a bigger number, and what it buys
 // is measured: over `bench/agents.kest`, three takes the collector from 15.7 %
@@ -1725,9 +1725,10 @@ const char *kest_stack_text(const KestRuntime *runtime, uint32_t deep,
 //
 // It is a count and not a duration, so two machines of one release given the
 // same budget stop in the same place -- what a step costs is the machine's and
-// how many there are is the program's. Another release may take fewer for the
-// same program: `kest_profile` is about what a program answers, and a budget is
-// no part of it.
+// how many there are is the program's. Only a program at the ceiling of its
+// heap may stop elsewhere on a 32-bit platform, since what it holds there is
+// smaller. Another release may take fewer for the same program: `kest_profile`
+// is about what a program answers, and a budget is no part of it.
 //
 // This is the door a host replenishes through. A machine that stopped for want
 // of fuel is not broken and is not finished: its stack, its heap and everything

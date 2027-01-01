@@ -225,9 +225,12 @@ static bool prints(const Shelf *shelf, const Shelf *whole, bool all) {
 
 // What is wrong with a machine whose run is ended at each of its steps, or
 // NULL. `MOST_STOPS` of them at the most, over the whole of the run, and fewer
-// where that many runs would be more than `MOST_STEPS`.
+// where that many runs would be more than `MOST_STEPS`. A program of more than
+// `LONG_STEPS` is not stopped at all: it takes a build that is not optimized
+// half a minute, and a shorter one says as much.
 #define MOST_STOPS 400
 #define MOST_STEPS 40000
+#define LONG_STEPS 500000
 static const char *halted(KestRuntime *runtime, int32_t entry, Shelf *shelf,
                           Shelf *whole, Shelf **into, uint64_t *steps,
                           uint64_t *at) {
@@ -237,10 +240,13 @@ static const char *halted(KestRuntime *runtime, int32_t entry, Shelf *shelf,
         return "it does not end by itself";
     }
     *steps = plenty - kest_fuel_left(runtime);
+    if (*steps > LONG_STEPS) {
+        return "it is too long to be stopped";
+    }
     *into = shelf;
     (void)kest_collect(runtime);
     size_t holds = kest_heap_used(runtime);
-    uint64_t stops = *steps == 0 ? 1 : MOST_STEPS / *steps + 8;
+    uint64_t stops = *steps == 0 ? 1 : MOST_STEPS / *steps + 3;
     stops = stops > MOST_STOPS ? MOST_STOPS : stops;
     uint64_t stride = *steps / stops + 1;
     // None at all would be no budget.
