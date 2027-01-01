@@ -47,6 +47,12 @@ cat > "$scratch"/refuse.c <<'REFUSE'
 #include "value.h"
 #include "verify.h"
 
+// Twenty lines with nothing in them that a budget hears of.
+#define STRAIGHT                                                               \
+    FIVE_LINES FIVE_LINES FIVE_LINES FIVE_LINES
+#define FIVE_LINES                                                             \
+    "k = k * 3 + 1\n" "k = k * 3 + 1\n" "k = k * 3 + 1\n" "k = k * 3 + 1\n"   \
+    "k = k * 3 + 1\n"
 static const char *PROGRAM =
     "module refused\n"
     "\n"
@@ -242,6 +248,26 @@ static const char *PROGRAM =
     "fn rowed(k: i32) -> i32 {\n"
     "    let xs: [i32; 4] = [k, k + 1, k + 2, k + 3]\n"
     "    return xs[k]\n"
+    "}\n"
+    "\n"
+    "fn turned(n: i32) -> i32 {\n"
+    "    let k = 0\n"
+    "    for i in 0..n {\n"
+    STRAIGHT STRAIGHT
+    "    }\n"
+    "    return k\n"
+    "}\n"
+    "\n"
+    "fn owing(k: i32) -> i32 {\n"
+    STRAIGHT STRAIGHT
+    "    return k\n"
+    "}\n"
+    "\n"
+    "fn along(k: i32) -> i32 {\n"
+    STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT
+    STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT
+    STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT STRAIGHT
+    "    return k\n"
     "}\n"
     "\n"
     "fn weighed(pairs: [Pair], k: i32) -> i32 {\n"
@@ -754,6 +780,29 @@ static bool refused_saying(KestBuild *build, const char *code,
 // kind, as the chunk, where the instruction is and which operand, or the
 // first in the function `body` names when it names one.
 // One that carries nought is passed over when what is written is one fewer.
+// The `weigh` numbered `nth` in a body, of those that say more than `over`
+// slots.
+static uint8_t *weigh_in(const KestModule *module, const char *body,
+                         uint32_t over, uint32_t nth) {
+    for (uint32_t f = 0; f < module->count; f++) {
+        KestChunk *chunk = module->functions[f];
+        if (body != NULL &&
+            (chunk->wrote == NULL || strcmp(chunk->wrote, body) != 0)) {
+            continue;
+        }
+        for (uint32_t i = 0; i < chunk->code_count;
+             i += kest_op_wide(chunk->code[i])) {
+            if (strcmp(kest_op_name(chunk->code[i]), "weigh") == 0 &&
+                (uint32_t)(chunk->code[i + 1] | (chunk->code[i + 2] << 8)) >
+                    over &&
+                nth-- == 0) {
+                return chunk->code + i + 1;
+            }
+        }
+    }
+    return NULL;
+}
+
 static bool first_with(KestModule *module, const char *named, uint32_t operand,
                        bool counted, const char *body, KestChunk **in,
                        uint32_t *at) {
@@ -1095,7 +1144,6 @@ int main(int argc, char **argv) {
          20, "K0411"},
         {"a run written past the last of the run it is in", "store.elem.run",
          0, 44, "K0411"},
-        {"a wide value moved for less than it costs", "weigh", 0, 64, "K0410"},
         // A run of no rows, which nothing compiles to: the walk of kinds
         // read the first row's width of it all the same, past the frame.
         {"a run of slots of no rows", "load.slots", 2, 0, "K0408"},
@@ -1134,6 +1182,73 @@ int main(int argc, char **argv) {
         }
         chunk->code[place] = low;
         chunk->code[place + 1] = high;
+    }
+    // What a way through a body weighs, and a payment on it that says less. The
+    // last has all of them but one at its end, which pays for the whole way, so
+    // that only how far it goes unpaid is wrong with it.
+    {
+        static const struct {
+            const char *body;
+            uint32_t over;
+            uint16_t written;
+            const char *what;
+        } unpaid[] = {
+            {NULL, 64, 64, "a wide value moved for less than it costs"},
+            {"refused.turned", 0, 0, "a turn of a loop that weighs more than "
+                                     "the step it pays"},
+            {"refused.owing", 0, 0, "a body that gives back what it owes"},
+        };
+        for (size_t c = 0; c < sizeof(unpaid) / sizeof(unpaid[0]); c++) {
+            uint8_t *at =
+                weigh_in(&build->module, unpaid[c].body, unpaid[c].over, 0);
+            if (at == NULL) {
+                printf("refuse: no `weigh` for %s\n", unpaid[c].what);
+                missed++;
+                continue;
+            }
+            uint8_t was[2] = {at[0], at[1]};
+            at[0] = (uint8_t)unpaid[c].written;
+            at[1] = 0;
+            if (refused_with(build, "K0410")) {
+                refused++;
+            } else {
+                printf("refuse: %s was held\n", unpaid[c].what);
+                missed++;
+            }
+            memcpy(at, was, 2);
+        }
+        uint32_t many = 0;
+        while (weigh_in(&build->module, "refused.along", 0, many) != NULL) {
+            many++;
+        }
+        if (many < 2) {
+            printf("refuse: no long way with a `weigh` in the middle\n");
+            missed++;
+        } else {
+            uint8_t *at[8] = {NULL};
+            uint8_t was[8] = {0};
+            many = many > 8 ? 8 : many;
+            for (uint32_t i = 0; i < many; i++) {
+                at[i] = weigh_in(&build->module, "refused.along", 0, i);
+                was[i] = at[i][0];
+            }
+            at[many - 1][1] = 0x40;
+            bool held = refused_with(build, NULL);
+            for (uint32_t i = 0; i + 1 < many; i++) {
+                at[i][0] = 0;
+            }
+            if (held && refused_with(build, "K0410")) {
+                refused++;
+            } else {
+                printf("refuse: a way that goes too far unpaid was held, or "
+                       "one that pays too much was not\n");
+                missed++;
+            }
+            for (uint32_t i = 0; i < many; i++) {
+                at[i][0] = was[i];
+            }
+            at[many - 1][1] = 0;
+        }
     }
     // `manys[k].grid[i][j]`: eight `i32` read as one run, 0 bytes into a
     // `Many`. Thirty-six bytes in is the `xs` of the first `Inner` of `nest`,

@@ -219,7 +219,7 @@
       "configurePreset": "linux-gcc",
       "filter": {
         "exclude": {
-          "name": "^(backend|edges|compiled-[1-3]|doors|fuzzing|ceilings|refusals-[1-4]|passes-as-c-[14]|blocks|starved|nearly|twice|less|passes|growth)$"
+          "name": "^(backend|edges|compiled-[1-3]|doors|fuzzing|ceilings|refusals-[1-4]|passes-as-c-[14]|blocks|starved|nearly|twice|less|passes|growth|prices)$"
         }
       }
     },
@@ -229,7 +229,7 @@
       "configurePreset": "linux-gcc-limits",
       "filter": {
         "include": {
-          "name": "^(refusals-[1-4]|growth)$"
+          "name": "^(refusals-[1-4]|growth|prices)$"
         }
       }
     },
@@ -249,7 +249,7 @@
       "configurePreset": "linux-gcc-plain",
       "filter": {
         "exclude": {
-          "name": "^(conformance|paths|numbers|reckoned|passes|passes-as-c-[1-4]|fast|guide|tables|header|lends|verifier|growth|formatting|memory|edges|compiled-[1-3]|wasm|ceilings|refusals-[1-4]|nearly|twice|less|backend)$"
+          "name": "^(conformance|paths|numbers|reckoned|passes|passes-as-c-[1-4]|fast|guide|tables|header|lends|verifier|growth|prices|formatting|memory|edges|compiled-[1-3]|wasm|ceilings|refusals-[1-4]|nearly|twice|less|backend)$"
         }
       }
     },

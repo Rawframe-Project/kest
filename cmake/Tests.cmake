@@ -122,6 +122,7 @@ kest_check(lends gate ${KEST_SH} tools/check-lends.sh)
 kest_check(verifier gate ${KEST_SH} tools/check-verifier.sh)
 kest_check(work gate ${KEST_SH} tools/check-work.sh)
 kest_check(growth gate ${Python3_EXECUTABLE} tools/growth.py $<TARGET_FILE:kest>)
+kest_check(prices gate ${Python3_EXECUTABLE} tools/prices.py $<TARGET_FILE:kest>)
 kest_check(formatting gate ${KEST_SH} -c
            "tools/check-fmt.sh ${kest_sources} ${kest_instruments} ${kest_workloads}")
 kest_check(commands gate ${KEST_SH} -c "tools/check-commands.sh ${kest_sources}")
@@ -165,5 +166,5 @@ foreach(long ceilings less twice edges backend gate passes-as-c-1 regressions-3)
 endforeach()
 # Skipped where what they need is not on this machine and CI is not set: the
 # WebAssembly tools for wasm, an enforced `ulimit -v` for ceilings, valgrind for
-# growth.
-set_tests_properties(wasm ceilings growth PROPERTIES SKIP_RETURN_CODE 77)
+# growth and prices.
+set_tests_properties(wasm ceilings growth prices PROPERTIES SKIP_RETURN_CODE 77)

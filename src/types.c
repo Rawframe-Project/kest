@@ -1105,6 +1105,17 @@ int64_t kest_text_order(const char *left, int64_t left_length,
     }
     int64_t shorter = left_length < right_length ? left_length : right_length;
     int64_t far = 0;
+    // Eight bytes at a time as long as they are the same.
+    while (shorter - far >= 8) {
+        uint64_t one = 0;
+        uint64_t other = 0;
+        memcpy(&one, left + far, sizeof(one));
+        memcpy(&other, right + far, sizeof(other));
+        if (one != other) {
+            break;
+        }
+        far += 8;
+    }
     while (far < shorter && left[far] == right[far]) {
         far++;
     }

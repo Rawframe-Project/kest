@@ -802,6 +802,7 @@ fn main() -> i32 {
 KEST
 # Two arrays grown in turn, so that neither can grow where it stands: a copy
 # is where a block stands, and a budget stops at one place on every platform.
+# What stands around the loop takes a step or two beside the turns.
 cat >"$scratch"/grows.kest <<'KEST'
 module grows
 
@@ -816,7 +817,7 @@ fn main() -> i32 {
 }
 KEST
 for which in $build_dir/kest $build_dir/kest-debug; do
-    if ! "$which" run --fuel 10000 "$scratch"/grows.kest \
+    if ! "$which" run --fuel 10010 "$scratch"/grows.kest \
             >/dev/null 2>&1 </dev/null; then
         complain "budget" "$which charged ten thousand turns for where the \
 arrays they fill stand"

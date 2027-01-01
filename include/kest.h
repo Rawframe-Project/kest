@@ -406,7 +406,7 @@ const char *kest_case_of(const KestLayout *layout, uint16_t piece, int32_t tag,
 // the host wanted for something else.
 //
 // `fuel` is the fourth and the only one of them that bounds *time* rather than
-// memory: how many instructions the machine may run before it stops. Nought is
+// memory: how many steps a program may take before it stops. Nought is
 // no ceiling, which is what a machine has always had. A host that runs code it
 // did not write needs this one -- `while true {}` is a program, the compiler is
 // right to accept it, and without a budget it is a frame that never ends.
@@ -1716,7 +1716,10 @@ const char *kest_stack_text(const KestRuntime *runtime, uint32_t deep,
 // for -- joining text, filling a run of something, making room for one, reading
 // a piece of text to its end -- costs a unit for every sixty-four bytes or
 // elements of it, because a budget that counted a megabyte copy as one step is
-// one a program can spend a second inside without spending a unit of.
+// one a program can spend a second inside without spending a unit of. And
+// straight code costs a step for about as much work as one turn of a loop may
+// do, however it is written: a step buys at most about a thousand instructions
+// of the processor, so a budget is a bound on time as well.
 //
 // It is a count and not a duration, so two machines of one release given the
 // same budget stop in the same place -- what a step costs is the machine's and
