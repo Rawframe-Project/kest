@@ -47,6 +47,12 @@ enum Shape {
     Box(i32, i32)
 }
 
+enum Maybe {
+    empty
+    pair(i64, i64)
+    some([i32])
+}
+
 struct Few {
     a: i64
     b: i64
@@ -250,6 +256,7 @@ KINDS = {
     "a match of 63 bytes": ("if matches(text63, 0, other63) {\n"
                             "            n += 1\n        }"),
     "an array of many bytes": "n += len(array(1000, bytes))",
+    "an array of many single bytes": "n += len(array(1000, u8(1)))",
     "an array of many wide ones": "n += len(array(1000, seven))",
     "a store with room": ("if n >= 0 {\n            let made: store<i32> = store(900)\n"
                           "            n += len(made)\n        }"),
@@ -313,13 +320,27 @@ fn main() -> i32 {
 # each time as many bytes were made as are held.
 HELD = {"small arrays beside many handles": "n += len(array(15, n))",
         "texts beside many handles": 'n += len("{t}{n}")',
-        "wide elements beside many handles": "n += len(array(1000, seven))"}
+        "wide elements beside many handles": "n += len(array(1000, seven))",
+        "small arrays beside one of many handles": "n += len(array(15, n))",
+        "small arrays beside one of many numbers": "n += len(array(15, n))",
+        "pushes beside one of many handles": "push(wides, p)\n"
+        "        if len(wides) > 1000 {\n            wides = []\n        }",
+        "pushes of texts beside one of many handles": "push(piled, long)\n"
+        "        if len(piled) > 100000 {\n            piled = []\n        }"}
+# A walk of the heap costs the most for its bytes where they are all handles,
+# and next to that where they are all numbers that could be some.
+DENSE = """    let single = [1]
+    let crowd: [[i32]] = array(400000, single)
+    let wides: [Wide] = []
+    let piled: [u8] = []
+    let long = grown(900)
+"""
 MANY = """    for i in 0..60000 {
         push(many, [i])
     }
 """
 BUDGET_OF = {DOWN: (10, 130),
-             **{name: (400000, 560000) for name in HELD}}
+             **{name: (400000, 900000) for name in HELD}}
 
 
 def source(name):
@@ -347,7 +368,11 @@ def source(name):
                        ("[DEEP;", "[In89;"), ("NESTED\n", nested + "\n")):
         head = head.replace(word, what)
     if name in HELD:
-        head = head.replace("    while n >= 0 {", MANY + "    while n >= 0 {")
+        made = DENSE if "beside one of" in name else MANY
+        if "numbers" in name:
+            made = made.replace("[[i32]] = array(400000, single)",
+                                "[Maybe] = array(200000, Maybe.pair(3, 7))")
+        head = head.replace("    while n >= 0 {", made + "    while n >= 0 {")
     return head % body
 
 

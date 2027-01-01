@@ -1410,7 +1410,8 @@ bool kest_collect(KestRuntime *runtime);
 // When the machine decides a walk is worth doing on its own: after it has been
 // handed this many times what it was holding when it last swept. One by
 // default, which is the shortest pause there is to have and what a host with a
-// frame to fit into wants.
+// frame to fit into wants. A heap that is mostly handles waits for more, up to
+// four times what it holds.
 //
 // A host that is not budgeting a frame wants a bigger number, and what it buys
 // is measured: over `bench/agents.kest`, three takes the collector from 15.7 %

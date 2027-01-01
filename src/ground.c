@@ -446,7 +446,11 @@ static bool index_put(KestGround *ground, uintptr_t unit, Plot *plot) {
     return true;
 }
 
-static Plot *index_get(const KestGround *ground, uintptr_t unit) {
+// This and what asks it are inline, since marking asks them of every address.
+#if KEST_GNU_C
+__attribute__((always_inline))
+#endif
+static inline Plot *index_get(const KestGround *ground, uintptr_t unit) {
     if (ground->index_capacity == 0) {
         return NULL;
     }
@@ -502,7 +506,10 @@ static void forget_plot(KestGround *ground, const Plot *plot) {
     }
 }
 
-static Plot *plot_holding(const KestGround *ground, const void *at) {
+#if KEST_GNU_C
+__attribute__((always_inline))
+#endif
+static inline Plot *plot_holding(const KestGround *ground, const void *at) {
     if (at == NULL) {
         return NULL;
     }
@@ -590,6 +597,9 @@ static Plot *new_plot(KestGround *ground, size_t width_index, size_t bytes) {
             return NULL;
         }
     }
+    KestGroundSums *sums = &ground->sums;
+    sums->low = sums->high == 0 || base < sums->low ? base : sums->low;
+    sums->high = base + bytes > sums->high ? base + bytes : sums->high;
     plot->next = ground->plots;
     ground->plots = plot;
     return plot;
@@ -998,6 +1008,7 @@ bool kest_ground_reached(KestGround *ground, const void *at, void **start,
     if (ground == NULL) {
         return false;
     }
+    ground->sums.asked++;
     Plot *plot = plot_holding(ground, at);
     if (plot == NULL) {
         return false;
@@ -1106,6 +1117,7 @@ void kest_ground_sweep(KestGround *ground) {
     }
     ground->counted.reclaimed += ground->sums.back - back;
     ground->sums.walked = ground->sums.taken;
+    ground->sums.asked = 0;
     look_again(ground);
 #if KEST_CHECKED
     holds_together(ground, "a sweep");
@@ -1147,6 +1159,7 @@ void kest_ground_unmark(KestGround *ground) {
     for (Plot *plot = ground->plots; plot != NULL; plot = plot->next) {
         memset(plot->marks, 0, sizeof(plot->marks));
     }
+    ground->sums.asked = 0;
 }
 
 bool kest_ground_open(KestGround *ground) {
