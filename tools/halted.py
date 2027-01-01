@@ -19,6 +19,12 @@ places they end at on three heaps: as the system gives it, and with every block
 and every other one taken from elsewhere (`KEST_SCATTER`). All have to say the
 same.
 
+And what a host reads of a budget after a run is what the run took, however it
+ended. So programs that end in every way there is are run with more than enough,
+then with exactly as many steps as they say they took, which has to end them the
+same way and leave nothing, and then with one less, which has to end them for
+their budget.
+
 The programs are those below, where a stop can fall between the parts of a value
 that is being made, the first COUNT that `tools/blocks.py` writes from FIRST on,
 with their blocks of working memory and without, and those of `test/regress`.
@@ -232,6 +238,74 @@ HEAPS = {
         ("little", "i32] = array(10, 1)", "106652627894272"))}
 
 
+# Every way for a run to end: the code it ends with, and the lines that do it.
+ENDS = {
+    "with its answer": ("", ""),
+    "a number divided by nought": ("K0601", "    n = 7 / (n - n)"),
+    "an index outside an array": ("K0604", "    n = [1, 2][n + 200]"),
+    "a contract": ("K0670", "    n = small(n + 200)"),
+    "calls too deep": ("K0602", "    n = deep(n)"),
+    "a full heap": ("K0617", """    let all: [[i32]] = []
+    while n >= 0 {
+        push(all, array(500, 1))
+    }"""),
+    "a door that fails": ("K0662", "    Ends.fails()"),
+    "a host that cancels": ("K0660", "    Ends.stops()\n    n = work(50)"),
+    "a door that calls back in": ("", "    Ends.calls(40)\n    n = work(50)"),
+    "a door whose call ends badly": ("K0662", "    Ends.calls(-1)"),
+}
+END = """// CODE
+module halted
+
+extern fn Ends.fails()
+
+extern fn Ends.stops()
+
+extern fn Ends.calls(n: i32)
+
+fn work(many: i32) -> i32 {
+    let sum = 0
+    for i in 0..many {
+        sum = (sum * 3 + i) % 101
+    }
+    return sum
+}
+
+fn small(n: i32) -> i32
+    requires n < 100 {
+    return n
+}
+
+fn deep(n: i32) -> i32 {
+    return deep(n + 1) + 1
+}
+
+fn inner(n: i32) {
+    let all = [work(50), 2]
+    all[n % 2] = work(n)
+}
+
+fn main() -> i32 {
+    let n = work(MANY)
+LINES
+    return n - n
+}
+"""
+
+
+def tells(judge, room, name):
+    """What is wrong with the steps that runs which end like that are said to
+    have taken: a few, as many as the loop takes at a time and more."""
+    code, lines = ENDS[name]
+    asked = Judge(judge, room, 120)
+    for many in (9, 1000, 5000):
+        got = asked.ask(name, END.replace("CODE", code).replace(
+            "MANY", str(many)).replace("LINES", lines), "tells")
+        if got.ended != 0:
+            return ["%s after %d turns: %s" % (name, many, got.said[:600])]
+    return []
+
+
 def places(judge, room, name):
     """What is wrong where a run ends at another place on another heap."""
     said = []
@@ -306,6 +380,9 @@ def main():
                     wrong.append("%s %s: %s" % (name, key, got.said[:600]))
             for some_of in pool.map(lambda name: places(judge, room, name),
                                     HEAPS):
+                wrong += some_of
+            for some_of in pool.map(lambda name: tells(judge, room, name),
+                                    ENDS):
                 wrong += some_of
         wrong += ["%s: %s" % one for one in Judge.ended_badly()]
     for one in wrong:

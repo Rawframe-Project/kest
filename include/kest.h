@@ -1766,6 +1766,13 @@ void kest_fuel_spend(KestRuntime *runtime, uint64_t work);
 // -- for a machine with no budget. A host that watches a frame reads this after
 // a tick to learn what the tick cost, which is the same number the build that
 // checks itself counts and a release build does not.
+//
+// It is that number however the tick ended: with its answer, in a refusal, in a
+// door that failed, or because the host cancelled it. Given exactly as many
+// steps, the same tick ends the same way, and nothing is left. A run whose
+// budget ended leaves nothing too. What one instruction or one walk of a full
+// heap costs may be more than is left: then it is done all the same, nothing is
+// left, and the run ends at its next step.
 uint64_t kest_fuel_left(const KestRuntime *runtime);
 
 // Ask this machine to stop at the next instruction. It is the other half of the
