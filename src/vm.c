@@ -3122,13 +3122,15 @@ static void unmade_in(const KestType *type, const KestValue *slots, uint32_t at,
     } while (0)
 
 #define LOOKED_AT(layout) (((const KestMoving *)(layout)->walk)->looks)
+#define LOOKED_WHOLE(layout) (((const KestMoving *)(layout)->walk)->looks_whole)
 
 // Whether a read starts inside memory a host lent. `LOAD_AT` reads through an
 // address worked out before it and is not told whose memory that is, and the
 // machine's own memory never holds a truth or a set that is no value, so it
-// asks here rather than walking every value it reads. Compared as numbers:
-// the address may be in no lend at all, and pointers into two blocks are not
-// ordered.
+// asks here rather than walking every value it reads whole. One whose looks are
+// listed is looked at wherever it is, which is sooner than asking. Compared as
+// numbers: the address may be in no lend at all, and pointers into two blocks
+// are not ordered.
 static bool in_a_lend(const KestRuntime *rt, const unsigned char *at) {
     uintptr_t place = (uintptr_t)at;
     for (uint32_t i = 0; i < rt->lent_count; i++) {
@@ -3142,25 +3144,51 @@ static bool in_a_lend(const KestRuntime *rt, const unsigned char *at) {
     return false;
 }
 
+// Whether a value that was read holds something its type has no value for. Most
+// have one truth or two, and those are looked at where they stand.
+static inline bool not_whole(const KestValue *slots, const KestMoving *walk) {
+    uint64_t beyond = walk->looks_whole;
+    for (uint32_t i = 0; i < walk->look_count; i++) {
+        beyond |=
+            (uint64_t)slots[walk->look[i].slot].integer & walk->look[i].beyond;
+    }
+    return beyond != 0;
+}
+
+static void fail(Vm *vm, const Frame *frame, const uint8_t *instruction,
+                 const char *code, const char *format, ...) KEST_SAYS(5, 6);
+
+// Goes over the value and says what in it is none, or that all of it is one.
+#if KEST_GNU_C
+__attribute__((cold, noinline))
+#endif
+static bool whole_or_said(Vm *vmp, Frame *frame, const uint8_t *instruction,
+                          const KestLaid *layout, const KestValue *slots) {
+    Unmade unmade = {NULL, 0, false};
+    unmade_in((const KestType *)layout->type, slots, 0, &unmade);
+    if (!unmade.found) {
+        return true;
+    }
+    if (unmade.type->tag == KEST_T_BOOL) {
+        fail(vmp, frame, instruction, "K0668", NOT_A_TRUTH,
+             (long long)unmade.held);
+    } else if (unmade.type->tag == KEST_T_OPTIONAL) {
+        fail(vmp, frame, instruction, "K0668", NOT_HELD_OR_NOT,
+             (unsigned long long)unmade.held);
+    } else {
+        const char *written = kest_type_written(unmade.type);
+        fail(vmp, frame, instruction, "K0668", NO_NAMES_FOR,
+             written != NULL ? written : "a set of flags",
+             (unsigned long long)unmade.held);
+    }
+    kest_diags_suggest(vmp->diags, NOT_ITS_HELP);
+    return false;
+}
+
 #define READ_WHOLE(where, layout)                                              \
     do {                                                                       \
-        Unmade unmade = {NULL, 0, false};                                      \
-        unmade_in((const KestType *)(layout)->type, (where), 0, &unmade);      \
-        if (unmade.found && unmade.type->tag == KEST_T_BOOL) {                 \
-            fail(vmp, frame, instruction, "K0668", NOT_A_TRUTH,                \
-                 (long long)unmade.held);                                      \
-        } else if (unmade.found && unmade.type->tag == KEST_T_OPTIONAL) {      \
-            fail(vmp, frame, instruction, "K0668", NOT_HELD_OR_NOT,            \
-                 (unsigned long long)unmade.held);                             \
-        } else if (unmade.found) {                                             \
-            fail(vmp, frame, instruction, "K0668", NO_NAMES_FOR,               \
-                 kest_type_written(unmade.type) != NULL                        \
-                     ? kest_type_written(unmade.type)                          \
-                     : "a set of flags",                                       \
-                 (unsigned long long)unmade.held);                             \
-        }                                                                      \
-        if (unmade.found) {                                                    \
-            kest_diags_suggest(vmp->diags, NOT_ITS_HELP);                      \
+        if (not_whole((where), (layout)->walk) &&                              \
+            !whole_or_said(vmp, frame, instruction, (layout), (where))) {      \
             goto refused;                                                      \
         }                                                                      \
     } while (0)
@@ -3343,9 +3371,6 @@ static int64_t live_from(const Store *store, int64_t from) {
 
 static void no_room(Vm *vm, const Frame *frame, const uint8_t *instruction,
                     const KestRuntime *rt);
-
-static void fail(Vm *vm, const Frame *frame, const uint8_t *instruction,
-                 const char *code, const char *format, ...) KEST_SAYS(5, 6);
 
 // The same, handed the arguments already gathered. What says something about a
 // frame a host filled and what says something about the frame it wrote back
@@ -3931,6 +3956,9 @@ typedef struct {
     // What is asked of each text, array and store beside that where a block is
     // open, or nothing.
     struct Outlasting *outlasting;
+    // Set where an empty optional has something in it, while the slots are the
+    // host's own. Nothing where they are the machine's: then it is made nought.
+    bool *left;
 } Saying;
 
 // What a walk over a frame says when something in it is wrong, said the way
@@ -4314,7 +4342,9 @@ static bool handed_well(KestRuntime *runtime, const Saying *saying,
         // The flag first, because what is in the value is the flag's to say:
         // an empty one is nought in as many slots as the value takes, and
         // nought where text goes is a slot nobody filled rather than a slot
-        // filled wrongly.
+        // filled wrongly. In the machine's own slots it is made nought whatever
+        // was left in it, so that no value the machine holds has bits its type
+        // does not use.
         uint16_t wide = type->element->slots == 0 ? 1 : type->element->slots;
         if (!one_of_two(runtime, saying, name, "whether an optional holds",
                         frame[*at + wide].integer, *at + wide)) {
@@ -4325,6 +4355,13 @@ static bool handed_well(KestRuntime *runtime, const Saying *saying,
                 return false;
             }
         } else {
+            for (uint16_t k = 0; k < wide; k++) {
+                if (saying->left == NULL) {
+                    frame[*at + k].integer = 0;
+                } else if (frame[*at + k].integer != 0) {
+                    *saying->left = true;
+                }
+            }
             *at += wide;
         }
         *at += 1;
@@ -6539,7 +6576,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 const KestLaid *layout = &module->layouts[of_which];
                 const unsigned char *at = (--top)->object;
                 READ_INTO(top, layout, at + offset,
-                          LOOKED_AT(layout) && in_a_lend(rt, at + offset));
+                          LOOKED_AT(layout) && (!LOOKED_WHOLE(layout) ||
+                                                in_a_lend(rt, at + offset)));
                 top += layout->slots;
                 NEXT;
             }
@@ -11191,7 +11229,9 @@ static KEST_IN_ONE_MODE bool called_in(KestRuntime *runtime, int32_t entry,
     Outlasting over = {.asking = true,
                        .into = chunk->puts_into | chunk->puts_made_into,
                        .outermost = UINT32_MAX};
-    Saying door = {.outlasting = runtime->kept_count > 0 ? &over : NULL};
+    bool left = false;
+    Saying door = {.outlasting = runtime->kept_count > 0 ? &over : NULL,
+                   .left = &left};
     uint32_t at = 0;
     for (uint32_t which = 0; which < chunk->takes_count; which++) {
         const KestLaid *layout = &runtime->module->layouts[chunk->takes[which]];
@@ -11267,12 +11307,15 @@ static KEST_IN_ONE_MODE bool called_in(KestRuntime *runtime, int32_t entry,
         memcpy(floor, frame, sizeof(KestValue) * chunk->param_slots);
     }
     // And what is handed over is asked where it stands now, since a copy is the
-    // machine's and not the host's.
+    // machine's and not the host's. So is what an empty optional was left with:
+    // the frame is the host's, and only the answer is written into it.
     over.reach = floor + chunk->param_slots;
     over.asking = false;
+    door.left = NULL;
     at = 0;
     for (uint32_t which = 0;
-         over.innermost > over.block && which < chunk->takes_count; which++) {
+         (left || over.innermost > over.block) && which < chunk->takes_count;
+         which++) {
         const KestLaid *layout = &runtime->module->layouts[chunk->takes[which]];
         if (!layout->by_the_type) {
             at += layout->slots;
