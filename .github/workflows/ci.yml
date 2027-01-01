@@ -262,8 +262,9 @@ jobs:
           - { preset: linux-clang }
           - { preset: linux-arm64, runner: ubuntu-24.04-arm }
           - { preset: macos-clang, runner: macos-15 }
-          # By `cl` and not through Ninja, which finds clang-cl here: the release
-          # is made by `cl`, and the longest cell is a Linux one.
+          # Both of Windows' compilers: the release is made by clang-cl, and who
+          # builds it for themselves or compiles a program to C mostly has `cl`.
+          - { preset: windows-clang-cl, runner: windows-2025 }
           - { preset: windows-msvc, runner: windows-2025 }
     uses: Rawframe-Project/.github/.github/workflows/cpp.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
@@ -276,8 +277,6 @@ jobs:
   # compiled with no optimization, for a fault an optimizer takes away: every
   # other cell has it at -O1. The seeded fuzzer under the checking build on
   # arm64: the same inputs run on every pull request in the Linux Clang cell.
-  # clang-cl reads what the Windows and the Clang cells read between them, and is
-  # here so that a build with it does not break unseen.
   build-main:
     needs: changes
     if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true'
@@ -288,7 +287,6 @@ jobs:
           - { preset: linux-arm64-fuzz, runner: ubuntu-24.04-arm }
           - { preset: linux-gcc-plain }
           - { preset: linux-gcc-plain-limits }
-          - { preset: windows-clang-cl, runner: windows-2025 }
     uses: Rawframe-Project/.github/.github/workflows/cpp.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
       contents: read
@@ -320,7 +318,12 @@ jobs:
         if: runner.os == 'Windows'
       - name: The archive
         run: |
-          cmake --preset release
+          # With the compiler a release is built with (release.yml).
+          toolset=()
+          if [ "$RUNNER_OS" = Windows ]; then
+            toolset=(-T ClangCL)
+          fi
+          cmake --preset release "${toolset[@]}"
           cmake --build --preset release
           # The times a release's files get (release.yml).
           SOURCE_DATE_EPOCH=$(($(git log -1 --format=%ct) - 86400))
@@ -351,6 +354,16 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             # The compiler a release is built with is not the one of the tests.
             python3 "$GITHUB_WORKSPACE/tools/place.py" lib/libkest.a
+          elif [ "$RUNNER_OS" = Windows ]; then
+            llvm=$(cygpath -u "$VCINSTALLDIR")/Tools/Llvm/x64/bin
+            python "$GITHUB_WORKSPACE/tools/place.py" lib/kest.lib "$llvm/llvm-objdump.exe"
+            # And it asks for nothing that a Windows without Visual Studio lacks.
+            asks=$("$llvm/llvm-readobj.exe" --coff-imports bin/kest.exe | tr -d '\r' |
+              sed -n 's/^ *Name: //p' | sort -fu)
+            if [ "$asks" != KERNEL32.dll ]; then
+              echo "kest.exe asks for" $asks
+              exit 1
+            fi
           fi
           (cd "$RUNNER_TEMP/elsewhere" &&
             PATH="$unpacked/bin:$PATH" kest run "$GITHUB_WORKSPACE/examples/math.kest")

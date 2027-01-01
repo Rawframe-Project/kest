@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Whether the machine keeps its place in the code in a register.
 
-    python3 tools/place.py LIBRARY
+    python3 tools/place.py LIBRARY [OBJDUMP]
 
 The instruction loop reads where it is at every instruction and writes it back.
 A compiler that has one register too few puts that on the stack, and then every
@@ -33,10 +33,11 @@ MOST = 0.25
 
 
 def main():
-    if shutil.which("objdump") is None:
+    objdump = sys.argv[2] if len(sys.argv) > 2 else "objdump"
+    if shutil.which(objdump) is None:
         print("place: objdump is not here, and it reads what was built")
         return 77
-    read = subprocess.run(["objdump", "-d", "--no-show-raw-insn", sys.argv[1]],
+    read = subprocess.run([objdump, "-d", "--no-show-raw-insn", sys.argv[1]],
                           capture_output=True, encoding="utf-8",
                           errors="replace", check=False).stdout
     if "x86-64" not in read:
@@ -50,10 +51,10 @@ def main():
         elif inside and "\t" in line:
             code = line.split("\t", 1)[1]
             last = last[-BEFORE:] + [code]
-            if re.match(r"(notrack )?jmp\s+\*", code):
+            if re.match(r"(notrack )?jmpq?\s+\*", code):
                 jumps += 1
                 words.update({found.group(1) for found in (
-                    re.match(r"mov\s+%r\w+,(-?\w*\(%r[sb]p\))$", one)
+                    re.match(r"movq?\s+%r\w+, ?(-?\w*\(%r[sb]p\))$", one)
                     for one in last) if found})
                 last = []
     if jumps < 100:

@@ -113,7 +113,7 @@
     },
     {
       "name": "windows-clang-cl",
-      "displayName": "clang-cl through Visual Studio, on main and at night",
+      "displayName": "clang-cl through Visual Studio, as the release archive is built",
       "inherits": "windows-msvc",
       "toolset": "ClangCL"
     },

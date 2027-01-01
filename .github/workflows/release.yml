@@ -63,7 +63,9 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest, windows-latest]
+        # The images CI has checked: a label that moves would build an archive
+        # with a compiler that nothing was tried with.
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
@@ -88,7 +90,13 @@ jobs:
       # .zip on Windows, named for the version, system and processor.
       - name: The archive
         run: |
-          cmake --preset release
+          # By clang-cl on Windows: what `cl` makes of the machine, a `switch`
+          # where the others jump through a table, takes 40 percent longer.
+          toolset=()
+          if [ "$RUNNER_OS" = Windows ]; then
+            toolset=(-T ClangCL)
+          fi
+          cmake --preset release "${toolset[@]}"
           cmake --build --preset release
           # Every file gets the commit's time less a day. A zip says a time without
           # its zone, and a build tool that finds a file from the future builds it
