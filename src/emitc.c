@@ -52,6 +52,15 @@ typedef struct {
     // small body into the one that calls it; then its prototype asks the
     // host's compiler to do the same.
     bool carried_in;
+    // Whether the one body that calls it does so in one place, and the two
+    // together are short enough, so that it is carried there as well; see
+    // `carry_once`.
+    bool once;
+    // Whether it calls what is only known while it runs: a function value, or
+    // one of the host's, which may call back in.
+    bool calls_out;
+    // Whether nothing it calls, however far down, can call it again.
+    bool ends;
     // Whether running it twice is running it once: `changes_nothing`.
     bool again;
     // How much of what is written is the line that declares it, which is
@@ -229,6 +238,15 @@ typedef struct {
 // below.
 enum { SLOT_FRAME, SLOT_LOOSE };
 
+// How many slots in a row are copied as one, where a line of C for each would
+// do the same. The host's compiler reads every line: a table of 32,768 values
+// took clang a minute. A copy costs the program nothing from here on, by the
+// processor's cycles with gcc 14 and clang 20: straight from where the values
+// are to where they go from 256, and by way of the operands from 4,096. Under
+// that a line each is faster, since the compiler sees through the operands.
+#define STRAIGHT_COPY 256u
+#define LONG_RUN 4096u
+
 // Whether the body being written had the one at `which` carried into it by
 // the lowering rather than calling it.
 // Where each slot of a body on the machine's stack is kept. A slot is loose
@@ -244,6 +262,62 @@ static void mark_frame(uint8_t *modes, uint32_t slots, uint32_t from,
     }
 }
 
+// How many of `count` slots from `from` on are among the `slots` of a body.
+static uint32_t held_from(uint32_t from, uint32_t count, uint32_t slots) {
+    uint32_t left = from < slots ? slots - from : 0;
+    return count < left ? count : left;
+}
+
+// Marks which of the first `room` slots of a value of this type may hold what
+// the collector looks for, in one walk of the type. A number beside a handle is
+// not one, and neither is the length of a text. Of what an enum carries every
+// slot is where any case holds such a thing, since what a slot holds is the
+// tag's to say.
+static void mark_held(const KestType *type, bool *held, uint32_t room) {
+    const KestType *which = NULL;
+    if (room == 0 || !kest_type_holds_own(type, &which)) {
+        return;
+    }
+    if (type->tag == KEST_T_STRUCT) {
+        uint32_t at = 0;
+        for (uint32_t i = 0; i < type->member_count && at < room; i++) {
+            const KestType *member = type->members[i].type;
+            uint32_t wide = member == NULL ? 1 : member->slots;
+            mark_held(member, held + at, wide < room - at ? wide : room - at);
+            at += wide;
+        }
+    } else if (type->tag == KEST_T_OPTIONAL && type->element != NULL) {
+        uint32_t wide = type->element->slots;
+        mark_held(type->element, held, wide < room ? wide : room);
+    } else if (type->tag == KEST_T_ENUM) {
+        for (uint32_t k = 1; k < type->slots && k < room; k++) {
+            held[k] = true;
+        }
+    } else if (type->tag == KEST_T_FIXED) {
+        uint32_t wide = type->element->slots;
+        mark_held(type->element, held, wide < room ? wide : room);
+        for (uint32_t k = wide; k < type->slots && k < room; k++) {
+            held[k] = held[k] || held[k - wide];
+        }
+    } else {
+        held[0] = true;
+    }
+}
+
+// The same of a whole name or place. One that is copied in one go where it lies
+// in one array (`STRAIGHT_COPY`) stays in one: a line of C for each of its
+// slots is what the host's compiler would read instead.
+static void mark_value(const KestType *type, bool *held, uint32_t room) {
+    const KestType *which = NULL;
+    if (room < STRAIGHT_COPY || !kest_type_holds_own(type, &which)) {
+        mark_held(type, held, room);
+        return;
+    }
+    for (uint32_t k = 0; k < room; k++) {
+        held[k] = true;
+    }
+}
+
 static uint8_t *slot_modes(KestArena *scratch, const KestIrBody *body) {
     uint32_t slots = body->slot_count;
     uint8_t *modes = KEST_ARENA_ARRAY(scratch, uint8_t, slots == 0 ? 1 : slots);
@@ -256,27 +330,24 @@ static uint8_t *slot_modes(KestArena *scratch, const KestIrBody *body) {
         named[i] = false;
         held[i] = false;
     }
-    const KestType *which = NULL;
     for (uint32_t n = 0; n < body->name_count; n++) {
         const KestIrName *name = &body->names[n];
-        bool own = kest_type_holds_own(name->type, &which);
-        for (uint32_t k = name->slot;
-             k < (uint32_t)name->slot + name->slots && k < slots; k++) {
-            named[k] = true;
-            held[k] = held[k] || own;
+        uint32_t many = held_from(name->slot, name->slots, slots);
+        for (uint32_t k = 0; k < many; k++) {
+            named[name->slot + k] = true;
         }
+        mark_value(name->type, held + name->slot, many);
     }
     for (uint32_t p = 0; p < body->place_count; p++) {
         const KestIrPlace *place = &body->places[p];
         if (place->kind != KEST_IR_PLACE_SLOT) {
             continue;
         }
-        bool own = kest_type_holds_own(place->type, &which);
-        for (uint32_t k = place->slot;
-             k < (uint32_t)place->slot + place->slots && k < slots; k++) {
-            named[k] = true;
-            held[k] = held[k] || own;
+        uint32_t many = held_from(place->slot, place->slots, slots);
+        for (uint32_t k = 0; k < many; k++) {
+            named[place->slot + k] = true;
         }
+        mark_value(place->type, held + place->slot, many);
     }
     for (uint32_t i = 0; i < slots; i++) {
         modes[i] = named[i] && !held[i] ? SLOT_LOOSE : SLOT_FRAME;
@@ -334,12 +405,6 @@ static void mark_f32(const KestType *type, bool *narrow, uint32_t room) {
     } else {
         narrow[0] = type->tag == KEST_T_FLOAT && kest_is_narrow(type);
     }
-}
-
-// How many of `count` slots from `from` on are among the `slots` of a body.
-static uint32_t held_from(uint32_t from, uint32_t count, uint32_t slots) {
-    uint32_t left = from < slots ? slots - from : 0;
-    return count < left ? count : left;
 }
 
 // Which slots hold an `f32` and nothing else for the whole of the body. A slot
@@ -769,15 +834,6 @@ static void at_frame(const Walk *walk, Where into, uint32_t slot) {
                  : "f[%u]",
              slot);
 }
-
-// How many slots in a row are copied as one, where a line of C for each would
-// do the same. The host's compiler reads every line: a table of 32,768 values
-// took clang a minute. A copy costs the program nothing from here on, by the
-// processor's cycles with gcc 14 and clang 20: straight from where the values
-// are to where they go from 256, and by way of the operands from 4,096. Under
-// that a line each is faster, since the compiler sees through the operands.
-#define STRAIGHT_COPY 256u
-#define LONG_RUN 4096u
 
 // Whether the slots from `slot` on lie side by side in one array of the C.
 static bool side_by_side(const Walk *walk, uint32_t slot, uint32_t count) {
@@ -2354,15 +2410,17 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
             (op->kind == KEST_IR_ADD || op->kind == KEST_IR_SUB ||
              op->kind == KEST_IR_MUL)) {
             say(c, out,
-                "    if (!kest_fits_%s_%s(%s.integer, %s.integer, "
-                "&%s.integer)) {\n"
-                "        return kest_native_stopped(rt, %u, \"K0671\",\n"
-                "            \"this does not fit in `%s`\");\n    }\n",
+                "    {\n        int64_t fits;\n"
+                "        if (!kest_fits_%s_%s(%s.integer, %s.integer, &fits)) "
+                "{\n"
+                "            return kest_native_stopped(rt, %u, \"K0671\",\n"
+                "                \"this does not fit in `%s`\");\n        }\n"
+                "        %s.integer = fits;\n    }\n",
                 op->kind == KEST_IR_ADD   ? "add"
                 : op->kind == KEST_IR_SUB ? "sub"
                                           : "mul",
-                op->type->is_signed ? "s" : "u", second, third, first,
-                op->span.offset, op->type->is_signed ? "i64" : "u64");
+                op->type->is_signed ? "s" : "u", second, third, op->span.offset,
+                op->type->is_signed ? "i64" : "u64", first);
             break;
         }
         say(c, out, "    ");
@@ -3798,7 +3856,9 @@ static bool speaks_when_told(const Body *body) {
 static void write_head(KestEmitC *c, Text *into, const Body *body,
                        uint32_t which, bool as_written) {
     say(c, into, "static %sbool kf_%u(KestRuntime *rt, KV *frame, KV *out",
-        as_written && body->written && body->carried_in ? "KEST_CARRIED " : "",
+        as_written && body->written && (body->carried_in || body->once)
+            ? "KEST_CARRIED "
+            : "",
         which);
     for (uint16_t p = 0; p < body->params; p++) {
         if (takes_value(body, as_written, p)) {
@@ -3809,6 +3869,88 @@ static void write_head(KestEmitC *c, Text *into, const Body *body,
         say(c, into, ", bool aloud");
     }
     say(c, into, ")");
+}
+
+// How much C may be written into one body by way of `once`, in bytes: what the
+// host's compiler does over a body grows faster than the body.
+#define ONCE_MOST 65536u
+// And how many slots one gives back at the least. Fewer come back in registers'
+// worth of stores, and the body around it is better left short.
+#define ONCE_LEAST 3u
+
+// Finds the bodies that cannot come round to themselves: one that calls
+// nothing, or only such as these, each of them written here and nothing among
+// what it calls that is only known while it runs. A few times over the file is
+// enough for most, and one that is not found in those is not carried to.
+static void find_ends(KestEmitC *c) {
+    bool found = true;
+    for (uint32_t turn = 0; found && turn < 32; turn++) {
+        found = false;
+        for (uint32_t i = 0; i < c->count; i++) {
+            Body *body = &c->bodies[i];
+            if (body->ends || !body->written || body->calls_out) {
+                continue;
+            }
+            bool ends = true;
+            for (uint32_t k = 0; ends && k < body->call_count; k++) {
+                ends = c->bodies[body->calls[k]].ends;
+            }
+            body->ends = ends;
+            found = found || ends;
+        }
+    }
+}
+
+// A body called in one place of the whole file is carried there: a value of
+// many slots then goes to it and comes back without standing in memory, and
+// nothing is there twice but for the way in that the machine and a host have.
+// Left to itself the host's compiler sees two callers and a long body. None
+// that a carried body calls, since that one may stand in many. And none to a
+// body that may be called again before it ends: what is carried there takes its
+// room on the stack of the host's language for as long as that one stands,
+// where a call gives it back, and nothing counts that stack.
+static bool carry_once(KestEmitC *c) {
+    if (c->count == 0) {
+        return true;
+    }
+    uint32_t *caller = KEST_ARENA_ARRAY(c->arena, uint32_t, c->count);
+    size_t *holds = KEST_ARENA_ARRAY(c->arena, size_t, c->count);
+    if (caller == NULL || holds == NULL) {
+        return false;
+    }
+    find_ends(c);
+    for (uint32_t i = 0; i < c->count; i++) {
+        caller[i] = c->count;
+        holds[i] = c->bodies[i].wrote.count;
+    }
+    for (uint32_t i = 0; i < c->count; i++) {
+        const Body *body = &c->bodies[i];
+        for (uint32_t k = 0; body->written && k < body->call_count; k++) {
+            uint32_t which = body->calls[k];
+            // More than once is no caller to carry it to, which is itself.
+            caller[which] = caller[which] == c->count ? i : which;
+        }
+    }
+    for (uint32_t i = 0; i < c->count; i++) {
+        Body *body = &c->bodies[i];
+        uint32_t to = caller[i];
+        if (!body->written || body->carried_in || body->results < ONCE_LEAST ||
+            to == c->count || to == i || c->bodies[to].carried_in ||
+            !c->bodies[to].ends) {
+            continue;
+        }
+        // Where what it is carried to ends up, and whether that is itself.
+        uint32_t steps = 0;
+        while (c->bodies[to].once && to != i && steps < c->count) {
+            to = caller[to];
+            steps++;
+        }
+        if (to != i && steps < c->count && holds[to] + holds[i] <= ONCE_MOST) {
+            holds[to] += holds[i];
+            body->once = true;
+        }
+    }
+    return true;
 }
 
 // A body as it was written, declared as its callers turned out to need it, and
@@ -4043,6 +4185,42 @@ static bool write_straight(Walk *walk, uint32_t at, uint32_t to) {
     return true;
 }
 
+// Writes a sum, a difference or a product of two `i32` and the cut that holds
+// it to that width as one question, and answers whether it did. The host's
+// compiler asks the processor whether it overflowed, where the cut compared the
+// number with itself made narrow.
+static bool write_fitted(Walk *walk, uint32_t at, uint32_t to) {
+    const KestIrBody *body = walk->body;
+    const KestIrOp *op = &body->ops[at];
+    if (at + 1 >= to || !walk->known[at + 1] || walk->landed[at + 1] ||
+        walk->in_memory || walk->stack < 2 || op->type == NULL ||
+        op->type->tag != KEST_T_INT || op->type->width != 32 ||
+        !op->type->is_signed) {
+        return false;
+    }
+    const KestIrOp *cut = &body->ops[at + 1];
+    const char *how = op->kind == KEST_IR_ADD   ? "add"
+                      : op->kind == KEST_IR_SUB ? "sub"
+                      : op->kind == KEST_IR_MUL ? "mul"
+                                                : NULL;
+    if (how == NULL || cut->kind != KEST_IR_NARROW ||
+        cut->imm[0] != KEST_L_I32 || cut->imm[1] != 0 || cut->proved) {
+        return false;
+    }
+    Where first;
+    Where second;
+    at_stack(walk, first, walk->stack - 2);
+    at_stack(walk, second, walk->stack - 1);
+    say(walk->c, &walk->into->wrote,
+        "    {\n        int64_t fits;\n"
+        "        if (!kest_fits_%s_w(%s.integer, %s.integer, &fits)) {\n"
+        "            return kest_native_stopped(rt, %u, \"K0671\",\n"
+        "                \"this does not fit in `i32`\");\n        }\n"
+        "        %s.integer = fits;\n    }\n",
+        how, first, second, cut->span.offset, first);
+    return true;
+}
+
 // The operations from one to another, each as the C it does, with what one
 // leaves on the machine's stack kept for the next.
 static void write_ops(Walk *walk, uint32_t from, uint32_t to) {
@@ -4079,7 +4257,7 @@ static void write_ops(Walk *walk, uint32_t from, uint32_t to) {
                 walk->clean_to);
         }
         walk->at = i;
-        if (write_straight(walk, i, to)) {
+        if (write_straight(walk, i, to) || write_fitted(walk, i, to)) {
             if (walk->clean_to > first) {
                 walk->clean_to = first;
             }
@@ -4127,6 +4305,11 @@ bool kest_emitc_body(void *writing, const KestIrBody *body) {
     Body *into = &c->bodies[c->count++];
     memset(into, 0, sizeof(*into));
     into->params = body->param_slots;
+    for (uint32_t i = 0; i < body->op_count; i++) {
+        uint16_t kind = body->ops[i].kind;
+        into->calls_out = into->calls_out || kind == KEST_IR_CALL_VALUE ||
+                          kind == KEST_IR_CALL_HOST;
+    }
     into->results = body->result_slots;
     into->again = changes_nothing(body);
     // The name is copied: a body lives in an arena of its own and is let go
@@ -5014,12 +5197,54 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
          "    return a == 0 || (uint64_t)b <= UINT64_MAX / (uint64_t"
          ")a;\n"
          "}\n"},
+        {"kest_fits_add_w",
+         "static inline int kest_fits_add_w(int64_t a, int64_t b, in"
+         "t64_t *r) {\n"
+         "#if KEST_GNU_C\n"
+         "    int32_t n;\n"
+         "    int past = __builtin_add_overflow((int32_t)a, (int32_t)b, &n);\n"
+         "    *r = n;\n"
+         "    return !past;\n"
+         "#else\n"
+         "    *r = a + b;\n"
+         "    return *r == (int32_t)*r;\n"
+         "#endif\n"
+         "}\n"},
+        {"kest_fits_sub_w",
+         "static inline int kest_fits_sub_w(int64_t a, int64_t b, in"
+         "t64_t *r) {\n"
+         "#if KEST_GNU_C\n"
+         "    int32_t n;\n"
+         "    int past = __builtin_sub_overflow((int32_t)a, (int32_t)b, &n);\n"
+         "    *r = n;\n"
+         "    return !past;\n"
+         "#else\n"
+         "    *r = a - b;\n"
+         "    return *r == (int32_t)*r;\n"
+         "#endif\n"
+         "}\n"},
+        {"kest_fits_mul_w",
+         "static inline int kest_fits_mul_w(int64_t a, int64_t b, in"
+         "t64_t *r) {\n"
+         "#if KEST_GNU_C\n"
+         "    int32_t n;\n"
+         "    int past = __builtin_mul_overflow((int32_t)a, (int32_t)b, &n);\n"
+         "    *r = n;\n"
+         "    return !past;\n"
+         "#else\n"
+         "    *r = a * b;\n"
+         "    return *r == (int32_t)*r;\n"
+         "#endif\n"
+         "}\n"},
     };
     for (size_t i = 0; i < sizeof FITS / sizeof FITS[0]; i++) {
         write_for(c, &file, users_of(c, FITS[i].name), FITS[i].text);
     }
     say(c, &file, "\n");
 
+    if (!carry_once(c)) {
+        c->out_of_memory = true;
+    }
     bool between = false;
     for (uint32_t i = 0; i < c->count; i++) {
         if (!c->bodies[i].written && !c->bodies[i].handed_over) {

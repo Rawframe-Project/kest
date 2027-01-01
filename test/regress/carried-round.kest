@@ -1,0 +1,141 @@
+// Guards against compiled C that runs out of the host's stack where the machine
+// answers. A body called in one place is carried there by the host's compiler,
+// and carried into one that calls itself it takes its room once a call. Here
+// that is 4 KB, 450 to 900 deep, in the megabyte that Windows gives a program.
+
+module test.regress.carried_round
+
+struct Three {
+    a: i32
+    b: i32
+    c: i32
+}
+
+fn wide(n: i32) -> Three {
+    let row: [i64; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let room: [[i64; 16]; 16] = [
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row
+    ]
+    for i in 0..256 {
+        room[i / 16][i % 16] = i64(n + i)
+    }
+    return Three(i32(room[n / 16 % 16][n % 16]), i32(room[15][15]), n)
+}
+
+fn round(n: i32) -> i32 {
+    if n == 0 {
+        return 0
+    }
+    let one = wide(n)
+    return one.a - one.b + round(n - 1)
+}
+
+// The same by way of another.
+fn wider(n: i32) -> Three {
+    let row: [i64; 16] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    let room: [[i64; 16]; 16] = [
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row
+    ]
+    for i in 0..256 {
+        room[i / 16][i % 16] += i64(n)
+    }
+    return Three(i32(room[n / 16 % 16][n % 16]), i32(room[0][0]), n)
+}
+
+fn there(n: i32) -> i32 {
+    let one = wider(n)
+    return one.a - one.b + back(n - 1)
+}
+
+fn back(n: i32) -> i32 {
+    if n <= 0 {
+        return 0
+    }
+    return there(n) + 1
+}
+
+// And by way of a function value.
+fn widest(n: i32) -> Three {
+    let row: [i64; 16] = [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+    let room: [[i64; 16]; 16] = [
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row,
+        row
+    ]
+    for i in 0..256 {
+        room[i / 16][i % 16] -= i64(n)
+    }
+    return Three(i32(room[n / 16 % 16][n % 16]), i32(room[0][0]), n)
+}
+
+fn again(n: i32, next: fn(i32) -> i32) -> i32 {
+    let one = widest(n)
+    return one.a - one.b + next(n - 1)
+}
+
+fn turned(n: i32) -> i32 {
+    if n <= 0 {
+        return 0
+    }
+    return again(n, turned) + 1
+}
+
+fn main() -> i32 {
+    let sum = 0
+    for n in 1..901 {
+        sum += n + n % 256 - (n + 255)
+    }
+    if round(900) != sum {
+        return 1
+    }
+    if back(450) != 450 || there(450) != 449 {
+        return 2
+    }
+    if turned(450) != 450 {
+        return 3
+    }
+    return 0
+}
