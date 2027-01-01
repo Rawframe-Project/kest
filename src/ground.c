@@ -536,13 +536,18 @@ static bool room_for(KestGround *ground, size_t width) {
     return true;
 }
 
+// What may be handed out without a look at it.
+static size_t may_be_taken(const KestGround *ground) {
+    size_t used = kest_ground_used(&ground->sums);
+    return ground->block_count != 0 || used > ground->ceiling
+               ? 0
+               : ground->ceiling - used;
+}
+
 // After the ceiling moved, something was given back, or a block opened or
 // closed.
 static void look_again(KestGround *ground) {
-    size_t used = kest_ground_used(&ground->sums);
-    ground->unasked = ground->block_count != 0 || used > ground->ceiling
-                          ? 0
-                          : ground->ceiling - used;
+    ground->unasked = may_be_taken(ground);
 }
 
 static Plot *new_plot(KestGround *ground, size_t width_index, size_t bytes) {
@@ -1038,6 +1043,15 @@ void kest_ground_sweep(KestGround *ground) {
     if (ground == NULL) {
         return;
     }
+#if KEST_CHECKED
+    if (ground->unasked != may_be_taken(ground)) {
+        fprintf(stderr,
+                "kest: this ground says %zu bytes may be taken unasked, and "
+                "its ceiling leaves %zu\n",
+                ground->unasked, may_be_taken(ground));
+        abort();
+    }
+#endif
     size_t back = ground->sums.back;
     ground->counted.sweeps++;
     Plot **link = &ground->plots;
