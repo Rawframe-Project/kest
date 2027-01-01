@@ -4,32 +4,41 @@ All notable changes to this project are recorded here, grouped as Added, Changed
 
 ## [0.30.0](https://github.com/Rawframe-Project/kest/compare/v0.29.2...v0.30.0) (2027-01-01)
 
-
-### ⚠ BREAKING CHANGES
-
-* **vm:** straight code is charged as well as jumps and calls, so that a budget bounds the work of any program: a step buys at most 1,300 instructions of the processor in a build of GCC 14 for x86-64. Programs take more steps, mostly 1 to 3 times as many, so a host that counts steps raises its budgets. A program may stop between any two lines.
-* **vm:** a budget is charged for writing a float as text, 4 units and up to 32 more where it is very large or very small, nothing for nought, and for each float in a value that is written. A value whose text is longer than 256 bytes pays twice for what is in it. A host that counts steps gives such programs more.
-
-### Added
-
-* **vm:** charge straight code as well as jumps and calls ([#761](https://github.com/Rawframe-Project/kest/issues/761)) ([b03fedc](https://github.com/Rawframe-Project/kest/commit/b03fedc92181bb0e96a0c41ce915fa0a7ac9d2f9))
-
-
-### Fixed
-
-* **api:** take a ceiling away from the whole heap ([#752](https://github.com/Rawframe-Project/kest/issues/752)) ([79d462e](https://github.com/Rawframe-Project/kest/commit/79d462ec22160354629007bf8ca719f0bc98f03e)), refs [#751](https://github.com/Rawframe-Project/kest/issues/751)
-* **bench:** stop copying in the C++ of rules and words ([#763](https://github.com/Rawframe-Project/kest/issues/763)) ([0952ca9](https://github.com/Rawframe-Project/kest/commit/0952ca92c44a238420907ee015057d0d57c21f13)), refs [#762](https://github.com/Rawframe-Project/kest/issues/762)
-* **checker:** take only a called name for what is called ([#756](https://github.com/Rawframe-Project/kest/issues/756)) ([45ff47c](https://github.com/Rawframe-Project/kest/commit/45ff47c78c8226d369578514c2de0b50d5aa93a9)), refs [#755](https://github.com/Rawframe-Project/kest/issues/755)
-* **vm:** charge writing a float for the work it does ([#760](https://github.com/Rawframe-Project/kest/issues/760)) ([7fb7d9e](https://github.com/Rawframe-Project/kest/commit/7fb7d9e7fab6148d4fbfe81c9b26b764f72a8256))
-* **vm:** give back what a run did not spend, however it ended ([#768](https://github.com/Rawframe-Project/kest/issues/768)) ([a745907](https://github.com/Rawframe-Project/kest/commit/a745907da2db6c4547ce9cbdb21484d91d8ee6df)), refs [#767](https://github.com/Rawframe-Project/kest/issues/767)
-
+**A budget of steps now bounds the work of any program.** Straight code is charged as well as jumps and calls, and a step buys at most 1,300 instructions of the processor in a build of GCC 14 for x86-64. If you run programs that somebody else wrote under a budget, take this release and set that budget again. `KEST_ABI_VERSION` stays 6, and what a program answers does not change.
 
 ### Changed
 
-* **api:** look a type and a function up in one short search ([#770](https://github.com/Rawframe-Project/kest/issues/770)) ([5a0c908](https://github.com/Rawframe-Project/kest/commit/5a0c90834b84cc8226edc5919519d88dd426871e))
-* **heap:** take a small place in fewer instructions ([#754](https://github.com/Rawframe-Project/kest/issues/754)) ([cecc45c](https://github.com/Rawframe-Project/kest/commit/cecc45c98de7015f2b01f78fe8578297ef6661fd)), refs [#753](https://github.com/Rawframe-Project/kest/issues/753)
-* **heap:** take the short way under a ceiling too ([#759](https://github.com/Rawframe-Project/kest/issues/759)) ([20af189](https://github.com/Rawframe-Project/kest/commit/20af1894c6a3507172f2c19c93b1ef1e220ece42)), refs [#758](https://github.com/Rawframe-Project/kest/issues/758)
-* **heap:** walk a heap of many handles less often ([#764](https://github.com/Rawframe-Project/kest/issues/764)) ([56c47ba](https://github.com/Rawframe-Project/kest/commit/56c47baf0de194f6c311c58e57515d70a56fa048))
+- **Straight code is charged as well as jumps and calls** ([#761](https://github.com/Rawframe-Project/kest/pull/761)). Every instruction has a weight, the compiler writes a payment where a way through a body would owe more than a step, and the verifier refuses a body without it. Programs take more steps, mostly 1 to 3 times as many: 17 of the longer benches and examples take 1.4 times as many together.
+- **A program may stop between any two lines** when its budget ends or its host asks it to, and not only where it goes round or calls. The machine is whole at each of those places.
+- **The remainder of two floats and writing one as text are charged by the work they do** ([#760](https://github.com/Rawframe-Project/kest/pull/760)), and so are values that are written, hashed or compared, arrays and stores that are made, and searches in a text.
+- **A program that lives at the ceiling of its heap** pays for each walk of it by what the heap holds and by what stands on its stack ([#764](https://github.com/Rawframe-Project/kest/pull/764)).
+- **A heap that is mostly handles is walked less often** ([#764](https://github.com/Rawframe-Project/kest/pull/764)) and may hold up to five times what is live before a walk. A ceiling stops it at the same size, and a heap under 4 MB sees no difference.
+
+### Faster
+
+- **Many small values** ([#754](https://github.com/Rawframe-Project/kest/pull/754), [#759](https://github.com/Rawframe-Project/kest/pull/759)): `binary-trees` takes 16 percent fewer instructions than with 0.29.2. Under a ceiling on memory, which an engine sets, the heap is as fast as without one.
+- **Comparing texts** reads eight bytes at a time ([#761](https://github.com/Rawframe-Project/kest/pull/761)), and `array(n, value)` copies what is filled, not element by element ([#764](https://github.com/Rawframe-Project/kest/pull/764)).
+- **Lending and finding a function** take about the same time however many types and functions a program has ([#770](https://github.com/Rawframe-Project/kest/pull/770)). `kest_borrow` and `kest_entry` went over all of them: with 5,000 types a lend takes 49 nanoseconds and not 29,000.
+- Against that stands the charge for straight code: 1.6 percent more instructions in the mean of 18 benches, 1.9 with a budget, and 3.5 in the one that pays most.
+
+### Fixed
+
+- **`kest_heap_allow(runtime, 0)` takes a ceiling away from the whole heap** ([#752](https://github.com/Rawframe-Project/kest/pull/752)). The last one stayed in force.
+- **What a host reads of a budget after a run is what the run took, however it ended** ([#768](https://github.com/Rawframe-Project/kest/pull/768)). After a fault, a door that failed or `kest_cancel`, `kest_fuel_left` said up to 1,023 steps less than there were, so a small budget looked spent. A run that a compiled body or a door calls inside another takes its steps from what is really left, too.
+- **A generic function can be handed to a struct whose field is called at once** ([#756](https://github.com/Rawframe-Project/kest/pull/756)), as in `Rule(same).apply(3)`. A right program was refused.
+- **The comparison with C++ and Luau is fair now** ([#763](https://github.com/Rawframe-Project/kest/pull/763)). The C++ of `rules` and `words` copied what Kest does not, so the page said that compiled Kest is closer to C++ than it is.
+
+**How it was tried.** All suites. 32,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 5,727 run as they do without their blocks, 26,273 are refused, none is wrong. 250,000 programs with a mistake or more in them: the compiler gets to the end of each. 2,200 random programs under 88,000 ceilings on work and memory: none is wrong. 616 programs stopped at up to 400 places each, twice over: the machine is whole after every stop, and runs the program to the same answer. 94 kinds of line priced with room and in the least room each runs in: none buys more than 1,264 instructions a step.
+
+### What to do when taking it
+
+- **A host that gives a budget:** look at each one that was set by hand. Programs take mostly 1 to 3 times as many steps as before, so one that ran close to the end of its budget stops sooner. The games and mods of the Rawframe engine take 1.0 to 1.5 times as many.
+- **A host that reads `kest_fuel_left` after a refusal:** it says what was not spent now, where it mostly said less or nothing. Ask the code of the refusal whether the budget ended (`K0659`), and `kest_cancelled` whether the host stopped it.
+- **A host whose program changes its world in two calls:** be ready for the first without the second, as with any other fault.
+- **A host that works out a program's share of memory and may come to nothing:** say 1 to `kest_heap_allow`, since 0 takes the ceiling away.
+- **Generate your C again.** C written by another release is refused with `K0673`, as always. Compiled bodies take no steps, as before.
+
+The ABI 6, the profile `kest-det 14`, the JSON schema 4 and the edition 2026 are as in 0.29.2.
 
 ## [0.29.2](https://github.com/Rawframe-Project/kest/compare/v0.29.1...v0.29.2) (2027-01-01)
 
