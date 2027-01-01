@@ -422,8 +422,7 @@ static const char *paid_on_every_path(const KestModule *module,
         // What nothing reaches does not run.
         if (depth[at] != UINT32_MAX) {
             uint32_t weighs = owed[at] + kest_op_weight(module, chunk, at);
-            uint32_t most =
-                op == KEST_OP_RETURN ? KEST_LEFT_TO_A_CALL : KEST_MOST_OWED;
+            uint32_t most = kest_op_most_owed(op);
             uint32_t owes = kest_op_still_owed(chunk, at, weighs);
             for (uint32_t k = 0; k < (next - at - 1) / 2; k++) {
                 uint32_t goes = kest_chunk_u16(chunk, at + 1 + 2 * k);

@@ -1249,7 +1249,8 @@ static inline uint16_t kest_chunk_u16(const KestChunk *chunk, uint32_t offset) {
 // heaviest way to it weighs less what was paid on it, and no way may owe more:
 // - a `weigh` pays a step for every so many slots it says;
 // - a call pays one, and leaves a part of it for the body that is called, which
-//   may owe no more than that where it returns;
+//   may owe no more than that where it returns. What is owed at the call is a
+//   step at the most, so that frames that wait for each other owe little;
 // - a jump back pays one, so a turn of a loop may weigh that much more than the
 //   place it goes back to owes.
 // So all that runs weighs no more than the steps paid for it, and what the last
@@ -1278,6 +1279,16 @@ static inline uint32_t kest_op_weight(const KestModule *module,
     return weight - KEST_WEIGHS_WIDE +
            (moved > kest_moved_freely() ? 0 : moved / 2);
 }
+// The most that may be owed with an instruction's own weight in it, where it is
+// not a jump back.
+static inline uint32_t kest_op_most_owed(uint8_t op) {
+    return op == KEST_OP_RETURN ? KEST_LEFT_TO_A_CALL
+           : op == KEST_OP_CALL || op == KEST_OP_CALL_VALUE ||
+                   op == KEST_OP_CALL_HOST
+               ? KEST_STEP_WEIGHS
+               : KEST_MOST_OWED;
+}
+
 // What is still owed after an instruction that was come to owing `owed`, its
 // own weight in it, where what follows it is not behind it. What is paid beyond
 // that is not kept for later, so that a way never goes far without asking

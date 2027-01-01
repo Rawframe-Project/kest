@@ -2730,6 +2730,11 @@ static uint64_t format_value(char *out, size_t room, const KestType *type,
 // done, and the answer means nothing: there is no budget left to use it.
 static bool values_equal(const KestType *type, const KestValue *a,
                          const KestValue *b, uint64_t most, uint64_t *read) {
+    // Beside the slots, what it takes to go into each type that holds others.
+    *read += type->tag == KEST_T_STRUCT || type->tag == KEST_T_FIXED ||
+                     type->tag == KEST_T_ENUM
+                 ? 4
+                 : 0;
     switch (type->tag) {
     case KEST_T_FLOAT:
         return a[0].real == b[0].real;
@@ -2843,8 +2848,8 @@ static uint64_t weight_of_remainder(double left, double right) {
                                          : 0;
 }
 
-// What writing one number of a value costs, with its name, and what comparing
-// or hashing one does, in bytes.
+// What writing one number of a value costs, or going into a type that holds
+// others, with its name, and what hashing one does, in bytes.
 #define WRITTEN_COSTS 48
 #define READ_COSTS 8
 
@@ -2853,7 +2858,7 @@ static uint64_t weight_of_remainder(double left, double right) {
 // fraction.
 static uint64_t weight_of(const KestType *type, const KestValue *slots,
                           bool written) {
-    uint64_t weight = 1;
+    uint64_t weight = written ? WRITTEN_COSTS : READ_COSTS;
     switch (type->tag) {
     case KEST_T_TEXT:
         return weight + (uint64_t)slots[1].integer;
@@ -2889,9 +2894,7 @@ static uint64_t weight_of(const KestType *type, const KestValue *slots,
                    : weight + weight_of(type->element, slots, written);
     }
     case KEST_T_FLOAT:
-        return weight + (written
-                             ? WRITTEN_COSTS + weight_of_digits(slots[0].real)
-                             : READ_COSTS);
+        return weight + (written ? weight_of_digits(slots[0].real) : 0);
     // One slot each. Every kind is named, so that a compiler says when one is
     // missing here.
     case KEST_T_ERROR:
@@ -2907,13 +2910,21 @@ static uint64_t weight_of(const KestType *type, const KestValue *slots,
     case KEST_T_PARAM:
         break;
     }
-    return written ? WRITTEN_COSTS : READ_COSTS;
+    return weight;
 }
 
 // What moving or filling so many of something costs: one for each, and one more
 // for every unit's worth of bytes that one is wide.
 static uint64_t weight_of_many(uint64_t count, size_t wide) {
     return count * (1 + wide / FUEL_PER_UNIT);
+}
+
+// What making so many of something costs, each so many bytes wide and written
+// out of so many slots: a unit for every 64 bytes, which the heap hands out and
+// walks for again one day, or for every 64 slots where those are more.
+static uint64_t weight_of_room(uint64_t count, size_t bytes, size_t slots) {
+    size_t each = bytes > slots ? bytes : slots;
+    return count * (each == 0 ? 1 : each);
 }
 
 // A handle that is not what was wanted is a host mistake rather than a
@@ -5660,7 +5671,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 int64_t count = (--top)->integer;
                 SPEND_WORK(count < 0
                                ? 0
-                               : weight_of_many((uint64_t)count, layout->size));
+                               : weight_of_room((uint64_t)count, layout->size,
+                                                layout->slots));
                 // What fills it is above the top, because the count was taken
                 // off after it: a walk has to read to the top of what is live
                 // and not to the top of the stack. The making itself is the
@@ -5692,8 +5704,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 // than to where the stack now ends.
                 KestValue *reach = top + 2;
                 SPEND_WORK(wanted < 0 ? 0
-                                      : weight_of_many((uint64_t)wanted,
-                                                       layout->size));
+                                      : weight_of_room((uint64_t)wanted,
+                                                       layout->size, 0));
                 // The two things in this language that grow, through the one
                 // instruction: a store is made with room by `store(n)` and an
                 // array by `array(n, v)`, and this is the same sentence said to
@@ -6556,11 +6568,12 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 READ_U16();
                 uint16_t holds = READ_U16();
                 OF_THE_MODULE(holds, module->layout_count, "a layout");
-                SPEND_WORK(room < 0
-                               ? 0
-                               : weight_of_many((uint64_t)room,
-                                                module->layouts[holds].slots *
-                                                    sizeof(KestValue)));
+                SPEND_WORK(room < 0 ? 0
+                                    : weight_of_room(
+                                          (uint64_t)room,
+                                          (module->layouts[holds].slots + 2u) *
+                                              sizeof(KestValue),
+                                          0));
                 frame->ip = ip;
                 rt->asked_at = instruction;
                 // The door is a host's as well, and a host's call leaves where
@@ -6612,8 +6625,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     // What a store that has to grow copies, charged before it
                     // does: four runs of what it holds.
                     if (store->used == store->capacity) {
-                        SPEND_WORK(weight_of_many(
-                            store->used, store->stride * sizeof(KestValue)));
+                        SPEND_WORK(weight_of_room(
+                            store->used,
+                            (store->stride + 2u) * sizeof(KestValue), 0));
                     }
                     if (store->used == store->capacity &&
                         !grow_store(rt, reach, store)) {
@@ -7100,9 +7114,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 }
                 bool same = (uint64_t)at + needle.length <= text.length;
                 uint32_t read = 0;
-                while (same && read < needle.length &&
-                       text.bytes[at + read] == needle.bytes[read]) {
-                    read++;
+                if (same) {
+                    read = (uint32_t)kest_text_alike(
+                        text.bytes + at, needle.bytes, needle.length);
                 }
                 (top++)->integer = same && read == needle.length;
                 SPEND_WORK(read);
@@ -12601,7 +12615,7 @@ bool kest_store_ref(KestRuntime *rt, KestValue handle, int64_t index,
 }
 
 // How many places a walk of a store may go over in the step it takes anyway.
-#define EMPTY_ROW 4096
+#define EMPTY_ROW 1024
 
 bool kest_store_seek(KestRuntime *rt, KestValue handle, int64_t from,
                      uint32_t where, int64_t *found) {
