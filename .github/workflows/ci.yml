@@ -322,6 +322,9 @@ jobs:
         run: |
           cmake --preset release
           cmake --build --preset release
+          # The times a release's files get (release.yml).
+          SOURCE_DATE_EPOCH=$(($(git log -1 --format=%ct) - 86400))
+          export SOURCE_DATE_EPOCH ZERO_AR_DATE=1
           # CMake's own cpack: Windows runners have a Chocolatey one first on the path.
           "$(dirname "$(command -v cmake)")/cpack" --preset release
       - name: Unpacked and used
@@ -338,6 +341,12 @@ jobs:
           fi
           cd kest-*
           unpacked=$PWD
+          # The directory itself is made by unpacking.
+          newer=$(find . -mindepth 1 -newer "$GITHUB_WORKSPACE/out/release/CMakeCache.txt")
+          if [ -n "$newer" ]; then
+            echo "packed with the time of the build: $newer"
+            exit 1
+          fi
           cat VERSION
           (cd "$RUNNER_TEMP/elsewhere" &&
             PATH="$unpacked/bin:$PATH" kest run "$GITHUB_WORKSPACE/examples/math.kest")
