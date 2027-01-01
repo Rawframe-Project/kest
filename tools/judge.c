@@ -435,25 +435,31 @@ static void calls(KestValue *frame, KestRuntime *runtime, void *context) {
     }
 }
 
+// How often `through` has called a body that asks for no step and whose work is
+// charged all the same.
+static int rounds;
+
 // `through` of the program, as the C of `kest emit --c` stands in for a body:
-// it calls two that the machine runs, each in the frame above its own.
+// it calls two that the machine runs, each in the frame above its own, and then
+// another many times.
 static bool through(KestRuntime *runtime, KestValue *frame, uint16_t *gave) {
-    static const char *const both[] = {"work", "small"};
+    static const char *const called[] = {"work", "small", "first"};
     // The ledger is the first thing in a machine, for C like this.
     const KestLedger led = *(const KestLedger *)(const void *)runtime;
     int32_t mine = -1;
     bool went = kest_entry(runtime, "through", &mine);
     KestValue *base = frame + kest_frame_slots(runtime, mine);
-    for (int i = 0; went && i < 2; i++) {
+    for (int i = 0; went && i < 62; i++) {
         int32_t which = -1;
-        base[0] = frame[0];
-        went = kest_entry(runtime, both[i], &which);
+        base[0] = frame[i < 2 ? 0 : 1];
+        went = kest_entry(runtime, called[i < 2 ? i : 2], &which);
         if (went) {
             uint32_t at = (*led.many)++;
             led.calls[at] =
                 (KestCall){.chunk = led.chunks[which], .base = base};
             went = kest_call_body(runtime, (uint32_t)which, base, 1, gave);
             *led.many = at;
+            rounds += went && i >= 2;
         }
     }
     frame[0] = base[0];
@@ -490,7 +496,9 @@ static const char *tells(KestRuntime *runtime, int32_t entry, const char *code,
     const char *expected = well ? "K0659" : code;
     const uint64_t plenty = (uint64_t)1 << 40;
     kest_fuel_set(runtime, plenty);
+    rounds = 0;
     End first = ends(runtime, entry, expected);
+    int all = rounds;
     *took = first.took;
     if (first.ran != well || first.said == well) {
         return "it does not end as it should";
@@ -553,6 +561,13 @@ static const char *tells(KestRuntime *runtime, int32_t entry, const char *code,
     End fewer = ends(runtime, entry, "K0659");
     if (kest_fuel_left(runtime) != 0) {
         return "something is left of fewer steps than it took";
+    }
+    // What is called again and again is given credit once.
+    rounds = 0;
+    kest_fuel_set(runtime, first.took / 2);
+    (void)ends(runtime, entry, "K0659");
+    if (all > 0 && rounds == all) {
+        return "half of the steps did all of the work";
     }
     // The last thing a full heap asks for is done on credit.
     return fewer.said || strcmp(code, "K0617") == 0

@@ -4725,11 +4725,14 @@ static uint64_t take_fuel(KestRuntime *rt) {
 }
 
 // Puts back what was taken and not spent, less what was done on credit: nought
-// where that was more, and the run ends at its next step.
+// where that was more, and the run ends at its next step. What is missing then
+// stays owed, so that a budget is given credit once and not every time a run
+// inside another is called.
 static void hand_back(KestRuntime *rt, uint64_t slice) {
     uint64_t left = rt->fuel_left + slice;
-    rt->fuel_left = left > rt->fuel_owed ? left - rt->fuel_owed : 0;
-    rt->fuel_owed = 0;
+    uint32_t pays = left < rt->fuel_owed ? (uint32_t)left : rt->fuel_owed;
+    rt->fuel_left = left - pays;
+    rt->fuel_owed -= pays;
 }
 
 static bool paid(KestRuntime *rt, uint32_t where, uint64_t work);

@@ -253,8 +253,9 @@ ENDS = {
     "a host that cancels": ("K0660", "    Ends.stops()\n    n = work(50)"),
     "a door that calls back in": ("", "    Ends.calls(40)\n    n = work(50)"),
     "a door whose call ends badly": ("K0662", "    Ends.calls(-1)"),
-    "a compiled body that calls back in": ("", "    n = through(50)"),
-    "a compiled body whose call ends badly": ("K0670", "    n = through(200)"),
+    "a compiled body that calls back in": ("", """    n = through(50, array(4000, 1))
+    n = work(50)"""),
+    "a compiled body whose call ends badly": ("K0670", "    n = through(200, [1])"),
 }
 END = """// CODE
 module halted
@@ -282,8 +283,12 @@ fn deep(n: i32) -> i32 {
     return deep(n + 1) + 1
 }
 
-fn through(n: i32) -> i32 {
-    return small(work(n))
+fn first(all: [i32]) -> i32 {
+    return remove(all, 0)
+}
+
+fn through(n: i32, all: [i32]) -> i32 {
+    return small(work(n)) + first(all)
 }
 
 fn inner(n: i32) {
