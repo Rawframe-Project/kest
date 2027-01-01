@@ -2,6 +2,13 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.30.1](https://github.com/Rawframe-Project/kest/compare/v0.30.0...v0.30.1) (2027-01-01)
+
+
+### Fixed
+
+* **vm:** hold the machine's place in the code in a register ([#776](https://github.com/Rawframe-Project/kest/issues/776)) ([c350dfd](https://github.com/Rawframe-Project/kest/commit/c350dfd553f8c1ae03154c4b73ac97267cfea74e)), refs [#775](https://github.com/Rawframe-Project/kest/issues/775)
+
 ## [0.30.0](https://github.com/Rawframe-Project/kest/compare/v0.29.2...v0.30.0) (2027-01-01)
 
 **A budget of steps now bounds the work of any program.** Straight code is charged as well as jumps and calls, and a step buys at most 1,300 instructions of the processor in a build of GCC 14 for x86-64. If you run programs that somebody else wrote under a budget, take this release and set that budget again. `KEST_ABI_VERSION` stays 6, and what a program answers does not change.
