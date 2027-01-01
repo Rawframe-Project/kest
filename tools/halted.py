@@ -295,10 +295,11 @@ def main():
                     some, range(jobs)) for one in some_of]:
                 if got.ended == 0:
                     steps += int(got.said.split("steps ")[1])
-                # One of the tree may need a host of its own, and a random one
-                # may be refused.
+                # One of the tree may need a host of its own or take half a
+                # million steps, and a random one may be refused.
                 elif got.ended == 1 and name not in OWN and (
                         "does not end by itself" in got.said or
+                        "too long to be stopped" in got.said or
                         "does not start" in got.said):
                     left.append(name)
                 else:
