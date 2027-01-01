@@ -1,0 +1,12 @@
+// Refused with K0367. A block put into an array was taken for what is called,
+// since the array's element was called at once.
+module test.refused.block_in_an_array
+
+fn once(body: block(i32) -> i32) -> i32 {
+    return [body][0](3)
+}
+
+fn main() -> i32 {
+    let more = 5
+    return once(|n| n + more) - 8
+}

@@ -1,0 +1,16 @@
+// A generic function put into a struct whose field is called at once is the
+// copy that the field wants, as it is where the struct is kept first.
+module test.regress.generic_held_and_called
+
+struct Rule {
+    apply: fn(i32) -> i32
+}
+
+fn same<T>(value: T) -> T {
+    return value
+}
+
+fn main() -> i32 {
+    let kept = Rule(same)
+    return Rule(same).apply(3) - kept.apply(3)
+}
