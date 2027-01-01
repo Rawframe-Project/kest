@@ -2,6 +2,26 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.30.2](https://github.com/Rawframe-Project/kest/compare/v0.30.1...v0.30.2) (2027-01-02)
+
+**Programs compiled to C are faster where structs hold handles and where they keep their things in stores, and the Windows archive's interpreter is 1.4 times as fast.** Nothing else changes: a program answers the same and takes the same steps.
+
+### Faster
+
+- **Reading through a reference in compiled C** ([#784](https://github.com/Rawframe-Project/kest/pull/784)). The C looks the place up itself, as it does an element of an array. It asks what the library asked: whether the place is there, is live, and is still the one the reference was made for. `graph`, which walks along references, takes 45 percent fewer cycles with GCC 14 and 49 with Clang 20. Each place that reads through a reference is mostly 30 to 130 bytes longer for it.
+- **Structs that hold texts, arrays or references, in compiled C** ([#782](https://github.com/Rawframe-Project/kest/pull/782)). Only what the collector looks for stays in memory; the numbers beside it may be in registers now. With GCC `rules` takes 17 percent fewer cycles than in 0.30.0, `spectral-norm` 15 and `life` 9, and `fannkuch` takes 3 percent more. The mean of 18 programs is 2 percent fewer with GCC and with Clang.
+- **The Windows archive is built by clang-cl** ([#781](https://github.com/Rawframe-Project/kest/pull/781)). Built by `cl`, the interpreter took 41 percent more time. The archive needs nothing that it did not need before, and a host that `cl` builds links with its library, whichever runtime the host uses. On every change, all the tests that run on Windows are run with both compilers.
+- **Values a host lends that hold a `bool`, a set or an optional** ([#778](https://github.com/Rawframe-Project/kest/pull/778)). Of such a value only the slots that could hold something wrong are looked at when it is read, and how many other lends are open no longer counts. Going through such an array takes 336 instructions an element where it took 381, and 337 where it took 1,132 with fifty other lends open.
+
+**How it was tried.** All suites, on every platform. 3,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 533 run as they do without their blocks, 2,467 are refused, none is wrong. 12,000 random programs that read what a host lends, under the address and undefined behaviour sanitizers, and 200 random programs compiled to C by two compilers with a collection at every allocation: none is wrong. One program reads and writes through every kind of reference that no longer names what it did. The cycles by the middle of 18 to 45 rounds in random order, on a machine that was not quiet.
+
+### What to do when taking it
+
+- **Generate your C again.** C written by another release is refused with `K0673`, as always.
+- **On Windows, with the archive's library:** nothing. If you build Kest yourself with Visual Studio, `windows-clang-cl` is the preset that makes the faster interpreter.
+
+The ABI 6, the profile `kest-det 14`, the JSON schema 4 and the edition 2026 are as in 0.30.1.
+
 ## [0.30.1](https://github.com/Rawframe-Project/kest/compare/v0.30.0...v0.30.1) (2027-01-01)
 
 **The interpreter takes about 6 percent less time in the Linux x86-64 archive, and wherever GCC builds it for x86-64.** Nothing else changes: a program answers the same and takes the same steps.
