@@ -59,6 +59,7 @@ It is run on demand and never by CI: it downloads about 400 MB, most of it the L
 - **What is compared runs in one sitting:** every bench and not only the ones a change aims at, built by gcc and by clang, against the merge before it and the last release, in random order, a few dozen times, by the middle. The least run is luck, since a program moves by several hundredths with where the system and the compiler put its code and its memory, and one that runs where addresses are not made random sees a single such place. Two tables from two days cannot be compared.
 - Of the committed tables `luau.tsv` holds later runs, and `results.tsv` whole processes, with the start and the compiling in them.
 - `--instructions` in place of `--cycles` counts the processor's own instructions. It is the steadier number and says where to look, but not what a program takes: an instruction can wait for memory, and a machine that ran as many instructions took twice the time for it.
+- **The machine's cycles are counted before every release,** on one quiet core, every bench, against the release before it, built by gcc and by clang and by the compiler the archive is built with. A count of instructions and of steps does not replace it: 0.30.0 built by GCC 14 kept its place in the code on the stack, which was taken for the price of another change in the count of instructions and was 6 percent more in cycles.
 
 ## Taking them
 
