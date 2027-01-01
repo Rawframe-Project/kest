@@ -12,6 +12,11 @@ than it looks, three hundred of it in a loop that never ends. Each runs under a
 smaller budget and a larger one, `valgrind` counts both, and the difference is
 what the steps between them bought, which may be `MOST` at the most.
 
+And each again in the least room it runs in, as a host gives one to a program
+nobody vouches for. There the heap is full, and a walk of it follows a few
+things made: it is charged for what it reads, which is what the heap holds and
+what stands on the stack.
+
 Every instruction there is has to stand in one of these programs, or in `SAME`
 with what it does the same as. So one that is added is looked at: it gets a
 line here, and a weight that line holds.
@@ -325,6 +330,7 @@ HELD = {"small arrays beside many handles": "n += len(array(15, n))",
         "small arrays beside one of many numbers": "n += len(array(15, n))",
         "pushes beside one of many handles": "push(wides, p)\n"
         "        if len(wides) > 1000 {\n            wides = []\n        }",
+        "small arrays over a deep stack": "n += len(array(15, n))",
         "pushes of texts beside one of many handles": "push(piled, long)\n"
         "        if len(piled) > 100000 {\n            piled = []\n        }"}
 # A walk of the heap costs the most for its bytes where they are all handles,
@@ -334,6 +340,11 @@ DENSE = """    let single = [1]
     let wides: [Wide] = []
     let piled: [u8] = []
     let long = grown(900)
+"""
+# The locals of a hundred calls on the stack, many of them handles.
+DEEP = """    if n < 100 {
+        return forever(n + 1) + 1
+    }
 """
 MANY = """    for i in 0..60000 {
         push(many, [i])
@@ -368,7 +379,8 @@ def source(name):
                        ("[DEEP;", "[In89;"), ("NESTED\n", nested + "\n")):
         head = head.replace(word, what)
     if name in HELD:
-        made = DENSE if "beside one of" in name else MANY
+        made = (DEEP if "stack" in name
+                else DENSE if "beside one of" in name else MANY)
         if "numbers" in name:
             made = made.replace("[[i32]] = array(400000, single)",
                                 "[Maybe] = array(200000, Maybe.pair(3, 7))")
@@ -376,13 +388,31 @@ def source(name):
     return head % body
 
 
-def counted(kest, path, fuel):
-    """The instructions of a run that ends at a budget, or what was wrong."""
-    done = subprocess.run(
-        ["valgrind", "--tool=cachegrind", "--cache-sim=no",
-         "--cachegrind-out-file=/dev/null", kest, "run", "--fuel", str(fuel),
-         path], capture_output=True, text=True, cwd=ROOT, timeout=300,
+def run(kest, path, fuel, room, *before):
+    """A run with so many steps, and in so much room where it is not None."""
+    return subprocess.run(
+        [*before, kest, "run", "--fuel", str(fuel),
+         *([] if room is None else ["--room", str(room)]), path],
+        capture_output=True, text=True, cwd=ROOT, timeout=300,
         env=dict(os.environ, KEST_LIB="lib/"))
+
+
+def least_room(kest, path, fuel):
+    """The least room in which a run comes to the end of its budget."""
+    low, high = 1 << 10, 64 << 20
+    while high - low > 64:
+        middle = (low + high) // 2
+        if "K0659" in run(kest, path, fuel, middle).stderr:
+            high = middle
+        else:
+            low = middle
+    return high
+
+
+def counted(kest, path, fuel, room=None):
+    """The instructions of a run that ends at a budget, or what was wrong."""
+    done = run(kest, path, fuel, room, "valgrind", "--tool=cachegrind",
+               "--cache-sim=no", "--cachegrind-out-file=/dev/null")
     if "K0659" not in done.stderr:
         return (re.findall(r"error.*", done.stderr) or [done.stderr])[0][:200]
     return int(re.search(r"I\s+refs:\s+([\d,]+)", done.stderr)[1]
@@ -395,18 +425,21 @@ def asked(kest, room, name):
     with open(path, "w", encoding="utf-8", newline="\n") as file:
         file.write(source(name))
     budgets = BUDGET_OF.get(name, BUDGETS)
-    took = [counted(kest, path, fuel) for fuel in budgets]
-    wrong = [one for one in took if isinstance(one, str)]
-    if wrong:
-        return wrong[0], set()
+    prices = []
+    for tight in (False, True):
+        room_for_it = least_room(kest, path, budgets[1]) if tight else None
+        took = [counted(kest, path, fuel, room_for_it) for fuel in budgets]
+        wrong = [one for one in took if isinstance(one, str)]
+        if wrong:
+            return wrong[0], 0, set()
+        prices.append((took[1] - took[0]) // (budgets[1] - budgets[0]))
     listed = subprocess.run([kest, "emit", path], capture_output=True,
                             text=True, cwd=ROOT,
                             env=dict(os.environ, KEST_LIB="lib/")).stdout
     # Of the body that goes round, and not of the library beside it.
     body = re.search(r"^fn prices\.(?:forever|long)#.*?(?=^fn |\Z)", listed,
                      re.M | re.S)[0]
-    return ((took[1] - took[0]) // (budgets[1] - budgets[0]),
-            set(re.findall(r"^\s+\d+\s+([a-z0-9.]+)", body, re.M)))
+    return (*prices, set(re.findall(r"^\s+\d+\s+([a-z0-9.]+)", body, re.M)))
 
 
 def main():
@@ -423,18 +456,21 @@ def main():
     with tempfile.TemporaryDirectory() as room:
         with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
             kinds = [*KINDS, *HELD, LONG, DOWN]
-            for name, (price, runs) in zip(kinds, pool.map(
+            for name, (price, tight, runs) in zip(kinds, pool.map(
                     lambda name: asked(kest, room, name), kinds)):
-                seen |= runs
+                # What fills the heap first runs once, and has no price here.
+                seen |= set() if name in HELD else runs
                 if isinstance(price, str):
                     wrong.append("`%s`: %s" % (name, price))
                     continue
                 if "-v" in sys.argv:
-                    print("%6d  %s" % (price, name))
-                dearest = max(dearest, (price, name))
-                if price > MOST:
-                    wrong.append("`%s`: a step buys %d instructions, of %d" %
-                                 (name, price, MOST))
+                    print("%6d %6d  %s" % (price, tight, name))
+                for one, where in ((price, name), (tight, name + ", in the "
+                                                   "least room")):
+                    dearest = max(dearest, (one, where))
+                    if one > MOST:
+                        wrong.append("%s: a step buys %d instructions, of %d" %
+                                     (where, one, MOST))
     unseen = [name for name in names if name not in seen and name not in SAME]
     if unseen:
         wrong.append("in no program here: " + " ".join(unseen))

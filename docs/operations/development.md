@@ -64,6 +64,7 @@ Every check script runs on its own from the root of the tree after a build, read
 | `KEST_DEEP=1` | with `kest-debug`, report instruction counts and the machine's own questions |
 | `KEST_SPENT=1` | in either build, write one `spent` line to standard error saying how many nanoseconds each stage of compiling took (reading, naming, bodies, promises, writing, verifying, optimizing, lowering, finishing) |
 | `KEST_WALK_EVERY=1` | collect at every allocation, to shake out a missing root |
+| `KEST_SCATTER=n` | take every n-th block of the heap from elsewhere, to shake out what follows an address |
 | `KEST_REFUSE_ARENA`, `KEST_REFUSE_AT`, `KEST_REFUSE_ONE` | make an arena refuse at a chosen request, to walk out-of-memory paths |
 | `KEST_REFUSE_MALLOC` | refuses one allocation of the standard library lookup, which runs before any arena exists |
 | `KEST_IRSAY=1`, `KEST_CSAY=1` | print what the IR builder and the C backend decided per body; the IR pass says a body only when it found a copy, a reload or a value made only to be stored in it, or, compiling to C, asked a question of its arithmetic, with how many of those the range walk proved |
