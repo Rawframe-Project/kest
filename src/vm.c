@@ -1079,6 +1079,9 @@ struct KestRuntime {
     // crossings that promise neither moves.
     const size_t *handed_at;
     const KestGroundSums *sums;
+    // What the first of them was when the ground was last told its share of the
+    // ceiling. While it stands, so does the share.
+    size_t shared_at;
     KestDiags *diags;
     KestValue *stack;
     // Separate from the arena the compiler used, so what a running program
@@ -1945,16 +1948,15 @@ static bool holds_addresses(const KestLaid *layout) {
 
 // The ceiling a host set is one number over two places, and only one of them
 // can be told about it: what the arena has handed out is already spent, so
-// what the ground may ask for is the rest. Said before every take rather than
-// once, because the arena's share moves.
+// what the ground may ask for is the rest. Said again where the arena's share
+// moved.
 static void under_the_ceiling(Vm *rt) {
-    if (rt->heap_bytes == 0) {
-        return;
-    }
-    size_t elsewhere = kest_arena_used(rt->heap);
-    kest_ground_cap(rt->ground, rt->heap_bytes > elsewhere
+    size_t elsewhere = *rt->handed_at;
+    kest_ground_cap(rt->ground, rt->heap_bytes == 0 ? 0
+                                : rt->heap_bytes > elsewhere
                                     ? rt->heap_bytes - elsewhere
                                     : 1);
+    rt->shared_at = elsewhere;
 }
 
 // After a block opened or closed, or a call from the host began or ended.
@@ -1966,8 +1968,8 @@ static void made_now(Vm *rt) {
 
 static bool pays(const KestRuntime *rt);
 
-// Where the heap has to be walked first, a host set a ceiling, or the ground
-// had no room.
+// Where the heap has to be walked first, the arena's share of a ceiling moved,
+// or the ground had no room.
 #if KEST_GNU_C
 __attribute__((noinline))
 #endif
@@ -2002,7 +2004,7 @@ static void *taken_slowly(Vm *rt, KestValue *reach, size_t bytes,
 
 static inline void *take(Vm *rt, KestValue *reach, size_t bytes,
                          KestGroundKind kind) {
-    if (rt->heap_bytes == 0 && !rt->walk_every &&
+    if (*rt->handed_at == rt->shared_at && !rt->walk_every &&
         rt->sums->taken - rt->sums->walked < rt->walk_at) {
         void *at = kest_ground_take(rt->ground, bytes, kind);
         if (at != NULL) {
@@ -8959,6 +8961,7 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
     }
     rt->handed_at = kest_arena_handed_at(rt->heap);
     rt->sums = kest_ground_sums(rt->ground);
+    under_the_ceiling(rt);
     // Counted here rather than where machines are asked for, so that what
     // counts one up is beside what counts it down and a machine that was never
     // made was never counted.
@@ -9692,9 +9695,7 @@ bool kest_heap_allow(KestRuntime *runtime, size_t bytes) {
     // be a ceiling that moves when nobody moved it.
     runtime->heap_bytes = bytes;
     kest_arena_cap(runtime->heap, bytes);
-    // The ground is told again at every taking, but only where there is a
-    // ceiling to divide.
-    kest_ground_cap(runtime->ground, bytes);
+    under_the_ceiling(runtime);
     return true;
 }
 
