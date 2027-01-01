@@ -2,6 +2,44 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.30.0](https://github.com/Rawframe-Project/kest/compare/v0.29.2...v0.30.0) (2027-01-01)
+
+**A budget of steps now bounds the work of any program.** Straight code is charged as well as jumps and calls, and a step buys at most 1,300 instructions of the processor in a build of GCC 14 for x86-64. If you run programs that somebody else wrote under a budget, take this release and set that budget again. `KEST_ABI_VERSION` stays 6, and what a program answers does not change.
+
+### Changed
+
+- **Straight code is charged as well as jumps and calls** ([#761](https://github.com/Rawframe-Project/kest/pull/761)). Every instruction has a weight, the compiler writes a payment where a way through a body would owe more than a step, and the verifier refuses a body without it. Programs take more steps, mostly 1 to 3 times as many: 17 of the longer benches and examples take 1.4 times as many together.
+- **A program may stop between any two lines** when its budget ends or its host asks it to, and not only where it goes round or calls. The machine is whole at each of those places.
+- **The remainder of two floats and writing one as text are charged by the work they do** ([#760](https://github.com/Rawframe-Project/kest/pull/760)), and so are values that are written, hashed or compared, arrays and stores that are made, and searches in a text.
+- **A program that lives at the ceiling of its heap** pays for each walk of it by what the heap holds and by what stands on its stack ([#764](https://github.com/Rawframe-Project/kest/pull/764)).
+- **A heap that is mostly handles is walked less often** ([#764](https://github.com/Rawframe-Project/kest/pull/764)) and may hold up to five times what is live before a walk. A ceiling stops it at the same size, and a heap under 4 MB sees no difference.
+
+### Faster
+
+- **Many small values** ([#754](https://github.com/Rawframe-Project/kest/pull/754), [#759](https://github.com/Rawframe-Project/kest/pull/759)): `binary-trees` takes 16 percent fewer instructions than with 0.29.2. Under a ceiling on memory, which an engine sets, the heap is as fast as without one.
+- **Comparing texts** reads eight bytes at a time ([#761](https://github.com/Rawframe-Project/kest/pull/761)), and `array(n, value)` copies what is filled, not element by element ([#764](https://github.com/Rawframe-Project/kest/pull/764)).
+- **Lending and finding a function** take about the same time however many types and functions a program has ([#770](https://github.com/Rawframe-Project/kest/pull/770)). `kest_borrow` and `kest_entry` went over all of them: with 5,000 types a lend takes 49 nanoseconds and not 29,000.
+- Against that stands the charge for straight code: 1.6 percent more instructions in the mean of 18 benches, 1.9 with a budget, and 3.5 in the one that pays most.
+
+### Fixed
+
+- **`kest_heap_allow(runtime, 0)` takes a ceiling away from the whole heap** ([#752](https://github.com/Rawframe-Project/kest/pull/752)). The last one stayed in force.
+- **What a host reads of a budget after a run is what the run took, however it ended** ([#768](https://github.com/Rawframe-Project/kest/pull/768)). After a fault, a door that failed or `kest_cancel`, `kest_fuel_left` said up to 1,023 steps less than there were, so a small budget looked spent. A run that a compiled body or a door calls inside another takes its steps from what is really left, too.
+- **A generic function can be handed to a struct whose field is called at once** ([#756](https://github.com/Rawframe-Project/kest/pull/756)), as in `Rule(same).apply(3)`. A right program was refused.
+- **The comparison with C++ and Luau is fair now** ([#763](https://github.com/Rawframe-Project/kest/pull/763)). The C++ of `rules` and `words` copied what Kest does not, so the page said that compiled Kest is closer to C++ than it is.
+
+**How it was tried.** All suites. 32,000 random programs with `scratch` blocks, each judged by the compiler and by the verifier alone: 5,727 run as they do without their blocks, 26,273 are refused, none is wrong. 250,000 programs with a mistake or more in them: the compiler gets to the end of each. 2,200 random programs under 88,000 ceilings on work and memory: none is wrong. 616 programs stopped at up to 400 places each, twice over: the machine is whole after every stop, and runs the program to the same answer. 94 kinds of line priced with room and in the least room each runs in: none buys more than 1,264 instructions a step.
+
+### What to do when taking it
+
+- **A host that gives a budget:** look at each one that was set by hand. Programs take mostly 1 to 3 times as many steps as before, so one that ran close to the end of its budget stops sooner. The games and mods of the Rawframe engine take 1.0 to 1.5 times as many.
+- **A host that reads `kest_fuel_left` after a refusal:** it says what was not spent now, where it mostly said less or nothing. Ask the code of the refusal whether the budget ended (`K0659`), and `kest_cancelled` whether the host stopped it.
+- **A host whose program changes its world in two calls:** be ready for the first without the second, as with any other fault.
+- **A host that works out a program's share of memory and may come to nothing:** say 1 to `kest_heap_allow`, since 0 takes the ceiling away.
+- **Generate your C again.** C written by another release is refused with `K0673`, as always. Compiled bodies take no steps, as before.
+
+The ABI 6, the profile `kest-det 14`, the JSON schema 4 and the edition 2026 are as in 0.29.2.
+
 ## [0.29.2](https://github.com/Rawframe-Project/kest/compare/v0.29.1...v0.29.2) (2027-01-01)
 
 **If your game or tool compiles Kest source that somebody else wrote, take this release.** `KEST_ABI_VERSION` stays 6, and a program that is right changes nothing.
