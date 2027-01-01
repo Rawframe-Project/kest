@@ -1612,10 +1612,21 @@ LEFT_OUT = {
     ("KestModule", "layout_places"): "lookup index over the layouts already folded",
     ("KestModule", "layout_place_capacity"): "room for the layout lookup index",
     ("KestModule", "layout_index_off"): "whether layout lookup fell back to a scan",
+    ("KestModule", "types_named"): "the layouts again, in the order of their "
+                                   "names",
+    ("KestModule", "types_named_count"): "how many names they have",
+    ("KestModule", "functions_named"): "the functions again, in the order of "
+                                       "their names",
+    ("KestModule", "copies_named"): "those of more than a name, in the order "
+                                    "of that",
+    ("KestModule", "copies_named_count"): "how many of them there are",
+    ("KestModule", "indexed"): "whether those three are made",
     ("KestModule", "stamps"): "what a running world has handed out",
     ("KestModule", "machines"): "how many machines stand on it",
     ("KestModule", "layout_types"): "the types behind the layouts, which a host "
                                     "cannot tell apart from the layouts",
+    ("KestLaid", "holds_own"): "whether the type holds anything of the "
+                               "machine's own, read off the type",
     ("KestLaid", "own"): "where the layout itself is, which is an address "
                          "rather than part of a shape",
     ("KestLaid", "type"): "the type behind the layout, the one `layout_types` "
