@@ -2,6 +2,16 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.30.2](https://github.com/Rawframe-Project/kest/compare/v0.30.1...v0.30.2) (2027-01-01)
+
+
+### Changed
+
+* **backend:** keep in the frame only what the collector looks for ([#782](https://github.com/Rawframe-Project/kest/issues/782)) ([37c4101](https://github.com/Rawframe-Project/kest/commit/37c4101978da55578a00c3d43b0389f5d8f1e580))
+* **backend:** look a reference up in the compiled C itself ([#784](https://github.com/Rawframe-Project/kest/issues/784)) ([3ca636e](https://github.com/Rawframe-Project/kest/commit/3ca636e58d6e6726b2c4c1f200539dcb4774b0a2))
+* **build:** build the Windows archive by clang-cl ([#781](https://github.com/Rawframe-Project/kest/issues/781)) ([7f4beaa](https://github.com/Rawframe-Project/kest/commit/7f4beaabf2fcbab47fda0bf3c7d67b74d4fe7c25)), refs [#780](https://github.com/Rawframe-Project/kest/issues/780)
+* **vm:** look at the places of a lent value that need it alone ([#778](https://github.com/Rawframe-Project/kest/issues/778)) ([74e11b0](https://github.com/Rawframe-Project/kest/commit/74e11b0352437a52d7deb829b2972eebc621a014)), refs [#774](https://github.com/Rawframe-Project/kest/issues/774)
+
 ## [0.30.1](https://github.com/Rawframe-Project/kest/compare/v0.30.0...v0.30.1) (2027-01-01)
 
 **The interpreter takes about 6 percent less time in the Linux x86-64 archive, and wherever GCC builds it for x86-64.** Nothing else changes: a program answers the same and takes the same steps.
