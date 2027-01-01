@@ -1,0 +1,147 @@
+// Guards what the C backend keeps in the frame of a body: only the slots that
+// the collector has to see, among them each of an array inside a struct, an
+// optional, a payload and a row. Every one of them is the only way to what it
+// holds while enough is made to have the heap walked.
+
+module test.regress.beside_handles
+
+enum Held {
+    Number(i32)
+    Words(i32, text)
+    Many([i32])
+}
+
+struct Mixed {
+    before: i32
+    name: text
+    between: i64
+    list: [i32]
+    maybe: [i32]?
+    held: Held
+    rows: [[i32]; 3]
+    after: f32
+}
+
+fn made(n: i32) -> Mixed {
+    let words = "word {n}"
+    return Mixed(
+        n,
+        "name {n}",
+        i64(n) * 3,
+        array(4, n),
+        array(5, n + 1),
+        Held.Words(n, words),
+        [array(2, n + 2), array(2, n + 3), array(2, n + 4)],
+        0.5
+    )
+}
+
+// Writes over what the calls before it left on the stack, makes enough to have
+// the heap walked, and takes what that gave back.
+fn churn(turns: i32) -> i32 {
+    let rows: [[i32]; 12] = [
+        [1],
+        [2],
+        [3],
+        [4],
+        [5],
+        [6],
+        [7],
+        [8],
+        [9],
+        [10],
+        [11],
+        [12]
+    ]
+    let more: [[i32]; 12] = [
+        [1],
+        [2],
+        [3],
+        [4],
+        [5],
+        [6],
+        [7],
+        [8],
+        [9],
+        [10],
+        [11],
+        [12]
+    ]
+    let sum = 0
+    for i in 0..60 {
+        sum += array(25000, 1)[i]
+    }
+    for i in 0..turns {
+        let some = array(1 + i % 6, 7)
+        sum += some[0] + len("text {i % 10}") - 6
+    }
+    return sum + rows[turns % 12][0] - more[turns % 12][0]
+}
+
+// What it made is in this body's frame alone while the heap is walked, and the
+// numbers beside it are read and written on the way.
+fn holds(n: i32, turns: i32) -> Mixed {
+    let one = made(n)
+    one.before += 1
+    let sum = 0
+    for i in 0..3 {
+        sum += churn(turns)
+        one.between += i64(i)
+        one.list[i] += 1
+    }
+    one.after += f32(sum - turns * 21 - 180)
+    return one
+}
+
+fn right(one: Mixed, n: i32) -> bool {
+    if one.before != n + 1 ||
+            one.between != i64(n) * 3 + 3 ||
+            one.name != "name {n}" {
+        return false
+    }
+    if one.list[0] != n + 1 || one.list[3] != n || one.after != 0.5 {
+        return false
+    }
+    let inside = match one.held {
+        Number(_) -> false
+        Words(k, said) -> k == n && said == "word {n}"
+        Many(_) -> false
+    }
+    if let some = one.maybe {
+        inside = inside && len(some) == 5 && some[4] == n + 1
+    } else {
+        return false
+    }
+    for i in 0..3 {
+        inside = inside && len(one.rows[i]) == 2 && one.rows[i][1] == n + 2 + i
+    }
+    return inside
+}
+
+// What `holds` does to one, with the heap walked before it.
+fn changed(one: Mixed) -> Mixed {
+    let two = one
+    two.before += 1 + churn(300) - 300 * 7 - 60
+    for i in 0..3 {
+        two.between += i64(i)
+        two.list[i] += 1
+    }
+    return two
+}
+
+// The first of two is whole, and no name holds it, while the second is made.
+fn second(one: Mixed, two: Mixed, n: i32) -> bool {
+    return right(changed(one), n) && right(changed(two), n + 1)
+}
+
+fn main() -> i32 {
+    for n in 0..4 {
+        if !right(holds(n, 3000), n) {
+            return n + 1
+        }
+        if !second(made(n), made(n + 1), n) {
+            return n + 11
+        }
+    }
+    return 0
+}

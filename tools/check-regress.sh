@@ -101,13 +101,29 @@ for file in test/regress/*.kest; do
             sed 's/^/    /' "$scratch/$name.build" | head -5
             continue
         fi
-        env "$way=1" "$scratch/$way/$name" >"$scratch/$name.c" 2>&1 </dev/null
+        # In the megabyte of stack that Windows gives a program, where the shell
+        # can say so: nothing counts what the C takes of it.
+        (ulimit -s 1024 2>/dev/null
+            env "$way=1" "$scratch/$way/$name" >"$scratch/$name.c" 2>&1 \
+                </dev/null)
         status=$?
         if [ "$status" -ne 0 ]; then
             complain "$file" "answered $status compiled to C under $way"
             sed 's/^/    /' "$scratch/$name.c" | head -5
         elif ! cmp -s "$scratch/$name.want" "$scratch/$name.c"; then
             complain "$file" "wrote something else compiled to C under $way"
+            diff "$scratch/$name.want" "$scratch/$name.c" | head -5
+        fi
+        # And with a collection at every allocation, which finds a handle that
+        # the C keeps where the collector does not look.
+        env "$way=1" KEST_WALK_EVERY=1 "$scratch/$way/$name" \
+            >"$scratch/$name.c" 2>&1 </dev/null
+        status=$?
+        if [ "$status" -ne 0 ]; then
+            complain "$file" "answered $status compiled to C under $way, walking"
+            sed 's/^/    /' "$scratch/$name.c" | head -5
+        elif ! cmp -s "$scratch/$name.want" "$scratch/$name.c"; then
+            complain "$file" "wrote something else compiled under $way, walking"
             diff "$scratch/$name.want" "$scratch/$name.c" | head -5
         fi
     done
