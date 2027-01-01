@@ -1942,11 +1942,6 @@ SAME_SHAPE = {
         "a type is called -- and the third is written the same way beside "
         "them under the name `index_room`, which is the globals' own. Three "
         "tables, one rule for growing them",
-    frozenset(("kest_heap_used", "kest_heap_taken")):
-        "what a program is holding and what it has ever been handed, each the "
-        "sum of the same question asked of the two places a running program's "
-        "memory comes from, and each answering nought for a machine that did "
-        "not start, which is the answer at every door",
 }
 
 # What a body's words are once the names in it are numbered by where they first

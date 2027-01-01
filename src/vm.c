@@ -1078,7 +1078,7 @@ struct KestRuntime {
     // Where the two numbers that come to `kest_heap_used` are kept, for the
     // crossings that promise neither moves.
     const size_t *handed_at;
-    const size_t *used_at;
+    const KestGroundSums *sums;
     KestDiags *diags;
     KestValue *stack;
     // Separate from the arena the compiler used, so what a running program
@@ -1665,6 +1665,15 @@ static KestValue *the_edge(Vm *rt, KestValue *reach) {
     return edge == NULL ? rt->stack : edge;
 }
 
+// Keeps the most the heap has held, which only what gives some of it back has
+// to ask: until then it holds more at every taking.
+static void held_the_most(Vm *rt) {
+    size_t holding = kest_heap_used(rt);
+    if (holding > rt->most) {
+        rt->most = holding;
+    }
+}
+
 // What can still be reached, and then what cannot given back. Nothing is
 // moved: a value stays where it was made, which is what lets a walk read a
 // slot it cannot be sure is an address and lets a program hold the address of
@@ -1675,7 +1684,7 @@ static bool gather(Vm *rt, KestValue *reach) {
     }
     uint64_t began = rt->clock == NULL ? 0 : rt->clock(rt->clock_context);
     uint64_t roots_before = rt->roots;
-    size_t held_before = kest_ground_used(rt->ground);
+    size_t held_before = kest_ground_used(rt->sums);
     rt->walk_broke = false;
     rt->grey_count = 0;
     KestValue *edge = the_edge(rt, reach);
@@ -1716,8 +1725,9 @@ static bool gather(Vm *rt, KestValue *reach) {
         return false;
     }
     uint64_t marked = rt->clock == NULL ? 0 : rt->clock(rt->clock_context);
+    held_the_most(rt);
     kest_ground_sweep(rt->ground);
-    size_t standing = kest_ground_used(rt->ground);
+    size_t standing = kest_ground_used(rt->sums);
     size_t want = standing * (rt->walk_after == 0 ? 1 : rt->walk_after);
     rt->walk_at = want < rt->walk_floor ? rt->walk_floor : want;
     uint64_t ended = rt->clock == NULL ? 0 : rt->clock(rt->clock_context);
@@ -1956,12 +1966,18 @@ static void made_now(Vm *rt) {
 
 static bool pays(const KestRuntime *rt);
 
-static void *take(Vm *rt, KestValue *reach, size_t bytes, KestGroundKind kind) {
+// Where the heap has to be walked first, a host set a ceiling, or the ground
+// had no room.
+#if KEST_GNU_C
+__attribute__((noinline))
+#endif
+static void *taken_slowly(Vm *rt, KestValue *reach, size_t bytes,
+                          KestGroundKind kind) {
     under_the_ceiling(rt);
     // What goes with an open block is given back without a walk, so none is
     // made for it before the heap is full.
-    if (rt->walk_every ||
-        (kest_ground_since(rt->ground) >= rt->walk_at && rt->makes_in == 0)) {
+    if (rt->walk_every || (rt->sums->taken - rt->sums->walked >= rt->walk_at &&
+                           rt->makes_in == 0)) {
         gather(rt, reach);
     }
     void *at = kest_ground_take(rt->ground, bytes, kind);
@@ -1974,20 +1990,26 @@ static void *take(Vm *rt, KestValue *reach, size_t bytes, KestGroundKind kind) {
             if (rt->unwalked) {
                 return NULL;
             }
-            uint64_t owed = kest_ground_used(rt->ground) / FUEL_PER_UNIT;
+            uint64_t owed = kest_ground_used(rt->sums) / FUEL_PER_UNIT;
             rt->overdrawn = owed > rt->fuel_left;
             rt->fuel_left -= rt->overdrawn ? rt->fuel_left : owed;
         }
         gather(rt, reach);
         at = kest_ground_take(rt->ground, bytes, kind);
     }
-    if (at != NULL) {
-        size_t holding = kest_heap_used(rt);
-        if (holding > rt->most) {
-            rt->most = holding;
+    return at;
+}
+
+static inline void *take(Vm *rt, KestValue *reach, size_t bytes,
+                         KestGroundKind kind) {
+    if (rt->heap_bytes == 0 && !rt->walk_every &&
+        rt->sums->taken - rt->sums->walked < rt->walk_at) {
+        void *at = kest_ground_take(rt->ground, bytes, kind);
+        if (at != NULL) {
+            return at;
         }
     }
-    return at;
+    return taken_slowly(rt, reach, bytes, kind);
 }
 
 // What the program calls a type, which is the last piece of the name it is
@@ -8650,6 +8672,9 @@ static bool execute(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
     if (rt->kept_count > held) {
         (void)held_too_long(rt, held + 1u);
     }
+    if (rt->kept_count > held) {
+        held_the_most(rt);
+    }
     while (rt->kept_count > held) {
         rt->kept_count--;
         kest_arena_rewind(rt->heap, rt->kept[rt->kept_count]);
@@ -8933,7 +8958,7 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
         return NULL;
     }
     rt->handed_at = kest_arena_handed_at(rt->heap);
-    rt->used_at = kest_ground_used_at(rt->ground);
+    rt->sums = kest_ground_sums(rt->ground);
     // Counted here rather than where machines are asked for, so that what
     // counts one up is beside what counts it down and a machine that was never
     // made was never counted.
@@ -9607,14 +9632,14 @@ size_t kest_heap_used(const KestRuntime *runtime) {
     // and neither of those is the program's -- the arena under it took blocks
     // of sixty-four kilobytes and charged nobody for the block. A plot nothing
     // is in goes back to the host, so this settles where a world settles.
-    return kest_arena_used(runtime->heap) + kest_ground_used(runtime->ground);
+    return kest_arena_used(runtime->heap) + kest_ground_used(runtime->sums);
 }
 
 size_t kest_heap_taken(const KestRuntime *runtime) {
     if (runtime == NULL) {
         return 0;
     }
-    return kest_arena_taken(runtime->heap) + kest_ground_taken(runtime->ground);
+    return kest_arena_taken(runtime->heap) + runtime->sums->taken;
 }
 
 size_t kest_heap_most(const KestRuntime *runtime) {
@@ -9775,6 +9800,7 @@ bool kest_scratch_rewind(KestRuntime *runtime, uint32_t mark) {
         if (runtime->scratch_given[at - 1] != mark) {
             continue;
         }
+        held_the_most(runtime);
         kest_arena_rewind(runtime->heap, runtime->scratch[at - 1]);
         // And the ground with it. A mark is a place on the arena and the
         // ground has no places in that order -- what a program made is given
@@ -11623,7 +11649,7 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
     // lets a `no.alloc` body call it on the strength of that, and nothing but
     // this would notice a host that made text in it.
     const Door *door = &rt->doors[index];
-    size_t held = *rt->handed_at + *rt->used_at;
+    size_t held = *rt->handed_at + kest_ground_used(rt->sums);
 #if KEST_CHECKED
     // And whether what the host bound is still there to be handed over. A
     // context is the host's own memory and the machine keeps the pointer and
@@ -11679,7 +11705,8 @@ bool kest_call_host(KestRuntime *rt, uint16_t index, KestValue *base,
     // reading. And with it whether it took from the heap where it promises not
     // to.
     if (rt->native_failed != NULL ||
-        (door->promises && *rt->handed_at + *rt->used_at != held)) {
+        (door->promises &&
+         *rt->handed_at + kest_ground_used(rt->sums) != held)) {
         rt->running_top = was_top;
         rt->running_frames = was_frames;
         return went_wrong(rt, index, where, held);
@@ -11858,6 +11885,7 @@ bool kest_region_close(KestRuntime *rt, int64_t was, uint32_t where) {
 #endif
     if (was >= 0 && (uint64_t)was < rt->kept_count) {
         bool held = held_too_long(rt, (uint32_t)was + 1u);
+        held_the_most(rt);
         kest_arena_rewind(rt->heap, rt->kept[was]);
         while (rt->kept_count > (uint32_t)was) {
             kest_ground_close(rt->ground);
@@ -11877,6 +11905,18 @@ bool kest_region_close(KestRuntime *rt, int64_t was, uint32_t where) {
     return true;
 }
 
+static inline Array *array_over(Vm *rt, Array *array, const KestLaid *what,
+                                unsigned char *bytes, uint32_t count) {
+    array->what = KEST_IS_ARRAY;
+    array->length = count;
+    array->asked = count;
+    array->stride = what->size;
+    array->of = what->type;
+    array->bytes = bytes;
+    array->made_in = (uint8_t)rt->makes_in;
+    return array;
+}
+
 bool kest_array_new(KestRuntime *rt, uint16_t layout, int64_t count,
                     const KestValue *fill, uint32_t where, KestValue *into) {
     if (rt == NULL || rt->module == NULL ||
@@ -11889,15 +11929,27 @@ bool kest_array_new(KestRuntime *rt, uint16_t layout, int64_t count,
                               "an array cannot have %lld elements",
                               (long long)count);
     }
-    uint32_t hands = rt->hands;
-    unsigned char *bytes =
-        count > (int64_t)UINT32_MAX ? NULL
-        : count == 0
-            ? no_room_in(rt)
-            : in_hand(rt, elements_for(rt, NULL, what, (uint32_t)count));
-    Array *array =
-        bytes == NULL ? NULL : take(rt, NULL, sizeof(Array), KEST_GROUND_ARRAY);
-    hands_off(rt, hands);
+    // One with nothing in it is its head alone, and nothing is in hand while
+    // that is made.
+    unsigned char *bytes = no_room_in(rt);
+    Array *array;
+    if (count == 0) {
+        array = take(rt, NULL, sizeof(Array), KEST_GROUND_ARRAY);
+        if (array != NULL) {
+            into->object = array_over(rt, array, what, bytes, 0);
+            return true;
+        }
+    } else {
+        uint32_t hands = rt->hands;
+        bytes =
+            count > (int64_t)UINT32_MAX
+                ? NULL
+                : in_hand(rt, elements_for(rt, NULL, what, (uint32_t)count));
+        array = bytes == NULL
+                    ? NULL
+                    : take(rt, NULL, sizeof(Array), KEST_GROUND_ARRAY);
+        hands_off(rt, hands);
+    }
     if (array == NULL || bytes == NULL) {
         no_room_at(rt, where_from(rt), where_asked(rt, where), rt);
         kest_diags_suggest(rt->diags,
@@ -11905,13 +11957,7 @@ bool kest_array_new(KestRuntime *rt, uint16_t layout, int64_t count,
                            (long long)count, what->size);
         return false;
     }
-    array->what = KEST_IS_ARRAY;
-    array->length = (uint32_t)count;
-    array->asked = (uint32_t)count;
-    array->stride = what->size;
-    array->of = what->type;
-    array->bytes = bytes;
-    array->made_in = (uint8_t)rt->makes_in;
+    (void)array_over(rt, array, what, bytes, (uint32_t)count);
     bool nothing = true;
     for (uint16_t i = 0; i < what->slots && nothing; i++) {
         nothing = fill == NULL || fill[i].integer == 0;
