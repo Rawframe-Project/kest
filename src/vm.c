@@ -2565,17 +2565,30 @@ static uint64_t format_flags(char *out, size_t room, const KestType *set,
     return used;
 }
 
+// How many bytes of a value's text are kept as it is measured, so that one no
+// longer than this is worked out once.
+#define TEXT_KEPT 256
+
 // How long a value is written as text, or false where that is more than `len`
 // can count and the counting was given up part way. What was counted until then
-// is no length, so nobody is handed it: this is the one door to it.
+// is no length, so nobody is handed it: this is the one door to it. `first` is
+// where the text starts to be written, for `value_text`.
 static bool text_length(const KestType *type, const KestValue *slots,
-                        size_t *length) {
-    // Nowhere to write, and yet a place, since what is written next is counted
-    // on from it.
-    char none[1];
-    uint64_t counted = format_value(none, 0, type, slots);
+                        char first[TEXT_KEPT], size_t *length) {
+    uint64_t counted = format_value(first, TEXT_KEPT, type, slots);
     *length = counted > (uint64_t)MAX_COUNTED ? 0 : (size_t)counted;
     return counted <= (uint64_t)MAX_COUNTED;
+}
+
+// The text that was measured, in a place of its own.
+static void value_text(char *text, size_t length, const char first[TEXT_KEPT],
+                       const KestType *type, const KestValue *slots) {
+    if (length <= TEXT_KEPT) {
+        memcpy(text, first, length);
+    } else {
+        format_value(text, length, type, slots);
+    }
+    text[length] = '\0';
 }
 
 static uint64_t format_value(char *out, size_t room, const KestType *type,
@@ -2792,9 +2805,24 @@ static bool values_equal(const KestType *type, const KestValue *a,
     return false;
 }
 
+// What writing a number with a fraction costs. Its digits are worked out in a
+// whole number as long as its power of two is far from nought. Nought itself,
+// what has no end and what is no number have none to work out.
+static uint64_t weight_of_digits(double value) {
+    if (value == 0.0 || value - value != 0.0) {
+        return 0;
+    }
+    uint64_t bits = 0;
+    memcpy(&bits, &value, sizeof(bits));
+    int32_t power = (int32_t)(bits >> 52 & 0x7ff) - 1023;
+    return FUEL_PER_UNIT * (4 + (uint64_t)(power < 0 ? -power : power) / 32);
+}
+
 // What going over a value once costs: its slots, and the bytes of each text in
-// it, wherever in it that is.
-static uint64_t weight_of(const KestType *type, const KestValue *slots) {
+// it, wherever in it that is. And where it is `written`, each number with a
+// fraction.
+static uint64_t weight_of(const KestType *type, const KestValue *slots,
+                          bool written) {
     uint64_t weight = 1;
     switch (type->tag) {
     case KEST_T_TEXT:
@@ -2802,13 +2830,13 @@ static uint64_t weight_of(const KestType *type, const KestValue *slots) {
     case KEST_T_STRUCT:
         for (uint32_t m = 0; m < type->member_count; m++) {
             const KestMember *member = &type->members[m];
-            weight += weight_of(member->type, slots + member->offset);
+            weight += weight_of(member->type, slots + member->offset, written);
         }
         return weight;
     case KEST_T_FIXED: {
         size_t stride = type->element->slots == 0 ? 1 : type->element->slots;
         for (uint32_t i = 0; i < type->count; i++) {
-            weight += weight_of(type->element, slots + i * stride);
+            weight += weight_of(type->element, slots + i * stride, written);
         }
         return weight;
     }
@@ -2818,7 +2846,8 @@ static uint64_t weight_of(const KestType *type, const KestValue *slots) {
         }
         const KestVariantType *one = &type->cases[slots[0].integer];
         for (uint32_t p = 0; p < one->payload_count; p++) {
-            weight += weight_of(one->payload[p], slots + one->offsets[p]);
+            weight +=
+                weight_of(one->payload[p], slots + one->offsets[p], written);
         }
         return weight;
     }
@@ -2827,14 +2856,15 @@ static uint64_t weight_of(const KestType *type, const KestValue *slots) {
         size_t wide = type->element->slots == 0 ? 1 : type->element->slots;
         return slots[wide].integer == 0
                    ? weight
-                   : weight + weight_of(type->element, slots);
+                   : weight + weight_of(type->element, slots, written);
     }
+    case KEST_T_FLOAT:
+        return weight + (written ? weight_of_digits(slots[0].real) : 0);
     // One slot each. Every kind is named, so that a compiler says when one is
     // missing here.
     case KEST_T_ERROR:
     case KEST_T_VOID:
     case KEST_T_INT:
-    case KEST_T_FLOAT:
     case KEST_T_BOOL:
     case KEST_T_FLAGS:
     case KEST_T_ARRAY:
@@ -6709,15 +6739,18 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (!text_paid(rt, type, top)) {
                     return false;
                 }
+                char first[TEXT_KEPT];
                 size_t length = 0;
-                if (!text_length(type, top, &length)) {
+                if (!text_length(type, top, first, &length)) {
                     fail(vmp, frame, instruction, "K0630",
                          "a value written as text would hold more than %d "
                          "bytes, which is as far as `len` can count",
                          MAX_COUNTED);
                     return false;
                 }
-                if (!paid(rt, KEST_WHERE_RUNNING, length)) {
+                // A longer one is worked out again to be written.
+                if (!paid(rt, KEST_WHERE_RUNNING, length) ||
+                    (length > TEXT_KEPT && !text_paid(rt, type, top))) {
                     return false;
                 }
                 char *text =
@@ -6730,8 +6763,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                        length);
                     return false;
                 }
-                format_value(text, length, type, top);
-                text[length] = '\0';
+                value_text(text, length, first, type, top);
                 TEXT_ON(text, length);
                 NEXT;
             }
@@ -6754,6 +6786,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                          instruction[0] == KEST_OP_TEXT_I);
                 } else if (instruction[0] == KEST_OP_TEXT_F ||
                            instruction[0] == KEST_OP_TEXT_F32) {
+                    SPEND_WORK(weight_of_digits(top[-1].real));
                     written =
                         kest_write_real(buffer, sizeof(buffer), top[-1].real,
                                         instruction[0] == KEST_OP_TEXT_F32);
@@ -10483,10 +10516,11 @@ bool kest_gave_text(KestRuntime *runtime, int32_t entry, const KestValue *frame,
     // Text on its own is what it holds rather than the source that spells it,
     // which is the one exception: a hole holding one writes the
     // content, and this is the same question asked from outside.
+    char first[TEXT_KEPT];
     size_t needed = 0;
     if (type->tag == KEST_T_TEXT) {
         needed = (size_t)frame[1].integer;
-    } else if (!text_length(type, frame, &needed)) {
+    } else if (!text_length(type, frame, first, &needed)) {
         kest_diags_add(runtime->diags, KEST_SEVERITY_ERROR, "K0630", nothing,
                        "what `%s` gives would hold more than %d bytes written "
                        "as text, which is as far as `len` can count",
@@ -11294,11 +11328,12 @@ static bool paid(KestRuntime *rt, uint32_t where, uint64_t work) {
     return false;
 }
 
-// Pays for reading every text in a value, for writing the value as one.
+// Pays for reading every text in a value and for the digits of every number
+// with a fraction, for writing the value as a text.
 static bool text_paid(KestRuntime *rt, const KestType *type,
                       const KestValue *at) {
     return !rt->fuel_bounded ||
-           paid(rt, KEST_WHERE_RUNNING, weight_of(type, at));
+           paid(rt, KEST_WHERE_RUNNING, weight_of(type, at, true));
 }
 
 // A value's hash in the place of the value. It is paid for first, since a value
@@ -11306,7 +11341,7 @@ static bool text_paid(KestRuntime *rt, const KestType *type,
 static bool hash_in_place(KestRuntime *rt, const KestType *type,
                           KestValue *at) {
     if (rt->fuel_bounded &&
-        !paid(rt, KEST_WHERE_RUNNING, weight_of(type, at))) {
+        !paid(rt, KEST_WHERE_RUNNING, weight_of(type, at, false))) {
         return false;
     }
     at[0].integer = (int64_t)kest_hash_value(type, at);
@@ -12741,7 +12776,8 @@ bool kest_text_of_value(KestRuntime *rt, uint16_t layout,
         return false;
     }
     size_t length = 0;
-    if (!text_length(type, slots, &length)) {
+    char first[TEXT_KEPT];
+    if (!text_length(type, slots, first, &length)) {
         return stopped_saying(rt, where, "K0630",
                               "a value written as text would hold more than "
                               "%d bytes, which is as far as `len` can count",
@@ -12754,8 +12790,7 @@ bool kest_text_of_value(KestRuntime *rt, uint16_t layout,
             rt->diags, "it was writing a value as %zu bytes of text", length);
         return false;
     }
-    format_value(text, length, type, slots);
-    text[length] = '\0';
+    value_text(text, length, first, type, slots);
     text_lands(into, text, length);
     return true;
 }

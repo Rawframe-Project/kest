@@ -11,6 +11,8 @@
  * `strtof` takes `37799.111328125`, a half, to the odd one. The text
  * the language writes is held to what it promises: it is read back as the
  * number, and no text of fewer digits is.
+ *
+ * And what a division of two numbers leaves over is held to `fmod`.
  */
 
 #include <errno.h>
@@ -22,6 +24,7 @@
 #include <string.h>
 
 #include "real.h"
+#include "types.h"
 
 #define ROUNDS 40000
 #define LONGEST 2048
@@ -229,6 +232,18 @@ static size_t digits_as_they_fall(char *into, size_t at) {
     return at;
 }
 
+// What one number leaves over from another is what `fmod` says, which is exact
+// in every C library, and it is not a number where that is not.
+static void left_over(double left, double right) {
+    double ours = kest_left_over(left, right);
+    double theirs = fmod(left, right);
+    if (ours != ours ? theirs == theirs : bits_of(ours) != bits_of(theirs)) {
+        char text[64];
+        snprintf(text, sizeof(text), "%a %% %a", left, right);
+        say("left over", text, ours, theirs);
+    }
+}
+
 int main(void) {
     static char text[LONGEST];
     for (size_t i = 0; i < sizeof(READ) / sizeof(READ[0]); i++) {
@@ -247,6 +262,23 @@ int main(void) {
     read_as(text, 9007199254740992.0, false);
     snprintf(text, sizeof(text), "0.%01200d25e1200", 0);
     read_as(text, 0.25, false);
+
+    static const double EDGES[] = {
+        DBL_MAX, DBL_MIN, DBL_TRUE_MIN, 1.0,     3.0, 0.1, 9007199254740993.0,
+        1e300,   0.0,     -7.5,         HUGE_VAL};
+    for (size_t i = 0; i < sizeof(EDGES) / sizeof(EDGES[0]); i++) {
+        for (size_t j = 0; j < sizeof(EDGES) / sizeof(EDGES[0]); j++) {
+            left_over(EDGES[i], EDGES[j]);
+            left_over(-EDGES[i], EDGES[j]);
+        }
+    }
+    for (int i = 0; i < ROUNDS; i++) {
+        double left = real_of(next());
+        left_over(left, real_of(next()));
+        // And one no further off than the numbers of a program are.
+        left_over(left, left * ldexp(1.0 + (double)(next() % 1000) / 999.0,
+                                     -(int)(next() % 64)));
+    }
 
     for (uint64_t power = 0; power < 2047; power++) {
         for (uint64_t beside = 0; beside < 3; beside++) {

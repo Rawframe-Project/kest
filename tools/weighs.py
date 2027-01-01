@@ -60,6 +60,14 @@ fn broad(n: i32) -> Broad {
     return Broad(n, [ROWS])
 }
 
+struct Fractions {
+    row: [f64; 200]
+}
+
+fn fractions() -> Fractions {
+    return Fractions([FRACTIONS])
+}
+
 fn grown(times: i32) -> text {
     let one = "0123456789abcdef"
     for i in 0..times {
@@ -94,6 +102,12 @@ WEIGHS = {
     "text.value": (TEXT + "\n    let v = Held(1, t)", '        n += len("{v}")'),
     "text.value, of an optional": (TEXT + "\n    let v = Maybe(1, t)",
                                    '        n += len("{v}")'),
+    "text.value, of fractions": ("    let v = fractions()",
+                                 '        n += len("{v}")'),
+    "text.f": ("    let f: f64 = 1.5e-300",
+               '        n += len("%s")' % ("{f}" * 80)),
+    "text.f32": ("    let f: f32 = 1.5e-30",
+                 '        n += len("%s")' % ("{f}" * 400)),
     "text.from": (BYTES, "        n += len(text(l))"),
     "hash.t": (TEXT, "        n += i32(hash(t) & 1)"),
     "hash.value": (TEXT + "\n    let v = Held(1, t)",
@@ -177,6 +191,10 @@ for name, sign in (("eq", "=="), ("ne", "!="), ("lt", "<"), ("le", "<="),
             TEXT + "\n    let v = Held(1, t)\n    let w = Held(1, grown(16))",
             "        if v %s w {\n            n += 1\n        }" % sign)
 
+# What costs nothing beside its step, though another number there does: nought
+# is written without working out a digit.
+FREE = ("    let f: f64 = 0.0", '        n += len("%s")' % ("{f}" * 80))
+
 # Whose work does not follow what the program holds: a value of at most 64 slots
 # moved, or of more with a `weigh` in front of it, which the verifier asks of
 # every body before it runs; a number worked out, a jump, a call.
@@ -187,8 +205,8 @@ LIGHT = """
 const const.run const.at load store load.n store.n load2 load.k field array
 push fit index index.ll index.ll.w index.ll.t index.l index.lll index.lll.s
 pop.last clear elem.addr elem.at load.slots store.slots in.run offset.addr
-load.at len text.len text.at text.in text.slice text.rest text.i text.u text.f
-text.f32 text.b text.flags hash.i hash.f load.elem store.elem store.elem.ll
+load.at len text.len text.at text.in text.slice text.rest text.i text.u text.b
+text.flags hash.i hash.f load.elem store.elem store.elem.ll
 load.elem.run store.elem.run index.to elem.from add.i.narrow.to
 sub.i.narrow.to add.f.to sub.f.to add.f.self sub.f.self add.mul.f.self
 sub.mul.f.self add.f32.self sub.f32.self add.mul.f32.self sub.mul.f32.self get
@@ -216,7 +234,8 @@ broken stop
 """.split()
 
 HEAD = HEAD.replace("LINE", ", ".join(["1"] * 200)).replace(
-    "ROWS", ", ".join(["line"] * 80))
+    "ROWS", ", ".join(["line"] * 80)).replace(
+    "FRACTIONS", ", ".join(["1.5e-300"] * 200))
 
 ROUNDS = 100
 
@@ -238,7 +257,7 @@ fn main() -> i32 {
 
 def asked(kest, room, name):
     """What is wrong with how an instruction is charged for, or nothing."""
-    before, body = WEIGHS[name]
+    before, body = WEIGHS.get(name, FREE)
     path = os.path.join(room, re.sub(r"\W+", "-", name) + ".kest")
     rows = "1000000" in before and "add(" in before
     rounds = 2000 if rows else ROUNDS
@@ -262,6 +281,9 @@ def asked(kest, room, name):
                             env=dict(os.environ, KEST_LIB="lib/")).stdout
     if not re.search(r"\s%s(\s|$)" % re.escape(name.split(",")[0]), listed):
         return "no program here runs it"
+    if name not in WEIGHS:
+        return "nought is charged for" \
+            if "K0659" in ended(rounds, little)[1] else None
     if "K0659" not in ended(rounds, little)[1]:
         return "%d rounds of it are not stopped by %d steps" % (rounds, little)
     if "error[" in ended(3, 1000000000)[1]:
@@ -283,8 +305,9 @@ def main():
               if name not in names]
     with tempfile.TemporaryDirectory() as room:
         with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
-            for name, said in zip(WEIGHS, pool.map(
-                    lambda name: asked(kest, room, name), WEIGHS)):
+            names_asked = [*WEIGHS, "text.f, of nought"]
+            for name, said in zip(names_asked, pool.map(
+                    lambda name: asked(kest, room, name), names_asked)):
                 if said is not None:
                     wrong.append("`%s`: %s" % (name, said))
         judge = Judge(os.path.abspath(sys.argv[2]), room)
