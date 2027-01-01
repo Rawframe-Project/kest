@@ -41,6 +41,8 @@ typedef struct {
     uint32_t call_room;
     uint16_t params;
     uint16_t results;
+    // How many slots it has of its own and for its operands at the most.
+    uint32_t room;
     bool written;
     // Whether it reads its arguments in the frame it was handed rather than
     // out of what it was called with, which every caller then leaves there.
@@ -2067,6 +2069,8 @@ static bool in_memory(const Walk *walk, const KestIrOp *op) {
     case KEST_IR_ADDR:
     case KEST_IR_LEN:
     case KEST_IR_TEXT_LEN:
+    case KEST_IR_STORE_GET:
+    case KEST_IR_STORE_SET:
     case KEST_IR_GO:
     case KEST_IR_ASK:
     case KEST_IR_NEXT:
@@ -2089,6 +2093,20 @@ static bool in_memory(const Walk *walk, const KestIrOp *op) {
     default:
         return true;
     }
+}
+
+// The place of a store that a reference names, in `at`, or nothing where what
+// it named is gone. What is no store is the machine's to say. It ends after
+// that, with `at` still to be used.
+static void open_place(KestEmitC *c, Text *out, const char *store,
+                       const char *name, uint32_t stride, uint32_t where) {
+    say(c, out,
+        "    {\n        int is;\n"
+        "        KV *at = kest_place_of(%s, %s.integer, %u, &is);\n"
+        "        if (!is) {\n"
+        "            return kest_store_get(rt, %s, %s.integer, %u, NULL, %u);\n"
+        "        }\n        if (at != NULL) {\n",
+        store, name, (unsigned)stride, store, name, (unsigned)stride, where);
 }
 
 // The arguments of a call, left in the frame it hands over where the callee
@@ -3325,10 +3343,31 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         }
         at_stack(walk, first, base);
         at_stack(walk, second, base + 1);
-        say(c, out,
-            "    if (!kest_store_get(rt, %s, %s.integer, %u, &%s, %u)) {\n"
-            "        return false;\n    }\n",
-            first, second, (unsigned)(leaves - 1), first, op->span.offset);
+        // Looked at here, as an element of an array is. Only what is no store
+        // goes to the machine, for what it says of it, and it is handed no
+        // place to write: an operand whose address is taken stays in memory.
+        open_place(c, out, first, second, leaves - 1, op->span.offset);
+        bool whole = leaves - 1 >= STRAIGHT_COPY;
+        if (whole) {
+            say(c, out, "            memcpy(&%s, at, %u * sizeof(KV));\n",
+                first, (unsigned)(leaves - 1));
+        }
+        for (uint32_t k = 0; !whole && k + 1 < leaves; k++) {
+            at_stack(walk, third, base + k);
+            say(c, out, "            %s = at[%u];\n", third, k);
+        }
+        say(c, out, "        } else {\n");
+        if (whole) {
+            say(c, out, "            memset(&%s, 0, %u * sizeof(KV));\n", first,
+                (unsigned)(leaves - 1));
+        }
+        for (uint32_t k = 0; !whole && k + 1 < leaves; k++) {
+            at_stack(walk, third, base + k);
+            say(c, out, "            %s.integer = 0;\n", third);
+        }
+        at_stack(walk, third, base + leaves - 1);
+        say(c, out, "        }\n        %s.integer = at != NULL;\n    }\n",
+            third);
         break;
     }
     case KEST_IR_STORE_SET: {
@@ -3339,13 +3378,16 @@ static void write_op(Walk *walk, uint32_t index, const KestIrOp *op) {
         at_stack(walk, first, base);
         at_stack(walk, second, base + 1);
         at_stack(walk, third, base + 2);
-        say(c, out,
-            "    {\n        bool was = false;\n"
-            "        if (!kest_store_set(rt, %s, %s.integer, %u, &%s, %u, "
-            "&was)) {\n"
-            "            return false;\n        }\n"
-            "        %s.integer = was;\n    }\n",
-            first, second, (unsigned)(reads - 2), third, op->span.offset,
+        open_place(c, out, first, second, reads - 2, op->span.offset);
+        if (reads - 2 >= STRAIGHT_COPY) {
+            say(c, out, "            memcpy(at, &%s, %u * sizeof(KV));\n",
+                third, (unsigned)(reads - 2));
+        }
+        for (uint32_t k = 0; reads - 2 < STRAIGHT_COPY && k + 2 < reads; k++) {
+            at_stack(walk, third, base + 2 + k);
+            say(c, out, "            at[%u] = %s;\n", k, third);
+        }
+        say(c, out, "        }\n        %s.integer = at != NULL;\n    }\n",
             first);
         break;
     }
@@ -3877,6 +3919,9 @@ static void write_head(KestEmitC *c, Text *into, const Body *body,
 // And how many slots one gives back at the least. Fewer come back in registers'
 // worth of stores, and the body around it is better left short.
 #define ONCE_LEAST 3u
+// And how many slots it may have itself. It takes them on the stack of the
+// host's language for as long as the body around it stands.
+#define ONCE_ROOM 256u
 
 // Finds the bodies that cannot come round to themselves: one that calls
 // nothing, or only such as these, each of them written here and nothing among
@@ -3936,7 +3981,7 @@ static bool carry_once(KestEmitC *c) {
         uint32_t to = caller[i];
         if (!body->written || body->carried_in || body->results < ONCE_LEAST ||
             to == c->count || to == i || c->bodies[to].carried_in ||
-            !c->bodies[to].ends) {
+            !c->bodies[to].ends || body->room > ONCE_ROOM) {
             continue;
         }
         // Where what it is carried to ends up, and whether that is itself.
@@ -4386,6 +4431,7 @@ bool kest_emitc_body(void *writing, const KestIrBody *body) {
                 into->in_frame |= 1u << p;
             }
         }
+        into->room = body->slot_count + walk.deepest;
         write_head(c, &into->wrote, into, c->count - 1, true);
         into->head = into->wrote.count;
         say(c, &into->wrote, " {\n");
@@ -4949,10 +4995,6 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
         "bool kest_store_get(KestRuntime *runtime, KestValue handle,\n"
         "                    int64_t which, uint16_t stride,\n"
         "                    KestValue *into, uint32_t where);\n"
-        "bool kest_store_set(KestRuntime *runtime, KestValue handle,\n"
-        "                    int64_t which, uint16_t stride,\n"
-        "                    const KestValue *value, uint32_t where,\n"
-        "                    bool *was);\n"
         "bool kest_store_remove(KestRuntime *runtime, KestValue handle,\n"
         "                       int64_t which, uint32_t where, bool *was);\n"
         "bool kest_store_count(KestRuntime *runtime, KestValue handle,\n"
@@ -5196,6 +5238,24 @@ const char *kest_emitc_done(KestEmitC *c, const char *entry, const char *from,
          "    *r = (int64_t)((uint64_t)a * (uint64_t)b);\n"
          "    return a == 0 || (uint64_t)b <= UINT64_MAX / (uint64_t"
          ")a;\n"
+         "}\n"},
+        // The one question a reference is: whether the place it names is there,
+        // is live, and was last stamped with what the reference says.
+        {"kest_place_of",
+         "static inline KV *kest_place_of(KV store, int64_t name,\n"
+         "                                uint32_t stride, int *is) {\n"
+         "    const KestWorld *world = (const KestWorld *)store.object;\n"
+         "    uint32_t which = (uint32_t)((uint64_t)name &\n"
+         "                                (((uint64_t)1 << "
+         "KEST_REF_PLACE_BITS) - 1));\n"
+         "    *is = world != NULL && world->what == KEST_WORLD_IS;\n"
+         "    if (!*is || which >= world->used ||\n"
+         "        (world->live[which / 64u] >> (which % 64u) & 1u) == 0 ||\n"
+         "        world->serials[which] !=\n"
+         "            (uint64_t)name >> KEST_REF_PLACE_BITS) {\n"
+         "        return NULL;\n"
+         "    }\n"
+         "    return world->elements + (size_t)which * stride;\n"
          "}\n"},
         {"kest_fits_add_w",
          "static inline int kest_fits_add_w(int64_t a, int64_t b, in"

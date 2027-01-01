@@ -1,0 +1,85 @@
+// Guards against a reference that reads or writes what it does not name, in
+// each way it can have gone stale, now that compiled C looks it up itself: the
+// place was given back, given back and taken again, emptied with its whole
+// store, never there in this store, or is where it was after the store grew.
+
+module test.regress.stale_places
+
+struct Npc {
+    name: text
+    hp: i32
+}
+
+// What is read through a reference: the health, or nought for nothing.
+fn read(world: store<Npc>, at: ref<Npc>) -> i32 {
+    if let one = get(world, at) {
+        return one.hp + len(one.name)
+    }
+    return 0
+}
+
+fn main() -> i32 {
+    let world: store<Npc> = store()
+    let other: store<Npc> = store()
+    let first = add(world, Npc("ab", 10))
+    let second = add(world, Npc("abc", 20))
+    if read(world, first) != 12 || read(world, second) != 23 {
+        return 1
+    }
+    // A store with nothing in it, and one with something in that very place.
+    if read(other, first) != 0 {
+        return 2
+    }
+    let there = add(other, Npc("", 30))
+    if read(other, first) != 0 ||
+            read(world, there) != 0 ||
+            read(other, there) != 30 {
+        return 3
+    }
+    // Given back, and then taken by another.
+    if !remove(world, first) || read(world, first) != 0 {
+        return 4
+    }
+    if set(world, first, Npc("no", 99)) {
+        return 5
+    }
+    let third = add(world, Npc("abcd", 40))
+    if read(world, first) != 0 || read(world, third) != 44 {
+        return 6
+    }
+    // A write through the stale one leaves what is there now as it was.
+    if set(world, first, Npc("no", 99)) || read(world, third) != 44 {
+        return 7
+    }
+    if !set(world, third, Npc("a", 50)) || read(world, third) != 51 {
+        return 8
+    }
+    // Grown, which moves every place.
+    let last = third
+    for i in 0..1000 {
+        last = add(world, Npc("x", i))
+    }
+    if read(world, third) != 51 ||
+            read(world, second) != 23 ||
+            read(world, last) != 1000 {
+        return 9
+    }
+    // Emptied, and begun again from its first place.
+    let all: [ref<Npc>] = array()
+    for at in world {
+        push(all, at)
+    }
+    for at in all {
+        let _ = remove(world, at)
+    }
+    if len(world) != 0 || read(world, second) != 0 || read(world, last) != 0 {
+        return 10
+    }
+    let again = add(world, Npc("abcde", 60))
+    if read(world, again) != 65 ||
+            read(world, second) != 0 ||
+            read(world, third) != 0 {
+        return 11
+    }
+    return 0
+}
