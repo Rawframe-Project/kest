@@ -18,7 +18,7 @@ cmake --build --preset dev
 out/dev/kest run examples/math.kest
 ```
 
-On Windows, with Visual Studio, use the `windows-msvc` preset; the command line is then `out\windows-msvc\kest.exe`. It needs Windows 10 version 1903 or later: its manifest sets the process's code page to UTF-8, so a path with any character in it works, and an older Windows ignores the manifest and reads a path in the system's code page. Everything a build makes is under `out/<preset>`, next to a link to the standard library, so the command line there finds it.
+On Windows, with Visual Studio, use the `windows-msvc` preset; the command line is then `out\windows-msvc\kest.exe`. Where Visual Studio has its C++ Clang tools, `windows-clang-cl` makes an interpreter 1.4 times as fast, and is what the archive is built with. It needs Windows 10 version 1903 or later: its manifest sets the process's code page to UTF-8, so a path with any character in it works, and an older Windows ignores the manifest and reads a path in the system's code page. Everything a build makes is under `out/<preset>`, next to a link to the standard library, so the command line there finds it.
 
 To install into a prefix, with the standard library where the command line looks for it:
 
