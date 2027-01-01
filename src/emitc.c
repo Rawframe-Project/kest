@@ -240,6 +240,9 @@ typedef struct {
 // below.
 enum { SLOT_FRAME, SLOT_LOOSE };
 
+// How many values a body that changes nothing is handed as values.
+#define MOST_HANDED_ON 16
+
 // How many slots in a row are copied as one, where a line of C for each would
 // do the same. The host's compiler reads every line: a table of 32,768 values
 // took clang a minute. A copy costs the program nothing from here on, by the
@@ -4420,7 +4423,12 @@ bool kest_emitc_body(void *writing, const KestIrBody *body) {
         // a slot of the C stack the caller writes and this reads, and the
         // caller has written them into the frame already or can. `walk` in
         // the colony takes twenty-five.
-        bool from_frame = walk.on_the_stack || body->param_slots > 3;
+        // But not one that only works something out, up to sixteen of them. It
+        // is mostly carried into its callers, where a value handed over is in
+        // no place at all, and can then be run without a word.
+        bool from_frame =
+            walk.on_the_stack ||
+            body->param_slots > (into->again ? MOST_HANDED_ON : 3);
         into->reads_frame = from_frame;
         into->in_frame = 0;
         for (uint16_t p = 0; from_frame && p < body->param_slots && p < 32;

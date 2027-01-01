@@ -1591,9 +1591,10 @@ int main(int argc, char **argv) {
         return 1;
     }
     KestValue right[2] = {frame[0], frame[1]};
-    bool went = kest_call(rt, entry[2], frame, 8);
+    bool went = kest_keeps(rt, frame[1]) && kest_call(rt, entry[2], frame, 8);
     KestValue at = frame[0];
-    went = went && kest_call(rt, entry[4], frame, 8);
+    went = went && kest_call(rt, entry[4], frame, 8) &&
+           kest_keeps(rt, frame[1]);
     KestValue wrong[2] = {frame[0], frame[1]};
     for (int which = 0; went && which < 2; which++) {
         memcpy(given, which == 0 ? right : wrong, sizeof given);
