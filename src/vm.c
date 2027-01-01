@@ -9667,6 +9667,9 @@ bool kest_heap_allow(KestRuntime *runtime, size_t bytes) {
     // be a ceiling that moves when nobody moved it.
     runtime->heap_bytes = bytes;
     kest_arena_cap(runtime->heap, bytes);
+    // The ground is told again at every taking, but only where there is a
+    // ceiling to divide.
+    kest_ground_cap(runtime->ground, bytes);
     return true;
 }
 

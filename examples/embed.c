@@ -11252,6 +11252,12 @@ int main(int argc, char **argv) {
             if (!said_that(starved, "K0605", "out of memory")) {
                 return 1;
             }
+            // And nought is no ceiling, also after one that was met.
+            if (!kest_heap_allow(starved, 0) ||
+                !kest_text(starved, many, sizeof(many) - 1, too_much)) {
+                fprintf(stderr, "a ceiling taken away was still there\n");
+                return 1;
+            }
             kest_runtime_free(starved);
             kest_build_free(aside);
             printf("text handed to a machine with %zu bytes was refused\n",
