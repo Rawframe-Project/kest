@@ -143,9 +143,6 @@ bool kest_store_add(KestRuntime *runtime, KestValue handle, uint16_t stride,
                     const KestValue *value, uint32_t where, int64_t *into);
 bool kest_store_get(KestRuntime *runtime, KestValue handle, int64_t which,
                     uint16_t stride, KestValue *into, uint32_t where);
-bool kest_store_set(KestRuntime *runtime, KestValue handle, int64_t which,
-                    uint16_t stride, const KestValue *value, uint32_t where,
-                    bool *was);
 bool kest_store_remove(KestRuntime *runtime, KestValue handle, int64_t which,
                        uint32_t where, bool *was);
 bool kest_store_count(KestRuntime *runtime, KestValue handle, uint32_t where,

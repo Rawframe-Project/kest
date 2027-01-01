@@ -759,6 +759,10 @@ pack_element(unsigned char *to, const KestLaid *layout, const KestValue *from) {
 // Nothing is notified and nothing is counted.
 typedef struct {
     uint32_t what;
+    // How far a walk goes. It is where `high` is until a store is emptied: a
+    // walk over a store that held a million and holds none would step over a
+    // million dead slots, so this goes back to nought there.
+    uint32_t used;
     KestValue *elements;
     // What each place was stamped with the last time it was handed out, which
     // is a number no other place in this process has ever been stamped with.
@@ -771,13 +775,10 @@ typedef struct {
     uint64_t *live;
     uint32_t *free_slots;
     uint32_t free_count;
-    // How far a walk goes, and how far the counts have been written. They are
-    // the same until a store is emptied: a walk over a store that held a
-    // million and holds none would step over a million dead slots, so the
-    // extent goes back to nought there. What each slot has counted stays,
-    // because that is what makes a reference from before stale, so `high` is
-    // where a slot has never been used at all and needs its first count.
-    uint32_t used;
+    // How far the counts have been written. What each slot has counted stays
+    // when a store is emptied, because that is what makes a reference from
+    // before stale, so this is where a slot has never been used at all and
+    // needs its first count.
     uint32_t high;
     uint32_t count;
     uint32_t capacity;
@@ -791,6 +792,16 @@ typedef struct {
     // layout up would be a search of the module for every one of them.
     const KestLaid *holds;
 } Store;
+
+// Its front said again for a generated file, as an array's is.
+_Static_assert(offsetof(Store, what) == offsetof(KestWorld, what) &&
+                   offsetof(Store, used) == offsetof(KestWorld, used) &&
+                   offsetof(Store, elements) == offsetof(KestWorld, elements) &&
+                   offsetof(Store, serials) == offsetof(KestWorld, serials) &&
+                   offsetof(Store, live) == offsetof(KestWorld, live),
+               "a store keeps its front where the header says");
+_Static_assert(KEST_IS_STORE == KEST_WORLD_IS,
+               "what the first word of a store says is said twice");
 
 // How many working-memory blocks one machine may have open at once. Nesting is
 // lexical and a body is refused for more than eight, but a body that calls
@@ -6829,17 +6840,16 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             THREADED(KEST_OP_SET) {
                 uint16_t stride = READ_U16();
                 top -= stride;
-                KestValue *value = top;
+                const KestValue *value = top;
                 int64_t which = (--top)->integer;
-                KestValue held = *--top;
-                bool was = false;
-                frame->ip = ip;
-                rt->asked_at = instruction;
-                if (!kest_store_set(rt, held, which, stride, value,
-                                    KEST_WHERE_RUNNING, &was)) {
-                    goto refused;
+                Store *store = (--top)->object;
+                HOLD(store, KEST_IS_STORE, "a store");
+                KestValue *at = resolve_ref(store, which);
+                if (at != NULL) {
+                    MOVED(moved_payload, (uint64_t)stride * sizeof(KestValue));
+                    memcpy(at, value, sizeof(KestValue) * stride);
                 }
-                (top++)->integer = was;
+                (top++)->integer = at != NULL;
                 NEXT;
             }
         case KEST_OP_REMOVE:
@@ -12636,24 +12646,6 @@ bool kest_store_get(KestRuntime *rt, KestValue handle, int64_t which,
     MOVED(moved_payload, (uint64_t)stride * sizeof(KestValue));
     memcpy(into, at, sizeof(KestValue) * stride);
     into[stride].integer = 1;
-    return true;
-}
-
-bool kest_store_set(KestRuntime *rt, KestValue handle, int64_t which,
-                    uint16_t stride, const KestValue *value, uint32_t where,
-                    bool *was) {
-    Store *store =
-        rt == NULL ? NULL
-                   : the_handle(rt, handle, KEST_IS_STORE, "a store", where);
-    if (store == NULL || was == NULL) {
-        return false;
-    }
-    KestValue *at = resolve_ref(store, which);
-    if (at != NULL) {
-        MOVED(moved_payload, (uint64_t)stride * sizeof(KestValue));
-        memcpy(at, value, sizeof(KestValue) * stride);
-    }
-    *was = at != NULL;
     return true;
 }
 

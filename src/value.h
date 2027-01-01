@@ -1582,6 +1582,12 @@ KEST_MUST_READ bool kest_module_disassemble_json(const KestModule *module,
     F(uint8_t, made_in)                                                        \
     F(unsigned char *, bytes)                                                  \
     F(const void *, of)
+#define KEST_WORLD_FIELDS(F)                                                   \
+    F(uint32_t, what)                                                          \
+    F(uint32_t, used)                                                          \
+    F(KestValue *, elements)                                                   \
+    F(const uint64_t *, serials)                                               \
+    F(const uint64_t *, live)
 #define KEST_CALL_FIELDS(F)                                                    \
     F(const void *, chunk)                                                     \
     F(const unsigned char *, ip)                                               \
@@ -1610,6 +1616,14 @@ typedef struct {
 // of elements rather than a world of them or a lend the host has taken back.
 #define KEST_RUN_IS 0x4b415252u
 
+// The front of a store, which is all that reading a place through a reference
+// looks at: how far its places go, and of each what it holds, what it was
+// stamped with and whether it is live.
+typedef struct {
+    KEST_WORLD_FIELDS(KEST_FIELD)
+} KestWorld;
+#define KEST_WORLD_IS 0x4b53544fu
+
 typedef struct {
     KEST_CALL_FIELDS(KEST_FIELD)
 } KestCall;
@@ -1618,13 +1632,18 @@ typedef struct {
     KEST_LEDGER_FIELDS(KEST_FIELD)
 } KestLedger;
 
-// The three above as C, for a generated file to write out.
+// The four above as C, for a generated file to write out.
 #define KEST_RUN_IS_C "#define KEST_RUN_IS " KEST_SPELLED_AS(KEST_RUN_IS) "\n"
+#define KEST_WORLD_IS_C                                                        \
+    "#define KEST_WORLD_IS " KEST_SPELLED_AS(KEST_WORLD_IS) "\n"
 #define KEST_SHAPES_TEXT                                                       \
     KEST_STRUCT_C(KEST_RUN_FIELDS, KestRun)                                    \
     KEST_RUN_IS_C                                                              \
-    KEST_STRUCT_C(KEST_CALL_FIELDS, KestCall)                                  \
-    KEST_STRUCT_C(KEST_LEDGER_FIELDS, KestLedger)
+    KEST_STRUCT_C(KEST_WORLD_FIELDS, KestWorld)                                \
+    KEST_WORLD_IS_C                                                            \
+    "#define KEST_REF_PLACE_BITS " KEST_SPELLED_AS(                            \
+        KEST_REF_PLACE_BITS) "\n" KEST_STRUCT_C(KEST_CALL_FIELDS, KestCall)    \
+        KEST_STRUCT_C(KEST_LEDGER_FIELDS, KestLedger)
 
 // `std.fdlibm`'s sine and cosine, from `lib/std/fdlibm.kest` a line at a time:
 // each expression here is the one written there, bracketed the way that one
@@ -1856,10 +1875,10 @@ typedef struct {
 #define KEST_AS_CODE(...) __VA_ARGS__
 #define KEST_AS_TEXT(...) #__VA_ARGS__ "\n"
 
-// Which shapes of the three above, and of the doors in `vm.h` a generated file
+// Which shapes of the four above, and of the doors in `vm.h` a generated file
 // calls, a file was written for. It moves whenever any of them changes, and
 // whenever where a file finds one of them does: the ledger is read as the
 // first thing a machine holds.
-#define KEST_NATIVE_SHAPES 5u
+#define KEST_NATIVE_SHAPES 6u
 
 #endif
