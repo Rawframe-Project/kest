@@ -2,6 +2,35 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.30.0](https://github.com/Rawframe-Project/kest/compare/v0.29.2...v0.30.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **vm:** straight code is charged as well as jumps and calls, so that a budget bounds the work of any program: a step buys at most 1,300 instructions of the processor in a build of GCC 14 for x86-64. Programs take more steps, mostly 1 to 3 times as many, so a host that counts steps raises its budgets. A program may stop between any two lines.
+* **vm:** a budget is charged for writing a float as text, 4 units and up to 32 more where it is very large or very small, nothing for nought, and for each float in a value that is written. A value whose text is longer than 256 bytes pays twice for what is in it. A host that counts steps gives such programs more.
+
+### Added
+
+* **vm:** charge straight code as well as jumps and calls ([#761](https://github.com/Rawframe-Project/kest/issues/761)) ([b03fedc](https://github.com/Rawframe-Project/kest/commit/b03fedc92181bb0e96a0c41ce915fa0a7ac9d2f9))
+
+
+### Fixed
+
+* **api:** take a ceiling away from the whole heap ([#752](https://github.com/Rawframe-Project/kest/issues/752)) ([79d462e](https://github.com/Rawframe-Project/kest/commit/79d462ec22160354629007bf8ca719f0bc98f03e)), refs [#751](https://github.com/Rawframe-Project/kest/issues/751)
+* **bench:** stop copying in the C++ of rules and words ([#763](https://github.com/Rawframe-Project/kest/issues/763)) ([0952ca9](https://github.com/Rawframe-Project/kest/commit/0952ca92c44a238420907ee015057d0d57c21f13)), refs [#762](https://github.com/Rawframe-Project/kest/issues/762)
+* **checker:** take only a called name for what is called ([#756](https://github.com/Rawframe-Project/kest/issues/756)) ([45ff47c](https://github.com/Rawframe-Project/kest/commit/45ff47c78c8226d369578514c2de0b50d5aa93a9)), refs [#755](https://github.com/Rawframe-Project/kest/issues/755)
+* **vm:** charge writing a float for the work it does ([#760](https://github.com/Rawframe-Project/kest/issues/760)) ([7fb7d9e](https://github.com/Rawframe-Project/kest/commit/7fb7d9e7fab6148d4fbfe81c9b26b764f72a8256))
+* **vm:** give back what a run did not spend, however it ended ([#768](https://github.com/Rawframe-Project/kest/issues/768)) ([a745907](https://github.com/Rawframe-Project/kest/commit/a745907da2db6c4547ce9cbdb21484d91d8ee6df)), refs [#767](https://github.com/Rawframe-Project/kest/issues/767)
+
+
+### Changed
+
+* **api:** look a type and a function up in one short search ([#770](https://github.com/Rawframe-Project/kest/issues/770)) ([5a0c908](https://github.com/Rawframe-Project/kest/commit/5a0c90834b84cc8226edc5919519d88dd426871e))
+* **heap:** take a small place in fewer instructions ([#754](https://github.com/Rawframe-Project/kest/issues/754)) ([cecc45c](https://github.com/Rawframe-Project/kest/commit/cecc45c98de7015f2b01f78fe8578297ef6661fd)), refs [#753](https://github.com/Rawframe-Project/kest/issues/753)
+* **heap:** take the short way under a ceiling too ([#759](https://github.com/Rawframe-Project/kest/issues/759)) ([20af189](https://github.com/Rawframe-Project/kest/commit/20af1894c6a3507172f2c19c93b1ef1e220ece42)), refs [#758](https://github.com/Rawframe-Project/kest/issues/758)
+* **heap:** walk a heap of many handles less often ([#764](https://github.com/Rawframe-Project/kest/issues/764)) ([56c47ba](https://github.com/Rawframe-Project/kest/commit/56c47baf0de194f6c311c58e57515d70a56fa048))
+
 ## [0.29.2](https://github.com/Rawframe-Project/kest/compare/v0.29.1...v0.29.2) (2027-01-01)
 
 **If your game or tool compiles Kest source that somebody else wrote, take this release.** `KEST_ABI_VERSION` stays 6, and a program that is right changes nothing.
