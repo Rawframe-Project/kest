@@ -16,6 +16,11 @@ int main(void) {
                              std::to_string(round));
         }
         std::string whole;
+        size_t length = 0;
+        for (const std::string &piece : pieces) {
+            length += piece.size() + 1;
+        }
+        whole.reserve(length);
         for (size_t i = 0; i < pieces.size(); i++) {
             if (i > 0) {
                 whole += ",";
