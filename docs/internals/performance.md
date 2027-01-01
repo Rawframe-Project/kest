@@ -20,8 +20,8 @@ The two tables of workloads hold the processor time of a whole process, from its
 | `bodies` | **34.6** | 77.2 | 95.5 | 71.8 | | 45.3 |
 | `control` | **24.4** | 50.5 | 47.0 | 37.2 | 69.3 | 29.5 |
 | `graph` | **3.25** | 6.18 | 7.42 | 6.11 | 31.9 | 6.26 |
-| `words` | **6.33** | 13.6 | 13.8 | 8.13 | 40.6 | 49.5 |
-| `rules` | **119** | 156 | 233 | 160 | 187 | 351 |
+| `words` | **6.33** | 13.6 | 13.8 | 8.13 | 40.6 | |
+| `rules` | **119** | 156 | 233 | 160 | 187 | |
 
 | Milliseconds, the whole process | Kest, compiled | Luau, native | LuaJIT | daslang, ahead of time | C++ |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -29,8 +29,10 @@ The two tables of workloads hold the processor time of a whole process, from its
 | `bodies` | 6.07 | 38.2 | 21.9 | | **4.63** |
 | `control` | 4.42 | 19.5 | 6.37 | 11.2 | **2.77** |
 | `graph` | 2.34 | 5.89 | 2.01 | 7.79 | **0.93** |
-| `words` | 5.32 | 13.7 | 5.06 | 17.9 | **4.05** |
-| `rules` | 20.9 | 83.0 | 77.3 | **16.2** | 20.1 |
+| `words` | 5.32 | 13.7 | 5.06 | 17.9 | |
+| `rules` | 20.9 | 83.0 | 77.3 | 16.2 | |
+
+The C++ of `rules` and `words`, which wasm3 runs too, is being measured again. It copied what the program in Kest does not: every actor with both its bags at each call, and every piece of a text that was split. Without the copies it takes less time than compiled Kest on both, on `rules` by far.
 
 Luau's own benchmarks are five of its tests and five of the Benchmarks Game's, from `bench/luau`. This table holds the timed part of each alone, with no start and no compiling in it: the middle of the twenty runs that Luau's harness takes, and the least of those over the fifteen rounds. A blank is a test that does not run on that engine.
 
@@ -47,9 +49,9 @@ Luau's own benchmarks are five of its tests and five of the Benchmarks Game's, f
 | `spectral-norm` | **4.83** | 5.59 | 8.45 | 0.85 | 1.07 | **0.32** |
 | `trig` | **9.06** | 10.7 | | **1.90** | 4.01 | |
 
-- **Machine.** Ahead of Luau's interpreter on all six workloads (1.3 to 2.2 times) and on nine of Luau's ten benchmarks (1.2 to 2 times, and 10 on `mandel`). Behind it on `binary-trees`, by 1.05 times. Ahead of Lua 5.4 wherever that runs (1.3 to 2.8 times, and 21 on `mandel`), and of LuaJIT's interpreter, daslang's and wasm3 on every workload.
+- **Machine.** Ahead of Luau's interpreter on all six workloads (1.3 to 2.2 times) and on nine of Luau's ten benchmarks (1.2 to 2 times, and 10 on `mandel`). Behind it on `binary-trees`, by 1.05 times. Ahead of Lua 5.4 wherever that runs (1.3 to 2.8 times, and 21 on `mandel`), of LuaJIT's interpreter and daslang's on every workload, and of wasm3 on the four whose C++ is not being measured again.
 - **Release.** Ahead of Luau's native code on all sixteen (1.3 to 6.3 times, and 11 on `mandel`).
-- **Where a release loses.** To LuaJIT's compiler on `spectral-norm` (2.6 times), `life` (1.3), `graph` (1.2), `kernel` (1.1), `binary-trees` and `words` (both under 1.1). To daslang's ahead-of-time compiler on `rules` (1.3). To C++ on all six workloads, from 1.04 times on `rules` to 2.5 on `graph`.
+- **Where a release loses.** To LuaJIT's compiler on `spectral-norm` (2.6 times), `life` (1.3), `graph` (1.2), `kernel` (1.1), `binary-trees` and `words` (both under 1.1). To daslang's ahead-of-time compiler on `rules` (1.3). To C++ on all six workloads: from 1.1 times on `kernel` to 2.5 on `graph`, and `rules` and `words` are being measured again.
 - **`mandel` wins partly by the language:** a complex number is a value in Kest, where Luau's test makes a table with metamethods for each operation.
 - **Crossing the boundary.** A host calling a program is cheaper than in any other engine measured, interpreted or compiled. A program calling its host costs about 28 ns in the machine (17 compiled), level with LuaJIT's compiled code.
 - **Frames.** A frame step over an array of value structs is about thirty instructions per entity in the machine. With 5,000 entities making garbage every frame, Kest has the lowest worst-of-a-hundred and lowest worst frame of the engines measured, because the walk is linear in reachable memory and `no.alloc` frames allocate nothing.

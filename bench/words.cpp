@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <string>
+#include <string_view>
 #include <vector>
 
 int main(void) {
@@ -24,21 +25,23 @@ int main(void) {
         if (whole.find("item 1999 ") != std::string::npos) {
             found++;
         }
-        std::vector<std::string> back;
+        // A piece of the whole is a place in it and a length, as it is in Kest.
+        const std::string_view all = whole;
+        std::vector<std::string_view> back;
         size_t from = 0;
         while (true) {
-            size_t at = whole.find(',', from);
+            size_t at = all.find(',', from);
             if (at == std::string::npos) {
-                back.push_back(whole.substr(from));
+                back.push_back(all.substr(from));
                 break;
             }
-            back.push_back(whole.substr(from, at - from));
+            back.push_back(all.substr(from, at - from));
             from = at + 1;
         }
         if ((int)back.size() != many) {
             return 1;
         }
-        for (const std::string &one : back) {
+        for (const std::string_view one : back) {
             if (one.rfind("item 1 ", 0) == 0) {
                 found++;
             }
