@@ -446,7 +446,11 @@ static bool index_put(KestGround *ground, uintptr_t unit, Plot *plot) {
     return true;
 }
 
-static Plot *index_get(const KestGround *ground, uintptr_t unit) {
+// This and what asks it are inline, since marking asks them of every address.
+#if KEST_GNU_C
+__attribute__((always_inline))
+#endif
+static inline Plot *index_get(const KestGround *ground, uintptr_t unit) {
     if (ground->index_capacity == 0) {
         return NULL;
     }
@@ -502,7 +506,10 @@ static void forget_plot(KestGround *ground, const Plot *plot) {
     }
 }
 
-static Plot *plot_holding(const KestGround *ground, const void *at) {
+#if KEST_GNU_C
+__attribute__((always_inline))
+#endif
+static inline Plot *plot_holding(const KestGround *ground, const void *at) {
     if (at == NULL) {
         return NULL;
     }
@@ -552,7 +559,18 @@ static void look_again(KestGround *ground) {
 
 static Plot *new_plot(KestGround *ground, size_t width_index, size_t bytes) {
     Plot *plot = calloc(1, sizeof(Plot));
-    unsigned char *data = plot == NULL ? NULL : GROUND_ALLOC(PLOT, bytes);
+    size_t room = bytes;
+#if KEST_CHECKED
+    // Every n-th one as part of something big, which an allocator takes from
+    // elsewhere. So the heap lies otherwise than without the switch, and
+    // nothing a program can tell may follow that.
+    const char *scatter = getenv("KEST_SCATTER");
+    unsigned long each = scatter == NULL ? 0 : strtoul(scatter, NULL, 10);
+    if (each != 0 && ground->counted.plots_made % each == 0) {
+        room += (size_t)4 << 20;
+    }
+#endif
+    unsigned char *data = plot == NULL ? NULL : GROUND_ALLOC(PLOT, room);
     ground->counted.plots_made += data == NULL ? 0 : 1;
     if (data == NULL) {
         free(plot);
@@ -590,6 +608,9 @@ static Plot *new_plot(KestGround *ground, size_t width_index, size_t bytes) {
             return NULL;
         }
     }
+    KestGroundSums *sums = &ground->sums;
+    sums->low = sums->high == 0 || base < sums->low ? base : sums->low;
+    sums->high = base + bytes > sums->high ? base + bytes : sums->high;
     plot->next = ground->plots;
     ground->plots = plot;
     return plot;

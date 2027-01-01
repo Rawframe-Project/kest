@@ -80,12 +80,53 @@ megabytes"
     fi
 done
 
+# A heap that is nearly all handles is the dearest there is to walk, so its next
+# walk waits for more than it holds. Under a ceiling it is still walked before
+# anything is refused: one of 400,000 handles, 3,200,000 bytes, makes a million
+# small arrays with 700,000 to spare. And a machine that holds little sees
+# nothing of it: one of 20,000 is walked at the floor, 4 MB, like any other.
+handles=$(mktemp "${TMPDIR:-/tmp}/handles.XXXXXX") || exit 1
+trap 'rm -f "$handles" "$handles.kest"' EXIT
+cat >"$handles.kest" <<'KEST'
+module handles
+
+import std.os
+import std.text
+
+fn main() -> i32 {
+    let many: i32 = 0
+    if let written = os.arg(0) {
+        if let said = text.number(written) {
+            many = said
+        }
+    }
+    let crowd: [[i32]] = array(many, [1])
+    let sum = 0
+    for i in 0..1000000 {
+        sum += len([i])
+    }
+    return if sum == 1000000 && len(crowd) == many -> 0 else -> 1
+}
+KEST
+if ! $build_dir/kest run --room 3900000 "$handles.kest" -- 400000 \
+        >/dev/null 2>&1; then
+    complain "memory" "400,000 handles and a million small arrays would not \
+run in 3,900,000 bytes"
+fi
+most=$($build_dir/kest profile "$handles.kest" -- 20000 2>&1 >/dev/null |
+    sed -n '1s/.*heap and \([0-9]*\) at most.*/\1/p')
+if [ "${most:-0}" -eq 0 ] || [ "$most" -gt 4500000 ]; then
+    complain "memory" "20,000 handles and a million small arrays held \
+${most:-nothing it said} bytes at most, of 4,500,000"
+fi
+
 if [ $failed -eq 0 ]; then
     echo "six rounds over a world whose live set never changes -- text replaced," \
          "runs replaced, a name built in working memory, a run of things that" \
          "each hold text, half the world taken out at once, and identities" \
          "going and coming back -- each hold the same memory at five thousand" \
          "rounds and at fifty thousand, and the round that replaces what a" \
-         "thing holds runs ten thousand times in four megabytes"
+         "thing holds runs ten thousand times in four megabytes; a heap of" \
+         "handles is walked before its ceiling refuses anything"
 fi
 exit $failed

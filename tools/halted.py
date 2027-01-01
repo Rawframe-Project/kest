@@ -13,6 +13,12 @@ then runs the whole program to the same answer in as many steps as before. And
 all of it again with a collection at every allocation, so that what a stopped
 run left behind and something still reads is found.
 
+And where a budget ends a run may follow from the program alone. So programs
+with heaps of every kind, over ceilings that they live at, are asked for the
+places they end at on three heaps: as the system gives it, and with every block
+and every other one taken from elsewhere (`KEST_SCATTER`). All have to say the
+same.
+
 The programs are those below, where a stop can fall between the parts of a value
 that is being made, the first COUNT that `tools/blocks.py` writes from FIRST on,
 with their blocks of working memory and without, and those of `test/regress`.
@@ -180,6 +186,69 @@ fn main() -> i32 {
 """.replace("DEAD", "\n".join(["        n = (n * 3 + 1) % 97"] * 300)).replace(
     "LINES", "\n".join(["    n = (n * 3 + 1) % 97"] * 30))
 
+# Heaps that hold what a walk reads and that only the place of the heap can tell
+# from what is in it: texts of the source, arrays with nothing in them, numbers
+# as big as an address, and handles, over an array and on the stack.
+HEAP = """module halted
+
+enum Maybe {
+    empty
+    pair(i64, i64)
+    some([i32])
+}
+
+fn down(n: i32, held: [i32], big: i64) -> i32 {
+    let a = held
+    let b = big
+    let c = held
+    if n > 0 {
+        return down(n - 1, held, big + 4096) + len(a) + len(c) + i32(b % 2)
+    }
+    let sum = 0
+    for i in 0..12000 {
+        sum += len(array(1 + i % 15, i))
+    }
+    return sum
+}
+
+fn main() -> i32 {
+    let one = [1]
+    let bare: [i32] = []
+    let big: i64 = BIG
+    let crowd: [WHAT
+    return down(40, one, big) * 0 + len(crowd) * 0
+}
+"""
+HEAPS = {
+    "a heap of " + name: HEAP.replace("WHAT", what).replace("BIG", big)
+    for name, what, big in (
+        ("texts", 'text] = array(20000, "a")', "7"),
+        ("empty arrays", "[i32]] = array(20000, bare)", "7"),
+        ("handles", "[i32]] = array(20000, one)", "7"),
+        ("numbers", "Maybe] = array(10000, Maybe.pair(big, big + 99999))",
+         "139637976727552"),
+        ("lower numbers", "Maybe] = array(10000, Maybe.pair(big, big + 99999))",
+         "106652627894272"),
+        ("little", "i32] = array(10, 1)", "106652627894272"))}
+
+
+def places(judge, room, name):
+    """What is wrong where a run ends at another place on another heap."""
+    said = []
+    for switches in ({}, {"KEST_SCATTER": "1"}, {"KEST_SCATTER": "2"}):
+        asked = Judge(judge, room, 120, **switches)
+        got = asked.ask(name, HEAPS[name], "places")
+        if got.ended != 0:
+            return ["%s: %s" % (name, got.said[:600])]
+        # Each judge has a file of its own.
+        said.append(got.said.replace(asked.path, "it").splitlines())
+    for lines in said[1:]:
+        for was, now in zip(said[0], lines):
+            if was != now:
+                return ["%s: `%s`, and on another heap `%s`" %
+                        (name, was, now)]
+    return []
+
 
 def main():
     judge, count = os.path.abspath(sys.argv[1]), 60
@@ -234,6 +303,9 @@ def main():
                     left.append(name)
                 else:
                     wrong.append("%s %s: %s" % (name, key, got.said[:600]))
+            for some_of in pool.map(lambda name: places(judge, room, name),
+                                    HEAPS):
+                wrong += some_of
         wrong += ["%s: %s" % one for one in Judge.ended_badly()]
     for one in wrong:
         print("halted: " + one)

@@ -9,7 +9,8 @@
  * that has no blocks. `small` gives it little room and few steps, for a
  * program that nobody vouches for. `halted` runs it to its end and then again
  * and again, out of steps one further on each time, and asks the same machine
- * for the whole of it after each. What the program printed comes after what
+ * for the whole of it after each. `places` says where it ends under ceilings on
+ * its heap and budgets. What the program printed comes after what
  * was said: a line `printed N`, where N is how many bytes, and then its lines,
  * each behind a `|`. A line `judged N` ends each answer, where N is what `kest
  * run` ends with. A program that stops the build stops this with it, after
@@ -332,6 +333,70 @@ static int halted_at_each(const char *path) {
     return wrong == NULL ? 0 : 1;
 }
 
+// Says where the program ends under one ceiling: with all the steps it wants,
+// and with a part of them each time.
+static void places_under(KestBuild *build, const KestHost *host,
+                         size_t ceiling) {
+    const KestLimits limits = {.size = sizeof limits, .heap_bytes = ceiling};
+    KestRuntime *runtime =
+        kest_start(build, host,
+                   KEST_START_OPTIONS(.limits = ceiling == 0 ? NULL : &limits,
+                                      .walk_floor = KEST_LEAST_WALK_FLOOR));
+    int32_t entry = -1;
+    if (runtime == NULL || !kest_entry(runtime, KEST_MAIN, &entry)) {
+        fprintf(stderr, "under %zu it does not start\n", ceiling);
+        kest_runtime_free(runtime);
+        return;
+    }
+    const uint64_t plenty = (uint64_t)1 << 40;
+    uint64_t steps = plenty;
+    for (uint64_t part = 0; part <= 16; part++) {
+        uint64_t fuel = part == 0 ? plenty : steps * part / 17 + 1;
+        KestValue frame[2] = {{0}, {0}};
+        kest_fuel_set(runtime, fuel);
+        bool ran = kest_call(runtime, entry, frame, 2);
+        uint64_t took = fuel - kest_fuel_left(runtime);
+        steps = part == 0 ? took : steps;
+        fprintf(stderr, "under %zu with %llu: %s %lld after %llu, %zu held\n",
+                ceiling, (unsigned long long)fuel, ran ? "ended" : "stopped",
+                (long long)frame[0].integer, (unsigned long long)took,
+                kest_heap_used(runtime));
+        if (!ran) {
+            kest_report(runtime, stderr, KEST_FORM_TEXT);
+        }
+        // Each run from the same heap.
+        (void)kest_collect(runtime);
+    }
+    kest_runtime_free(runtime);
+}
+
+static int places(const char *path) {
+    Shelf shelf = {.plain = false};
+    KestBuild *build = kest_build(
+        path, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    KestHost *host = kest_host_new();
+    KestRuntime *runtime = NULL;
+    int32_t entry = -1;
+    KestValue frame[2] = {{0}, {0}};
+    if (build != NULL && host != NULL &&
+        kest_host_bind(host, "Io.write", write_it, &shelf)) {
+        runtime =
+            kest_start(build, host,
+                       KEST_START_OPTIONS(.walk_floor = KEST_LEAST_WALK_FLOOR));
+    }
+    bool ran = runtime != NULL && kest_entry(runtime, KEST_MAIN, &entry) &&
+               kest_call(runtime, entry, frame, 2);
+    size_t most = runtime == NULL ? 0 : kest_heap_most(runtime);
+    kest_runtime_free(runtime);
+    for (size_t part = 0; ran && part <= 8; part++) {
+        places_under(build, host, most / 8 * part);
+    }
+    kest_host_free(host);
+    kest_build_free(build);
+    free(shelf.printed);
+    return ran ? 0 : 1;
+}
+
 int main(void) {
     char line[4096];
     while (fgets(line, sizeof line, stdin) != NULL) {
@@ -346,13 +411,15 @@ int main(void) {
         bool kept = plain || strcmp(line, "kept") == 0;
         bool small = strcmp(line, "small") == 0;
         bool halting = strcmp(line, "halted") == 0;
-        if (kept || small || halting || strcmp(line, "-") == 0) {
+        bool placing = strcmp(line, "places") == 0;
+        if (kept || small || halting || placing || strcmp(line, "-") == 0) {
             unsetenv("KEST_LESS");
         } else {
             setenv("KEST_LESS", line, 1);
         }
-        int answer =
-            halting ? halted_at_each(path) : answered(path, kept, plain, small);
+        int answer = halting   ? halted_at_each(path)
+                     : placing ? places(path)
+                               : answered(path, kept, plain, small);
         fprintf(stderr, "judged %d\n", answer);
         fflush(stderr);
     }

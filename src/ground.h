@@ -226,6 +226,10 @@ typedef struct {
     // What `taken` was at the last sweep: how much has been taken since says
     // when the next one is worth doing.
     size_t walked;
+    // Every plot there was since the ground was empty lies from the one to
+    // below the other.
+    uintptr_t low;
+    uintptr_t high;
 } KestGroundSums;
 
 // What is in places that are handed out, which is what a ceiling is held

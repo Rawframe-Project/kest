@@ -55,6 +55,15 @@
 // it is here rather than inside the loop because a host spends at the same
 // rate through `kest_fuel_spend`.
 #define FUEL_PER_UNIT 64u
+// The least that is made for each address a walk read before the next walk is
+// worth doing. A heap of ordinary things holds more than this for each, so its
+// next walk waits for as much as it holds. One array of a million handles holds
+// eight bytes for each, and a walk of it is a great deal of work for what it
+// may give back.
+#define MADE_FOR_EACH_READ 32u
+// What is below this is no address, whatever a program's numbers are: no system
+// gives out the first 64 KB.
+#define NO_ADDRESS 65536u
 
 // An array is a length and a run of elements laid out the way the host lays
 // them out: an array of `f32` is four bytes an element. The block is separate
@@ -1142,6 +1151,9 @@ struct KestRuntime {
     Grey *grey;
     uint32_t grey_count;
     uint32_t grey_room;
+    // How many addresses this walk has read, which is what it costs: one place
+    // may be named from any number of others.
+    size_t addresses_read;
     bool walk_broke;
     // Whether to walk before every allocation rather than when enough has
     // been taken. It is how a handle held somewhere a walk does not read is
@@ -1605,6 +1617,15 @@ static bool later(Vm *rt, void *at, KestGroundKind kind) {
 }
 
 static void follow(Vm *rt, const void *at) {
+    // Counted by what it says and before anybody is asked whose it is. When the
+    // next walk happens follows this count and a budget stops a program where
+    // its walks fall, so it may not follow where the heap lies.
+    rt->addresses_read += (uintptr_t)at >= NO_ADDRESS;
+    // A walk reads numbers as addresses too, and nearly all of those end here.
+    const KestGroundSums *sums = rt->sums;
+    if ((uintptr_t)at - sums->low >= sums->high - sums->low) {
+        return;
+    }
     // One lookup rather than three. Marking is three quarters of what a
     // collection costs and this is what marking is: for every address a walk
     // follows, whether it is on this heap, where the thing it is in starts,
@@ -1696,6 +1717,7 @@ static bool gather(Vm *rt, KestValue *reach) {
     size_t held_before = kest_ground_used(rt->sums);
     rt->walk_broke = false;
     rt->grey_count = 0;
+    rt->addresses_read = 0;
     KestValue *edge = the_edge(rt, reach);
     rt->roots += (uint64_t)(edge - rt->stack);
     follow_loosely(rt, rt->stack, edge);
@@ -1735,9 +1757,11 @@ static bool gather(Vm *rt, KestValue *reach) {
     }
     uint64_t marked = rt->clock == NULL ? 0 : rt->clock(rt->clock_context);
     held_the_most(rt);
+    size_t work = rt->addresses_read * MADE_FOR_EACH_READ;
     kest_ground_sweep(rt->ground);
     size_t standing = kest_ground_used(rt->sums);
     size_t want = standing * (rt->walk_after == 0 ? 1 : rt->walk_after);
+    want = want < work ? work : want;
     rt->walk_at = want < rt->walk_floor ? rt->walk_floor : want;
     uint64_t ended = rt->clock == NULL ? 0 : rt->clock(rt->clock_context);
     if (rt->clock != NULL) {
@@ -1998,7 +2022,12 @@ static void *taken_slowly(Vm *rt, KestValue *reach, size_t bytes,
             if (rt->unwalked) {
                 return NULL;
             }
-            uint64_t owed = kest_ground_used(rt->sums) / FUEL_PER_UNIT;
+            // For the slots it reads as well as for what the heap holds: a deep
+            // stack over a small heap is as much to read as a big heap.
+            size_t slots = (size_t)(the_edge(rt, reach) - rt->stack);
+            uint64_t owed = (kest_ground_used(rt->sums) +
+                             (uint64_t)slots * sizeof(KestValue)) /
+                            FUEL_PER_UNIT;
             rt->overdrawn = owed > rt->fuel_left;
             rt->fuel_left -= rt->overdrawn ? rt->fuel_left : owed;
         }
@@ -12053,10 +12082,17 @@ bool kest_array_new(KestRuntime *rt, uint16_t layout, int64_t count,
         nothing = fill == NULL || fill[i].integer == 0;
     }
     if (!nothing) {
-        for (int64_t i = 0; i < count; i++) {
-            MOVED(moved_packed, what->size);
-            pack(bytes + (size_t)i * what->size, what, fill);
+        // One is packed, and what is filled is copied behind itself until all
+        // of it is.
+        size_t all = (size_t)count * what->size;
+        size_t filled = what->size;
+        pack(bytes, what, fill);
+        while (filled < all) {
+            size_t more = filled < all - filled ? filled : all - filled;
+            memcpy(bytes + filled, bytes, more);
+            filled += more;
         }
+        MOVED(moved_packed, all);
     }
     into->object = array;
     return true;
