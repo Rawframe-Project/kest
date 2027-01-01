@@ -1540,9 +1540,6 @@ KEST_MUST_READ bool kest_module_disassemble(const KestModule *module,
 KEST_MUST_READ bool kest_module_needs_json(const KestModule *module,
                                            int32_t only, FILE *out);
 
-// The same, as one object. `entries` is the names to answer about beside the
-// program, and every one of them the program has is in the answer whether or
-// not it differs -- a tool looks one up rather than reading a list.
 // Writes down where in their pages the loops of every body lie, for
 // `kest_module_apart`.
 void kest_module_loops(KestModule *module);
@@ -1554,6 +1551,9 @@ void kest_module_loops(KestModule *module);
 // was taken for the slots it writes ran a quarter slower.
 size_t kest_module_apart(const KestModule *module, const void *at);
 
+// The same, as one object. `entries` is the names to answer about beside the
+// program, and every one of them the program has is in the answer whether or
+// not it differs -- a tool looks one up rather than reading a list.
 // A number that moves when what the machine will run moves, and does not move
 // when only where it was written does.
 uint64_t kest_module_mark(const KestModule *module);

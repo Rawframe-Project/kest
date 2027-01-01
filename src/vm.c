@@ -9044,11 +9044,12 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
                           ? wants_slots
                           : limits->stack_slots;
     // The top of either is not a number a machine is made by: it stands for a
-    // need that is more than fits, and one frame more than it is none at all
-    // where a size has 32 bits. Neither is asked for, and what is said below is
-    // what is said of any other that could not be had.
-    if (rt->stack_slots < UINT32_MAX) {
-        size_t more = KEST_APART_MOST / sizeof(KestValue);
+    // need that is more than fits, and what is asked for beyond it, a few
+    // frames and the room to move the stack, goes round where a size has 32
+    // bits. Neither is asked for, and what is said below is what is said of any
+    // other that could not be had.
+    const uint32_t more = KEST_APART_MOST / sizeof(KestValue);
+    if (rt->stack_slots < UINT32_MAX - more) {
         KestValue *from =
             KEST_ARENA_ARRAY(own, KestValue, (size_t)rt->stack_slots + more);
         rt->stack = from == NULL ? NULL
