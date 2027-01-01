@@ -341,7 +341,8 @@ jobs:
           fi
           cd kest-*
           unpacked=$PWD
-          newer=$(find . -newer "$GITHUB_WORKSPACE/out/release/CMakeCache.txt")
+          # The directory itself is made by unpacking.
+          newer=$(find . -mindepth 1 -newer "$GITHUB_WORKSPACE/out/release/CMakeCache.txt")
           if [ -n "$newer" ]; then
             echo "packed with the time of the build: $newer"
             exit 1
