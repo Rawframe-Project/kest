@@ -4995,8 +4995,14 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
     // Asked before anything runs. A body with no jump in it and no call has no
     // step to spend, so a machine somebody had asked to stop ran it to the end
     // and answered as though nobody had -- which is the one case a host that
-    // cancels most wants refused.
-    if (slice == 0) {
+    // cancels most wants refused. And a host that calls with no budget left is
+    // told so here. A run inside another, or one that goes on from a
+    // breakpoint, is part of what was begun while there was some: with exactly
+    // the steps that it takes the last of it may have none of its own, and it
+    // ends where the next step is asked for.
+    if (slice == 0 &&
+        ((under == 0 && !carrying_on) ||
+         atomic_load_explicit(&rt->cancel_asked, memory_order_relaxed) != 0)) {
         frame->ip = ip;
         return stopped_here(vmp, rt, frame, ip);
     }
@@ -5049,6 +5055,23 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         }                                                                      \
         slice -= owed;                                                         \
     } while (0)
+// Before anything that may run a body of its own: a door of the host, which may
+// call in again, and a body written in C, which may call one the machine runs.
+// The slice is this run's own and is nobody else's until it is put back: an
+// outer call given three hundred steps took all three hundred, and the call
+// inside it was refused after fifty. Afterwards it is taken again, so the
+// number each of them reads is the number that is left. A machine with no
+// budget has nothing to put back, and the slice is only how soon it looks for a
+// host asking it to stop: taking another after every crossing was a call a
+// crossing. One that was given a budget in there begins it after the crossing.
+#define PUT_BACK()                                                             \
+    do {                                                                       \
+        if (rt->fuel_bounded) {                                                \
+            hand_back(rt, slice);                                              \
+            slice = 0;                                                         \
+        }                                                                      \
+    } while (0)
+#define TAKEN_ANEW() (slice = rt->fuel_bounded ? 0 : slice)
 #define READ_BYTE() (*ip++)
 // A jump on a comparison. Where it is let, a compiler makes a choice between
 // two addresses of it: the address of the next instruction then waits for what
@@ -8460,7 +8483,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     KestValue *was_top = rt->running_top;
                     rt->running_top =
                         base + callee->slot_count + callee->stack_needed;
+                    PUT_BACK();
                     bool went = callee->native(rt, base, &gave);
+                    TAKEN_ANEW();
                     rt->running_top = was_top;
                     rt->frame_count--;
                     frame = &rt->frames[rt->frame_count - 1];
@@ -8551,28 +8576,15 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 // before the host runs.
                 frame->ip = ip;
                 rt->asked_at = instruction;
-                // And the budget, whose slice is this body's own while it
-                // runs and is nobody else's until it is put back. A host may
-                // call in again from in there: what that call could see was the
-                // budget minus this body's whole slice, so an outer call given
-                // three hundred steps took all three hundred and the call
-                // inside it was refused after fifty. Put back here and taken
-                // again below, so the number a reentrant call reads is the
-                // number that is left. A machine with no budget has nothing to
-                // put back, and the slice is only how soon it looks for a host
-                // asking it to stop, which is the same thousand instructions
-                // either side of a crossing: taking another after every one was
-                // a call a crossing.
-                if (rt->fuel_bounded) {
-                    hand_back(rt, slice);
-                    slice = 0;
-                }
+                PUT_BACK();
                 // And the crossing itself, which is the door a body the host's
                 // compiler compiled goes through as well: everything the
                 // boundary asks is asked in one place, and both engines cross
                 // the same way.
-                if (!kest_call_host(rt, index, base, argument_slots,
-                                    result_slots, KEST_WHERE_RUNNING)) {
+                bool went = kest_call_host(rt, index, base, argument_slots,
+                                           result_slots, KEST_WHERE_RUNNING);
+                TAKEN_ANEW();
+                if (!went) {
                     goto refused;
                 }
                 top = base + result_slots;
@@ -8734,6 +8746,8 @@ refused:
     return false;
 
 #undef SPEND
+#undef PUT_BACK
+#undef TAKEN_ANEW
 #undef READ_BYTE
 #undef THREADED
 #undef THREADED_INTO

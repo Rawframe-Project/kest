@@ -31,6 +31,9 @@
 
 #include "kest.h"
 
+#include "value.h"
+#include "vm.h"
+
 typedef struct {
     KestValue words;
     KestValue rows;
@@ -416,15 +419,46 @@ static void stops(KestValue *frame, KestRuntime *runtime, void *context) {
     kest_cancel(runtime);
 }
 
-// Calls back into the program, and fails where that call does.
+// Calls back into the program, and fails where that call does. Before it, it
+// gives the machine the budget in `context`, once, where there is one.
 static void calls(KestValue *frame, KestRuntime *runtime, void *context) {
-    (void)context;
+    uint64_t *gives = context;
+    if (*gives != 0) {
+        kest_fuel_set(runtime, *gives);
+        *gives = 0;
+    }
     int32_t inner = -1;
     KestValue in[2] = {frame[0], {0}};
     if (!kest_entry(runtime, "inner", &inner) ||
         !kest_call(runtime, inner, in, 1)) {
         kest_native_failed(runtime, "what it called did not end");
     }
+}
+
+// `through` of the program, as the C of `kest emit --c` stands in for a body:
+// it calls two that the machine runs, each in the frame above its own.
+static bool through(KestRuntime *runtime, KestValue *frame, uint16_t *gave) {
+    static const char *const both[] = {"work", "small"};
+    // The ledger is the first thing in a machine, for C like this.
+    const KestLedger led = *(const KestLedger *)(const void *)runtime;
+    int32_t mine = -1;
+    bool went = kest_entry(runtime, "through", &mine);
+    KestValue *base = frame + kest_frame_slots(runtime, mine);
+    for (int i = 0; went && i < 2; i++) {
+        int32_t which = -1;
+        base[0] = frame[0];
+        went = kest_entry(runtime, both[i], &which);
+        if (went) {
+            uint32_t at = (*led.many)++;
+            led.calls[at] =
+                (KestCall){.chunk = led.chunks[which], .base = base};
+            went = kest_call_body(runtime, (uint32_t)which, base, 1, gave);
+            *led.many = at;
+        }
+    }
+    frame[0] = base[0];
+    *gave = 1;
+    return went;
 }
 
 // How one run ended: whether it gave its answer, whether `code` is in what was
@@ -451,7 +485,7 @@ static End ends(KestRuntime *runtime, int32_t entry, const char *code) {
 // What is wrong with the steps that a run says it took, or NULL. `code` is what
 // the program ends with, or nothing.
 static const char *tells(KestRuntime *runtime, int32_t entry, const char *code,
-                         uint64_t *took) {
+                         uint64_t *took, uint64_t *gives) {
     bool well = code[0] == '\0';
     const char *expected = well ? "K0659" : code;
     const uint64_t plenty = (uint64_t)1 << 40;
@@ -488,6 +522,19 @@ static const char *tells(KestRuntime *runtime, int32_t entry, const char *code,
         kest_resume(runtime, frame, 2) != well ||
         plenty - kest_fuel_left(runtime) != first.took) {
         return "stopped on the way, it took another number of steps";
+    }
+    // And with a budget that a door gives it, to a machine with one and to a
+    // machine with none.
+    uint64_t left[2] = {0, 0};
+    for (int i = 0; i < 2; i++) {
+        kest_fuel_set(runtime, i == 0 ? plenty : KEST_FUEL_UNLIMITED);
+        *gives = plenty;
+        (void)ends(runtime, entry, expected);
+        left[i] = *gives == 0 ? kest_fuel_left(runtime) : 0;
+    }
+    *gives = 0;
+    if (left[0] != left[1]) {
+        return "what a door gave it is not what it had";
     }
     kest_fuel_set(runtime, first.took);
     End exact = ends(runtime, entry, expected);
@@ -530,10 +577,11 @@ static int told(const char *path) {
     KestHost *host = kest_host_new();
     KestRuntime *runtime = NULL;
     const KestLimits limits = {.size = sizeof limits, .heap_bytes = 1 << 20};
+    uint64_t gives = 0;
     if (build != NULL && host != NULL &&
         kest_host_bind(host, "Ends.fails", fails, NULL) &&
         kest_host_bind(host, "Ends.stops", stops, NULL) &&
-        kest_host_bind(host, "Ends.calls", calls, NULL)) {
+        kest_host_bind(host, "Ends.calls", calls, &gives)) {
         runtime =
             kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
         if (runtime == NULL) {
@@ -543,8 +591,12 @@ static int told(const char *path) {
     int32_t entry = -1;
     uint64_t took = 0;
     const char *wrong = "it does not start";
-    if (runtime != NULL && kest_entry(runtime, KEST_MAIN, &entry)) {
-        wrong = tells(runtime, entry, code, &took);
+    int32_t compiled = -1;
+    if (runtime != NULL && kest_entry(runtime, "through", &compiled) &&
+        kest_native_at(runtime, KEST_NATIVE_SHAPES, (uint32_t)compiled,
+                       kest_entry_name(runtime, compiled), through) &&
+        kest_entry(runtime, KEST_MAIN, &entry)) {
+        wrong = tells(runtime, entry, code, &took, &gives);
     }
     if (wrong != NULL) {
         fprintf(stderr, "after %llu steps: %s\n", (unsigned long long)took,

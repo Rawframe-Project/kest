@@ -1773,6 +1773,10 @@ void kest_fuel_spend(KestRuntime *runtime, uint64_t work);
 // budget ended leaves nothing too. What one instruction or one walk of a full
 // heap costs may be more than is left: then it is done all the same, nothing is
 // left, and the run ends at its next step.
+//
+// A door of the host reads it exactly too. What `kest_collected` and
+// `kest_clock` were given is called in the middle of a run and may read up to a
+// thousand fewer.
 uint64_t kest_fuel_left(const KestRuntime *runtime);
 
 // Ask this machine to stop at the next instruction. It is the other half of the
