@@ -10,6 +10,81 @@ struct Npc {
     hp: i32
 }
 
+// One of 513 slots, which is copied in one go.
+struct Wide {
+    names: [[text; 16]; 16]
+    hp: i32
+}
+
+fn wide() -> i32 {
+    let row: [text; 16] = [
+        "a",
+        "a",
+        "a",
+        "a",
+        "a",
+        "a",
+        "a",
+        "a",
+        "a",
+        "a",
+        "a",
+        "a",
+        "a",
+        "a",
+        "a",
+        "a"
+    ]
+    let world: store<Wide> = store()
+    let at = add(
+        world,
+        Wide(
+            [
+                row,
+                row,
+                row,
+                row,
+                row,
+                row,
+                row,
+                row,
+                row,
+                row,
+                row,
+                row,
+                row,
+                row,
+                row,
+                row
+            ],
+            1
+        )
+    )
+    if let one = get(world, at) {
+        one.names[15][15] = "last {one.hp}"
+        one.hp = 2
+        if !set(world, at, one) {
+            return 1
+        }
+    }
+    if let one = get(world, at) {
+        if one.hp != 2 ||
+                one.names[15][15] != "last 1" ||
+                one.names[0][0] != "a" {
+            return 2
+        }
+        if !remove(world, at) || set(world, at, one) {
+            return 3
+        }
+    } else {
+        return 4
+    }
+    if let one = get(world, at) {
+        return 5 + one.hp
+    }
+    return 0
+}
+
 // What is read through a reference: the health, or nought for nothing.
 fn read(world: store<Npc>, at: ref<Npc>) -> i32 {
     if let one = get(world, at) {
@@ -80,6 +155,9 @@ fn main() -> i32 {
             read(world, second) != 0 ||
             read(world, third) != 0 {
         return 11
+    }
+    if wide() != 0 {
+        return 12
     }
     return 0
 }

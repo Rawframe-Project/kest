@@ -1496,6 +1496,133 @@ if ! $cc -std=gnu11 -O1 -Iinclude -DKEST_NO_MAIN -o "$work"/bounded \
     wrong=$((wrong + 1))
 fi
 
+# And a store of things of another width, handed to compiled C in a value of the
+# right shape: as an argument, and as what a door answers. The C steps through a
+# store by the width it was written for, so each way in has to ask the type.
+cat >"$work"/widths.kest <<'KEST'
+module widths
+
+struct Thin {
+    n: i32
+}
+
+struct Wide {
+    a: i64
+    b: i64
+    c: i64
+    d: i64
+}
+
+struct World {
+    turn: i32
+    all: store<Wide>
+}
+
+struct Other {
+    turn: i32
+    all: store<Thin>
+}
+
+extern fn Gate.world() -> World
+
+fn first(world: World, at: ref<Wide>) -> i64 {
+    if let one = get(world.all, at) {
+        return one.d
+    }
+    return -1
+}
+
+fn asked(at: ref<Wide>) -> i64 {
+    return first(Gate.world(), at)
+}
+
+fn born(world: World) -> ref<Wide> {
+    return add(world.all, Wide(1, 2, 3, 4))
+}
+
+fn wide() -> World {
+    return World(0, store())
+}
+
+fn thin() -> Other {
+    let all: store<Thin> = store()
+    for i in 0..40 {
+        let _ = add(all, Thin(i))
+    }
+    return Other(0, all)
+}
+KEST
+cat >"$work"/widths.c <<'HOST'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "kest.h"
+
+bool kest_natives_here(KestRuntime *rt);
+
+static void world(KestValue *frame, KestRuntime *runtime, void *context) {
+    (void)runtime;
+    memcpy(frame, context, 2 * sizeof(KestValue));
+}
+
+int main(int argc, char **argv) {
+    (void)argc;
+    static KestValue given[2];
+    KestHost *host = kest_host_new();
+    KestBuild *build =
+        kest_build(argv[1], KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"),
+                                               .errors = stdout));
+    if (!kest_host_bind(host, "Gate.world", world, given)) {
+        return 1;
+    }
+    KestRuntime *rt = kest_start(build, host, NULL);
+    static const char *const names[5] = {"first", "asked", "born", "wide",
+                                         "thin"};
+    int32_t entry[5];
+    for (int i = 0; i < 5; i++) {
+        if (rt == NULL || !kest_entry(rt, names[i], &entry[i])) {
+            return 1;
+        }
+    }
+    KestValue frame[8] = {{0}};
+    if (!kest_natives_here(rt) || !kest_call(rt, entry[3], frame, 8)) {
+        kest_report(rt, stdout, KEST_FORM_TEXT);
+        return 1;
+    }
+    KestValue right[2] = {frame[0], frame[1]};
+    bool went = kest_call(rt, entry[2], frame, 8);
+    KestValue at = frame[0];
+    went = went && kest_call(rt, entry[4], frame, 8);
+    KestValue wrong[2] = {frame[0], frame[1]};
+    for (int which = 0; went && which < 2; which++) {
+        memcpy(given, which == 0 ? right : wrong, sizeof given);
+        memcpy(frame, given, sizeof given);
+        frame[2] = at;
+        bool took = kest_call(rt, entry[0], frame, 8);
+        printf("%s\n", !took ? "refused" : frame[0].integer == 4 ? "4" : "read");
+        kest_report(rt, stdout, KEST_FORM_TEXT);
+        frame[0] = at;
+        took = kest_call(rt, entry[1], frame, 8);
+        printf("%s\n", !took ? "refused" : frame[0].integer == 4 ? "4" : "read");
+        kest_report(rt, stdout, KEST_FORM_TEXT);
+    }
+    return went ? 0 : 1;
+}
+HOST
+$build_dir/kest emit --c "$work"/widths.kest >"$work"/bodies.c 2>"$work"/why
+if ! $cc -std=gnu11 -O1 -Iinclude -DKEST_NO_MAIN -o "$work"/widths \
+        "$work"/widths.c "$work"/bodies.c \
+        $build_dir/libkest.a -lm 2>"$work"/why ||
+        ! KEST_LIB=lib/ "$work"/widths "$work"/widths.kest >"$work"/why 2>&1 ||
+        [ "$(grep -cx 4 "$work"/why)" -ne 2 ] ||
+        [ "$(grep -cx refused "$work"/why)" -ne 2 ] ||
+        [ "$(grep -c 'K0661' "$work"/why)" -ne 2 ]; then
+    echo "    a store of another width was taken by compiled C" >>"$said"
+    sed 's/^/        /' "$work"/why | head -12 >>"$said"
+    wrong=$((wrong + 1))
+fi
+
 # And the flags no file can see, on the machine's own source and on compiled C:
 # where a processor has one instruction for a product and a sum, clang uses it
 # under `-ffp-contract=fast` whatever the file asks for, and it has no name for a
