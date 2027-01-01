@@ -19,10 +19,7 @@ struct Node {
 fn bottomUp(item: i32, depth: i32) -> Node {
     if depth > 0 {
         let i = item + item
-        let kids: [Node] = array()
-        push(kids, bottomUp(i - 1, depth - 1))
-        push(kids, bottomUp(i, depth - 1))
-        return Node(item, kids)
+        return Node(item, [bottomUp(i - 1, depth - 1), bottomUp(i, depth - 1)])
     }
     return Node(item, array())
 }

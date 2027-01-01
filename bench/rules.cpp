@@ -3,9 +3,9 @@
 // answers with the same checksum, which is what says it ran the same work.
 //
 // This is the native ceiling for the gameplay shape rather than a competitor:
-// it keeps the same data layout and the same bounds checks a Kest program
-// pays, and it copies the actor the way Kest's value structs do, so what it
-// measures is the work with no interpreter under it.
+// it is the work with no interpreter under it, written the way C++ is written.
+// An actor is changed where it stands: its bag and its cooldowns are handles in
+// Kest, so nobody there copies them either.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -104,9 +104,8 @@ static void start(int many, std::vector<Actor> &who) {
     }
 }
 
-// One actor, one round. The actor is taken by value and written back, which is
-// what a Kest struct does, so the copy is part of the work here too.
-static Actor decide(Actor one, int round) {
+// One actor, one round.
+static void decide(Actor &one, int round) {
     int worth = 0;
     for (size_t i = 0; i < one.bag.size(); i++) {
         worth += worthOf(one.bag[i]);
@@ -175,15 +174,14 @@ static Actor decide(Actor one, int round) {
         one.state |= RICH;
     }
     one.hp += worth % 3;
-    return one;
 }
 
 static int64_t round_of(std::vector<Actor> &who, int at) {
     int64_t sum = 0;
     for (size_t i = 0; i < who.size(); i++) {
-        Actor one = decide(who[i], at);
+        Actor &one = who[i];
+        decide(one, at);
         sum += (int64_t)one.hp + (int64_t)one.done + (int64_t)one.coins;
-        who[i] = one;
     }
     return sum;
 }

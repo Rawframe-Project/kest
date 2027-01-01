@@ -42,8 +42,6 @@ graph	daslang	31.86	305089775
 graph	daslang, AOT	7.79	50032309
 words	Kest	6.33	106597779
 words	Kest, compiled	5.32	81369288
-words	C++	4.05	89512625
-words	wasm3	49.51	843255145
 words	Luau	13.57	237772389
 words	Luau, native	13.68	220015754
 words	Lua 5.4	13.77	334133512
@@ -53,8 +51,6 @@ words	daslang	40.55	398252478
 words	daslang, AOT	17.92	227550825
 rules	Kest	119.04	2460239094
 rules	Kest, compiled	20.85	481702886
-rules	C++	20.13	538106885
-rules	wasm3	350.52	5868676027
 rules	Luau	155.92	3291084391
 rules	Luau, native	82.95	1269370444
 rules	Lua 5.4	233.09	5557881247
