@@ -1718,8 +1718,9 @@ const char *kest_stack_text(const KestRuntime *runtime, uint32_t deep,
 // elements of it, because a budget that counted a megabyte copy as one step is
 // one a program can spend a second inside without spending a unit of. And
 // straight code costs a step for about as much work as one turn of a loop may
-// do, however it is written: a step buys at most about a thousand instructions
-// of the processor, so a budget is a bound on time as well.
+// do, however it is written: a step buys at most 1,300 instructions of the
+// processor in a build of GCC 14 for x86-64. So a program may stop between any
+// two lines, and not only where it goes round or calls.
 //
 // It is a count and not a duration, so two machines of one release given the
 // same budget stop in the same place -- what a step costs is the machine's and

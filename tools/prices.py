@@ -27,8 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# The page for hosts says a thousand. What the C compiler makes of the machine
-# is a part of it, so there is room for that here.
+# What the page for hosts promises, for a build of GCC 14 for x86-64.
 MOST = 1300
 LINES = 300
 BUDGETS = 4000, 12000
@@ -68,6 +67,20 @@ struct Grid {
     at: [i32; 4]
 }
 
+struct Bytes {
+    row: [u8; 63]
+}
+
+struct Seven {
+    row: [i64; 7]
+}
+
+enum Plain {
+    one
+    two
+}
+
+NESTED
 struct Wide {
     row: [f64; 64]
 }
@@ -116,6 +129,14 @@ fn forever(n: i32) -> i32 {
     let at = add(s, Pair(1, 2))
     let grid = Grid([1, 2, 3, 4])
     let grids: [Grid] = array(4, grid)
+    let bytes = Bytes([BYTES])
+    let seven = Seven([x, x, x, x, x, x, x])
+    let many: [[i32]] = []
+    let deep: [DEEP; 60] = [DEEPS]
+    let deeper = deep
+    let plain: [Plain; 60] = [PLAINS]
+    let text63 = grown(61)
+    let other63 = grown(61)
     let call = if n > 5 -> chosen else -> same
     let shape = Shape.Box(1, 2)
     while n >= 0 {
@@ -221,6 +242,17 @@ KINDS = {
     "one set": "if set(s, at, Pair(n, 2)) {\n            n += 1\n        }",
     "a walk over one": "for one in s {\n            n += 1\n        }",
     "scratch": "scratch {\n            n += 1\n        }",
+    "two values of a type that nests": ("if deep == deeper {\n"
+                                        "            n += 1\n        }"),
+    "the hash of a type that nests": "n += i32(hash(deep) & 1)",
+    "a type that nests as text": 'n += len("{deep}")',
+    "plain cases as text": 'n += len("{plain}")',
+    "a match of 63 bytes": ("if matches(text63, 0, other63) {\n"
+                            "            n += 1\n        }"),
+    "an array of many bytes": "n += len(array(1000, bytes))",
+    "an array of many wide ones": "n += len(array(1000, seven))",
+    "a store with room": ("if n >= 0 {\n            let made: store<i32> = store(900)\n"
+                          "            n += len(made)\n        }"),
     "a call": "n = chosen(n) & 3",
     "a call through a value": "n = call(n) & 3",
     "a case": ("n += match shape {\n            Dot -> 0\n"
@@ -229,17 +261,15 @@ KINDS = {
 
 # What does the same as one that stands in a program above.
 SAME = """
-field index.ll.t index.lll index.lll.s in.run text.rest load.elem.run index.to
-elem.from rotate i2f32 jump.false.le.i jump.false.ne.i jump.false.le.ll
+ge.i lt.f field index.ll.t index.lll index.lll.s in.run text.rest load.elem.run index.to
+elem.from rotate i2f32 jump.false.ne.i jump.false.le.ll
 index.to.ll.w elem.from.ll.w index.to.ll elem.from.ll mod.i.k bits.f32
 jump.false.le.e jump.false.gt.e jump.false.eq.e call.host broken stop const.at
-sub.i.narrow.to add.mul.f.self false neg.i shr.u wrap sub.i.narrow u2f to.f32
-neg.f lt.i le.u ge.u eq.f ne.f not jump.false.gt.i jump.false.ge.i
-jump.false.eq.i jump.false.lt.f jump.false.le.f jump.false.gt.f jump.false.eq.f
+add.mul.f.self false neg.i shr.u wrap sub.i.narrow u2f to.f32
+neg.f lt.i le.u ge.u eq.f ne.f not jump.false.eq.i jump.false.le.f jump.false.gt.f jump.false.eq.f
 jump.false.ne.f jump.false.lt.k jump.false.le.k jump.false.ge.c jump.false.eq.c
 jump.false.le.f.k jump.false.gt.f.k jump.false.eq.f.k jump.false.ne.f.k
-jump.true.lt.f.k add.f.ll sub.f.ll div.i.k sub.i.narrow.c sub.i.narrow.k
-float.bits
+jump.true.lt.f.k add.f.ll sub.f.ll div.i.k sub.i.narrow.c float.bits
 """.split()
 
 # A body without a loop is as long as somebody wrote it, and a call of it is
@@ -262,14 +292,63 @@ fn main() -> i32 {
 }
 """
 
+# Frames that wait for each other, seen on the way down alone: a run that is
+# ended there never comes to pay what one puts off.
+DOWN = "calls one inside another, on the way down"
+DOWN_BODY = """module prices
+
+fn forever(n: i32) -> i32 {
+%s
+    if n > 0 {
+        return forever(n - 1) + 1
+    }
+    return 0
+}
+
+fn main() -> i32 {
+    return forever(190) & 0
+}
+"""
+# And what is made while many handles are alive, which the collector follows
+# each time as many bytes were made as are held.
+HELD = {"small arrays beside many handles": "n += len(array(15, n))",
+        "texts beside many handles": 'n += len("{t}{n}")',
+        "wide elements beside many handles": "n += len(array(1000, seven))"}
+MANY = """    for i in 0..60000 {
+        push(many, [i])
+    }
+"""
+BUDGET_OF = {DOWN: (10, 130),
+             **{name: (400000, 560000) for name in HELD}}
+
 
 def source(name):
     """The program for a kind of line."""
+    if name == DOWN:
+        return DOWN_BODY % "\n".join(["    n = (n * 3 + 7) % 1000 - n * 2"] * 0 + [
+            "    let a%d = n * 3 + 7" % at for at in range(200)])
     if name == LONG:
         return LONG_BODY % "\n".join(
             ["    n = (n * 3 + 7) % 1000"] * LONG_LINES)
-    body = "\n".join("        " + KINDS[name] for _ in range(LINES))
-    return HEAD.replace("FRACTIONS", ", ".join(["1.5"] * 64)) % body
+    line = KINDS.get(name) or HELD[name]
+    body = "\n".join("        " + line for _ in range(LINES))
+    nested = "struct In0 {\n    a: i64\n}\n" + "".join(
+        "\nstruct In%d {\n    a: In%d\n}\n" % (at, at - 1) for at in range(1, 90))
+    value = "x"
+    for at in range(90):
+        value = "In%d(%s)" % (at, value)
+    head = HEAD
+    for word, what in (("FRACTIONS", ", ".join(["1.5"] * 64)),
+                       ("BYTES", ", ".join(["1"] * 63)),
+                       ("PLAINS", ", ".join(["Plain.two"] * 60)),
+                       ("DEEPS", ", ".join(["nested"] * 60)),
+                       ("    let deep:", "    let nested = " + value +
+                        "\n    let deep:"),
+                       ("[DEEP;", "[In89;"), ("NESTED\n", nested + "\n")):
+        head = head.replace(word, what)
+    if name in HELD:
+        head = head.replace("    while n >= 0 {", MANY + "    while n >= 0 {")
+    return head % body
 
 
 def counted(kest, path, fuel):
@@ -290,7 +369,8 @@ def asked(kest, room, name):
     path = os.path.join(room, re.sub(r"\W+", "-", name) + ".kest")
     with open(path, "w", encoding="utf-8", newline="\n") as file:
         file.write(source(name))
-    took = [counted(kest, path, fuel) for fuel in BUDGETS]
+    budgets = BUDGET_OF.get(name, BUDGETS)
+    took = [counted(kest, path, fuel) for fuel in budgets]
     wrong = [one for one in took if isinstance(one, str)]
     if wrong:
         return wrong[0], set()
@@ -300,7 +380,7 @@ def asked(kest, room, name):
     # Of the body that goes round, and not of the library beside it.
     body = re.search(r"^fn prices\.(?:forever|long)#.*?(?=^fn |\Z)", listed,
                      re.M | re.S)[0]
-    return ((took[1] - took[0]) // (BUDGETS[1] - BUDGETS[0]),
+    return ((took[1] - took[0]) // (budgets[1] - budgets[0]),
             set(re.findall(r"^\s+\d+\s+([a-z0-9.]+)", body, re.M)))
 
 
@@ -317,7 +397,7 @@ def main():
     dearest = 0, ""
     with tempfile.TemporaryDirectory() as room:
         with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
-            kinds = [*KINDS, LONG]
+            kinds = [*KINDS, *HELD, LONG, DOWN]
             for name, (price, runs) in zip(kinds, pool.map(
                     lambda name: asked(kest, room, name), kinds)):
                 seen |= runs
@@ -340,7 +420,7 @@ def main():
     for one in wrong:
         print("prices: " + one)
     print("%d kinds of line, %d instructions: a step buys at most %d, for %s; "
-          "%d wrong" % (len(KINDS) + 1, len(names), *dearest, len(wrong)))
+          "%d wrong" % (len(kinds), len(names), *dearest, len(wrong)))
     return 1 if wrong else 0
 
 

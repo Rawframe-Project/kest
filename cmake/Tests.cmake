@@ -63,6 +63,7 @@ if(TARGET kest-debug)
   kest_check(nearly gate ${Python3_EXECUTABLE} tools/nearly.py $<TARGET_FILE:judge-debug>)
   # And that a build ends well wherever a ceiling ends it.
   kest_check(starved fast ${Python3_EXECUTABLE} tools/starved.py $<TARGET_FILE:starved-debug>)
+  kest_check(halted gate ${Python3_EXECUTABLE} tools/halted.py $<TARGET_FILE:judge-debug> 20)
   # And that an array which a call puts in two places is one to both judges.
   kest_check(twice gate ${Python3_EXECUTABLE} tools/twice.py $<TARGET_FILE:judge-debug>)
   # And that a body which says less of itself than it does is found out.

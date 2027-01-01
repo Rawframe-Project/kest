@@ -2110,6 +2110,11 @@ int main(int argc, char **argv) {
              i += kest_op_wide(chunk->code[i])) {
             const char *name = kest_op_name(chunk->code[i]);
             uint32_t next = i + kest_op_wide(chunk->code[i]);
+            // A call may have what stands before it paid for in front of it.
+            if (strcmp(name, "load2") == 0 && next < chunk->code_count &&
+                strcmp(kest_op_name(chunk->code[next]), "weigh") == 0) {
+                next += kest_op_wide(chunk->code[next]);
+            }
             if (strcmp(name, "make.array") == 0 && made_count < 4 &&
                 next < chunk->code_count &&
                 strcmp(kest_op_name(chunk->code[next]), "store") == 0) {
