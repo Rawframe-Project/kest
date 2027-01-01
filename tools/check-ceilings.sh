@@ -2916,23 +2916,23 @@ C
         own_walk 5 build --release src/main.kest
         own_walk $((1237 * 4)) tick "$(pwd)"/examples/events.kest 1237
         # And a machine's ground, where a program's values live, which is
-        # 1272 bytes on a 64-bit Linux and taken once a machine. A machine
+        # 1264 bytes on a 64-bit Linux and taken once a machine. A machine
         # started without it took the first value the program made as the heap
         # being full: "the program has used 0 bytes and this asked for 0 more".
         # A refusal that lands nowhere checks nothing, so the first one has to
         # be said as no room; when the ground changes size, so does this.
         numbers="$(pwd)"/examples/numbers.kest
-        own_walk 1272 run "$numbers"
+        own_walk 1264 run "$numbers"
         grounded=$(cd "$scratch"/own/project &&
                    LD_PRELOAD="$scratch"/own/refuse.so \
-                   REFUSE_SIZE=1272 REFUSE_NTH=1 \
+                   REFUSE_SIZE=1264 REFUSE_NTH=1 \
                    "$build_dir"/kest run "$numbers" 2>&1 \
                    </dev/null)
         case "$?:$grounded" in
         1:*K0639*) ;;
         *)
-            echo "ceilings: a machine refused the 1272 bytes of its ground" \
-                 "did not say it had no room; if the ground is no longer 1272" \
+            echo "ceilings: a machine refused the 1264 bytes of its ground" \
+                 "did not say it had no room; if the ground is no longer 1264" \
                  "bytes, this check names the wrong size"
             printf '%s\n' "$grounded" | tail -2 | sed 's/^/    /'
             failed=1

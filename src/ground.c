@@ -559,7 +559,18 @@ static void look_again(KestGround *ground) {
 
 static Plot *new_plot(KestGround *ground, size_t width_index, size_t bytes) {
     Plot *plot = calloc(1, sizeof(Plot));
-    unsigned char *data = plot == NULL ? NULL : GROUND_ALLOC(PLOT, bytes);
+    size_t room = bytes;
+#if KEST_CHECKED
+    // Every n-th one as part of something big, which an allocator takes from
+    // elsewhere. So the heap lies otherwise than without the switch, and
+    // nothing a program can tell may follow that.
+    const char *scatter = getenv("KEST_SCATTER");
+    unsigned long each = scatter == NULL ? 0 : strtoul(scatter, NULL, 10);
+    if (each != 0 && ground->counted.plots_made % each == 0) {
+        room += (size_t)4 << 20;
+    }
+#endif
+    unsigned char *data = plot == NULL ? NULL : GROUND_ALLOC(PLOT, room);
     ground->counted.plots_made += data == NULL ? 0 : 1;
     if (data == NULL) {
         free(plot);
@@ -1008,7 +1019,6 @@ bool kest_ground_reached(KestGround *ground, const void *at, void **start,
     if (ground == NULL) {
         return false;
     }
-    ground->sums.asked++;
     Plot *plot = plot_holding(ground, at);
     if (plot == NULL) {
         return false;
@@ -1117,7 +1127,6 @@ void kest_ground_sweep(KestGround *ground) {
     }
     ground->counted.reclaimed += ground->sums.back - back;
     ground->sums.walked = ground->sums.taken;
-    ground->sums.asked = 0;
     look_again(ground);
 #if KEST_CHECKED
     holds_together(ground, "a sweep");
@@ -1159,7 +1168,6 @@ void kest_ground_unmark(KestGround *ground) {
     for (Plot *plot = ground->plots; plot != NULL; plot = plot->next) {
         memset(plot->marks, 0, sizeof(plot->marks));
     }
-    ground->sums.asked = 0;
 }
 
 bool kest_ground_open(KestGround *ground) {
