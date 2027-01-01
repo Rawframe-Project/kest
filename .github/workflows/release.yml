@@ -90,6 +90,12 @@ jobs:
         run: |
           cmake --preset release
           cmake --build --preset release
+          # Every file gets the commit's time less a day. A zip says a time without
+          # its zone, and a build tool that finds a file from the future builds it
+          # again and again.
+          SOURCE_DATE_EPOCH=$(($(git log -1 --format=%ct) - 86400))
+          # And macOS writes none into the library it installs.
+          export SOURCE_DATE_EPOCH ZERO_AR_DATE=1
           # CMake's own cpack: Windows runners have a Chocolatey one first on the path.
           "$(dirname "$(command -v cmake)")/cpack" --preset release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

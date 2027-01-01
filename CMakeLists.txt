@@ -472,6 +472,18 @@ what it is and how to build a host against it: README.md
 what changed: CHANGELOG.md. how to use it: docs/README.md
 the licence it is under: LICENSE. the notices of what it follows: LICENSES
 \")")
+  # And the time that SOURCE_DATE_EPOCH says, for every file and directory: the
+  # release's workflow sets it, so that an archive holds no time of its build.
+  install(CODE [[
+    if(DEFINED ENV{SOURCE_DATE_EPOCH})
+      find_program(KEST_TOUCH touch REQUIRED)
+      string(TIMESTAMP stamp "%Y%m%d%H%M.%S" UTC)
+      file(GLOB_RECURSE packed LIST_DIRECTORIES true RELATIVE "${CMAKE_INSTALL_PREFIX}"
+           "${CMAKE_INSTALL_PREFIX}/*")
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E env TZ=UTC0 "${KEST_TOUCH}" -t ${stamp} .
+                              ${packed}
+                      WORKING_DIRECTORY "${CMAKE_INSTALL_PREFIX}" COMMAND_ERROR_IS_FATAL ANY)
+    endif()]])
 else()
   install(FILES LICENSE DESTINATION share/licenses/kest)
   install(DIRECTORY LICENSES/ DESTINATION share/licenses/kest)
