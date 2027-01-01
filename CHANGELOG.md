@@ -2,6 +2,14 @@
 
 All notable changes to this project are recorded here, grouped as Added, Changed, Fixed, Removed and Security. The project uses [Semantic Versioning](https://semver.org/). Before 1.0.0, any minor release may change the language, the C API, the ABI and the JSON the command line writes; each entry says what a program or a host has to do about it.
 
+## [0.30.3](https://github.com/Rawframe-Project/kest/compare/v0.30.2...v0.30.3) (2027-01-01)
+
+
+### Changed
+
+* **backend:** run a body of up to sixteen values without a word ([#787](https://github.com/Rawframe-Project/kest/issues/787)) ([70b63f2](https://github.com/Rawframe-Project/kest/commit/70b63f2614030880e39215e3ef7dfc20b960e9ab))
+* **vm:** keep the stack apart from the loops in the page ([#786](https://github.com/Rawframe-Project/kest/issues/786)) ([04901c2](https://github.com/Rawframe-Project/kest/commit/04901c2886e597cfbfcd7a8d3bb4efe9c5458709))
+
 ## [0.30.2](https://github.com/Rawframe-Project/kest/compare/v0.30.1...v0.30.2) (2027-01-02)
 
 **Programs compiled to C are faster where structs hold handles and where they keep their things in stores, and the Windows archive's interpreter is 1.4 times as fast.** Nothing else changes: a program answers the same and takes the same steps.
