@@ -1192,6 +1192,51 @@ static bool looked_at(const KestType *type) {
     }
 }
 
+// Lists the slots `looked_at` is about, and false where they are not listed:
+// more than there is room for, or in a case, which is there only under its tag.
+static bool looks_of(const KestType *type, uint32_t slot, KestMoving *walk) {
+    uint64_t beyond = ~UINT64_C(1);
+    switch (type->tag) {
+    case KEST_T_OPTIONAL:
+        if (!looks_of(type->element, slot, walk)) {
+            return false;
+        }
+        slot += type->element->slots;
+        break;
+    case KEST_T_BOOL:
+        break;
+    case KEST_T_FLAGS:
+        if (!looked_at(type)) {
+            return true;
+        }
+        beyond = ~((UINT64_C(1) << type->case_count) - 1);
+        break;
+    case KEST_T_FIXED:
+        for (uint32_t i = 0; looked_at(type->element) && i < type->count; i++) {
+            if (!looks_of(type->element, slot + i * type->element->slots,
+                          walk)) {
+                return false;
+            }
+        }
+        return true;
+    case KEST_T_STRUCT:
+        for (uint32_t i = 0; i < type->member_count; i++) {
+            if (!looks_of(type->members[i].type, slot + type->members[i].offset,
+                          walk)) {
+                return false;
+            }
+        }
+        return true;
+    default:
+        return !looked_at(type);
+    }
+    if (walk->look_count == KEST_LOOKS) {
+        return false;
+    }
+    walk->look[walk->look_count++] = (KestLook){beyond, (uint16_t)slot};
+    return true;
+}
+
 static const KestMoving *walk_of(KestArena *arena, const KestType *type) {
     uint64_t total = 0;
     uint64_t ranges = 0;
@@ -1212,6 +1257,8 @@ static const KestMoving *walk_of(KestArena *arena, const KestType *type) {
     cases_last(steps, 0, n);
     walk->count = n;
     walk->looks = looked_at(type);
+    walk->look_count = 0;
+    walk->looks_whole = walk->looks && !looks_of(type, 0, walk);
     uint32_t r = 0;
     for (uint32_t i = 0; i < n; i++) {
         if (steps[i].kind != KEST_MOVE_CASES) {

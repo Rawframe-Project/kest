@@ -2356,16 +2356,20 @@ enum Held {
     Holding(bool)
 }
 
-struct Sense {
+struct Near {
     seen: [bool; 2]
     up: bool
     mood: Mood
     maybe: bool?
+}
+
+struct Sense {
+    near: Near
     held: Held
 }
 
 fn glanced(senses: [Sense], at: i32) -> i32 {
-    if senses[0].seen[at] {
+    if senses[0].near.seen[at] {
         return 1
     }
     return 2
@@ -2374,10 +2378,10 @@ fn glanced(senses: [Sense], at: i32) -> i32 {
 fn felt(senses: [Sense]) -> i32 {
     let felt = 0
     for one in senses {
-        if one.up {
+        if one.near.up {
             felt += 1
         }
-        if one.mood == Mood.Hungry {
+        if one.near.mood == Mood.Hungry {
             felt += 10
         }
     }
@@ -2388,11 +2392,60 @@ fn whole(senses: [Sense], at: i32) -> i32 {
     return weighed(senses[at - 1])
 }
 
-fn weighed(sense: Sense) -> i32 {
-    if sense.up {
+fn listed(senses: [Sense], at: i32) -> i32 {
+    return nearly(senses[at - 1].near)
+}
+
+fn nearly(near: Near) -> i32 {
+    if near.up {
         return 1
     }
     return 2
+}
+
+fn weighed(sense: Sense) -> i32 {
+    if sense.near.up {
+        return 1
+    }
+    return 2
+}
+
+fn each(senses: [Sense]) -> i32 {
+    let all = 0
+    for one in senses {
+        if one.near.up && holds(one.held) {
+            all += 1
+        }
+    }
+    return all
+}
+
+fn holds(held: Held) -> bool {
+    return match held {
+        Empty -> false
+        Holding(it) -> it
+    }
+}
+
+struct Said {
+    n: i32
+    name: text
+    sure: bool?
+    at: i32?
+}
+
+fn keeps(said: Said) -> i32 {
+    let all: [Said] = array()
+    push(all, said)
+    for one in all {
+        if one.sure != none || len(one.name) != 4 {
+            return 1
+        }
+        if let at = one.at {
+            return at
+        }
+    }
+    return 7
 }
 PROGRAM
 cat >"$work"/unmade.c <<'HOST'
@@ -2462,28 +2515,62 @@ static char *refused(const char *path, bool compiled, const char *reader,
     return line;
 }
 
+// What the program answers of two empty optionals, one handed in with 2 where
+// the truth would be, which it keeps in an array of its own and reads there. And
+// of the same frame with nothing changed but that the other one holds: what the
+// host left in it is still there.
+static void kept(const char *path, bool compiled) {
+    KestBuild *build = kest_build(path, KEST_BUILD_OPTIONS(.library = getenv("KEST_LIB"), .errors = stderr));
+    KestHost *host = kest_host_new();
+    KestRuntime *rt =
+        build == NULL || host == NULL ? NULL : kest_start(build, host, NULL);
+    kest_host_free(host);
+    KestValue slots[8];
+    memset(slots, 0, sizeof slots);
+    int32_t which = -1;
+    if (rt != NULL && (!compiled || kest_natives_here(rt)) &&
+        kest_text(rt, "crow", 4, &slots[1]) &&
+        kest_entry(rt, "unmade.keeps", &which)) {
+        slots[3].integer = 2;
+        slots[5].integer = 5;
+        for (int holds = 0; holds < 2; holds++) {
+            slots[6].integer = holds;
+            if (kest_call(rt, which, slots, 8)) {
+                printf(" %d", (int)slots[0].integer);
+            } else {
+                kest_report(rt, stderr, KEST_FORM_TEXT);
+            }
+        }
+    }
+    kest_runtime_free(rt);
+    kest_build_free(build);
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: unmade <program>\n");
         return 2;
     }
     // The third is read through an address worked out while running, which
-    // the machine reads without being told whose memory it is. The last is
-    // the whole element read at once, so the truth that is no value is one
-    // of a run inside the struct and not a field asked for on its own, and
-    // after it an optional holding a truth that says it holds it with 2,
-    // and a case carrying a truth of 2.
-    const Sense wrong[6] = {{{0, 1}, 2, 1, {0, 0}, 0, {0}},
+    // the machine reads without being told whose memory it is. The next are
+    // a struct read at once, so what is no value is one of a run inside it
+    // and not a field asked for on its own: a truth, an optional holding a
+    // truth that says it holds it with 2, and a set. And the whole element,
+    // with a case that carries a truth of 2, by its index, and that case by its address.
+    const Sense wrong[8] = {{{0, 1}, 2, 1, {0, 0}, 0, {0}},
                             {{0, 1}, 1, 255, {0, 0}, 0, {0}},
                             {{0, 2}, 1, 1, {0, 0}, 0, {0}},
                             {{0, 2}, 1, 1, {0, 0}, 0, {0}},
                             {{0, 1}, 1, 1, {1, 2}, 0, {0}},
+                            {{0, 1}, 1, 255, {0, 0}, 0, {0}},
+                            {{0, 1}, 1, 1, {0, 0}, 1, {2}},
                             {{0, 1}, 1, 1, {0, 0}, 1, {2}}};
-    const char *readers[6] = {"unmade.felt", "unmade.felt",
-                              "unmade.glanced", "unmade.whole",
-                              "unmade.whole", "unmade.whole"};
+    const char *readers[8] = {"unmade.felt", "unmade.felt",
+                              "unmade.glanced", "unmade.listed",
+                              "unmade.listed", "unmade.listed",
+                              "unmade.whole", "unmade.each"};
     int same = 1;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 8; i++) {
         char *compiled = refused(argv[1], true, readers[i], wrong[i]);
         char *machine = refused(argv[1], false, readers[i], wrong[i]);
         printf("compiled %s", compiled == NULL ? "ran\n" : compiled);
@@ -2493,6 +2580,10 @@ int main(int argc, char **argv) {
         free(compiled);
         free(machine);
     }
+    printf("kept");
+    kept(argv[1], true);
+    kept(argv[1], false);
+    printf("\n");
     return same ? 0 : 1;
 }
 HOST
@@ -2511,7 +2602,7 @@ else
     unmaking=$(KEST_LIB=lib/ "$work"/unmade "$work"/unmade.kest 2>&1 </dev/null)
     unmaking_was=$?
     case "$unmaking" in
-    *"compiled "*"\`bool\` here holds 2, which is neither true nor false"*"machine "*"compiled "*"\`Mood\` here holds 255, which has bits it has no names for"*"machine "*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"an optional here says whether it holds something with 2"*"machine "*"an optional here says whether it holds something with 2"*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*)
+    *"compiled "*"\`bool\` here holds 2, which is neither true nor false"*"machine "*"compiled "*"\`Mood\` here holds 255, which has bits it has no names for"*"machine "*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"an optional here says whether it holds something with 2"*"machine "*"an optional here says whether it holds something with 2"*"compiled "*"\`Mood\` here holds 255"*"machine "*"\`Mood\` here holds 255"*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"compiled "*"\`bool\` here holds 2"*"machine "*"\`bool\` here holds 2"*"kept 7 5 7 5"*)
         unmade_said="a truth of 2, a set with bits no name covers and an \
 optional that says it holds something with 2 lent, each refused in one \
 sentence by both engines, through an address, in a whole element and in \

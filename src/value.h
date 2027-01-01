@@ -810,6 +810,17 @@ typedef struct {
     uint32_t count;
 } KestMoveRun;
 
+// A slot whose bits are not all its type's to use, and the ones that are not: a
+// truth, the word that says whether an optional holds something, and a set with
+// fewer names than bits.
+typedef struct {
+    uint64_t beyond;
+    uint16_t slot;
+} KestLook;
+
+// How many of those a walk lists. A value with more is gone over whole.
+#define KEST_LOOKS 6
+
 typedef struct {
     const KestMoveStep *steps;
     const KestMoveRun *ranges;
@@ -819,6 +830,11 @@ typedef struct {
     // whose bytes can spell something the type has no value for: memory this
     // machine did not write is held to the type where it is read.
     bool looks;
+    // Which slots those are, or that the value has to be gone over whole: it
+    // has more of them than are listed, or one inside a case.
+    bool looks_whole;
+    uint8_t look_count;
+    KestLook look[KEST_LOOKS];
 } KestMoving;
 
 // A layout as the machine keeps it: what a host is handed, and beside it what
