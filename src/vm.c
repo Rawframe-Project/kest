@@ -55,6 +55,13 @@
 // it is here rather than inside the loop because a host spends at the same
 // rate through `kest_fuel_spend`.
 #define FUEL_PER_UNIT 64u
+// How much of a budget the loop takes at a time. What is left of a budget is
+// the machine's, and a host reads it and adds to it through a pointer nothing
+// tells the compiler about. So the loop holds a slice of its own, which only it
+// touches, and comes here when it runs out. A thousand instructions
+// is under two microseconds, which is what a host asking a program to stop
+// waits for, and the cold half then costs a thousandth of nothing.
+#define FUEL_SLICE 1024u
 // The least that is made for each address a walk read before the next walk is
 // worth doing. A heap of ordinary things holds more than this for each, so its
 // next walk waits for as much as it holds. One array of a million handles holds
@@ -1191,7 +1198,9 @@ struct KestRuntime {
     // beside them rather than by the counter.
     uint64_t fuel_left;
     uint64_t fuel_given;
-    // What doors did that it had not enough for (`paid`), a slice at most.
+    // What was done that it had not enough for beside the slice that is being
+    // run (`on_credit`), a slice at most. It is taken off where the slice comes
+    // back (`hand_back`).
     uint32_t fuel_owed;
     // Whether a walk of a full heap took more than was left. That one was
     // made, and the next is refused instead.
@@ -1998,6 +2007,21 @@ static void made_now(Vm *rt) {
 
 static bool pays(const KestRuntime *rt);
 
+// Takes what work outside the loop costs from what the budget has beside the
+// slice that is being run, and what is missing there on credit: as much may be
+// left of the slice, which nothing here can see. Says whether that was enough.
+static bool on_credit(KestRuntime *rt, uint64_t owed) {
+    if (owed <= rt->fuel_left) {
+        rt->fuel_left -= owed;
+        return true;
+    }
+    owed -= rt->fuel_left;
+    rt->fuel_left = 0;
+    bool enough = owed <= FUEL_SLICE - rt->fuel_owed;
+    rt->fuel_owed = enough ? rt->fuel_owed + (uint32_t)owed : FUEL_SLICE;
+    return enough;
+}
+
 // Where the heap has to be walked first, the arena's share of a ceiling moved,
 // or the ground had no room.
 #if KEST_GNU_C
@@ -2028,8 +2052,7 @@ static void *taken_slowly(Vm *rt, KestValue *reach, size_t bytes,
             uint64_t owed = (kest_ground_used(rt->sums) +
                              (uint64_t)slots * sizeof(KestValue)) /
                             FUEL_PER_UNIT;
-            rt->overdrawn = owed > rt->fuel_left;
-            rt->fuel_left -= rt->overdrawn ? rt->fuel_left : owed;
+            rt->overdrawn = !on_credit(rt, owed);
         }
         gather(rt, reach);
         at = kest_ground_take(rt->ground, bytes, kind);
@@ -2968,7 +2991,7 @@ static uint64_t weight_of_room(uint64_t count, size_t bytes, size_t slots) {
             fail(vmp, frame, instruction, "K0604",                             \
                  "index %lld is outside an array of length %u",                \
                  (long long)(index), (array)->length);                         \
-            return false;                                                      \
+            goto refused;                                                      \
         }                                                                      \
     } while (0)
 
@@ -3116,7 +3139,7 @@ static bool in_a_lend(const KestRuntime *rt, const unsigned char *at) {
         }                                                                      \
         if (unmade.found) {                                                    \
             kest_diags_suggest(vmp->diags, NOT_ITS_HELP);                      \
-            return false;                                                      \
+            goto refused;                                                      \
         }                                                                      \
     } while (0)
 
@@ -3156,7 +3179,7 @@ static bool in_a_lend(const KestRuntime *rt, const unsigned char *at) {
                      : "a value with a tag in it",                             \
                  (long long)told.tag);                                         \
             kest_diags_suggest(vmp->diags, NO_SUCH_CASE_HELP);                 \
-            return false;                                                      \
+            goto refused;                                                      \
         }                                                                      \
         if ((lent) && LOOKED_AT(layout)) {                                     \
             READ_WHOLE((where), (layout));                                     \
@@ -3181,7 +3204,7 @@ static bool in_a_lend(const KestRuntime *rt, const unsigned char *at) {
             kest_diags_fault(                                                  \
                 vmp->diags, "what the compiler wrote into an instruction and " \
                             "what the program holds disagree");                \
-            return false;                                                      \
+            goto refused;                                                      \
         }                                                                      \
     } while (0)
 #else
@@ -3195,19 +3218,19 @@ static bool in_a_lend(const KestRuntime *rt, const unsigned char *at) {
     do {                                                                       \
         if (!own_slots(vmp, frame, instruction, (slot), (slot) + 1u) ||        \
             !own_constants(vmp, frame, instruction, (which) + 1u)) {           \
-            return false;                                                      \
+            goto refused;                                                      \
         }                                                                      \
     } while (0)
 #define OWN_CONSTANT(which)                                                    \
     do {                                                                       \
         if (!own_constants(vmp, frame, instruction, (which) + 1u)) {           \
-            return false;                                                      \
+            goto refused;                                                      \
         }                                                                      \
     } while (0)
 #define OWN_SLOT(slot)                                                         \
     do {                                                                       \
         if (!own_slots(vmp, frame, instruction, (slot), (slot) + 1u)) {        \
-            return false;                                                      \
+            goto refused;                                                      \
         }                                                                      \
     } while (0)
 #define OWN_ELEMENT_AND_CONSTANT(holds, at, which)                             \
@@ -3215,7 +3238,7 @@ static bool in_a_lend(const KestRuntime *rt, const unsigned char *at) {
         if (!own_slots(vmp, frame, instruction, (holds), (holds) + 1u) ||      \
             !own_slots(vmp, frame, instruction, (at), (at) + 1u) ||            \
             !own_constants(vmp, frame, instruction, (which) + 1u)) {           \
-            return false;                                                      \
+            goto refused;                                                      \
         }                                                                      \
     } while (0)
 #else
@@ -3231,7 +3254,7 @@ static bool in_a_lend(const KestRuntime *rt, const unsigned char *at) {
             fail(vmp, frame, instruction, "K0604",                             \
                  "index %lld is outside %u of them", (long long)(index),       \
                  (count));                                                     \
-            return false;                                                      \
+            goto refused;                                                      \
         }                                                                      \
     } while (0)
 
@@ -3245,10 +3268,10 @@ static bool in_a_lend(const KestRuntime *rt, const unsigned char *at) {
                                    "the block is the host's and it said so; "  \
                                    "what a program keeps of a lend is what "   \
                                    "it copied out of one");                    \
-                return false;                                                  \
+                goto refused;                                                  \
             }                                                                  \
             fail(vmp, frame, instruction, "K0612", "this is not %s", what);    \
-            return false;                                                      \
+            goto refused;                                                      \
         }                                                                      \
     } while (0)
 
@@ -4685,14 +4708,6 @@ static bool handed_well(KestRuntime *runtime, const Saying *saying,
     return true;
 }
 
-// How much of a budget the loop takes at a time. What is left of a budget is
-// the machine's, and a host reads it and adds to it through a pointer nothing
-// tells the compiler about. So the loop holds a slice of its own, which only it
-// touches, and comes here when it runs out. A thousand instructions
-// is under two microseconds, which is what a host asking a program to stop
-// waits for, and the cold half then costs a thousandth of nothing.
-#define FUEL_SLICE 1024u
-
 // The next slice, or nought for a run that is over. Nought means one of two
 // things and the flag beside the counter is what says which: a host that asked
 // this program to stop, or a budget that is spent.
@@ -4707,6 +4722,17 @@ static uint64_t take_fuel(KestRuntime *rt) {
         rt->fuel_left < FUEL_SLICE ? rt->fuel_left : (uint64_t)FUEL_SLICE;
     rt->fuel_left -= take;
     return take;
+}
+
+// Puts back what was taken and not spent, less what was done on credit: nought
+// where that was more, and the run ends at its next step. What is missing then
+// stays owed, so that a budget is given credit once and not every time a run
+// inside another is called.
+static void hand_back(KestRuntime *rt, uint64_t slice) {
+    uint64_t left = rt->fuel_left + slice;
+    uint32_t pays = left < rt->fuel_owed ? (uint32_t)left : rt->fuel_owed;
+    rt->fuel_left = left - pays;
+    rt->fuel_owed -= pays;
 }
 
 static bool paid(KestRuntime *rt, uint32_t where, uint64_t work);
@@ -4962,9 +4988,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
     // does.
     const KestValue *constants = frame->chunk->constants;
     // And what is left of this run's budget, held here for the same reason as
-    // the three above and given back at the one place this returns having
-    // worked. A run that ends in a refusal does not give it back, because a
-    // machine that refused is one a host gives fuel to before it calls again.
+    // the three above. What is left of it goes back wherever this ends, so that
+    // a host reads what the run took and nothing beside it.
     //
     // In memory where registers are few. Only a jump back and a call look at
     // it, and with one more thing carried from handler to handler than there
@@ -4973,8 +4998,14 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
     // Asked before anything runs. A body with no jump in it and no call has no
     // step to spend, so a machine somebody had asked to stop ran it to the end
     // and answered as though nobody had -- which is the one case a host that
-    // cancels most wants refused.
-    if (slice == 0) {
+    // cancels most wants refused. And a host that calls with no budget left is
+    // told so here. A run inside another, or one that goes on from a
+    // breakpoint, is part of what was begun while there was some: with exactly
+    // the steps that it takes the last of it may have none of its own, and it
+    // ends where the next step is asked for.
+    if (slice == 0 &&
+        ((under == 0 && !carrying_on) ||
+         atomic_load_explicit(&rt->cancel_asked, memory_order_relaxed) != 0)) {
         frame->ip = ip;
         return stopped_here(vmp, rt, frame, ip);
     }
@@ -5027,6 +5058,23 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         }                                                                      \
         slice -= owed;                                                         \
     } while (0)
+// Before anything that may run a body of its own: a door of the host, which may
+// call in again, and a body written in C, which may call one the machine runs.
+// The slice is this run's own and is nobody else's until it is put back: an
+// outer call given three hundred steps took all three hundred, and the call
+// inside it was refused after fifty. Afterwards it is taken again, so the
+// number each of them reads is the number that is left. A machine with no
+// budget has nothing to put back, and the slice is only how soon it looks for a
+// host asking it to stop: taking another after every crossing was a call a
+// crossing. One that was given a budget in there begins it after the crossing.
+#define PUT_BACK()                                                             \
+    do {                                                                       \
+        if (rt->fuel_bounded) {                                                \
+            hand_back(rt, slice);                                              \
+            slice = 0;                                                         \
+        }                                                                      \
+    } while (0)
+#define TAKEN_ANEW() (slice = rt->fuel_bounded ? 0 : slice)
 #define READ_BYTE() (*ip++)
 // A jump on a comparison. Where it is let, a compiler makes a choice between
 // two addresses of it: the address of the next instruction then waits for what
@@ -5443,7 +5491,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                  "what the verifier says an instruction does "
                                  "to the operand stack and what the machine "
                                  "did disagree");
-                return false;
+                goto refused;
             }
             uint32_t takes = 0;
             uint32_t gives = 0;
@@ -5467,7 +5515,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             kest_diags_fault(vmp->diags,
                              "the compiler's count of the operand stack and "
                              "what the machine moved disagree");
-            return false;
+            goto refused;
         }
 #endif
 #if KEST_THREADED
@@ -5483,7 +5531,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t which = READ_U16();
 #if KEST_CHECKED
                 if (!own_constants(vmp, frame, instruction, which + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_held, sizeof(KestValue));
@@ -5497,7 +5545,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_constants(vmp, frame, instruction,
                                    (uint32_t)first + count)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_held, (uint64_t)count * sizeof(KestValue));
@@ -5516,7 +5564,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (!own_constants(vmp, frame, instruction,
                                    (uint32_t)first +
                                        (uint32_t)count * stride)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_held, (uint64_t)stride * sizeof(KestValue));
@@ -5530,7 +5578,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t slot = READ_U16();
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot, slot + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_loaded, sizeof(KestValue));
@@ -5548,7 +5596,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, first, first + 1u) ||
                     !own_slots(vmp, frame, instruction, second, second + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_loaded, 2 * sizeof(KestValue));
@@ -5563,7 +5611,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot, slot + 1u) ||
                     !own_constants(vmp, frame, instruction, which + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_loaded, sizeof(KestValue));
@@ -5577,7 +5625,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 uint16_t slot = READ_U16();
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot, slot + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_stored, sizeof(KestValue));
@@ -5591,7 +5639,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot,
                                (uint32_t)slot + count)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 // Written out rather than handed to `memcpy`. Most runs are two
@@ -5612,7 +5660,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot,
                                (uint32_t)slot + count)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 top -= count;
@@ -5671,7 +5719,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                         "it was making an array of %u of %u bytes "
                         "each",
                         count, layout->size);
-                    return false;
+                    goto refused;
                 }
                 array->what = KEST_IS_ARRAY;
                 array->length = count;
@@ -5716,7 +5764,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                            KEST_WHERE_RUNNING, top);
                 rt->running_top = was_top;
                 if (!made) {
-                    return false;
+                    goto refused;
                 }
                 top++;
                 NEXT;
@@ -5748,7 +5796,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                             vmp, frame, instruction, "K0630",
                             "this store holds %d, which is all `len` can count",
                             MAX_COUNTED);
-                        return false;
+                        goto refused;
                     }
                     if (wanted > (int64_t)store->capacity &&
                         !room_for(rt, reach, store, (uint32_t)wanted)) {
@@ -5756,7 +5804,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                         store->used,
                                         sizeof(KestValue) * store->stride,
                                         (uint32_t)wanted);
-                        return false;
+                        goto refused;
                     }
                     break;
                 }
@@ -5765,13 +5813,13 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (array->borrowed) {
                     fail(vmp, frame, instruction, "K0608",
                          "this array is the host's, so it cannot grow");
-                    return false;
+                    goto refused;
                 }
                 if (wanted > MAX_COUNTED) {
                     fail(vmp, frame, instruction, "K0630",
                          "this array holds %d, which is all `len` can count",
                          MAX_COUNTED);
-                    return false;
+                    goto refused;
                 }
                 // Room for what is coming and nothing about what is there: the
                 // length does not move, so a program that asks for less than it
@@ -5783,7 +5831,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                         rt, reach, array, layout, capacity, false);
                     if (grown == NULL) {
                         no_room(vmp, frame, instruction, rt);
-                        return false;
+                        goto refused;
                     }
                     array->bytes = grown;
                 }
@@ -5811,7 +5859,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                             KEST_WHERE_RUNNING);
                 rt->running_top = was_pushing;
                 if (!grew) {
-                    return false;
+                    goto refused;
                 }
                 NEXT;
             }
@@ -5830,7 +5878,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (array->borrowed) {
                     fail(vmp, frame, instruction, "K0608",
                          "this array is the host's, so it cannot grow");
-                    return false;
+                    goto refused;
                 }
                 if (array->length >= array->asked ||
                     array->length == MAX_COUNTED) {
@@ -5861,14 +5909,14 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (array->borrowed) {
                     fail(vmp, frame, instruction, "K0608",
                          "this array is the host's, so it cannot grow");
-                    return false;
+                    goto refused;
                 }
                 if ((uint64_t)array->length + piece.length >
                     (uint64_t)MAX_COUNTED) {
                     fail(vmp, frame, instruction, "K0630",
                          "this array holds %d, which is all `len` can count",
                          MAX_COUNTED);
-                    return false;
+                    goto refused;
                 }
                 uint32_t wanted = array->length + piece.length;
                 uint32_t places = places_of(array->bytes);
@@ -5884,7 +5932,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     if (grown == NULL) {
                         no_room_growing(vmp, frame, instruction, rt, "an array",
                                         array->length, layout->size, capacity);
-                        return false;
+                        goto refused;
                     }
                     capacity = all_it_holds(rt, grown, layout, capacity);
                     (((Elems *)(void *)grown) - 1)->places = capacity;
@@ -5914,7 +5962,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (array->borrowed) {
                     fail(vmp, frame, instruction, "K0608",
                          "this array is the host's, so it cannot grow");
-                    return false;
+                    goto refused;
                 }
                 if ((uint64_t)array->length + piece.length >
                         (uint64_t)array->asked ||
@@ -5995,7 +6043,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, holds, holds + 1u) ||
                     !own_slots(vmp, frame, instruction, at, at + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_loaded, 2 * sizeof(KestValue));
@@ -6019,7 +6067,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 OF_THE_MODULE(of_which, module->layout_count, "a layout");
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, at, at + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_loaded, sizeof(KestValue));
@@ -6050,7 +6098,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (!own_slots(vmp, frame, instruction, holds, holds + 1u) ||
                     !own_slots(vmp, frame, instruction, row_at, row_at + 1u) ||
                     !own_slots(vmp, frame, instruction, at, at + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 (void)of_rows;
@@ -6112,7 +6160,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot,
                                slot + layout->slots)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 READ_INTO(mine + slot, layout,
@@ -6129,7 +6177,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot,
                                slot + module->layouts[of_which].slots)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 uint16_t holds = READ_U16();
@@ -6168,7 +6216,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot,
                                slot + module->layouts[of_which].slots)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 uint16_t holds = READ_U16();
@@ -6241,7 +6289,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                slot + layout->slots) ||
                     !own_slots(vmp, frame, instruction, holds, holds + 1u) ||
                     !own_slots(vmp, frame, instruction, at, at + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_loaded, 2 * sizeof(KestValue));
@@ -6268,7 +6316,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                slot + layout->slots) ||
                     !own_slots(vmp, frame, instruction, holds, holds + 1u) ||
                     !own_slots(vmp, frame, instruction, at, at + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_loaded, 2 * sizeof(KestValue));
@@ -6296,7 +6344,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot,
                                slot + layout->slots)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_packed, layout->size);
@@ -6315,7 +6363,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (array->borrowed) {
                     fail(vmp, frame, instruction, "K0608",
                          "this array is the host's, so it cannot shrink");
-                    return false;
+                    goto refused;
                 }
                 if (array->length == 0) {
                     for (uint16_t i = 0; i < layout->slots; i++) {
@@ -6345,7 +6393,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (array->borrowed) {
                     fail(vmp, frame, instruction, "K0608",
                          "this array is the host's, so it cannot shrink");
-                    return false;
+                    goto refused;
                 }
                 IN_ARRAY(index, array);
                 unsigned char *at =
@@ -6358,7 +6406,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 frame->ip = ip;
                 rt->asked_at = instruction;
                 if (!kest_array_remove(rt, handle, index, KEST_WHERE_RUNNING)) {
-                    return false;
+                    goto refused;
                 }
                 NEXT;
             }
@@ -6369,7 +6417,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (array->borrowed) {
                     fail(vmp, frame, instruction, "K0608",
                          "this array is the host's, so it cannot shrink");
-                    return false;
+                    goto refused;
                 }
                 array->length = 0;
                 NEXT;
@@ -6416,7 +6464,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (!own_slots(vmp, frame, instruction, base,
                                (uint32_t)base + (uint32_t)(count - 1) * stride +
                                    width)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_loaded, (uint64_t)width * sizeof(KestValue));
@@ -6439,7 +6487,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (!own_slots(vmp, frame, instruction, base,
                                (uint32_t)base + (uint32_t)(count - 1) * stride +
                                    width)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_stored, (uint64_t)width * sizeof(KestValue));
@@ -6527,7 +6575,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, holds, holds + 1u) ||
                     !own_slots(vmp, frame, instruction, at, at + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_loaded, 2 * sizeof(KestValue));
@@ -6618,7 +6666,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     kest_store_new(rt, holds, room, KEST_WHERE_RUNNING, top);
                 rt->running_top = was_top;
                 if (!made) {
-                    return false;
+                    goto refused;
                 }
                 top++;
                 NEXT;
@@ -6649,7 +6697,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                             vmp, frame, instruction, "K0630",
                             "this store holds %d, which is all `len` can count",
                             MAX_COUNTED);
-                        return false;
+                        goto refused;
                     }
                     // What a store that has to grow copies, charged before it
                     // does: four runs of what it holds.
@@ -6668,7 +6716,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                             vmp, frame, instruction, rt, "a store", store->used,
                             sizeof(KestValue) * store->stride,
                             store->capacity == 0 ? 8 : store->capacity * 2);
-                        return false;
+                        goto refused;
                     }
                     index = store->used++;
                     if (index >= store->high) {
@@ -6693,7 +6741,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     kest_diags_suggest(
                         vmp->diags, "a place is stamped once for every `add`, "
                                     "and a number is never handed out twice");
-                    return false;
+                    goto refused;
                 }
                 rt->stamps++;
                 store->serials[index] = handout;
@@ -6714,7 +6762,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 rt->asked_at = instruction;
                 if (!kest_store_get(rt, held, which, stride, top,
                                     KEST_WHERE_RUNNING)) {
-                    return false;
+                    goto refused;
                 }
                 top += stride + 1;
                 NEXT;
@@ -6731,7 +6779,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 rt->asked_at = instruction;
                 if (!kest_store_set(rt, held, which, stride, value,
                                     KEST_WHERE_RUNNING, &was)) {
-                    return false;
+                    goto refused;
                 }
                 (top++)->integer = was;
                 NEXT;
@@ -6745,7 +6793,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 rt->asked_at = instruction;
                 if (!kest_store_remove(rt, held, which, KEST_WHERE_RUNNING,
                                        &was)) {
-                    return false;
+                    goto refused;
                 }
                 (top++)->integer = was;
                 NEXT;
@@ -6764,7 +6812,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 if (!kest_store_seek(rt, mine[which],
                                      mine[at].integer + (first ? 0 : 1),
                                      KEST_WHERE_RUNNING, &found)) {
-                    return false;
+                    goto refused;
                 }
                 mine[at].integer = found;
                 // The first one leaves when there is none and the ones after go
@@ -6788,7 +6836,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 rt->asked_at = instruction;
                 if (!kest_store_ref(rt, held, index, KEST_WHERE_RUNNING,
                                     &top->integer)) {
-                    return false;
+                    goto refused;
                 }
                 top++;
                 NEXT;
@@ -6799,7 +6847,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 rt->asked_at = instruction;
                 if (!kest_store_count(rt, top[-1], KEST_WHERE_RUNNING,
                                       &top[-1].integer)) {
-                    return false;
+                    goto refused;
                 }
                 NEXT;
             }
@@ -6818,7 +6866,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 frame->ip = ip;
                 rt->asked_at = instruction;
                 if (!text_paid(rt, type, top)) {
-                    return false;
+                    goto refused;
                 }
                 char first[TEXT_KEPT];
                 size_t length = 0;
@@ -6827,12 +6875,12 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                          "a value written as text would hold more than %d "
                          "bytes, which is as far as `len` can count",
                          MAX_COUNTED);
-                    return false;
+                    goto refused;
                 }
                 // A longer one is worked out again to be written.
                 if (!paid(rt, KEST_WHERE_RUNNING, length) ||
                     (length > TEXT_KEPT && !text_paid(rt, type, top))) {
-                    return false;
+                    goto refused;
                 }
                 char *text =
                     take(rt, top + held, length + 1, KEST_GROUND_PLAIN);
@@ -6842,7 +6890,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                        "it was writing a value as %zu bytes "
                                        "of text",
                                        length);
-                    return false;
+                    goto refused;
                 }
                 value_text(text, length, first, type, top);
                 TEXT_ON(text, length);
@@ -6883,7 +6931,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                        "it was writing a number as %d bytes of "
                                        "text",
                                        written);
-                    return false;
+                    goto refused;
                 }
                 MOVED(moved_text, (uint64_t)written + 1);
                 memcpy(text, buffer, (size_t)written + 1);
@@ -6909,7 +6957,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                          "can "
                          "count",
                          (unsigned long long)length);
-                    return false;
+                    goto refused;
                 }
                 SPEND_WORK(length);
                 char *text = take(rt, top + (uint32_t)count * 2,
@@ -6919,7 +6967,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     kest_diags_suggest(vmp->diags,
                                        "it was joining text into %llu bytes",
                                        (unsigned long long)length);
-                    return false;
+                    goto refused;
                 }
                 size_t used = 0;
                 for (uint16_t i = 0; i < count; i++) {
@@ -6946,7 +6994,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                          "can "
                          "count",
                          (unsigned long long)length);
-                    return false;
+                    goto refused;
                 }
                 SPEND_WORK(length);
                 char *text = take(rt, top + slots, (size_t)length + 1,
@@ -6956,7 +7004,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     kest_diags_suggest(vmp->diags,
                                        "it was joining text into %llu bytes",
                                        (unsigned long long)length);
-                    return false;
+                    goto refused;
                 }
                 size_t used = numbered_copy(text, top, count, which, &numbers);
                 MOVED(moved_text, used);
@@ -6977,7 +7025,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                         "it was making %u bytes of text out of an "
                         "array",
                         bytes->length);
-                    return false;
+                    goto refused;
                 }
                 // Text is UTF-8 and a run of bytes is whatever it holds, so
                 // this is the door where the two meet and the one place the
@@ -6987,7 +7035,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                      &bad)) {
                     fail(vmp, frame, instruction, "K0604",
                          "byte %u begins no character, and text is UTF-8", bad);
-                    return false;
+                    goto refused;
                 }
                 MOVED(moved_text, bytes->length);
                 copy_text(text, (const char *)bytes->bytes, bytes->length);
@@ -7036,7 +7084,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 frame->ip = ip;
                 rt->asked_at = instruction;
                 if (!hash_in_place(rt, type, top)) {
-                    return false;
+                    goto refused;
                 }
                 top++;
                 NEXT;
@@ -7052,7 +7100,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 frame->ip = ip;
                 rt->asked_at = instruction;
                 if (!same_in_place(rt, type, top, right)) {
-                    return false;
+                    goto refused;
                 }
                 top->integer ^= instruction[0] == KEST_OP_NE_VALUE;
                 top++;
@@ -7078,7 +7126,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     fail(vmp, frame, instruction, "K0604",
                          "index %lld is outside text of %u bytes",
                          (long long)index, text.length);
-                    return false;
+                    goto refused;
                 }
                 (top++)->integer = (unsigned char)text.bytes[index];
                 NEXT;
@@ -7089,8 +7137,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 int64_t index = mine[READ_U16()].integer;
                 Said text = said(held);
                 if ((uint64_t)index >= text.length) {
-                    return walked_past(vmp, frame, instruction, index,
-                                       text.length);
+                    (void)walked_past(vmp, frame, instruction, index,
+                                      text.length);
+                    goto refused;
                 }
                 (top++)->integer = (unsigned char)text.bytes[index];
                 NEXT;
@@ -7109,7 +7158,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     fail(vmp, frame, instruction, "K0604",
                          "%lld bytes from %lld is outside text of %u bytes",
                          (long long)count, (long long)from, text.length);
-                    return false;
+                    goto refused;
                 }
                 // Empty text may have no bytes at all, and then `from` is
                 // nought: no offset is taken from a null pointer.
@@ -7124,7 +7173,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     fail(vmp, frame, instruction, "K0604",
                          "the rest from %lld is outside text of %u bytes",
                          (long long)at, text.length);
-                    return false;
+                    goto refused;
                 }
                 TEXT_ON(at == 0 ? text.bytes : text.bytes + at,
                         text.length - (uint32_t)at);
@@ -7139,7 +7188,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     fail(vmp, frame, instruction, "K0604",
                          "looking at %lld, which is outside text of %u bytes",
                          (long long)at, text.length);
-                    return false;
+                    goto refused;
                 }
                 bool same = (uint64_t)at + needle.length <= text.length;
                 uint32_t read = 0;
@@ -7162,7 +7211,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     fail(vmp, frame, instruction, "K0604",
                          "looking from %lld, which is outside text of %u bytes",
                          (long long)from, haystack.length);
-                    return false;
+                    goto refused;
                 }
                 uint64_t extra = 0;
                 int64_t found =
@@ -7242,7 +7291,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #define BY_NOUGHT()                                                            \
     do {                                                                       \
         fail(vmp, frame, instruction, "K0601", "division by zero");            \
-        return false;                                                          \
+        goto refused;                                                          \
     } while (0)
 // And what every whole number that overflows its width says, which names the
 // width and not the operation: a cut that arrived on its own after the
@@ -7251,7 +7300,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
     do {                                                                       \
         fail(vmp, frame, instruction, "K0671", "this does not fit in `%s`",    \
              kest_scalar_name((uint8_t)((KIND) & 0xffu)));                     \
-        return false;                                                          \
+        goto refused;                                                          \
     } while (0)
 #define ARITH_FITS(ARITH)                                                      \
     do {                                                                       \
@@ -7437,13 +7486,13 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
     if (by < 0) {                                                              \
         fail(vmp, frame, instruction, "K0604",                                 \
              "a shift of %lld is not a count", (long long)by);                 \
-        return false;                                                          \
+        goto refused;                                                          \
     }                                                                          \
     if (by >= kest_scalar_bits(kind)) {                                        \
         fail(vmp, frame, instruction, "K0604",                                 \
              "a shift of %lld is past the width of `%s`", (long long)by,       \
              kest_scalar_name((uint8_t)kind));                                 \
-        return false;                                                          \
+        goto refused;                                                          \
     }
         case KEST_OP_SHL:
             THREADED(KEST_OP_SHL) {
@@ -7586,7 +7635,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 KestValue left = *--top;
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot, slot + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_stored, sizeof(KestValue));
@@ -7645,7 +7694,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 KestValue left = *--top;
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot, slot + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_stored, sizeof(KestValue));
@@ -7664,7 +7713,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 KestValue left = *--top;
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot, slot + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_stored, sizeof(KestValue));
@@ -7768,7 +7817,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 KestValue left = *--top;
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot, slot + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 MOVED(moved_stored, sizeof(KestValue));
@@ -8246,7 +8295,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot, slot + 1u) ||
                     !own_slots(vmp, frame, instruction, limit, limit + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 if (++mine[slot].integer < mine[limit].integer) {
@@ -8264,7 +8313,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #if KEST_CHECKED
                 if (!own_slots(vmp, frame, instruction, slot, slot + 1u) ||
                     !own_slots(vmp, frame, instruction, limit, limit + 1u)) {
-                    return false;
+                    goto refused;
                 }
 #endif
                 // Counted on as the unsigned number it is: a walk of `u64`s
@@ -8295,7 +8344,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 rt->asked_at = instruction;
                 int64_t opened = 0;
                 if (!kest_region_open(rt, KEST_WHERE_RUNNING, &opened)) {
-                    return false;
+                    goto refused;
                 }
                 mine[where].integer = opened;
                 NEXT;
@@ -8307,7 +8356,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 rt->asked_at = instruction;
                 if (!kest_region_close(rt, mine[where].integer,
                                        KEST_WHERE_RUNNING)) {
-                    return false;
+                    goto refused;
                 }
                 NEXT;
             }
@@ -8326,7 +8375,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     fail(vmp, frame, instruction, "K0602",
                          "calls nest more than %u deep", rt->ledger.most);
                     what_it_needed(vmp, rt, entry);
-                    return false;
+                    goto refused;
                 }
                 KestValue *base = top - argument_slots;
 #if KEST_CHECKED
@@ -8351,7 +8400,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     kest_diags_fault(
                         vmp->diags, "the compiler's count of the operand stack "
                                     "and what the machine moved disagree");
-                    return false;
+                    goto refused;
                 }
                 // And what is in them, which the count says nothing about. A
                 // body says what each argument is made of, a kind a piece, and
@@ -8390,7 +8439,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                             kest_diags_fault(
                                 vmp->diags, "what the compiler put in a frame "
                                             "and what the body takes disagree");
-                            return false;
+                            goto refused;
                         }
                     }
                 }
@@ -8407,7 +8456,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                         "are",
                         rt->stack_slots);
                     what_it_needed(vmp, rt, entry);
-                    return false;
+                    goto refused;
                 }
 
                 // Where the caller is, written back before the callee stands on
@@ -8437,12 +8486,14 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     KestValue *was_top = rt->running_top;
                     rt->running_top =
                         base + callee->slot_count + callee->stack_needed;
+                    PUT_BACK();
                     bool went = callee->native(rt, base, &gave);
+                    TAKEN_ANEW();
                     rt->running_top = was_top;
                     rt->frame_count--;
                     frame = &rt->frames[rt->frame_count - 1];
                     if (!went) {
-                        return false;
+                        goto refused;
                     }
                     top = base + gave;
                     break;
@@ -8474,7 +8525,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     vmp, &calling, module, frame->chunk, which,
                     module->called_as[as], argument_slots, coming_back);
                 if (callee == NULL) {
-                    return false;
+                    goto refused;
                 }
 #if KEST_CHECKED
                 rt->past_the_measure =
@@ -8485,7 +8536,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     fail(vmp, frame, instruction, "K0602",
                          "calls nest more than %u deep", rt->ledger.most);
                     what_it_needed(vmp, rt, entry);
-                    return false;
+                    goto refused;
                 }
                 KestValue *base = top - argument_slots;
                 if (base + callee->slot_count + callee->stack_needed >
@@ -8498,7 +8549,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                         "are",
                         rt->stack_slots);
                     what_it_needed(vmp, rt, entry);
-                    return false;
+                    goto refused;
                 }
 
                 frame->ip = ip;
@@ -8528,29 +8579,16 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 // before the host runs.
                 frame->ip = ip;
                 rt->asked_at = instruction;
-                // And the budget, whose slice is this body's own while it
-                // runs and is nobody else's until it is put back. A host may
-                // call in again from in there: what that call could see was the
-                // budget minus this body's whole slice, so an outer call given
-                // three hundred steps took all three hundred and the call
-                // inside it was refused after fifty. Put back here and taken
-                // again below, so the number a reentrant call reads is the
-                // number that is left. A machine with no budget has nothing to
-                // put back, and the slice is only how soon it looks for a host
-                // asking it to stop, which is the same thousand instructions
-                // either side of a crossing: taking another after every one was
-                // a call a crossing.
-                if (rt->fuel_bounded) {
-                    rt->fuel_left += slice;
-                    slice = 0;
-                }
+                PUT_BACK();
                 // And the crossing itself, which is the door a body the host's
                 // compiler compiled goes through as well: everything the
                 // boundary asks is asked in one place, and both engines cross
                 // the same way.
-                if (!kest_call_host(rt, index, base, argument_slots,
-                                    result_slots, KEST_WHERE_RUNNING)) {
-                    return false;
+                bool went = kest_call_host(rt, index, base, argument_slots,
+                                           result_slots, KEST_WHERE_RUNNING);
+                TAKEN_ANEW();
+                if (!went) {
+                    goto refused;
                 }
                 top = base + result_slots;
                 NEXT;
@@ -8570,7 +8608,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                                 : "an enum tag";
                 fail(vmp, frame, instruction, "K0670", "%s does not hold",
                      what);
-                return false;
+                goto refused;
             }
         case KEST_OP_STOP:
             THREADED(KEST_OP_STOP) {
@@ -8591,14 +8629,14 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                         rt->diags, "take the breakpoint out of what a bound "
                                    "function calls, or write one in the call "
                                    "the host makes from outside");
-                    return false;
+                    goto refused;
                 }
                 frame->ip = instruction;
                 rt->stopped_top = top;
                 rt->stopped_at = instruction;
                 rt->running_frames = 0;
                 rt->running_top = NULL;
-                return false;
+                goto refused;
             }
 
         case KEST_OP_RETURN:
@@ -8626,7 +8664,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     kest_diags_fault(
                         vmp->diags, "the compiler's count of the operand stack "
                                     "and what the machine moved disagree");
-                    return false;
+                    goto refused;
                 }
                 // And what is in what it hands back. A chunk says what it gives
                 // the same way it says what it takes -- a layout, a piece a
@@ -8662,7 +8700,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                         kest_diags_fault(vmp->diags,
                                          "what the compiler put in a frame and "
                                          "what the body gives back disagree");
-                        return false;
+                        goto refused;
                     }
                 }
 #endif
@@ -8683,7 +8721,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     // that gives a thousand and calls something that runs ten
                     // is told it has nothing left.
                     if (rt->fuel_bounded) {
-                        rt->fuel_left += slice;
+                        hand_back(rt, slice);
                     }
                     return true;
                 }
@@ -8702,7 +8740,17 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         }
     }
 
+// Where every run that does not return its answer ends: in a refusal, or at a
+// breakpoint.
+refused:
+    if (rt->fuel_bounded) {
+        hand_back(rt, slice);
+    }
+    return false;
+
 #undef SPEND
+#undef PUT_BACK
+#undef TAKEN_ANEW
 #undef READ_BYTE
 #undef THREADED
 #undef THREADED_INTO
@@ -9322,13 +9370,12 @@ void kest_cancel(KestRuntime *runtime) {
     if (runtime == NULL) {
         return;
     }
-    // The order matters and is the whole of what makes this safe from another
-    // thread: the flag says why before the counter says stop, so a machine
-    // that reads nought has already been told which of the two it is. Released
-    // rather than relaxed for the same reason -- everything the host did
-    // before asking is visible to the machine that stops.
+    // The flag alone, which the machine asks before it takes another slice:
+    // what is left of the budget stays what it is, for the host to read, and
+    // is no other thread's to write. Released rather than relaxed, so that
+    // everything the host did before asking is visible to the machine that
+    // stops.
     atomic_store_explicit(&runtime->cancel_asked, 1, memory_order_release);
-    runtime->fuel_left = 0;
 }
 
 bool kest_cancelled(const KestRuntime *runtime) {
@@ -11384,22 +11431,10 @@ static bool pays(const KestRuntime *rt) {
     return chunk->native == NULL || rt->untrusted;
 }
 
-// Pays for work a door does out of what the budget has beside the slice that is
-// being run, or says that there is not that much. A slice's worth may be owed,
-// since that much may be left of the slice, which nothing here can see.
+// Pays for work a door does, or says that the budget has not that much.
 static bool paid(KestRuntime *rt, uint32_t where, uint64_t work) {
     uint64_t owed = work / FUEL_PER_UNIT;
-    if (owed == 0 || !pays(rt)) {
-        return true;
-    }
-    if (owed <= rt->fuel_left) {
-        rt->fuel_left -= owed;
-        return true;
-    }
-    owed -= rt->fuel_left;
-    rt->fuel_left = 0;
-    if (owed <= FUEL_SLICE - rt->fuel_owed) {
-        rt->fuel_owed += (uint32_t)owed;
+    if (owed == 0 || !pays(rt) || on_credit(rt, owed)) {
         return true;
     }
     stopped_saying(rt, where, "K0659",

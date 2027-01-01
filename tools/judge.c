@@ -10,11 +10,12 @@
  * program that nobody vouches for. `halted` runs it to its end and then again
  * and again, out of steps one further on each time, and asks the same machine
  * for the whole of it after each. `places` says where it ends under ceilings on
- * its heap and budgets. What the program printed comes after what
- * was said: a line `printed N`, where N is how many bytes, and then its lines,
- * each behind a `|`. A line `judged N` ends each answer, where N is what `kest
- * run` ends with. A program that stops the build stops this with it, after
- * what the sanitizers say of it, so the script knows which one it was and
+ * its heap and budgets. `tells` holds that the steps a run is said to have
+ * taken are those it takes, however it ends. What the program printed comes
+ * after what was said: a line `printed N`, where N is how many bytes, and then
+ * its lines, each behind a `|`. A line `judged N` ends each answer, where N is
+ * what `kest run` ends with. A program that stops the build stops this with it,
+ * after what the sanitizers say of it, so the script knows which one it was and
  * starts this again for those after it.
  *
  * It is also a host that keeps what it is handed and gives it back, which is
@@ -29,6 +30,9 @@
 #include <string.h>
 
 #include "kest.h"
+
+#include "value.h"
+#include "vm.h"
 
 typedef struct {
     KestValue words;
@@ -403,6 +407,227 @@ static int places(const char *path) {
     return ran ? 0 : 1;
 }
 
+static void fails(KestValue *frame, KestRuntime *runtime, void *context) {
+    (void)frame;
+    (void)context;
+    kest_native_failed(runtime, "a door that fails");
+}
+
+static void stops(KestValue *frame, KestRuntime *runtime, void *context) {
+    (void)frame;
+    (void)context;
+    kest_cancel(runtime);
+}
+
+// Calls back into the program, and fails where that call does. Before it, it
+// gives the machine the budget in `context`, once, where there is one.
+static void calls(KestValue *frame, KestRuntime *runtime, void *context) {
+    uint64_t *gives = context;
+    if (*gives != 0) {
+        kest_fuel_set(runtime, *gives);
+        *gives = 0;
+    }
+    int32_t inner = -1;
+    KestValue in[2] = {frame[0], {0}};
+    if (!kest_entry(runtime, "inner", &inner) ||
+        !kest_call(runtime, inner, in, 1)) {
+        kest_native_failed(runtime, "what it called did not end");
+    }
+}
+
+// How often `through` has called a body that asks for no step and whose work is
+// charged all the same.
+static int rounds;
+
+// `through` of the program, as the C of `kest emit --c` stands in for a body:
+// it calls two that the machine runs, each in the frame above its own, and then
+// another many times.
+static bool through(KestRuntime *runtime, KestValue *frame, uint16_t *gave) {
+    static const char *const called[] = {"work", "small", "first"};
+    // The ledger is the first thing in a machine, for C like this.
+    const KestLedger led = *(const KestLedger *)(const void *)runtime;
+    int32_t mine = -1;
+    bool went = kest_entry(runtime, "through", &mine);
+    KestValue *base = frame + kest_frame_slots(runtime, mine);
+    for (int i = 0; went && i < 62; i++) {
+        int32_t which = -1;
+        base[0] = frame[i < 2 ? 0 : 1];
+        went = kest_entry(runtime, called[i < 2 ? i : 2], &which);
+        if (went) {
+            uint32_t at = (*led.many)++;
+            led.calls[at] =
+                (KestCall){.chunk = led.chunks[which], .base = base};
+            went = kest_call_body(runtime, (uint32_t)which, base, 1, gave);
+            *led.many = at;
+            rounds += went && i >= 2;
+        }
+    }
+    frame[0] = base[0];
+    *gave = 1;
+    return went;
+}
+
+// How one run ended: whether it gave its answer, whether `code` is in what was
+// said, and what it says it took of what was there.
+typedef struct {
+    bool ran;
+    bool said;
+    uint64_t took;
+} End;
+
+static End ends(KestRuntime *runtime, int32_t entry, const char *code) {
+    KestValue frame[2] = {{0}, {0}};
+    Heard heard = {.code = code};
+    // Each from the same heap, which says when it is full.
+    (void)kest_collect(runtime);
+    uint64_t had = kest_fuel_left(runtime);
+    End end = {.ran = kest_call(runtime, entry, frame, 2)};
+    end.took = had - kest_fuel_left(runtime);
+    kest_report_to(runtime, listens, &heard, KEST_FORM_TEXT);
+    end.said = heard.heard;
+    return end;
+}
+
+// What is wrong with the steps that a run says it took, or NULL. `code` is what
+// the program ends with, or nothing.
+static const char *tells(KestRuntime *runtime, int32_t entry, const char *code,
+                         uint64_t *took, uint64_t *gives) {
+    bool well = code[0] == '\0';
+    const char *expected = well ? "K0659" : code;
+    const uint64_t plenty = (uint64_t)1 << 40;
+    kest_fuel_set(runtime, plenty);
+    rounds = 0;
+    End first = ends(runtime, entry, expected);
+    int all = rounds;
+    *took = first.took;
+    if (first.ran != well || first.said == well) {
+        return "it does not end as it should";
+    }
+    // And again with what the first left, unless it was cancelled, which only
+    // a new budget takes back.
+    if (strcmp(code, "K0660") != 0) {
+        End again = ends(runtime, entry, expected);
+        if (again.ran != well || again.took != first.took) {
+            return "a second run took another number of steps";
+        }
+    }
+    // And stopped on the way, at the beginning of a body it calls.
+    int32_t work = -1;
+    uint32_t many = 0;
+    uint8_t *into = kest_entry(runtime, "work", &work)
+                        ? kest_code_of(runtime, work, &many)
+                        : NULL;
+    if (into == NULL || many == 0) {
+        return "there is nothing to stop in";
+    }
+    kest_fuel_set(runtime, plenty);
+    uint8_t was = into[0];
+    into[0] = kest_break_byte();
+    (void)ends(runtime, entry, expected);
+    into[0] = was;
+    KestValue frame[2] = {{0}, {0}};
+    if (!kest_stopped(runtime, NULL) ||
+        kest_resume(runtime, frame, 2) != well ||
+        plenty - kest_fuel_left(runtime) != first.took) {
+        return "stopped on the way, it took another number of steps";
+    }
+    // And with a budget that a door gives it, to a machine with one and to a
+    // machine with none.
+    uint64_t left[2] = {0, 0};
+    for (int i = 0; i < 2; i++) {
+        kest_fuel_set(runtime, i == 0 ? plenty : KEST_FUEL_UNLIMITED);
+        *gives = plenty;
+        (void)ends(runtime, entry, expected);
+        left[i] = *gives == 0 ? kest_fuel_left(runtime) : 0;
+    }
+    *gives = 0;
+    if (left[0] != left[1]) {
+        return "what a door gave it is not what it had";
+    }
+    kest_fuel_set(runtime, first.took);
+    End exact = ends(runtime, entry, expected);
+    if (exact.ran != well || exact.said == well) {
+        return "it ends otherwise with the steps that it took";
+    }
+    if (kest_fuel_left(runtime) != 0) {
+        return "something is left of exactly the steps that it took";
+    }
+    kest_fuel_set(runtime, first.took + 1);
+    (void)ends(runtime, entry, expected);
+    if (kest_fuel_left(runtime) != 1) {
+        return "what it did not take is not left";
+    }
+    kest_fuel_set(runtime, first.took - 1);
+    End fewer = ends(runtime, entry, "K0659");
+    if (kest_fuel_left(runtime) != 0) {
+        return "something is left of fewer steps than it took";
+    }
+    // What is called again and again is given credit once.
+    rounds = 0;
+    kest_fuel_set(runtime, first.took / 2);
+    (void)ends(runtime, entry, "K0659");
+    if (all > 0 && rounds == all) {
+        return "half of the steps did all of the work";
+    }
+    // The last thing a full heap asks for is done on credit.
+    return fewer.said || strcmp(code, "K0617") == 0
+               ? NULL
+               : "it ends with fewer steps than it took";
+}
+
+// The first line of the program is a comment that says the code it ends with.
+static int told(const char *path) {
+    char line[64] = "";
+    FILE *file = fopen(path, "r");
+    if (file == NULL || fgets(line, sizeof line, file) == NULL) {
+        line[0] = '\0';
+    }
+    if (file != NULL) {
+        fclose(file);
+    }
+    line[strcspn(line, "\r\n")] = '\0';
+    const char *code = strncmp(line, "// ", 3) == 0 ? line + 3 : "";
+    KestBuild *build = kest_build(
+        path, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    KestHost *host = kest_host_new();
+    KestRuntime *runtime = NULL;
+    const KestLimits limits = {.size = sizeof limits, .heap_bytes = 1 << 20};
+    uint64_t gives = 0;
+    if (build != NULL && host != NULL &&
+        kest_host_bind(host, "Ends.fails", fails, NULL) &&
+        kest_host_bind(host, "Ends.stops", stops, NULL) &&
+        kest_host_bind(host, "Ends.calls", calls, &gives)) {
+        runtime =
+            kest_start(build, host, KEST_START_OPTIONS(.limits = &limits));
+        if (runtime == NULL) {
+            kest_build_report(build, stderr, KEST_FORM_TEXT);
+        }
+    }
+    int32_t entry = -1;
+    uint64_t took = 0;
+    const char *wrong = "it does not start";
+    int32_t compiled = -1;
+    if (runtime != NULL && kest_entry(runtime, "through", &compiled) &&
+        kest_native_at(runtime, KEST_NATIVE_SHAPES, (uint32_t)compiled,
+                       kest_entry_name(runtime, compiled), through) &&
+        kest_entry(runtime, KEST_MAIN, &entry)) {
+        wrong = tells(runtime, entry, code, &took, &gives);
+    }
+    if (wrong != NULL) {
+        fprintf(stderr, "after %llu steps: %s\n", (unsigned long long)took,
+                wrong);
+        if (runtime != NULL) {
+            kest_report(runtime, stderr, KEST_FORM_TEXT);
+        }
+    } else {
+        fprintf(stderr, "steps %llu\n", (unsigned long long)took);
+    }
+    kest_runtime_free(runtime);
+    kest_host_free(host);
+    kest_build_free(build);
+    return wrong == NULL ? 0 : 1;
+}
+
 int main(void) {
     char line[4096];
     while (fgets(line, sizeof line, stdin) != NULL) {
@@ -418,13 +643,16 @@ int main(void) {
         bool small = strcmp(line, "small") == 0;
         bool halting = strcmp(line, "halted") == 0;
         bool placing = strcmp(line, "places") == 0;
-        if (kept || small || halting || placing || strcmp(line, "-") == 0) {
+        bool telling = strcmp(line, "tells") == 0;
+        if (kept || small || halting || placing || telling ||
+            strcmp(line, "-") == 0) {
             unsetenv("KEST_LESS");
         } else {
             setenv("KEST_LESS", line, 1);
         }
         int answer = halting   ? halted_at_each(path)
                      : placing ? places(path)
+                     : telling ? told(path)
                                : answered(path, kept, plain, small);
         fprintf(stderr, "judged %d\n", answer);
         fflush(stderr);
