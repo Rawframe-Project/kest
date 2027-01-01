@@ -1,13 +1,15 @@
 /* Runs many programs in one start of the checking build, for the scripts that
  * ask about thousands. `tools/judge.py` is the other end, for `tools/twice.py`,
- * `tools/blocks.py` and `tools/nearly.py`.
+ * `tools/blocks.py`, `tools/nearly.py` and `tools/halted.py`.
  *
  * It reads a line for each program, `WAY PATH`, and answers on the standard
  * error what `kest run PATH` says there. A WAY that is a number is
  * `KEST_LESS`; `-` is without it; `kept` runs it with the room that a program
  * needs whose host calls it again while it runs, and `plain` does that for one
  * that has no blocks. `small` gives it little room and few steps, for a
- * program that nobody vouches for. What the program printed comes after what
+ * program that nobody vouches for. `halted` runs it to its end and then again
+ * and again, out of steps one further on each time, and asks the same machine
+ * for the whole of it after each. What the program printed comes after what
  * was said: a line `printed N`, where N is how many bytes, and then its lines,
  * each behind a `|`. A line `judged N` ends each answer, where N is what `kest
  * run` ends with. A program that stops the build stops this with it, after
@@ -56,6 +58,11 @@ static void write_it(KestValue *frame, KestRuntime *runtime, void *context) {
         memcpy(shelf->printed + shelf->length, frame[0].text, length);
         shelf->length += length;
     }
+}
+
+// The same, into the shelf that is being written into now.
+static void write_to(KestValue *frame, KestRuntime *runtime, void *context) {
+    write_it(frame, runtime, *(Shelf **)context);
 }
 
 static void keep(KestValue *frame, KestRuntime *runtime, void *context) {
@@ -176,6 +183,155 @@ static int answered(const char *path, bool kept, bool plain, bool small) {
     return answer;
 }
 
+// What a machine says of a run that stopped: how much, and whether the code
+// that is looked for was in it. The five letters may come in two pieces.
+typedef struct {
+    const char *code;
+    size_t length;
+    char last[5];
+    bool heard;
+} Heard;
+
+static void listens(void *own, const char *bytes, size_t length) {
+    Heard *heard = own;
+    heard->length += length;
+    for (size_t i = 0; i < length; i++) {
+        memmove(heard->last, heard->last + 1, sizeof heard->last - 1);
+        heard->last[sizeof heard->last - 1] = bytes[i];
+        heard->heard = heard->heard || memcmp(heard->last, heard->code, 5) == 0;
+    }
+}
+
+// Runs the program from its beginning, with so many steps.
+static bool runs(KestRuntime *runtime, int32_t entry, Shelf *shelf,
+                 uint64_t fuel, int64_t *answer) {
+    KestValue frame[2] = {{0}, {0}};
+    shelf->length = 0;
+    kest_fuel_set(runtime, fuel);
+    bool ran = kest_call(runtime, entry, frame, 2);
+    *answer = frame[0].integer;
+    return ran;
+}
+
+// Whether what was printed is how `whole` begins, and all of it where the run
+// came to its end.
+static bool prints(const Shelf *shelf, const Shelf *whole, bool all) {
+    return shelf->length <= whole->length &&
+           (!all || shelf->length == whole->length) &&
+           (shelf->length == 0 ||
+            memcmp(shelf->printed, whole->printed, shelf->length) == 0);
+}
+
+// What is wrong with a machine whose run is ended at each of its steps, or
+// NULL. `MOST_STOPS` of them at the most, over the whole of the run, and fewer
+// where that many runs would be more than `MOST_STEPS`.
+#define MOST_STOPS 400
+#define MOST_STEPS 40000
+static const char *halted(KestRuntime *runtime, int32_t entry, Shelf *shelf,
+                          Shelf *whole, Shelf **into, uint64_t *steps,
+                          uint64_t *at) {
+    const uint64_t plenty = (uint64_t)1 << 40;
+    int64_t want = 0;
+    if (!runs(runtime, entry, whole, plenty, &want)) {
+        return "it does not end by itself";
+    }
+    *steps = plenty - kest_fuel_left(runtime);
+    *into = shelf;
+    (void)kest_collect(runtime);
+    size_t holds = kest_heap_used(runtime);
+    uint64_t stops = *steps == 0 ? 1 : MOST_STEPS / *steps + 8;
+    stops = stops > MOST_STOPS ? MOST_STOPS : stops;
+    uint64_t stride = *steps / stops + 1;
+    // None at all would be no budget.
+    for (*at = 1; *at < *steps; *at += stride) {
+        int64_t answer = 0;
+        Heard heard = {.code = "K0659"};
+        if (runs(runtime, entry, shelf, *at, &answer)) {
+            // An instruction runs to its end, so the last work of a run may be
+            // more than what was left.
+            return *steps - *at < 1024 && answer == want &&
+                           prints(shelf, whole, true)
+                       ? NULL
+                       : "it came to its end with fewer steps than it takes";
+        }
+        kest_report_to(runtime, listens, &heard, KEST_FORM_TEXT);
+        if (!heard.heard) {
+            return "it stopped and did not say that its steps were over";
+        }
+        if (!prints(shelf, whole, false)) {
+            return "it printed something else before it stopped";
+        }
+        // What a stopped run made is nobody's. Every other time it is left for
+        // the next run to find.
+        if (*at / stride % 2 == 0) {
+            (void)kest_collect(runtime);
+            if (kest_heap_used(runtime) != holds) {
+                return "what it made is still held";
+            }
+        }
+        if (!runs(runtime, entry, shelf, plenty, &answer) || answer != want ||
+            !prints(shelf, whole, true)) {
+            return "the same machine ran it otherwise afterwards";
+        }
+        if (plenty - kest_fuel_left(runtime) != *steps) {
+            return "it took another number of steps afterwards";
+        }
+    }
+    int64_t answer = 0;
+    if (!runs(runtime, entry, shelf, *steps, &answer) || answer != want) {
+        return "the steps it takes are not enough";
+    }
+    Heard heard = {.code = "K0660"};
+    kest_fuel_set(runtime, KEST_FUEL_UNLIMITED);
+    kest_cancel(runtime);
+    KestValue frame[2] = {{0}, {0}};
+    if (*steps > 0 && kest_call(runtime, entry, frame, 2)) {
+        return "it was asked to stop and went on";
+    }
+    kest_report_to(runtime, listens, &heard, KEST_FORM_TEXT);
+    return *steps == 0 || heard.heard ? NULL
+                                      : "it did not say who asked it to stop";
+}
+
+static int halted_at_each(const char *path) {
+    Shelf shelf = {.plain = false};
+    Shelf whole = {.plain = false};
+    KestBuild *build = kest_build(
+        path, KEST_BUILD_OPTIONS(.library = "lib/", .errors = stderr));
+    KestHost *host = kest_host_new();
+    KestRuntime *runtime = NULL;
+    Shelf *into = &whole;
+    if (build != NULL && host != NULL &&
+        kest_host_bind(host, "Io.write", write_to, &into)) {
+        runtime = kest_start(build, host, KEST_START_OPTIONS(.limits = NULL));
+        if (runtime == NULL) {
+            kest_build_report(build, stderr, KEST_FORM_TEXT);
+        }
+    }
+    int32_t entry = -1;
+    uint64_t steps = 0;
+    uint64_t at = 0;
+    const char *wrong = "it does not start";
+    if (runtime != NULL && kest_entry(runtime, KEST_MAIN, &entry)) {
+        wrong = halted(runtime, entry, &shelf, &whole, &into, &steps, &at);
+    }
+    if (wrong != NULL) {
+        fprintf(stderr, "at step %llu of %llu: %s\n", (unsigned long long)at,
+                (unsigned long long)steps, wrong);
+        if (runtime != NULL) {
+            kest_report(runtime, stderr, KEST_FORM_TEXT);
+        }
+    } else {
+        fprintf(stderr, "steps %llu\n", (unsigned long long)steps);
+    }
+    kest_runtime_free(runtime);
+    kest_host_free(host);
+    kest_build_free(build);
+    free(shelf.printed);
+    free(whole.printed);
+    return wrong == NULL ? 0 : 1;
+}
+
 int main(void) {
     char line[4096];
     while (fgets(line, sizeof line, stdin) != NULL) {
@@ -189,12 +345,14 @@ int main(void) {
         bool plain = strcmp(line, "plain") == 0;
         bool kept = plain || strcmp(line, "kept") == 0;
         bool small = strcmp(line, "small") == 0;
-        if (kept || small || strcmp(line, "-") == 0) {
+        bool halting = strcmp(line, "halted") == 0;
+        if (kept || small || halting || strcmp(line, "-") == 0) {
             unsetenv("KEST_LESS");
         } else {
             setenv("KEST_LESS", line, 1);
         }
-        int answer = answered(path, kept, plain, small);
+        int answer =
+            halting ? halted_at_each(path) : answered(path, kept, plain, small);
         fprintf(stderr, "judged %d\n", answer);
         fflush(stderr);
     }

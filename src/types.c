@@ -1094,6 +1094,26 @@ static const char *overflowed(const KestType *type) {
 static size_t folded_text_length(KestProgram *program, const KestExpr *expr,
                                  const char *bytes, uint32_t depth);
 
+// How many bytes two texts of at least `most` begin with that are the same,
+// read eight at a time as long as they are.
+int64_t kest_text_alike(const char *left, const char *right, int64_t most) {
+    int64_t far = 0;
+    while (most - far >= 8) {
+        uint64_t one = 0;
+        uint64_t other = 0;
+        memcpy(&one, left + far, sizeof(one));
+        memcpy(&other, right + far, sizeof(other));
+        if (one != other) {
+            break;
+        }
+        far += 8;
+    }
+    while (far < most && left[far] == right[far]) {
+        far++;
+    }
+    return far;
+}
+
 int64_t kest_text_order(const char *left, int64_t left_length,
                         const char *right, int64_t right_length,
                         int64_t *read) {
@@ -1104,10 +1124,7 @@ int64_t kest_text_order(const char *left, int64_t left_length,
         right_length = 0;
     }
     int64_t shorter = left_length < right_length ? left_length : right_length;
-    int64_t far = 0;
-    while (far < shorter && left[far] == right[far]) {
-        far++;
-    }
+    int64_t far = kest_text_alike(left, right, shorter);
     if (read != NULL) {
         *read = far;
     }

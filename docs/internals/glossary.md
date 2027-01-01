@@ -33,7 +33,7 @@ The words this project uses with a fixed meaning, in code, comments, diagnostics
 | **copy** | a generic function, struct or enum compiled for one set of types, named like `pick#i32,i32` |
 | **carried body** | a small function written into its caller instead of called |
 | **fused instruction** | one instruction doing what a common pair or triple did |
-| **fuel** | the step budget: a step is a backward jump or a call, plus weight for bulk work |
+| **fuel** | the step budget: a step is a backward jump or a call, plus weight for straight code and bulk work |
 | **work** | the count compiling does (a token, a node, an instruction laid down or proved), bounded by `--work` |
 | **room** | the memory ceiling for a whole command or build, bounded by `--room` |
 | **release engine** | the C backend (`emitc`) and the binary `kest build --release` makes |

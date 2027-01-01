@@ -466,7 +466,8 @@ typedef enum {
 
     // What moving a wide value costs a budget beside the step, in front of the
     // instruction that moves it. One that moves `kest_moved_freely` slots or
-    // fewer has none in front of it, and the verifier asks that of each.
+    // fewer has none in front of it, and the verifier asks that of each. And a
+    // payment for straight code, a step for every `KEST_WEIGHS_A_STEP` slots.
     KEST_OP_WEIGH, // u16 slots
 
     // Working memory: where the heap is, kept in a slot, and the heap put back
@@ -1198,10 +1199,18 @@ typedef enum {
 // asked through a call a field, because the verifier, the lowering and the
 // proofs read a row for every instruction of every body, and a call each was
 // a tenth of the verifier's time.
+#define KEST_WEIGHS_WIDE 0x80u
+
 typedef struct {
     const char *name;
     uint8_t shape;
     uint8_t is[5];
+    // The most it does that no budget hears of from itself, where one is about
+    // ten instructions of the processor. What it moves comes beside that: see
+    // `kest_op_weight`.
+    // With `KEST_WEIGHS_WIDE` where how many slots it moves is said by what it
+    // carries; what has not moves a few.
+    uint8_t weight;
 } KestInstruction;
 extern const KestInstruction *const kest_instructions;
 
@@ -1230,6 +1239,79 @@ double kest_exactly(uint16_t which, double value);
 // program asks whether the compiler says what each costs.
 uint32_t kest_moved_freely(void);
 
+// The number an instruction carries at a byte of a chunk, read the way the
+// machine reads it.
+static inline uint16_t kest_chunk_u16(const KestChunk *chunk, uint32_t offset) {
+    return (uint16_t)(chunk->code[offset] | (chunk->code[offset + 1] << 8));
+}
+
+// What a step of a budget is worth. Every place in a body owes what the
+// heaviest way to it weighs less what was paid on it, and no way may owe more:
+// - a `weigh` pays a step for every so many slots it says;
+// - a call pays one, and leaves a part of it for the body that is called, which
+//   may owe no more than that where it returns. What is owed at the call is a
+//   step at the most, so that frames that wait for each other owe little;
+// - a jump back pays one, so a turn of a loop may weigh that much more than the
+//   place it goes back to owes.
+// So all that runs weighs no more than the steps paid for it, and what the last
+// place owes. The compiler writes a `weigh` where a way would owe more, and the
+// verifier refuses a body without it.
+#define KEST_STEP_WEIGHS 70u
+#define KEST_LEFT_TO_A_CALL 35u
+// The most any place may owe, which is how long a program can go on once its
+// budget is spent or a host has asked it to stop.
+#define KEST_MOST_OWED 1000u
+// How many slots a `weigh` says for one step.
+#define KEST_WEIGHS_A_STEP 8u
+
+// How many slots an instruction moves, and what it weighs: what its row says,
+// and one for every two of those.
+uint32_t kest_op_moves(const KestModule *module, const KestChunk *chunk,
+                       uint32_t at);
+static inline uint32_t kest_op_weight(const KestModule *module,
+                                      const KestChunk *chunk, uint32_t at) {
+    uint32_t weight = kest_instructions[chunk->code[at]].weight;
+    if ((weight & KEST_WEIGHS_WIDE) == 0) {
+        return weight;
+    }
+    uint32_t moved = kest_op_moves(module, chunk, at);
+    // More than that has a `weigh` in front of it, which pays for it.
+    return weight - KEST_WEIGHS_WIDE +
+           (moved > kest_moved_freely() ? 0 : moved / 2);
+}
+// The most that may be owed with an instruction's own weight in it, where it is
+// not a jump back.
+static inline uint32_t kest_op_most_owed(uint8_t op) {
+    return op == KEST_OP_RETURN ? KEST_LEFT_TO_A_CALL
+           : op == KEST_OP_CALL || op == KEST_OP_CALL_VALUE ||
+                   op == KEST_OP_CALL_HOST
+               ? KEST_STEP_WEIGHS
+               : KEST_MOST_OWED;
+}
+
+// What is still owed after an instruction that was come to owing `owed`, its
+// own weight in it, where what follows it is not behind it. What is paid beyond
+// that is not kept for later, so that a way never goes far without asking
+// whether it is to stop.
+static inline uint32_t kest_op_still_owed(const KestChunk *chunk, uint32_t at,
+                                          uint32_t owed) {
+    uint32_t paid = 0;
+    switch ((KestOp)chunk->code[at]) {
+    case KEST_OP_CALL:
+    case KEST_OP_CALL_VALUE:
+    case KEST_OP_CALL_HOST:
+        paid = KEST_STEP_WEIGHS - KEST_LEFT_TO_A_CALL;
+        break;
+    case KEST_OP_WEIGH:
+        paid = kest_chunk_u16(chunk, at + 1) / KEST_WEIGHS_A_STEP *
+               KEST_STEP_WEIGHS;
+        break;
+    default:
+        break;
+    }
+    return owed > paid ? owed - paid : 0;
+}
+
 // What an instruction is called. The list of them is `value.c`'s and this is
 // the one way anything else asks it, which is what keeps a machine that says
 // what it ran from holding a second copy of the names.
@@ -1241,12 +1323,6 @@ static inline const char *kest_op_name(uint8_t op) {
 // the cases that call the allocator, and it is what makes a `no.alloc`
 // promise a property of what runs rather than of what was read.
 bool kest_op_allocates(uint8_t op);
-
-// The number an instruction carries at a byte of a chunk, read the way the
-// machine reads it.
-static inline uint16_t kest_chunk_u16(const KestChunk *chunk, uint32_t offset) {
-    return (uint16_t)(chunk->code[offset] | (chunk->code[offset + 1] << 8));
-}
 
 // Takes the last instruction back, which the compiler does when a comparison
 // turns out to be what a jump reads. `to` is where that instruction started.

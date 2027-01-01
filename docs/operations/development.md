@@ -83,7 +83,7 @@ Every check script runs on its own from the root of the tree after a build, read
 ## Adding things
 
 - **A diagnostic:** pick the next code in the right family (see [Diagnostics](../user/diagnostics.md#codes)), give it a message that says what is wrong and a suggestion where the fix is known, and add the program that makes it happen to the check of its area (usually `tools/check-commands.sh`). `check-tables.sh` refuses a code no check asks for.
-- **An instruction:** add it to the opcode enum in `value.h` and the table in `value.c` with its operands, stack effect and whether it reaches the heap or the host; the verifier, the promise proof, the disassembler and the C backend all read that table.
+- **An instruction:** add it to the opcode enum in `value.h` and the table in `value.c` with its operands, what it weighs, its stack effect and whether it reaches the heap or the host, and give it a line in `tools/prices.py`, which holds the weight, and a place in `tools/weighs.py`; the verifier, the promise proof, the disassembler and the C backend all read that table.
 - **A builtin:** it must be known to the checker, the compiler and the promise proof's `REACHES` table, and `check-tables.sh` holds the three together.
 - **A door of the C API:** declare it in `kest.h` with a comment saying when it refuses and what it writes into the report, call it from `examples/embed.c`, and bump `KEST_ABI_VERSION` if anything a host could already see changed.
 - **A standard library function:** write it in Kest in `lib/std`, with the promises it can make, and in both widths where the module has both.

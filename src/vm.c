@@ -852,6 +852,10 @@ static int64_t found_steadily(const char *bytes, int64_t length,
 // on so, and what a try costs beside the bytes of the needle.
 #define TRIED_FREELY 4096
 #define TRY 16
+// What a place that was looked at and was not it costs beside being read, and a
+// byte that is read steadily, in bytes of reading.
+#define TRY_COSTS 8
+#define STEADY_COSTS 2
 
 // Where a piece of text is first found in another from a place on, or -1:
 // the one answer both engines give. The first byte is looked for with the C
@@ -859,7 +863,7 @@ static int64_t found_steadily(const char *bytes, int64_t length,
 // the byte-at-a-time walk it replaced spent most of `bench/words.kest` doing
 // by hand.
 static int64_t found_at(const char *bytes, int64_t length, const char *needle,
-                        int64_t needle_length, int64_t from) {
+                        int64_t needle_length, int64_t from, uint64_t *extra) {
     if (needle_length == 0) {
         return from;
     }
@@ -880,10 +884,12 @@ static int64_t found_at(const char *bytes, int64_t length, const char *needle,
             return first - bytes;
         }
         at = first + 1;
+        *extra += TRY_COSTS;
         // A needle whose first byte is everywhere would be read again at every
         // byte of the text.
         tried += needle_length + TRY;
         if (tried > TRIED_FREELY + 4 * (at - bytes - from)) {
+            *extra += (uint64_t)(end - at) * STEADY_COSTS;
             return found_steadily(bytes, length, needle, needle_length,
                                   at - bytes);
         }
@@ -2724,6 +2730,11 @@ static uint64_t format_value(char *out, size_t room, const KestType *type,
 // done, and the answer means nothing: there is no budget left to use it.
 static bool values_equal(const KestType *type, const KestValue *a,
                          const KestValue *b, uint64_t most, uint64_t *read) {
+    // Beside the slots, what it takes to go into each type that holds others.
+    *read += type->tag == KEST_T_STRUCT || type->tag == KEST_T_FIXED ||
+                     type->tag == KEST_T_ENUM
+                 ? 4
+                 : 0;
     switch (type->tag) {
     case KEST_T_FLOAT:
         return a[0].real == b[0].real;
@@ -2818,12 +2829,36 @@ static uint64_t weight_of_digits(double value) {
     return FUEL_PER_UNIT * (4 + (uint64_t)(power < 0 ? -power : power) / 32);
 }
 
+// What the sine and the cosine of an angle many turns away cost beside their
+// instruction: what is left of it is worked out with as much of pi as it takes.
+static uint64_t weight_of_turns(double angle) {
+    return angle > -500000.0 && angle < 500000.0 ? 0 : FUEL_PER_UNIT;
+}
+
+// What a remainder costs beside its instruction: one step for every 256 that
+// the two powers of two are apart, since it goes eleven bits at a time.
+static uint64_t weight_of_remainder(double left, double right) {
+    uint64_t over = 0;
+    uint64_t under = 0;
+    memcpy(&over, &left, sizeof(over));
+    memcpy(&under, &right, sizeof(under));
+    over = over >> 52 & 0x7ff;
+    under = under >> 52 & 0x7ff;
+    return over > under && over != 0x7ff ? (over - under) / 256 * FUEL_PER_UNIT
+                                         : 0;
+}
+
+// What writing one number of a value costs, or going into a type that holds
+// others, with its name, and what hashing one does, in bytes.
+#define WRITTEN_COSTS 48
+#define READ_COSTS 8
+
 // What going over a value once costs: its slots, and the bytes of each text in
 // it, wherever in it that is. And where it is `written`, each number with a
 // fraction.
 static uint64_t weight_of(const KestType *type, const KestValue *slots,
                           bool written) {
-    uint64_t weight = 1;
+    uint64_t weight = written ? WRITTEN_COSTS : READ_COSTS;
     switch (type->tag) {
     case KEST_T_TEXT:
         return weight + (uint64_t)slots[1].integer;
@@ -2882,6 +2917,14 @@ static uint64_t weight_of(const KestType *type, const KestValue *slots,
 // for every unit's worth of bytes that one is wide.
 static uint64_t weight_of_many(uint64_t count, size_t wide) {
     return count * (1 + wide / FUEL_PER_UNIT);
+}
+
+// What making so many of something costs, each so many bytes wide and written
+// out of so many slots: a unit for every 64 bytes, which the heap hands out and
+// walks for again one day, or for every 64 slots where those are more.
+static uint64_t weight_of_room(uint64_t count, size_t bytes, size_t slots) {
+    size_t each = bytes > slots ? bytes : slots;
+    return count * (each == 0 ? 1 : each);
 }
 
 // A handle that is not what was wanted is a host mistake rather than a
@@ -4910,9 +4953,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 // that goes back, and a call. Everything unbounded a program can do is one of
 // those two -- code is finite, so a run that never ends is going round or going
 // deeper -- and a check at each of them costs the loop nothing, where the same
-// check on every instruction cost a sixth of everything. What it does not bound
-// is a long body with no loop in it, which is bounded by the program's own
-// size.
+// check on every instruction cost a sixth of everything. A long way with
+// neither on it has a `weigh` every so often, which the compiler writes and the
+// verifier asks for.
 #define SPEND()                                                                \
     do {                                                                       \
         if (slice == 0) {                                                      \
@@ -4937,17 +4980,23 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
 #define SPEND_WORK(work)                                                       \
     do {                                                                       \
         if (rt->fuel_bounded) {                                                \
-            uint64_t owed = (uint64_t)(work) / FUEL_PER_UNIT;                  \
-            while (owed > slice) {                                             \
-                owed -= slice;                                                 \
-                slice = take_fuel(rt);                                         \
-                if (slice == 0) {                                              \
-                    frame->ip = ip;                                            \
-                    return stopped_here(vmp, rt, frame, instruction);          \
-                }                                                              \
-            }                                                                  \
-            slice -= owed;                                                     \
+            SPEND_STEPS((uint64_t)(work) / FUEL_PER_UNIT);                     \
         }                                                                      \
+    } while (0)
+// So many steps, budget or no budget: what stands in code asks whether the
+// program is to stop as well.
+#define SPEND_STEPS(steps)                                                     \
+    do {                                                                       \
+        uint64_t owed = (steps);                                               \
+        while (owed > slice) {                                                 \
+            owed -= slice;                                                     \
+            slice = take_fuel(rt);                                             \
+            if (slice == 0) {                                                  \
+                frame->ip = ip;                                                \
+                return stopped_here(vmp, rt, frame, instruction);              \
+            }                                                                  \
+        }                                                                      \
+        slice -= owed;                                                         \
     } while (0)
 #define READ_BYTE() (*ip++)
 // A jump on a comparison. Where it is let, a compiler makes a choice between
@@ -5622,7 +5671,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 int64_t count = (--top)->integer;
                 SPEND_WORK(count < 0
                                ? 0
-                               : weight_of_many((uint64_t)count, layout->size));
+                               : weight_of_room((uint64_t)count, layout->size,
+                                                layout->slots));
                 // What fills it is above the top, because the count was taken
                 // off after it: a walk has to read to the top of what is live
                 // and not to the top of the stack. The making itself is the
@@ -5654,8 +5704,8 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 // than to where the stack now ends.
                 KestValue *reach = top + 2;
                 SPEND_WORK(wanted < 0 ? 0
-                                      : weight_of_many((uint64_t)wanted,
-                                                       layout->size));
+                                      : weight_of_room((uint64_t)wanted,
+                                                       layout->size, 0));
                 // The two things in this language that grow, through the one
                 // instruction: a store is made with room by `store(n)` and an
                 // array by `array(n, v)`, and this is the same sentence said to
@@ -6518,11 +6568,12 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 READ_U16();
                 uint16_t holds = READ_U16();
                 OF_THE_MODULE(holds, module->layout_count, "a layout");
-                SPEND_WORK(room < 0
-                               ? 0
-                               : weight_of_many((uint64_t)room,
-                                                module->layouts[holds].slots *
-                                                    sizeof(KestValue)));
+                SPEND_WORK(room < 0 ? 0
+                                    : weight_of_room(
+                                          (uint64_t)room,
+                                          (module->layouts[holds].slots + 2u) *
+                                              sizeof(KestValue),
+                                          0));
                 frame->ip = ip;
                 rt->asked_at = instruction;
                 // The door is a host's as well, and a host's call leaves where
@@ -6574,8 +6625,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                     // What a store that has to grow copies, charged before it
                     // does: four runs of what it holds.
                     if (store->used == store->capacity) {
-                        SPEND_WORK(weight_of_many(
-                            store->used, store->stride * sizeof(KestValue)));
+                        SPEND_WORK(weight_of_room(
+                            store->used,
+                            (store->stride + 2u) * sizeof(KestValue), 0));
                     }
                     if (store->used == store->capacity &&
                         !grow_store(rt, reach, store)) {
@@ -7062,9 +7114,9 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                 }
                 bool same = (uint64_t)at + needle.length <= text.length;
                 uint32_t read = 0;
-                while (same && read < needle.length &&
-                       text.bytes[at + read] == needle.bytes[read]) {
-                    read++;
+                if (same) {
+                    read = (uint32_t)kest_text_alike(
+                        text.bytes + at, needle.bytes, needle.length);
                 }
                 (top++)->integer = same && read == needle.length;
                 SPEND_WORK(read);
@@ -7083,8 +7135,10 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                          (long long)from, haystack.length);
                     return false;
                 }
-                int64_t found = found_at(haystack.bytes, haystack.length,
-                                         needle.bytes, needle.length, from);
+                uint64_t extra = 0;
+                int64_t found =
+                    found_at(haystack.bytes, haystack.length, needle.bytes,
+                             needle.length, from, &extra);
                 // What it read is as far as it had to go: to the end of what it
                 // found, or to the end of the text.
                 uint64_t read =
@@ -7093,7 +7147,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
                                from);
                 (top++)->integer = found < 0 ? 0 : found;
                 (top++)->integer = found >= 0;
-                SPEND_WORK(read);
+                SPEND_WORK(read + extra);
                 NEXT;
             }
         case KEST_OP_LEN:
@@ -7713,6 +7767,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             // Nought on the right is not stopped here the way it is for a
             // whole number: the answer is what is not a number, which is what
             // `/` already gives beside it.
+            SPEND_WORK(weight_of_remainder(top[-2].real, top[-1].real));
             BINARY_I(real, kest_left_over(left.real, right.real));
             NEXT;
         case KEST_OP_NEG_F:
@@ -7738,6 +7793,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             NEXT;
         case KEST_OP_MOD_F32:
             THREADED(KEST_OP_MOD_F32)
+            SPEND_WORK(weight_of_remainder(top[-2].real, top[-1].real));
             BINARY_I(real,
                      (double)(float)kest_left_over((double)(float)left.real,
                                                    (double)(float)right.real));
@@ -7748,10 +7804,12 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
             NEXT;
         case KEST_OP_SIN_F:
             THREADED(KEST_OP_SIN_F)
+            SPEND_WORK(weight_of_turns(top[-1].real));
             top[-1].real = kest_fdlibm_sin(top[-1].real);
             NEXT;
         case KEST_OP_COS_F:
             THREADED(KEST_OP_COS_F)
+            SPEND_WORK(weight_of_turns(top[-1].real));
             top[-1].real = kest_fdlibm_cos(top[-1].real);
             NEXT;
         case KEST_OP_EXACT_F:
@@ -8196,11 +8254,7 @@ static bool run_body(KestRuntime *rt, int32_t entry, uint16_t arg_slots,
         case KEST_OP_WEIGH:
             THREADED(KEST_OP_WEIGH) {
                 uint64_t moved = READ_U16() * sizeof(KestValue);
-                frame->ip = ip;
-                rt->asked_at = instruction;
-                if (!paid(rt, KEST_WHERE_RUNNING, moved)) {
-                    return false;
-                }
+                SPEND_STEPS(moved / FUEL_PER_UNIT);
                 NEXT;
             }
         case KEST_OP_SCRATCH:
@@ -11357,7 +11411,7 @@ static bool same_in_place(KestRuntime *rt, const KestType *type,
         rt->fuel_left < UINT64_MAX / FUEL_PER_UNIT - 2 * FUEL_SLICE) {
         most = (rt->fuel_left + FUEL_SLICE + 1) * FUEL_PER_UNIT;
     }
-    uint64_t read = type->slots;
+    uint64_t read = 2u * (uint64_t)type->slots;
     left[0].integer = values_equal(type, left, right, most, &read);
     return paid(rt, KEST_WHERE_RUNNING, read);
 }
@@ -12561,7 +12615,7 @@ bool kest_store_ref(KestRuntime *rt, KestValue handle, int64_t index,
 }
 
 // How many places a walk of a store may go over in the step it takes anyway.
-#define EMPTY_ROW 4096
+#define EMPTY_ROW 1024
 
 bool kest_store_seek(KestRuntime *rt, KestValue handle, int64_t from,
                      uint32_t where, int64_t *found) {
@@ -12685,9 +12739,11 @@ bool kest_text_find(KestRuntime *runtime, const char *bytes, int64_t length,
                               "%lld bytes",
                               (long long)from, (long long)length);
     }
-    int64_t where_it_is = needle_length < 0 ? -1
-                                            : found_at(bytes, length, needle,
-                                                       needle_length, from);
+    uint64_t extra = 0;
+    int64_t where_it_is =
+        needle_length < 0
+            ? -1
+            : found_at(bytes, length, needle, needle_length, from, &extra);
     *at = where_it_is < 0 ? 0 : where_it_is;
     *found = where_it_is >= 0;
     return true;
