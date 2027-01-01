@@ -202,6 +202,7 @@ target_compile_definitions(fuzz PRIVATE KEST_TREE="${PROJECT_SOURCE_DIR}/")
 kest_tool(measure bench bench/measure.c)
 kest_tool(numbers tools tools/numbers.c)
 kest_tool(stands tools tools/stands.c)
+kest_tool(apart tools tools/apart.c)
 kest_tool(dispatch tools tools/dispatch.c)
 
 # The frame host, linked with what the C backend writes for the same program:

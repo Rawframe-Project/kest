@@ -316,6 +316,7 @@ static KEST_IN_ONE_MODE bool emit_it(KestBuild *build) {
             build->diags.error_count == 0) {
             kest_diags_starve(&build->diags);
         }
+        kest_module_loops(&build->module);
         build->spent.finishing +=
             kest_ir_ticked(build->now, build->now_context) - at;
     }

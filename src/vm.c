@@ -9048,7 +9048,12 @@ KestRuntime *kest_runtime_new(KestArena *own, KestModule *stamped,
     // where a size has 32 bits. Neither is asked for, and what is said below is
     // what is said of any other that could not be had.
     if (rt->stack_slots < UINT32_MAX) {
-        rt->stack = KEST_ARENA_ARRAY(own, KestValue, rt->stack_slots);
+        size_t more = KEST_APART_MOST / sizeof(KestValue);
+        KestValue *from =
+            KEST_ARENA_ARRAY(own, KestValue, (size_t)rt->stack_slots + more);
+        rt->stack = from == NULL ? NULL
+                                 : from + kest_module_apart(module, from) /
+                                              sizeof(KestValue);
     }
     // Two frames more than calls may nest, for what the machine carries and
     // gives no frame, and compiled C does: a carried body that can stop the

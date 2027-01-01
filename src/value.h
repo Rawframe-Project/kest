@@ -942,6 +942,12 @@ _Static_assert(offsetof(KestLaid, seen) == 0 &&
 #define KEST_PAUSE_SIZE_1_0 (offsetof(KestPause, free_bytes) + sizeof(uint64_t))
 #define KEST_REACHED_SIZE_1_0 (offsetof(KestReached, column) + sizeof(uint32_t))
 
+// A page in parts of a line of memory each, and how far a stack is moved for
+// the sake of where the code lies.
+#define KEST_PAGE 4096u
+#define KEST_PAGE_PARTS 64u
+#define KEST_APART_MOST 1024u
+
 typedef struct {
     KestArena *arena;
     // What the file that was named calls itself. A host writes `spawn` and
@@ -985,6 +991,9 @@ typedef struct {
     // many times each body was entered, which is a question about the program
     // as written rather than about how it was written out.
     bool carrying_off;
+    // How much of the code that goes round lies in each part of a page,
+    // whichever page: see `kest_module_loops`.
+    uint8_t loops_in[KEST_PAGE_PARTS];
     KestLaid *layouts;
     const KestType **layout_types;
     // For each layout that is a function type, the word a function has in
@@ -1534,6 +1543,17 @@ KEST_MUST_READ bool kest_module_needs_json(const KestModule *module,
 // The same, as one object. `entries` is the names to answer about beside the
 // program, and every one of them the program has is in the answer whether or
 // not it differs -- a tool looks one up rather than reading a list.
+// Writes down where in their pages the loops of every body lie, for
+// `kest_module_apart`.
+void kest_module_loops(KestModule *module);
+
+// How many bytes after `at` a machine's stack should begin, up to
+// `KEST_APART_MOST`, so that its first slots and the loops of the program do
+// not lie the same way into a page. A processor holds the low twelve bits of a
+// read against those of the writes it has not finished, and a loop whose code
+// was taken for the slots it writes ran a quarter slower.
+size_t kest_module_apart(const KestModule *module, const void *at);
+
 // A number that moves when what the machine will run moves, and does not move
 // when only where it was written does.
 uint64_t kest_module_mark(const KestModule *module);

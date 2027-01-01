@@ -1527,6 +1527,8 @@ LEFT_OUT = {
                            "types the mark already folds",
     ("KestChunk", "made_count"): "how many of those there are",
     ("KestChunk", "made_room"): "room rather than what is in it",
+    ("KestModule", "loops_in"): "where in their pages the loops lie, which is "
+                                "about where this build put them",
     ("KestModule", "carrying_off"): "whether small bodies are carried to where "
                                     "they are called, which is how a program "
                                     "was written down rather than what it "

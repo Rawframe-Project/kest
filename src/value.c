@@ -4649,6 +4649,57 @@ uint64_t kest_module_mark(const KestModule *module) {
     return mark;
 }
 
+void kest_module_loops(KestModule *module) {
+    const uint32_t part = KEST_PAGE / KEST_PAGE_PARTS;
+    memset(module->loops_in, 0, sizeof module->loops_in);
+    for (uint32_t i = 0; i < module->count; i++) {
+        const KestChunk *chunk = module->functions[i];
+        uint32_t wide = 1;
+        for (uint32_t at = 0; at < chunk->code_count; at += wide) {
+            uint8_t op = chunk->code[at];
+            wide = kest_op_wide(op);
+            uint32_t last = wide < 3 ? 0 : (wide - 1) / 2 - 1;
+            if (op > KEST_OP_STOP || wide < 3 || last >= 5 ||
+                kest_instructions[op].is[last] != KEST_OPERAND_BACKWARD) {
+                continue;
+            }
+            uint32_t back = kest_chunk_u16(chunk, at + wide - 2);
+            if (back > KEST_PAGE || back > at + wide) {
+                continue;
+            }
+            // The loop around another one counts the parts of both, so the
+            // innermost count most.
+            uintptr_t from = (uintptr_t)(chunk->code + at + wide - back) / part;
+            uintptr_t to = (uintptr_t)(chunk->code + at + wide - 1) / part;
+            for (; from <= to; from++) {
+                uint8_t *held = &module->loops_in[from % KEST_PAGE_PARTS];
+                *held = (uint8_t)(*held + (*held < UINT8_MAX ? 1 : 0));
+            }
+        }
+    }
+}
+
+size_t kest_module_apart(const KestModule *module, const void *at) {
+    // The first slots are those of `main` and of what it calls, where most
+    // loops work: the nearer to the beginning the more they count.
+    enum { NEAR = 8 };
+    const uint32_t part = KEST_PAGE / KEST_PAGE_PARTS;
+    size_t best = 0;
+    uint32_t least = UINT32_MAX;
+    for (size_t by = 0; by <= KEST_APART_MOST; by += part) {
+        uint32_t met = 0;
+        for (uint32_t k = 0; k <= NEAR; k++) {
+            uintptr_t which = ((uintptr_t)at + by) / part + k;
+            met += module->loops_in[which % KEST_PAGE_PARTS] * (NEAR + 1 - k);
+        }
+        if (met < least) {
+            least = met;
+            best = by;
+        }
+    }
+    return best;
+}
+
 uint64_t kest_module_text_mark(const KestModule *module) {
     if (module == NULL) {
         return 0;
